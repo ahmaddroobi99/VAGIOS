@@ -18,7 +18,7 @@ from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
-from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, expected, target_for
+from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, contract_keys, expected, target_for
 from voice_os.dictation import words_digest
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled
@@ -292,7 +292,7 @@ class Runtime:
             return "That is not a command I can run."
         if tier >= 4:
             return "That is never allowed."
-        if self.read_only and (tier >= 1 or capability.stores):
+        if self.read_only and (tier >= 1 or "memory" in capability.effects):
             # Refused while the plan is made, so no earlier step of it runs first (policy.gate would block this one).
             return "I am in read-only mode, so I can only look and read."
         return spec_from(planned, phrase, tier, capability)
@@ -563,6 +563,7 @@ class Runtime:
             return "I cannot do that."
         # The task's tier is at least its step's, so the log and "why approval" say the tier that applied.
         task.risk = max(task.risk, tier)
+        step.computed_tier = tier
         problem = validate(capability, step.arguments)
         if problem is not None or tier >= 4:
             task.status = "blocked"
@@ -588,7 +589,7 @@ class Runtime:
                           evidence=f"scheduled {scheduled.capability} tier {scheduled.tier}, now {step.capability} "
                                    f"tier {tier}")
                 return said
-        decision = gate(tier, read_only=self.read_only, dry_run=self.dry_run, stores=capability.stores)
+        decision = gate(tier, read_only=self.read_only, dry_run=self.dry_run, stores="memory" in capability.effects)
         if decision == "preview":
             task.status = "preview"
             said = _preview(task, step)
@@ -874,6 +875,9 @@ class Runtime:
                 "read_only": self.read_only,
                 # Written by a worker that ended after its step was reported timed out (_late).
                 **({"late": True} if late else {}),
+                # A registered capability's contract (C1 §9 Q2): never the person's words.
+                **(contract_keys(capability, step.computed_tier)
+                   if capability is not None and step is not None else {}),
             }
         )
 

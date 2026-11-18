@@ -165,9 +165,10 @@ MODE_CHECKS = {
 # Capabilities of the runtime's table (installcap.browser_capabilities) that act but are not verified by their effect:
 # (base tier, verify_level). A capability acts when its base tier is at least 1, its tier is computed from the
 # arguments (tier_of, or registry.tier_for's own rule for CLICK and RUN_COMMAND), or it changes what Voice OS keeps
-# (stores). C0_BASELINE §4 counts the 24 of base tier >= 1; the 8 of base tier 0 are here because tier_of can raise
-# them or because they change what Voice OS keeps. Four of them came with I-1 (Ahmad, 2026-11-16, D7): choose_option,
-# find_folder, summarize_page and summarize_it act only by a cloud send, which their question covers (cloudsend.SENDS).
+# (the memory effect, which took over Capability.stores in C1.1). C0_BASELINE §4 counts the 24 of base tier >= 1; the
+# 8 of base tier 0 are here because tier_of can raise them or because they change what Voice OS keeps. Four of them
+# came with I-1 (Ahmad, 2026-11-16, D7): choose_option, find_folder, summarize_page and summarize_it act only by a
+# cloud send, which their question covers (cloudsend.SENDS).
 NOT_EFFECT_VERIFIED = {
     "choose_option": (0, "self_reported"),
     "cli_answer": (0, "self_reported"),
@@ -458,7 +459,8 @@ def _mode_checks(module: str, _scope: str, node: ast.AST) -> list[str]:
 def _acts(name: str, capability: Capability) -> bool:
     """The capability can change something: base tier >= 1, a tier computed from the arguments, or it changes what
     Voice OS keeps."""
-    return capability.tier >= 1 or capability.tier_of is not None or capability.stores or name in RAISED_BY_TIER_FOR
+    return (capability.tier >= 1 or capability.tier_of is not None or "memory" in capability.effects
+            or name in RAISED_BY_TIER_FOR)
 
 
 # ------------------------------------------------------------------------------------------------------- the tests
@@ -466,6 +468,9 @@ def _acts(name: str, capability: Capability) -> bool:
 PLAIN, READ_ONLY, DRY_RUN, BOTH = (False, False), (True, False), (False, True), (True, True)
 READ_ONLY_REFUSAL = "I am in read-only mode, so I changed nothing and did not ask."
 DRY_RUN_REFUSAL = "This is a dry run, so I changed nothing and did not ask."
+# C1.3 (Ahmad, 2026-11-16, Q7: "fail closed at runtime"): a question the owner table does not list is refused in
+# ordinary mode too, with the runtime's words for a capability it does not have. The one cell of these tables C1 changes.
+UNLISTED_REFUSAL = "I cannot do that."
 
 
 class PolicyTableTests(unittest.TestCase):
@@ -522,7 +527,7 @@ class PolicyTableTests(unittest.TestCase):
         for name in names:
             effect = policy.ACTOR_QUESTIONS.get(name) != policy.DELEGATED
             expected = {
-                PLAIN: "",
+                PLAIN: "" if name in policy.ACTOR_QUESTIONS else UNLISTED_REFUSAL,
                 READ_ONLY: READ_ONLY_REFUSAL if effect else "",
                 DRY_RUN: DRY_RUN_REFUSAL if effect else "",
                 BOTH: READ_ONLY_REFUSAL if effect else "",
@@ -620,7 +625,7 @@ class RatchetTests(unittest.TestCase):
                 elif capability.verify_level == "effect":
                     self.fail(f"{name} is verified by its effect now: take it off NOT_EFFECT_VERIFIED")
                 else:
-                    self.fail(f"{name} no longer counts as acting (tier {capability.tier}, tier_of, stores): that may "
+                    self.fail(f"{name} no longer counts as acting (tier {capability.tier}, tier_of, memory): that may "
                               "weaken its approval; take it off NOT_EFFECT_VERIFIED only if that was meant")
         self.assertEqual(sum(1 for tier, _level in NOT_EFFECT_VERIFIED.values() if tier >= 1), 24)
 

@@ -7,7 +7,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
 from voice_os.revision import Revision, cleanup, replace_words
 from voice_os.desktop import Desktop
@@ -194,6 +196,9 @@ class Writer:
         if self.dry_run or self.read_only:
             return WriteResult("Revision preview is disabled in dry-run or read-only mode.", False,
                                "read-only preview", "preview_revision", log=False)
+        if authz.owner_tier("writer", "replace_text") >= authz.NEVER:
+            # Not in the owner table (C1.3): Mousepad is not touched and nothing is asked.
+            return WriteResult(UNLISTED, False, "unlisted owner action", "preview_revision", log=False)
         wid, error = self._lock()
         if error or wid is None:
             return self._refused(error or "The editor is not in focus.")
@@ -215,7 +220,8 @@ class Writer:
         if len(proposed) > 600:
             return WriteResult("The proposed draft is too long for a complete preview.", False, "preview limit", "preview_revision")
         self.ticket = self.approvals.ask(
-            "writer", capability="replace_text", arguments=_revision_arguments(wid, original, proposed), tier=2,
+            "writer", capability="replace_text", arguments=_revision_arguments(wid, original, proposed),
+            tier=authz.owner_tier("writer", "replace_text"),
             summary="replace the draft in Mousepad", seconds=15.0, clock=self.clock, on_drop=self._dropped,
         )
         self.revision = Revision(wid, original, proposed, self.clock() + 15.0)
@@ -232,7 +238,8 @@ class Writer:
         if revision is None:
             return WriteResult("There is no revision to approve.", False, "no proposal", "replace_text", log=False)
         problem = self.approvals.grant(
-            ticket, "approve", "replace_text", _revision_arguments(revision.window_id, revision.original, revision.proposed), 2
+            ticket, "approve", "replace_text", _revision_arguments(revision.window_id, revision.original, revision.proposed),
+            authz.owner_tier("writer", "replace_text"),
         )
         if problem == EXPIRED:
             return WriteResult("Revision approval expired. Ask for a new preview.", False, "expired", "replace_text")

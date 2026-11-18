@@ -423,6 +423,8 @@ PACK = Pack(
             target_kind="site",
             expects="A Firefox tab with {name} is in front.",
             retry_limit=0,
+            effects=frozenset({"clipboard", "keys", "network", "pointer", "spawn"}),
+            category="browser-navigation", rollback="page_control", reversible="partial",
         ),
     ),
     match=match,

@@ -27,7 +27,8 @@ from tests.test_m1 import Desk
 
 # The contract every capability states (voice_os.contracts); these fakes only stand in for one.
 FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
-                 "expects": "The fake step says what it did."}
+                 "expects": "The fake step says what it did.", "effects": frozenset(),
+                 "category": "search-information", "rollback": "", "reversible": "yes"}
 
 ROOT = Path(__file__).resolve().parents[1]
 

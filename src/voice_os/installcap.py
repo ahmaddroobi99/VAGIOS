@@ -204,4 +204,6 @@ INSTALL_EXTENSION = Capability(
     method="click",
     expects="Firefox's extensions.json lists the add-on as installed and enabled.",
     target_kind="app",
+    effects=frozenset({"file_write", "network", "pointer", "spawn"}),
+    category="system-configuration", rollback="", reversible="partial",
 )

@@ -90,7 +90,7 @@ _WRITES = frozenset({"new email", "write an email", "gmail compose"})
 # keys said, so they may act (reviewed 2026-11-14); a new capability like that needs the same review to be added.
 _TIER_FROM_WORDS = frozenset({"key_action", "press_keys"})
 # Simple commands that delete, cancel, overwrite or send something still need her name (Ahmad, 2026-11-14), as does
-# anything that changes what Voice OS keeps (Capability.stores).
+# anything that changes what Voice OS keeps (the memory effect, Capability.effects).
 _CHANGES_DATA = frozenset({"discard_change", "cancel_agent_job", "cancel_agent_pipeline", "copy_selection",
                            "summarize_page", "summarize_it"})
 _CHANGES_DATA_ACTIONS = frozenset({("page_control", "close_tab")})
@@ -139,7 +139,7 @@ def direct(text: str) -> bool:
     """Whether ``text`` acts without her name outside a conversation (Ahmad, 2026-11-14, "safe direct"): one whole
     fixed command phrase (parse.is_command_phrase) whose plan needs no approval (tier 0 or 1, computed by the
     runtime's planner from the words alone, and no capability whose tier is bound at run time) and is no click, no
-    writing, no recipe and changes no data (_CHANGES_DATA, Capability.stores), or one of _DIRECT_CONTROLS or "help
+    writing, no recipe and changes no data (_CHANGES_DATA, the memory effect), or one of _DIRECT_CONTROLS or "help
     with …". Commands with words of your own, sentences of several, autopilot goals and anything that asks first
     need her name."""
     if not is_command_phrase(text) or text in _WRITES:
@@ -165,7 +165,8 @@ def direct(text: str) -> bool:
     table = browser_capabilities()
     for step in task.steps:
         capability = table.get(step.capability)
-        if capability is None or step.capability in _CLICKS or step.capability in _CHANGES_DATA or capability.stores:
+        if (capability is None or step.capability in _CLICKS or step.capability in _CHANGES_DATA
+                or "memory" in capability.effects):
             return False
         if (step.capability, str(step.arguments.get("action", ""))) in _CHANGES_DATA_ACTIONS:
             return False

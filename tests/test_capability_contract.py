@@ -27,7 +27,8 @@ from voice_os.cancel import CancelToken
 from voice_os.task import Task
 from tests.test_m2 import step
 
-CONTRACT = ("idempotent", "verify_level", "method", "expects", "target_kind")
+CONTRACT = ("idempotent", "verify_level", "method", "expects", "target_kind", "effects", "category", "rollback",
+            "reversible")
 
 
 def _all() -> dict[str, Capability]:
@@ -152,7 +153,10 @@ class ContractTests(unittest.TestCase):
         for change in ({"tier": 3, "idempotent": True}, {"retry_limit": 1, "idempotent": False},
                        {"retry_limit": 1, "tier": 2}, {"method": "shell"}, {"verify_level": "hoped"},
                        {"target_kind": "anything"}, {"expects": ""}, {"expects": "The {window} is listed."},
-                       {"idempotent": "yes"}):
+                       {"idempotent": "yes"}, {"effects": frozenset({"telepathy"})}, {"effects": {"keys"}},
+                       {"effects": ("keys",)}, {"category": "games"}, {"reversible": "maybe"},
+                       {"rollback": "Undo It"}, {"rollback": None}, {"effects": frozenset(), "reversible": "no"},
+                       {"effects": frozenset({"file_write"}), "reversible": "no", "rollback": "undo_files"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 dataclasses.replace(base, **change)
         packed = packs.capabilities()["list_desktop"]

@@ -689,6 +689,8 @@ PACK = Pack(
             target_kind="project",
             expects="The {kind} files of the project are said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="main_file",
@@ -706,6 +708,8 @@ PACK = Pack(
             target_kind="project",
             expects="The project's main {kind} file is said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="latest_file",
@@ -723,6 +727,8 @@ PACK = Pack(
             target_kind="project",
             expects="The newest file that fits is said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="find_in_files",
@@ -740,6 +746,8 @@ PACK = Pack(
             target_kind="project",
             expects="The files that hold the words are said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="open_file_here",
@@ -756,6 +764,8 @@ PACK = Pack(
             target_kind="project",
             expects="The file found last is open in VS Code, in front.",
             retry_limit=0,
+            effects=frozenset({"pointer", "spawn"}),
+            category="desktop-app-control", rollback="", reversible="yes",
         ),
         PackCapability(
             name="project_tech",
@@ -773,6 +783,8 @@ PACK = Pack(
             target_kind="project",
             expects="What the project is made with is said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="search-information", rollback="", reversible="yes",
         ),
         PackCapability(
             name="search_docs",
@@ -789,10 +801,11 @@ PACK = Pack(
             target_kind="site",
             expects="A web search for the documentation of the project's tools is in front.",
             retry_limit=0,
+            effects=frozenset({"network", "pointer", "spawn"}),
+            category="search-information", rollback="", reversible="partial",
         ),
         PackCapability(
             name="forget_context",
-            stores=True,
             tier=0,
             arguments=frozenset(),
             run=run_forget_context,
@@ -806,6 +819,8 @@ PACK = Pack(
             target_kind="none",
             expects="The files and folders found earlier are forgotten.",
             retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
     ),
     match=match,

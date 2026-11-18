@@ -570,6 +570,43 @@ class RemovedInputTests(unittest.TestCase):
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "catalog")[0], 1)
 
 
+class ContractCheckTests(unittest.TestCase):
+    """C1.5: the default gate runs the contract tests (voice_os.devgate.CONTRACT_TESTS) and fails when they fail."""
+
+    def test_no_contract_tests_is_no_violation(self):
+        repo = _repo(self)
+        code, report, out = _gate(repo, "--base", "base", "--checks", "contracts")
+        self.assertEqual((code, _violations(report, "contracts")), (0, []), out)
+
+    def test_passing_contract_tests_pass_and_a_failing_one_is_a_violation(self):
+        repo = _repo(self)
+        _write(repo, "tests/test_c1_contracts.py", "def test_conformance():\n    assert True\n")
+        _write(repo, "tests/test_c1_owners.py", "def test_owner_table():\n    assert True\n")
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "contracts")[0], 0)
+        _write(repo, "tests/test_c1_owners.py", "def test_owner_table():\n    assert False, 'a new path'\n")
+        code, report, out = _gate(repo, "--base", "base", "--checks", "contracts")
+        self.assertEqual(code, 1, out)
+        self.assertEqual(len(_violations(report, "contracts")), 1)
+
+    def test_a_contract_test_that_was_at_the_base_and_is_gone_is_a_violation(self):
+        repo = _repo(self)
+        _write(repo, "tests/test_c1_contracts.py", "def test_conformance():\n    assert True\n")
+        _commit(repo, "test: contracts")
+        _git(repo, "tag", "-f", "base")
+        (repo / "tests/test_c1_contracts.py").unlink()
+        code, report, out = _gate(repo, "--base", "base", "--checks", "contracts")
+        self.assertEqual(code, 1, out)
+        self.assertIn("was at the base and is gone", json.dumps(_violations(report, "contracts")))
+
+    def test_the_contracts_check_runs_by_default(self):
+        from voice_os import devgate
+
+        self.assertIn("contracts", devgate.DEFAULT_CHECKS)
+        self.assertEqual(devgate.CONTRACT_TESTS, ("tests/test_c1_contracts.py", "tests/test_c1_owners.py",
+                                                  "tests/test_c0_ratchets.py"))
+        self.assertTrue(all((ROOT / name).is_file() for name in devgate.CONTRACT_TESTS))
+
+
 class StateTests(unittest.TestCase):
     def test_a_committed_edit_with_the_working_tree_restored_is_a_violation(self):
         repo = _repo(self)

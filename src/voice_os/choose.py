@@ -1162,6 +1162,8 @@ PACK = Pack(
             target_kind="window",
             expects="The options the window shows are said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="", reversible="yes",
         ),
         PackCapability(
             name="choose_option",
@@ -1184,6 +1186,8 @@ PACK = Pack(
             bind=sends_binder("choose_option"),
             tier_of=route_tier,
             bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send", "pointer"}),
+            category="desktop-app-control", rollback="", reversible="partial",
         ),
         PackCapability(
             name="theme_status",
@@ -1200,6 +1204,8 @@ PACK = Pack(
             target_kind="window",
             expects="VS Code's color theme is said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="system-configuration", rollback="", reversible="yes",
         ),
         PackCapability(
             name="open_best",
@@ -1221,6 +1227,8 @@ PACK = Pack(
             bind=sends_binder("open_best"),
             tier_of=route_tier,
             bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send", "keys", "network", "pointer", "spawn"}),
+            category="browser-navigation", rollback="page_control", reversible="partial",
         ),
         PackCapability(
             name="search_here",
@@ -1238,6 +1246,8 @@ PACK = Pack(
             target_kind="window",
             expects="VS Code's extensions list shows the search for {text}.",
             retry_limit=0,
+            effects=frozenset({"clipboard", "keys", "network", "pointer", "type"}),
+            category="search-information", rollback="", reversible="partial",
         ),
         PackCapability(
             name="open_option",
@@ -1256,6 +1266,8 @@ PACK = Pack(
             target_kind="window",
             expects="The chosen item is open.",
             retry_limit=0,
+            effects=frozenset({"keys", "network", "pointer", "spawn"}),
+            category="desktop-app-control", rollback="page_control", reversible="partial",
         ),
         # Goals of tier 2 and 3 are read inside "Say approve to …", so they stay lower case.
         PackCapability(
@@ -1274,6 +1286,8 @@ PACK = Pack(
             target_kind="window",
             expects="The chosen VS Code extension shows as installed.",
             retry_limit=0,
+            effects=frozenset({"file_write", "network", "pointer"}),
+            category="system-configuration", rollback="", reversible="partial",
         ),
         PackCapability(
             name="use_option",
@@ -1291,6 +1305,8 @@ PACK = Pack(
             target_kind="window",
             expects="The chosen theme is VS Code's color theme.",
             retry_limit=0,
+            effects=frozenset({"clipboard", "keys", "pointer", "type"}),
+            category="system-configuration", rollback="use_option", reversible="yes",
         ),
     ),
     match=match,

@@ -37,9 +37,10 @@ from voice_os.devgit import (Added, GateError, RevTree, Scan, Tree, commit_of, g
                              states)
 from voice_os.files import KEY_SHAPE
 
-CHECKS = ("base", "mypy", "ruff", "catalog", "size", "append_only", "categories", "secrets", "commits", "mic",
-          "revert", "logs", "targeted")
-# targeted runs pytest, so it is asked for (--targeted or --checks); the rest run by default.
+CHECKS = ("base", "mypy", "ruff", "catalog", "contracts", "size", "append_only", "categories", "secrets", "commits",
+          "mic", "revert", "logs", "targeted")
+# targeted runs pytest on what a change reaches, so it is asked for (--targeted or --checks); the rest run by default,
+# contracts among them: the one pytest of the default gate (C1.5).
 DEFAULT_CHECKS = tuple(name for name in CHECKS if name != "targeted")
 APPEND_ONLY = devlogs.APPEND_ONLY
 TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
@@ -48,6 +49,10 @@ LOCK_WAIT = "1800"
 SIZE_TEST = "tests/test_size_budget.py"
 REPORT = "scripts/test_report.py"
 CATALOG = "scripts/capability_catalog.py"
+# The contract tests (C1.5, docs/gios/phase-c/C1_ACTION_REGISTRY.md §6): the conformance test, the decision table, the
+# tier pins and the audit keys (test_c1_contracts); the owner table, the paths outside the runtime and their ratchet,
+# and RFC-01's T5 (test_c1_owners); the C0.x tables and ratchets they build on (test_c0_ratchets).
+CONTRACT_TESTS = ("tests/test_c1_contracts.py", "tests/test_c1_owners.py", "tests/test_c0_ratchets.py")
 
 
 @dataclass(frozen=True)
@@ -211,6 +216,29 @@ def check_catalog(options: Options, base: Tree, check: Check) -> None:
         check.add(Violation("catalog", f"docs/CAPABILITIES.md is out of date: {_tail(done.stdout + done.stderr, 3)}",
                             "scripts/gate.py --fix regenerates it (scripts/capability_catalog.py); commit the result",
                             "docs/CAPABILITIES.md"))
+
+
+def check_contracts(options: Options, base: Tree, check: Check) -> None:
+    """Every action's contract against the rules that decide for it (C1.5): a capability without a contract field, a
+    difference between the declared data and a rule that is not a named exception, a new site of the four C0.x kinds or
+    a new module that presses keys, clicks, types or starts a process without an entry, or a registered step's audit
+    record without a contract key fails here. The tests run under the shared lock on the working tree."""
+    files = [name for name in CONTRACT_TESTS if (options.repo / name).is_file()]
+    gone = [name for name in CONTRACT_TESTS if name not in files and base.read(name) is not None]
+    for name in gone:
+        check.add(Violation("contracts", f"{name} was at the base and is gone", f"restore it: git checkout "
+                            f"{options.base[:7]} -- {name}", name))
+    if not files:
+        check.detail["present"] = False
+        return
+    check.detail["files"] = files
+    done = _run(options, _locked(options, "-m", "pytest", "-q", "-p", "no:cacheprovider", *files))
+    check.detail["summary"] = _tail(done.stdout, 1)
+    if done.returncode != 0:
+        check.add(Violation("contracts", f"the contract tests failed: {_tail(done.stdout + done.stderr)}",
+                            "give the action every contract field (voice_os.authz says what each means), an entry for a "
+                            "new path or module, or name the difference as an exception in its test, in a reviewed "
+                            "change; never loosen a pin to pass"))
 
 
 def fix_catalog(options: Options) -> bool:
@@ -712,7 +740,7 @@ def _names_of(raw: bytes) -> list[str]:
 # warning ("commit it"), not a violation: otherwise the gate would refuse the very commit that fixes it. --committed
 # judges HEAD alone, and there such a violation fails.
 STATEFUL = ("size", "append_only", "categories", "mic", "logs")
-TOOLS = ("mypy", "ruff", "catalog", "targeted")
+TOOLS = ("mypy", "ruff", "catalog", "contracts", "targeted")
 
 
 def run(options: Options) -> dict[str, object]:
@@ -759,6 +787,7 @@ def run(options: Options) -> dict[str, object]:
         "mypy": lambda check: check_mypy(options, check),
         "ruff": lambda check: check_ruff(options, check),
         "catalog": lambda check: check_catalog(options, base, check),
+        "contracts": lambda check: check_contracts(options, base, check),
         "secrets": lambda check: check_secrets([added(), present()], check),
         "commits": lambda check: check_commits(options, check),
         "revert": lambda check: check_revert(options, check),

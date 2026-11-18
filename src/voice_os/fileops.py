@@ -645,6 +645,8 @@ PACK = Pack(
             target_kind="folder",
             expects="Every planned file is at its new place, and its old name is gone.",
             retry_limit=0,
+            effects=frozenset({"file_write"}),
+            category="filesystem", rollback="undo_files", reversible="yes",
         ),
         PackCapability(
             name=MOVE,
@@ -662,6 +664,8 @@ PACK = Pack(
             target_kind="folder",
             expects="Every planned file is in the asked folder, and its old name is gone.",
             retry_limit=0,
+            effects=frozenset({"file_write"}),
+            category="filesystem", rollback="undo_files", reversible="yes",
         ),
         PackCapability(
             name=RENAME,
@@ -679,6 +683,8 @@ PACK = Pack(
             target_kind="folder",
             expects="Every planned file has its new name, and its old name is gone.",
             retry_limit=0,
+            effects=frozenset({"file_write"}),
+            category="filesystem", rollback="undo_files", reversible="yes",
         ),
         PackCapability(
             name=UNDO,
@@ -696,6 +702,8 @@ PACK = Pack(
             target_kind="folder",
             expects="Every file of the last change is back at its old name.",
             retry_limit=0,
+            effects=frozenset({"file_write"}),
+            category="recovery-rollback", rollback="", reversible="yes",
         ),
         PackCapability(
             name=STATUS,
@@ -712,6 +720,8 @@ PACK = Pack(
             target_kind="none",
             expects="The last file changes Voice OS made are said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
     ),
     match=match,

@@ -33,6 +33,7 @@ This page covers:
 | `mypy` | `mypy --strict src` has no error (under the shared lock; judged on the working tree) | the file and line of each error | never |
 | `ruff` | `ruff check src tests scripts` is clean (working tree) | each finding; the fixable ones are marked | `ruff check --fix` (safe fixes only) |
 | `catalog` | `scripts/capability_catalog.py --check` (working tree); a script the base has must still be there | regenerate docs/CAPABILITIES.md | regenerates it |
+| `contracts` | the contract tests pass (C1.5; `devgate.CONTRACT_TESTS`: `tests/test_c1_contracts.py`, `tests/test_c1_owners.py`, `tests/test_c0_ratchets.py`; under the shared lock, working tree): every capability states its contract fields, the declared effects agree with the rules or are a named exception, the decisions and tier pins are unchanged, every site of the four C0.x kinds and every module that acts on the desktop or starts processes has an entry, a registered step's audit record carries the contract keys. The one pytest of the default gate; a file the base has must still be there | the field, entry or exception to add, in a reviewed change | never |
 | `size` | every file named in the base's or the current `BUDGET` of `tests/test_size_budget.py` is at most the least of the base's BUDGET, the current BUDGET and its size at the base: 1945 for ptt.py and 1092 for autopilot.py today (main's test still allows 1987 and 1159). Deleting the test, dropping a name, a value that is not a number, or deleting a budgeted file is a violation. | "ptt.py is N lines; budget M": move code out | never |
 | `append_only` | docs/DECISIONS.md and docs/TESTLOG.md start with the base's text, byte for byte and line endings included, in HEAD, the index and the working tree; a docs/log.d entry file the base has is unchanged (a docs/status.d file is not: its batch overwrites it, section 6) | the first line edited, removed, inserted above or re-ended, and in which state | never |
 | `categories` | every `tests/**/test_*.py` is in exactly one category of `scripts/test_report.py`. A test file below a subfolder can never be categorized (test_report names it by the folder). A category name with no test file is stale. | the name to add, the categories to choose from, or the stale name | never |
@@ -45,7 +46,7 @@ This page covers:
 
 A patch is read by its hunk counts, so an added line that begins with "++ " is content, not a header, and with
 `--text`, so a NUL byte or a `-diff` attribute does not hide a file. When the working tree differs from the index, the
-report warns that mypy, ruff, the catalog and pytest judged the working tree.
+report warns that mypy, ruff, the catalog, the contract tests and pytest judged the working tree.
 
 ## 3. How agents use it
 
