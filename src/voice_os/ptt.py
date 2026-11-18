@@ -251,14 +251,14 @@ class Actor:
         self.approvals = Broker(trail=approvals_log)
         self.gateway = Gateway(self.approvals, registry_tier=lambda name: self.runtime.registry_tier(name),
                                effects=effects or EffectLog.memory(redact=redact))
-        self.page = PageDraft(desktop, screen)
+        self.page = PageDraft(desktop, screen, gateway=self.gateway, read_only=read_only, dry_run=dry_run)
         self.writer = Writer(desktop, dry_run=dry_run, read_only=read_only, command_line=command_line, reader=reader,
                              clock=clock, cancel=cancel, gateway=self.gateway)
         self.field = FieldDictation(
             desktop,
             dry_run=dry_run,
             read_only=read_only,
-            clock=clock or time.monotonic, cancel=cancel, code_focus=code_focus,
+            clock=clock or time.monotonic, cancel=cancel, code_focus=code_focus, gateway=self.gateway,
             # A terminal agent's box is proved on its screen (termagents); a chat page by the add-on's address.
             terminal_text=getattr(screen, "terminal_text", None), page_address=getattr(screen, "page_address", None),
         )

@@ -466,3 +466,40 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     - **E4.** Written first: at `34b7061` "forget my tasks" then "approve submit" in read-only mode already deletes
       nothing (F1's own check, as GATE-1 foresaw); the test that the gateway itself refuses and records the question
       there fails at `34b7061` and passes now. T6's sentinel covers the actor's suites now (seven more files).
+35. **A7 and A7+: every typing phrase is a gateway decision, and types only under its grant** (inventory rows 2, 3, 4,
+    8, 9 for A7; 1, 13, 14, 15, 18, 19, 22, 25 for A7+).
+    - **Pairs, each new, tier 1 from the code** (raise-only: none existed): `("field", "dictate_text")` (RFC-01's,
+      moved from the test-held table into `authz.OWNER_TIERS`), `("writer", "type_text")`, `("writer", "undo_typing")`,
+      `("page", "aim_field")`, `("page", "type_text")`. `Owner` gains `field` and `page`. Their contracts: the field's
+      and the page's typing {clipboard, keys, pointer, type} partial; the writer's typing the same, yes; Ctrl+Z and the
+      page's aim {keys, pointer}, yes. The other typing paths type through one of them: the window's insert button
+      (row 1), compose (22) and the brainstorm notes into Mousepad (15) through the writer's typing pair; the notes on a
+      page (15) through the page's; "write … here" (25) through the field's. Decided overnight, for Ahmad to confirm:
+      one pair per typing part and action, not one per path (the alternative, a pair per path, would need each caller
+      to tell the part who called it, and the effect is the part's).
+    - **One decision per phrase** (`voice_os.phrases`): a part marks each method that answers one spoken phrase
+      (`@phrase("<action>")`; the field's eleven, the writer's insert and scratch, the page's start, start_on and
+      insert) and calls `acting()` before each of its desktop effects (the field's six helpers, the writer's four, the
+      page's paste, click, key and focus). The decision is made as the phrase begins, so it is recorded in every mode,
+      a restricted mode's refusal too; the phrase's effects run inside its grant (`executing`, the part's cancel token
+      as Stop), entered at the first of them; a phrase that acts on nothing gives its grant back (`denied released`);
+      a phrase inside another of the same part (replace the field: select all, then type) shares its decision. A
+      runtime step that calls the part (send, submit) is under its own step's grant, and the part's `acting()` does
+      nothing there.
+    - **Words.** Read-only and dry-run keep each part's own lines, which its mode checks say before any typing; a
+      content effect (a key, a paste, the clipboard, a click) reached without a grant is refused there and never runs,
+      while bringing the part's own window forward, which the writer does before its read-only check, goes on as
+      before (`acting(content=False)`). New refusals use existing lines: C2's when no record can be kept, "Stopped.",
+      "I cannot do that." for a revoked owner.
+    - **Finding F-2, fixed: the page draft had no mode check of its own.** Reached in read-only or dry-run mode (only
+      on a desktop that reports no stacking order, `Actor._start_dictation`'s older path, since the actor keeps page
+      follow-ups out of restricted modes) it clicked the page's text field and pasted (the restricted-mode test fails
+      so at `1a42803`). The gateway refuses it now, with field dictation's own lines: "Read only mode will not type."
+      and, for a dry run, "I would write in <site>." (the field's "I would write in <window>."). Not on the approved BC
+      list: decided overnight as the safer reading, for Ahmad to confirm.
+    - **T4.** `FieldDictation` and `PageDraft` take the actor's gateway (a required keyword, so no private fallback to
+      remove in A10); the two scripts that build `FieldDictation` on the real desktop (`field_check`, `vscode_a11y_probe`;
+      not run) give it a gateway on the durable log, and the composition-root pin covers both parts now.
+    - **Pins changed with it** (named here): `OWNER_TABLE` in tests/test_c1_owners.py and tests/test_authz.py (five
+      pairs added), `HELD_PAIRS` empty, `READERS` + `phrases:Phrases.run`, the paths' `asks` for the typing rows and
+      `page-type`'s effects + pointer (its typing aims the field first), C0's broker-change total 39.

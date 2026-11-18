@@ -60,8 +60,8 @@ A pair it does not list is refused in every mode before anything is asked or don
 runtime"); in read-only and dry-run mode the mode's own refusal comes first, with its words. Every name that reaches
 the lookup is a literal in the code, so the refusal guards against a code change that forgets the table; spoken words
 cannot reach it. Stop, halt and Quit are no owner actions and are never refused. A tier here never falls in a commit
-that does not name the change (RFC-01 I-A5). RFC-01's ``("field", "dictate_text"): 1`` waits for its reader (unit
-A7) in tests/test_c1_owners.py's table of the paths outside the runtime.
+that does not name the change (RFC-01 I-A5). RFC-01's ``("field", "dictate_text"): 1`` joined it with its reader (unit
+A7, voice_os.phrases), with the other typing parts' pairs (GATE-2's A7+).
 
 ``CONTRACT_SCHEMA`` is the version of the contract's fields and of the contract keys each audit record carries
 (voice_os.runtime.Runtime._log): raised by every change to either (C1 §9 Q4), never per action.
@@ -101,14 +101,17 @@ REVERSIBLE: frozenset[str] = frozenset(get_args(Reversible))
 CONTRACT_SCHEMA = 2
 
 # Who asks (RFC-01's Owner): the three that ask outside the runtime, and the runtime, which joined with the gateway
-# (A2, A3); field and engine join with A7 and the listen path (Q2).
-Owner = Literal["actor", "forms", "writer", "runtime"]
+# (A2, A3); field dictation with A7 and the page draft with A7+ (GATE-2: each typing part asks for its phrases).
+Owner = Literal["actor", "forms", "writer", "runtime", "field", "page"]
 OWNER_TIERS: Mapping[tuple[Owner, str], int] = MappingProxyType({
     ("actor", "forget_tasks"): 3, ("actor", "create_schedule"): 2, ("actor", "lease"): 2,
     ("actor", "resume_task"): 2, ("actor", "run_plan"): 2, ("actor", "resume_plan"): 2,
     ("actor", "rewrite_draft"): 2,
     ("forms", "fill_form"): 2, ("forms", "submit_form"): 3,
     ("writer", "replace_text"): 2,
+    # RFC-01 A7 and A7+ (GATE-2): the typing parts' phrases, tier 1 from the code (voice_os.phrases).
+    ("field", "dictate_text"): 1, ("writer", "type_text"): 1, ("writer", "undo_typing"): 1,
+    ("page", "aim_field"): 1, ("page", "type_text"): 1,
 })
 # The tier nothing is ever allowed at (voice_os.policy.gate blocks it; voice_os.approvals never asks it).
 NEVER = 4
@@ -471,6 +474,12 @@ OWNER_CONTRACTS: Mapping[tuple[Owner, str], tuple[frozenset[EffectKind], str, Re
     ("actor", "run_plan"): (frozenset(), "agent-orchestration", "partial"),
     ("actor", "resume_plan"): (frozenset({"memory"}), "agent-orchestration", "partial"),
     ("actor", "rewrite_draft"): (frozenset({"cloud_send"}), "text-entry-dictation", "partial"),
+    # A7, A7+: what one phrase of each typing part may do (its window brought forward is "pointer").
+    ("field", "dictate_text"): (frozenset({"clipboard", "keys", "pointer", "type"}), "text-entry-dictation", "partial"),
+    ("writer", "type_text"): (frozenset({"clipboard", "keys", "pointer", "type"}), "text-entry-dictation", "yes"),
+    ("writer", "undo_typing"): (frozenset({"keys", "pointer"}), "text-entry-dictation", "yes"),
+    ("page", "aim_field"): (frozenset({"keys", "pointer"}), "browser-interaction", "yes"),
+    ("page", "type_text"): (frozenset({"clipboard", "keys", "pointer", "type"}), "text-entry-dictation", "partial"),
 })
 # Owner actions whose approve only hands steps to the runtime, which decides each of them in the session's own mode
 # (voice_os.policy.ACTOR_QUESTIONS' DELEGATED class): the gateway asks them in every mode, read-only and dry-run

@@ -32,7 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from voice_os.audit import AuditLog, redact  # noqa: E402
-from voice_os.authgate import EFFECTS_FILE, EffectLog  # noqa: E402
+from voice_os.approvals import Broker  # noqa: E402
+from voice_os.authgate import EFFECTS_FILE, EffectLog, Gateway  # noqa: E402
 from voice_os.cancel import CancelToken  # noqa: E402
 from voice_os.desktop import Desktop  # noqa: E402
 from voice_os.dictation import FieldDictation, describe  # noqa: E402
@@ -144,7 +145,7 @@ def check_firefox(desk: Desktop) -> list[bool]:
         if wid is None:
             return [step("throwaway Firefox window", "did not appear", False)]
         time.sleep(1.0)
-        field = FieldDictation(desk)
+        field = FieldDictation(desk, gateway=Gateway(Broker(), effects=EFFECTS))
         desk.activate(wid)
         started = field.start(describe(desk, wid))
         results.append(step("start dictation (marker proof)", started.said, started.verified))
@@ -224,7 +225,7 @@ def check_code(desk: Desktop) -> list[bool]:
         return [step("new VS Code window on a scratch file", "VS Code reused an open window; nothing typed", False)]
     time.sleep(2.0)
     results: list[bool] = []
-    field = FieldDictation(desk)
+    field = FieldDictation(desk, gateway=Gateway(Broker(), effects=EFFECTS))
     desk.activate(wid)
     desk.key("ctrl+End")
     asked = field.start(describe(desk, wid))
@@ -275,7 +276,7 @@ def check_focus_change(desk: Desktop) -> list[bool]:
         if wid is None:
             return [step("throwaway Firefox window", "did not appear", False)]
         time.sleep(1.0)
-        field = FieldDictation(desk)
+        field = FieldDictation(desk, gateway=Gateway(Broker(), effects=EFFECTS))
         desk.activate(wid)
         results.append(step("start dictation", field.start(describe(desk, wid)).said, field.drafting))
         editor = subprocess.Popen(

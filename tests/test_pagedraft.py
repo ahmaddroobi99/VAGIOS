@@ -10,6 +10,8 @@ from __future__ import annotations
 import unittest
 
 from tests.test_m1 import Desk
+from voice_os.approvals import Broker
+from voice_os.authgate import EffectLog, Gateway
 from voice_os.bridge import Element, Snapshot
 from voice_os.sites import SITES, PageDraft, field_point
 
@@ -86,7 +88,7 @@ class DraftDesk(Desk):
 
 
 def _draft(desk: DraftDesk, pages: Pages | None) -> PageDraft:
-    draft = PageDraft(desk)
+    draft = PageDraft(desk, gateway=Gateway(Broker(), effects=EffectLog.memory()))
     draft.screen = pages
     return draft
 

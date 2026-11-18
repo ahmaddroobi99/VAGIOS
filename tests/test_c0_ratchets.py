@@ -80,6 +80,7 @@ BROKER_CALLS = {
     "ptt:Actor._offer_fix_loop.job:end_lease": 1,
     "ptt:Actor._offer_fix_loop.job:open_lease": 1,
     "ptt:Actor._refuse:reject": 2,
+    "phrases:Phrases.run:authorise": 1,
     "ptt:Actor.halt:stop_now": 1,
     "questions:answer:confirm": 1,
     "questions:answer:reject": 2,
@@ -612,8 +613,9 @@ class RatchetTests(unittest.TestCase):
         # 26 at d57e031; RFC-01 A2 added the gateway's nine calls of the broker (the boundary itself); A5 asks the
         # writer's question in two steps (authorise before Mousepad is touched, ask once the revision is known); A6
         # moved the actor's question to voice_os.questions (the same four calls, on the gateway) and the lease behind
-        # the gateway (its two calls of the broker, open_lease and end_lease).
-        self.assertEqual(sum(BROKER_CALLS.values()), 38)
+        # the gateway (its two calls of the broker, open_lease and end_lease); A7 decides each typing phrase
+        # (voice_os.phrases).
+        self.assertEqual(sum(BROKER_CALLS.values()), 39)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 

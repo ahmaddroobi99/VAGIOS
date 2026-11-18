@@ -157,3 +157,8 @@ the lock itself.
 | A6 | `mypy --strict src`; `ruff check src tests scripts` | PASS (183 files); all checks passed |
 | A6 | `scripts/gate.py --targeted` | FAIL, one check: categories (the new `tests/test_actor_gateway.py` in no category of `scripts/test_report.py`); every other check PASS, targeted tests PASS |
 | A6 | `actor_gateway` added to the safety category; `scripts/gate.py --checks base,mypy,ruff,catalog,contracts,size,append_only,categories,secrets,commits,mic,revert,logs` (the targeted tests had passed on the same code) | PASS (exit 0) |
+| A7, A7+ | `pytest tests/test_typing_gateway.py tests/test_pagedraft.py` | PASS, 20 passed, 4 subtests (14 new) |
+| A7, A7+, against `1a42803` | the new file in an export of `1a42803` (its `phrases` import and the page's new arguments taken out so it collects) | FAIL as meant: 16 of 18 (counting subtests): no field, writer or page decision recorded, no grant held while typing; the page draft clicked the text field in read-only and dry-run mode ("Writing in Claude. I clicked the text field…": F-2) |
+| A7, A7+ | `pytest` action_specs aios capability_contract copying equivalent_tiers dictation_commands dictation fuzzy m1 layla handsfree m4 send_verification voice_os reliability planned_steps m3 draft pagedraft revision browse controls m2 c0_ratchets c1_owners authgate authz c1_contracts actor_gateway typing_gateway bridge cross_safety | PASS, 702 passed, 3537 subtests |
+| A7, A7+ | `mypy --strict src`; `ruff check src tests scripts` | PASS (184 files); all checks passed |
+| A7, A7+ | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

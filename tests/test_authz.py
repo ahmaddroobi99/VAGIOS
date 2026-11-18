@@ -37,6 +37,9 @@ OWNER_TABLE = {
     ("actor", "rewrite_draft"): 2,
     ("forms", "fill_form"): 2, ("forms", "submit_form"): 3,
     ("writer", "replace_text"): 2,
+    # RFC-01 A7 and GATE-2's A7+ (2026-11-18): the typing parts' phrases, tier 1, raised from nothing (new pairs).
+    ("field", "dictate_text"): 1, ("writer", "type_text"): 1, ("writer", "undo_typing"): 1,
+    ("page", "aim_field"): 1, ("page", "type_text"): 1,
 }
 
 

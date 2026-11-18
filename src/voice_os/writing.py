@@ -15,6 +15,7 @@ from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
 from voice_os.revision import Revision, cleanup, replace_words
 from voice_os.desktop import Desktop
+from voice_os.phrases import Phrases, phrase
 
 # These processes are never typed into. The check is local on purpose:
 # this module must not import the browser installer.
@@ -65,6 +66,8 @@ class Writer:
                               effects=EffectLog.memory(redact=redact))
         self.gateway = gateway
         self.approvals = self.gateway.broker
+        # Its Mousepad typing and Ctrl+Z ask the same gateway once per phrase (GATE-2's A7+, voice_os.phrases).
+        self.phrases = Phrases(gateway, "writer", self)
         self.ticket: Request | None = None
         self.revision: Revision | None = None
         self.recovery: Revision | None = None
@@ -116,6 +119,7 @@ class Writer:
         self.window_id = None
         self.chunks.clear()
 
+    @phrase("type_text")
     def insert(self, spoken: str, *, literal: bool = False) -> WriteResult:
         if self.drafting and self.paused:
             return WriteResult("Writing is paused.", False, "paused", "insert_text", log=False)
@@ -193,6 +197,7 @@ class Writer:
             outcome="Read Mousepad." if shown else "Mousepad is empty.",
         )
 
+    @phrase("undo_typing")
     def scratch(self) -> WriteResult:
         if not self.chunks:
             return WriteResult("Nothing to scratch.", False, "empty", "scratch_text", log=False)
@@ -381,6 +386,7 @@ class Writer:
             if self.window_id not in self._candidates():
                 self.abandon()
                 return None, "The editor is gone."
+            self.phrases.acting(content=False)
             try:
                 self.desktop.activate(self.window_id)
             except Exception:
@@ -394,6 +400,7 @@ class Writer:
         return wid, ""
 
     def _deliver(self, wid: int, text: str) -> bool:
+        self.phrases.acting()
         if not self._still(wid):
             return False
         try:
@@ -406,6 +413,7 @@ class Writer:
         return delivered is not False
 
     def _copy(self, wid: int) -> str | None:
+        self.phrases.acting()
         try:
             previous = self.desktop.clipboard_text()
         except Exception:
@@ -437,6 +445,7 @@ class Writer:
                 pass
 
     def _key(self, wid: int, combo: str) -> bool:
+        self.phrases.acting()
         if not self._still(wid):
             return False
         try:

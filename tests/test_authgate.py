@@ -2592,7 +2592,8 @@ _SCRIPTS = tuple((path.stem, ast.parse(path.read_text(encoding="utf-8")))
 # What each part needs from the root that builds it, or it falls back to the tests' memory log: its effect log, or a
 # gateway that has one.
 _LOG_KEYWORDS = {"Actor": {"effects"}, "Engine": {"effects"}, "Runtime": {"gateway", "effects"},
-                 "FormSession": {"gateway"}, "Writer": {"gateway"}}
+                 "FormSession": {"gateway"}, "Writer": {"gateway"}, "FieldDictation": {"gateway"},
+                 "PageDraft": {"gateway"}}
 
 
 def _drives_the_desktop(tree: ast.Module) -> bool:

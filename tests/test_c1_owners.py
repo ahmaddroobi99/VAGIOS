@@ -43,9 +43,12 @@ OWNER_TABLE = {
     ("actor", "rewrite_draft"): 2,
     ("forms", "fill_form"): 2, ("forms", "submit_form"): 3,
     ("writer", "replace_text"): 2,
+    # RFC-01 A7 (field dictation's typing) and GATE-2's A7+ (the other typing parts), tier 1 from the code.
+    ("field", "dictate_text"): 1, ("writer", "type_text"): 1, ("writer", "undo_typing"): 1,
+    ("page", "aim_field"): 1, ("page", "type_text"): 1,
 }
-# RFC-01's pair that waits for its reader (unit A7, field dictation's typing): held here until then.
-HELD_PAIRS = {("field", "dictate_text"): 1}
+# Pairs that wait for their reader: none since A7 gave ("field", "dictate_text") one (voice_os.phrases).
+HELD_PAIRS: dict[tuple[str, str], int] = {}
 # The functions that read the owner table, and nothing else does: the lookup is where they ask.
 READERS = frozenset({
     # RFC-01 A2: the gateway checks a code tier against the table (authgate.Gateway._decide).
@@ -53,6 +56,8 @@ READERS = frozenset({
     # RFC-01 A6: the actor's question reads its tier where the gateway is asked and confirms it (voice_os.questions).
     "policy:question_refusal", "questions:ask", "questions:answer", "forms:FormSession._ask_fill",
     "forms:FormSession.approve_fill",
+    # RFC-01 A7, A7+: each typing phrase reads its pair's tier where it asks (voice_os.phrases).
+    "phrases:Phrases.run",
     "forms:FormSession._arm_submit", "forms:FormSession.confirm_submit", "writing:Writer.propose_revision",
     "writing:Writer.approve_revision",
     # RFC-01 A4: FormSession._propose and _change no longer read the table themselves; the gateway refuses an unlisted
@@ -76,23 +81,26 @@ LOGGED, FORM_LOG, NONE, TRAIL, STEPS = "ptt:Actor._logged", "forms:FormSession._
 # RFC-01 A6, voice_os.questions).
 ASKED = ("questions:ask", "questions:answer")
 TYPED = "clipboard keys type"
+# Field dictation's pair, and the one place every typing phrase is decided (RFC-01 A7, voice_os.phrases).
+FIELD, PHRASE = ("field", "dictate_text"), "phrases:Phrases.run"
 PATHS: dict[str, OwnerPath] = {
     # desktop input
     "draft-insert-button": _p("panel", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED, "", "partial",
                               ("panel:Panel._insert_draft",)),
-    "field-dictation-edit": _p("dictation", "text-entry-dictation", 1, TYPED, "none", LOGGED, "", "partial"),
+    "field-dictation-edit": _p("dictation", "text-entry-dictation", 1, TYPED, "none", LOGGED, "", "partial",
+                               asks=FIELD),
     "field-dictation-start": _p("dictation", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED, "",
-                                "yes", ("dictation:FieldDictation.start",)),
+                                "yes", ("dictation:FieldDictation.start",), FIELD),
     "field-dictation-type": _p("dictation", "text-entry-dictation", 1, TYPED, "none", LOGGED, "field-dictation-edit",
-                               "partial", asks=("field", "dictate_text")),
+                               "partial", (PHRASE,), FIELD),
     "field-read": _p("dictation", "text-entry-dictation", 0, "clipboard keys", "none", LOGGED, "", "yes"),
     "prototype-dictator": _p("dictate", "text-entry-dictation", 1, "keys pointer type", "none", NONE, "", "partial",
                              ("dictate:Dictator._refusal", "dictate:Dictator.stop")),
     "second-launch-raise": _p("lifecycle", "desktop-app-control", 1, "pointer", "none", NONE, "", "yes"),
     "terminal-agent-dictation": _p("dictation", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED, "",
-                                   "partial", ("dictation:FieldDictation._start_terminal",)),
+                                   "partial", ("dictation:FieldDictation._start_terminal",), FIELD),
     "vscode-agent-dictation": _p("dictation", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED, "",
-                                 "partial", ("dictation:FieldDictation.start_agent", "ptt:Actor._accept")),
+                                 "partial", ("dictation:FieldDictation.start_agent", "ptt:Actor._accept"), FIELD),
     "writer-read-back": _p("writing", "text-entry-dictation", 0, "clipboard keys pointer", "none", LOGGED, "", "yes",
                            ("writing:Writer.read_back",)),
     "writer-revision-apply": _p("writing", "text-entry-dictation", 2, TYPED + " pointer", "question", LOGGED,
@@ -102,9 +110,9 @@ PATHS: dict[str, OwnerPath] = {
     "writer-revision-undo": _p("writing", "text-entry-dictation", 2, TYPED + " pointer", "none", LOGGED, "",
                                "partial", ("writing:Writer._replace_revision",)),
     "writer-scratch-ctrl-z": _p("writing", "text-entry-dictation", 1, "keys pointer", "none", LOGGED, "", "yes",
-                                ("writing:Writer.scratch",)),
+                                ("writing:Writer.scratch",), ("writer", "undo_typing")),
     "writer-type-mousepad": _p("writing", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED,
-                               "writer-scratch-ctrl-z", "yes", ("writing:Writer.insert",)),
+                               "writer-scratch-ctrl-z", "yes", ("writing:Writer.insert",), ("writer", "type_text")),
     # browser input
     "brainstorm-apply-notes": _p("ptt", "text-entry-dictation", 1, TYPED, "none", LOGGED, "", "partial",
                                  ("ptt:Actor._apply_notes",)),
@@ -113,8 +121,11 @@ PATHS: dict[str, OwnerPath] = {
     "form-submit-forms-path": _p("forms", "browser-interaction", 3, "network pointer", "question", FORM_LOG, "", "no",
                                  ("forms:FormSession._arm_submit", "forms:FormSession.confirm_submit"),
                                  ("forms", "submit_form")),
-    "page-aim-click": _p("sites", "browser-interaction", 1, "keys pointer", "none", LOGGED, "", "yes"),
-    "page-type": _p("sites", "text-entry-dictation", 1, TYPED, "none", LOGGED, "", "partial"),
+    "page-aim-click": _p("sites", "browser-interaction", 1, "keys pointer", "none", LOGGED, "", "yes",
+                         asks=("page", "aim_field")),
+    # GATE-2: its typing aims the field first (PageDraft.insert calls _aim), so pointer is among its effects.
+    "page-type": _p("sites", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED, "", "partial",
+                    asks=("page", "type_text")),
     # network and cloud
     "addon-lookup-at-plan": _p("amo", "search-information", 1, "network", "none", NONE, "", "partial"),
     "autopilot-goal": _p("autopilot", "agent-orchestration", 2, "cloud_send", "none", NONE, "", "partial",
@@ -309,7 +320,8 @@ class OwnerTableTests(unittest.TestCase):
                     if not isinstance(getattr(node, "ctx", None), ast.Load):
                         continue
                     readers.add(f"{module}:{scope}")
-                if module in {"forms", "writing", "ptt", "longtask", "actorschedules", "rewrite", "questions"} and isinstance(
+                if module in {"forms", "writing", "ptt", "longtask", "actorschedules", "rewrite", "questions",
+                              "phrases", "dictation", "sites"} and isinstance(
                         node, ast.Call) and isinstance(node.func, (ast.Attribute, ast.Name)):
                     called = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
                     tier = next((k.value for k in node.keywords if k.arg == "tier"), None)
