@@ -9,7 +9,8 @@ from typing import Any
 
 from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
-from voice_os.authgate import Gateway
+from voice_os.authgate import ASKS, UNRECORDED, Gateway, Refused, Unrecorded
+from voice_os.authz import AuthorisationRequest, Refusal
 from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
 from voice_os.revision import Revision, cleanup, replace_words
@@ -20,6 +21,8 @@ from voice_os.desktop import Desktop
 _BLOCKED_PIDS = {301690, 275136}
 _DAILY_MARK = "stage-desk/index.html"
 _SENTINEL = "\u2063voice-os\u2063"
+# What replacing the draft does (the gateway holds it while it acts; voice_os.authz.OWNER_CONTRACTS).
+_REPLACE_EFFECTS = frozenset({"clipboard", "keys", "pointer", "type"})
 
 
 # The words that resume paused writing (voice_os.ptt), "continue writing" too (review re-check of 0139db7: hands-free
@@ -201,11 +204,19 @@ class Writer:
 
     def propose_revision(self, old: str = "", new: str = "", rewrite: Any = None) -> WriteResult:
         self.revision = None
+        # The gateway decides before Mousepad is touched (RFC-01 A5; read-only blocks, a dry run previews, recorded,
+        # BC-4); the question is put once the revision is known (Gateway.ask). The words stay the mode's first.
+        decision = self.gateway.authorise(AuthorisationRequest(
+            owner="writer", capability="replace_text", tier=authz.owner_tier("writer", "replace_text"),
+            tier_source="code", arguments={}, summary="replace the draft in Mousepad", seconds=15.0,
+            read_only=self.read_only, dry_run=self.dry_run, ask_now=False, clock=self.clock))
         if self.dry_run or self.read_only:
             return WriteResult("Revision preview is disabled in dry-run or read-only mode.", False,
                                "read-only preview", "preview_revision", log=False)
-        if authz.owner_tier("writer", "replace_text") >= authz.NEVER:
-            # Not in the owner table (C1.3): Mousepad is not touched and nothing is asked.
+        if decision.verdict not in ASKS:
+            # Not in the owner table (C1.3), or no record possible: Mousepad is not touched and nothing is asked.
+            if decision.reason == "unrecorded":
+                return WriteResult(UNRECORDED, False, Unrecorded.evidence, "preview_revision", log=False)
             return WriteResult(UNLISTED, False, "unlisted owner action", "preview_revision", log=False)
         wid, error = self._lock()
         if error or wid is None:
@@ -227,11 +238,12 @@ class Writer:
                                "unchanged", "preview_revision", outcome="No correction needed.")
         if len(proposed) > 600:
             return WriteResult("The proposed draft is too long for a complete preview.", False, "preview limit", "preview_revision")
-        self.ticket = self.approvals.ask(
-            "writer", capability="replace_text", arguments=_revision_arguments(wid, original, proposed),
-            tier=authz.owner_tier("writer", "replace_text"),
-            summary="replace the draft in Mousepad", seconds=15.0, clock=self.clock, on_drop=self._dropped,
-        )
+        decision = self.gateway.ask(decision, arguments=_revision_arguments(wid, original, proposed),
+                                    summary="replace the draft in Mousepad", on_drop=self._dropped)
+        if decision.request is None:
+            return WriteResult(UNRECORDED if decision.reason == "unrecorded" else UNLISTED, False,
+                               f"gateway {decision.reason}", "preview_revision")
+        self.ticket = decision.request
         self.revision = Revision(wid, original, proposed, self.clock() + 15.0)
         self.paused = self.drafting
         preview = proposed
@@ -245,16 +257,25 @@ class Writer:
         ticket, self.ticket = self.ticket, None
         if revision is None:
             return WriteResult("There is no revision to approve.", False, "no proposal", "replace_text", log=False)
-        problem = self.approvals.grant(
-            ticket, "approve", "replace_text", _revision_arguments(revision.window_id, revision.original, revision.proposed),
-            authz.owner_tier("writer", "replace_text"),
+        granted = self.gateway.confirm(
+            ticket, "approve", _revision_arguments(revision.window_id, revision.original, revision.proposed),
+            authz.owner_tier("writer", "replace_text"), "replace_text",
         )
+        problem = granted.why if isinstance(granted, Refusal) else ""
         if problem == EXPIRED:
             return WriteResult("Revision approval expired. Ask for a new preview.", False, "expired", "replace_text")
-        if problem:
+        if problem or isinstance(granted, Refusal):
             return WriteResult("That approval is no longer valid. The draft is unchanged.", False, f"approval {problem}",
                                "replace_text")
-        result = self._replace_revision(revision, undo=False)
+        try:
+            # The replacement, holding its grant (RFC-01 A5; attempted recorded first, C2).
+            with self.gateway.executing(granted, _REPLACE_EFFECTS):
+                result = self._replace_revision(revision, undo=False)
+        except Refused as refused:
+            return WriteResult(UNRECORDED if isinstance(refused, Unrecorded) else
+                               "That approval is no longer valid. The draft is unchanged.", False, refused.evidence,
+                               "replace_text")
+        self.gateway.verified(granted, ok=result.verified, level="effect")
         if result.verified:
             self.recovery = revision
             self.chunks.clear()
@@ -262,7 +283,7 @@ class Writer:
 
     def reject_revision(self) -> None:
         if self.ticket is not None:
-            self.approvals.reject(self.ticket)
+            self.gateway.reject(self.ticket)
         self._dropped()
 
     def _dropped(self) -> None:

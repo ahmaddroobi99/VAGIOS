@@ -84,8 +84,9 @@ BROKER_CALLS = {
     "runtime:Runtime._begin_step:authorise": 1,
     "runtime:Runtime.approve:confirm": 1,
     "runtime:Runtime.reject:reject": 1,
-    "writing:Writer.approve_revision:grant": 1,
+    "writing:Writer.approve_revision:confirm": 1,
     "writing:Writer.propose_revision:ask": 1,
+    "writing:Writer.propose_revision:authorise": 1,
     "writing:Writer.reject_revision:reject": 1,
 }
 
@@ -604,8 +605,9 @@ class RatchetTests(unittest.TestCase):
                            "a step reaches the gate through Runtime._begin_step")
 
     def test_the_approval_broker_is_changed_only_where_it_is_today(self):
-        # 26 at d57e031; RFC-01 A2 added the gateway's nine calls of the broker (the boundary itself).
-        self.assertEqual(sum(BROKER_CALLS.values()), 35)
+        # 26 at d57e031; RFC-01 A2 added the gateway's nine calls of the broker (the boundary itself); A5 asks the
+        # writer's question in two steps (authorise before Mousepad is touched, ask once the revision is known).
+        self.assertEqual(sum(BROKER_CALLS.values()), 36)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 

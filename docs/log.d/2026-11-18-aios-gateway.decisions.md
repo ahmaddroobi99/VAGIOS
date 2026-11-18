@@ -113,3 +113,10 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     not a name bound at import), so the one table in force is the one the owners read; a code request takes its
     contract from the table before its `requested` is written. The literal-tier ratchet of `tests/test_c1_owners.py`
     now also checks `Gateway.confirm` and `AuthorisationRequest` calls.
+13. **A5: the writer's revision through the gateway.** `Writer.propose_revision` asks `Gateway.authorise` first
+    (`ask_now` False: before Mousepad is touched, so an unlisted pair, read-only and a dry run touch nothing, and the
+    last two are recorded, BC-4), then `Gateway.ask` once the original and the proposal are known (the question bound to
+    the window and both texts, as before); `approve_revision` confirms through the gateway and replaces the draft only
+    inside `Gateway.executing`, recording the exact read-back as the verify. Words unchanged. The revision's undo
+    (`undo_revision`, I-3's named exception) asks nothing and is not migrated: no unit of RFC-01 names it; A8's observe
+    mode will show it. BC-3 and A5's "read-only revision refused before the ask" held already at the base.

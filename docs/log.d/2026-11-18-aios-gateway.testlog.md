@@ -37,3 +37,7 @@ the lock itself.
 | A4 | `pytest tests/test_authgate.py` form_submit form_fill_target form_target c1_owners handsfree task_approvals layla | PASS, 227 passed, 345 subtests |
 | A4 | `mypy --strict src` | PASS |
 | A4 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| A5 | `mypy --strict src` | PASS |
+| A5 | `pytest tests/test_authgate.py` revision c0_ratchets c1_owners c1_contracts readonly_strict | PASS, 151 passed, 1527 subtests |
+| A5 | `pytest` cloud_route readonly_confirm_gap autonomy m4 layla draft handsfree size_budget | PASS, 192 passed, 340 subtests |
+| A5 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

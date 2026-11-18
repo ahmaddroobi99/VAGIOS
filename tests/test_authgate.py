@@ -42,8 +42,9 @@ from voice_os.cancel import CancelToken, Cancelled
 from voice_os.contracts import Capability
 
 # T1: the calls that change the broker directly (receiver named approvals or broker), outside authgate: 25 at A2, 21
-# after A3 took the runtime's four off, 14 after A4 took the forms' seven. Each unit takes its own off (A5 the writer's
-# three, A6 the actor's, A10 the rest); a new one fails.
+# after A3 took the runtime's four off, 14 after A4 took the forms' seven, 11 after A5 took the writer's three. Each
+# unit takes its own off (A6 the actor's, A10 the rest: the window's and the schedules' heard, the listen path's Stop);
+# a new one fails.
 LEGACY_BROKER_CALLS = {
     "actorschedules:ActorSchedules._fire:heard": 1,
     "engine:Engine._dispatch:cancel": 1,
@@ -54,9 +55,6 @@ LEGACY_BROKER_CALLS = {
     "ptt:Actor._offer_fix_loop.job:end_lease": 1,
     "ptt:Actor._offer_fix_loop.job:open_lease": 1,
     "ptt:Actor._refuse:reject": 2,
-    "writing:Writer.approve_revision:grant": 1,
-    "writing:Writer.propose_revision:ask": 1,
-    "writing:Writer.reject_revision:reject": 1,
 }
 # Where the gate's rule is applied: the gateway, and policy.gate itself (which returns verdict_for); nowhere else
 # since A3 (the runtime's call of policy.gate was the last).
@@ -694,6 +692,55 @@ class FormsTests(unittest.TestCase):
         session.gateway.effects._sync = broken
         self.assertEqual(session.approve_fill(), authgate.UNRECORDED)
         self.assertEqual(writes, [])
+
+
+class WriterTests(unittest.TestCase):
+    """A5: the draft revision is decided before Mousepad is touched, asked, confirmed and run through the gateway."""
+
+    def test_a_revision_replaces_the_draft_under_its_spoken_grant(self):
+        from tests.test_revision import setup
+
+        desk, wid, actor = setup()
+        held = []
+        paste = desk.paste_text
+        desk.paste_text = lambda text, *a, **k: held.append(authgate.current()) or paste(text, *a, **k)
+        self.assertIn("approve", actor.accept("proofread that").lower())
+        self.assertIn("Replaced", actor.accept("approve"))
+        self.assertEqual(desk.body[wid], "Hello NASA. I work here")
+        self.assertEqual(held[-1][0].scope.capability, "replace_text")
+        writer = [event for event in actor.gateway.effects.events if event["owner"] == "writer"]
+        self.assertEqual([event["event"] for event in writer],
+                         ["requested", "authorized", "attempted", "completed", "verified"])
+        self.assertEqual(len({event["correlation_id"] for event in writer}), 1)
+        self.assertNotIn("NASA", json.dumps(list(actor.gateway.effects.events)))
+
+    def test_restricted_modes_keep_their_words_and_touch_nothing(self):
+        from tests.test_revision import setup
+
+        for mode, trail in (({"read_only": True}, "blocked"), ({"dry_run": True}, "previewed")):
+            with self.subTest(mode=mode):
+                desk, wid, actor = setup(**mode)
+                before = (desk.body[wid], list(desk.keys))
+                result = actor.writer.propose_revision()
+                self.assertEqual(result.said, "Revision preview is disabled in dry-run or read-only mode.")
+                self.assertEqual((desk.body[wid], desk.keys), before)
+                self.assertIsNone(actor.gateway.current)
+                self.assertEqual(actor.approvals.history[-1]["event"], trail)
+
+    def test_a_revision_whose_attempt_cannot_be_recorded_leaves_the_draft(self):
+        from tests.test_revision import setup
+
+        desk, wid, actor = setup()
+        original = desk.body[wid]
+        actor.accept("proofread that")
+        actor.gateway.effects.path = _folder(self) / authgate.EFFECTS_FILE
+
+        def broken(_fd: int) -> None:
+            raise OSError("disk full")
+
+        actor.gateway.effects._sync = broken
+        self.assertEqual(actor.writer.approve_revision().said, authgate.UNRECORDED)
+        self.assertEqual(desk.body[wid], original)
 
 
 def _capability(name: str, tier: int, run, *, effects: frozenset[str] = frozenset({"file_write"}),
