@@ -11,6 +11,7 @@ from typing import Any
 from voice_os.llm import agent_chain, files_model
 from voice_os.audit import AuditLog
 from voice_os.autopilot import Autopilot
+from voice_os.console import cli as console_cli
 from voice_os.engine import Engine
 from voice_os.listen import capture_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
@@ -41,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     login.add_argument("choice", choices=("on", "off", "status"))
     pairing = sub.add_parser("bridge", help="The Voice OS Bridge add-on for Firefox pages: on, off, status, pair.")
     pairing.add_argument("choice", choices=("on", "off", "status", "pair"))
+    console_cli.add_arguments(sub.add_parser(
+        "console", help="Open the local dashboard and live action log in the browser. It only reads."))
 
     run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
     # SUPPRESS: a subcommand's own default would overwrite the flag given before "run", so
@@ -65,6 +68,8 @@ def main(argv: list[str] | None = None) -> int:
             return _lifecycle(command, args)
         if command == "bridge":
             return _bridge(args.choice)
+        if command == "console":
+            return console_cli.run(args)
         if command == "run":
             return _run(
                 " ".join(args.phrase),

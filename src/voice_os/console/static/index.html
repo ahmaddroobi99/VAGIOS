@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="referrer" content="no-referrer">
+  <title>Voice OS console</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/console.css">
+  <script src="/static/console.js" defer></script>
+  <script src="/static/charts.js" defer></script>
+  <script src="/static/live.js" defer></script>
+  <script src="/static/dashboard.js" defer></script>
+  <script src="/static/capabilities.js" defer></script>
+  <script src="/static/main.js" defer></script>
+</head>
+<body>
+  <header id="vc-top" class="vc-top"></header>
+  <main class="vc-page">
+    <section id="view-live" aria-label="Live"></section>
+    <section id="view-dashboard" aria-label="Dashboard" hidden></section>
+    <section id="view-capabilities" aria-label="Capabilities" hidden></section>
+    <section id="view-apps" aria-label="Apps" hidden></section>
+  </main>
+  <noscript><p class="vc-page">The console needs JavaScript; it runs only this page's own scripts, nothing from the network.</p></noscript>
+</body>
+</html>
