@@ -101,8 +101,9 @@ REVERSIBLE: frozenset[str] = frozenset(get_args(Reversible))
 CONTRACT_SCHEMA = 2
 
 # Who asks (RFC-01's Owner): the three that ask outside the runtime, and the runtime, which joined with the gateway
-# (A2, A3); field dictation with A7 and the page draft with A7+ (GATE-2: each typing part asks for its phrases).
-Owner = Literal["actor", "forms", "writer", "runtime", "field", "page"]
+# (A2, A3); field dictation with A7 and the page draft with A7+ (GATE-2: each typing part asks for its phrases); the
+# listen path's prototype dictator with Q2.
+Owner = Literal["actor", "forms", "writer", "runtime", "field", "page", "engine"]
 OWNER_TIERS: Mapping[tuple[Owner, str], int] = MappingProxyType({
     ("actor", "forget_tasks"): 3, ("actor", "create_schedule"): 2, ("actor", "lease"): 2,
     ("actor", "resume_task"): 2, ("actor", "run_plan"): 2, ("actor", "resume_plan"): 2,
@@ -112,6 +113,8 @@ OWNER_TIERS: Mapping[tuple[Owner, str], int] = MappingProxyType({
     # RFC-01 A7 and A7+ (GATE-2): the typing parts' phrases, tier 1 from the code (voice_os.phrases).
     ("field", "dictate_text"): 1, ("writer", "type_text"): 1, ("writer", "undo_typing"): 1,
     ("page", "aim_field"): 1, ("page", "type_text"): 1,
+    # RFC-01 Q2 (GATE-2): the listen path's prototype dictator (voice_os.dictate), tier 1 from the code.
+    ("engine", "dictate_text"): 1,
 })
 # The tier nothing is ever allowed at (voice_os.policy.gate blocks it; voice_os.approvals never asks it).
 NEVER = 4
@@ -480,6 +483,7 @@ OWNER_CONTRACTS: Mapping[tuple[Owner, str], tuple[frozenset[EffectKind], str, Re
     ("writer", "undo_typing"): (frozenset({"keys", "pointer"}), "text-entry-dictation", "yes"),
     ("page", "aim_field"): (frozenset({"keys", "pointer"}), "browser-interaction", "yes"),
     ("page", "type_text"): (frozenset({"clipboard", "keys", "pointer", "type"}), "text-entry-dictation", "partial"),
+    ("engine", "dictate_text"): (frozenset({"keys", "pointer", "type"}), "text-entry-dictation", "partial"),
 })
 # Owner actions whose approve only hands steps to the runtime, which decides each of them in the session's own mode
 # (voice_os.policy.ACTOR_QUESTIONS' DELEGATED class): the gateway asks them in every mode, read-only and dry-run

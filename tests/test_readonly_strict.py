@@ -482,6 +482,8 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(len(case.logs()), 1)
 
     def test_stop_in_the_read_only_voice_engine_saves_no_session_file(self):
+        from voice_os.approvals import Broker
+        from voice_os.authgate import EffectLog, Gateway
         from voice_os.dictate import Dictator
         from voice_os.session import Session
 
@@ -489,7 +491,9 @@ class HelperTests(unittest.TestCase):
             with self.subTest(read_only=read_only):
                 folder = temporary(self)
                 session = Session(mode="dictation", path=folder / "session.json")
-                self.assertEqual(Dictator(None, None, None, session, read_only=read_only).stop(), "Stopped.")
+                gateway = Gateway(Broker(), effects=EffectLog.memory())  # the listen path's own (RFC-01 Q2)
+                self.assertEqual(Dictator(None, None, None, session, gateway=gateway, read_only=read_only).stop(),
+                                 "Stopped.")
                 self.assertEqual(session.mode, "idle")
                 self.assertEqual((folder / "session.json").exists(), kept)
 

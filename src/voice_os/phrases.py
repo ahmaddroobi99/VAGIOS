@@ -75,9 +75,13 @@ class Phrases:
         except Refused as error:
             if error.part_way:
                 raise
+            said = refusal(error, decision, _place(part))
+            plain = getattr(part, "phrase_refused", None)
+            if callable(plain):
+                return plain(said)  # a part that answers in words alone (the listen path's dictator)
             from voice_os.writing import WriteResult  # the parts' result; writing imports this module
 
-            return WriteResult(refusal(error, decision, _place(part)), False, error.evidence, action, log=False)
+            return WriteResult(said, False, error.evidence, action, log=False)
         finally:
             self._now.phrase = None
             if not now.entered:

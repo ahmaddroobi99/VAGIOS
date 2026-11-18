@@ -162,3 +162,9 @@ the lock itself.
 | A7, A7+ | `pytest` action_specs aios capability_contract copying equivalent_tiers dictation_commands dictation fuzzy m1 layla handsfree m4 send_verification voice_os reliability planned_steps m3 draft pagedraft revision browse controls m2 c0_ratchets c1_owners authgate authz c1_contracts actor_gateway typing_gateway bridge cross_safety | PASS, 702 passed, 3537 subtests |
 | A7, A7+ | `mypy --strict src`; `ruff check src tests scripts` | PASS (184 files); all checks passed |
 | A7, A7+ | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| Q2 | `pytest tests/test_listen_gateway.py` | PASS, 7 passed, 1 subtest (7 new) |
+| Q2, against `90808b9` | the new file in an export (needs `Engine(approvals_log=…)`, so it fails at construction there); a probe in the export | FAIL as meant, 7 of 7; the probe: `Engine(dry_run=True)` typed `['Hello.']` (F-3) and the listen runtime's broker had no trail (`None`, BC-5) |
+| Q2 | `pytest` m1 m2 voice_os addon_prompt authgate effect_events cli_flags c0_ratchets c1_owners c1_contracts authz listen_gateway typing_gateway actor_gateway engine | PASS, 379 passed, 1723 subtests |
+| Q2 | `mypy --strict src`; `ruff check src tests scripts` | PASS (184 files); all checks passed |
+| Q2 | `scripts/gate.py --targeted` | FAIL, targeted only: 2 failed, 3145 passed, 8980 subtests (426 s): `test_readonly_strict`'s Dictator test built the dictator with no gateway (now a required keyword); every other check PASS |
+| Q2 | the test gives the dictator a memory-log gateway (and `tests/live_flow.py`, a live script never run here, gets one on the durable log); `pytest tests/test_readonly_strict.py`; `scripts/gate.py --checks base,mypy,ruff,catalog,contracts,size,append_only,categories,secrets,commits,mic,revert,logs` | PASS, 38 passed, 32 subtests; gate exit 0 |

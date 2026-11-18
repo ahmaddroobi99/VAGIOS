@@ -40,6 +40,8 @@ OWNER_TABLE = {
     # RFC-01 A7 and GATE-2's A7+ (2026-11-18): the typing parts' phrases, tier 1, raised from nothing (new pairs).
     ("field", "dictate_text"): 1, ("writer", "type_text"): 1, ("writer", "undo_typing"): 1,
     ("page", "aim_field"): 1, ("page", "type_text"): 1,
+    # RFC-01 Q2 (GATE-2): the listen path's prototype dictator, tier 1, new.
+    ("engine", "dictate_text"): 1,
 }
 
 

@@ -503,3 +503,20 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     - **Pins changed with it** (named here): `OWNER_TABLE` in tests/test_c1_owners.py and tests/test_authz.py (five
       pairs added), `HELD_PAIRS` empty, `READERS` + `phrases:Phrases.run`, the paths' `asks` for the typing rows and
       `page-type`'s effects + pointer (its typing aims the field first), C0's broker-change total 39.
+36. **Q2: the listen path through one gateway (BC-5, approved by Ahmad on 2026-11-14)** (inventory rows 6 and 59).
+    - `voice_os.engine.Engine` builds one `Gateway(Broker(trail=approvals_log), registry_tier=…, effects=…)`;
+      `voice-os listen` passes `state/approvals.jsonl` and `state/effects.jsonl`, so its questions are in the trail
+      the window writes (BC-5's words: "The listen path's approvals are written to state/approvals.jsonl and cancelled
+      by its Stop through one gateway"). Every runtime it makes (the add-on runtime, each app-opening one) takes that
+      gateway, so C0's `PRIVATE_BROKERS` is empty and T1's legacy list is empty: no direct broker call is left outside
+      the gateway. The tier of a registered capability is the asking runtime's table (the add-on runtime's, else the
+      browser table, `installcap.browser_capabilities`).
+    - Its Stop keeps GATE-1's order: the step's token, `Gateway.stop_now` (in memory), then `write_stopped`.
+    - The prototype `Dictator` asks `("engine", "dictate_text")` at tier 1 (a new pair, from the code; `Owner` gains
+      `engine`, as RFC-01 §4.2 had it) once per phrase (`voice_os.phrases`, as A7), and types only under its grant; it
+      answers in words alone, so a refusal is its sentence (`phrase_refused`). Its read-only words are unchanged.
+    - **Finding F-3, fixed:** the engine did not hand its dictator its dry run, so `Engine(dry_run=True)` typed
+      ("Hello." at `90808b9`, by a probe). `voice-os listen` takes no `--dry-run`, so no person met it. The dictator
+      now gets the engine's dry run, and its typing is refused there ("I would write in the field." from the phrase
+      refusal; it may still bring the window forward, as a part may before its own mode check). Not on the approved BC
+      list (unreachable from the command line): the safer reading, for Ahmad to confirm.

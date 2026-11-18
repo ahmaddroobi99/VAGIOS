@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from voice_os.a11y import A11y
 from voice_os.amo import choose
 from voice_os.audit import redact
-from voice_os.authgate import EffectLog
+from voice_os.approvals import Broker
+from voice_os.authgate import EffectLog, Gateway
 from voice_os.appcatalog import REMOTE, SESSION, SHARING, SYSTEM
 from voice_os.desktop import Desktop
 from voice_os.dictate import Dictator
@@ -67,11 +69,17 @@ class Engine:
         a11y: Any = None,
         screen: Screen | None = None,
         effects: EffectLog | None = None,
+        approvals_log: Path | None = None,
     ) -> None:
         self.speaker = speaker
-        # The listen path's effect log (C2-2): state/effects.jsonl from ``voice-os listen``, shared by every runtime it
-        # makes; the tests' memory log when none is given.
+        # The listen path's effect log (C2-2): state/effects.jsonl from ``voice-os listen``; the tests' memory log when
+        # none is given.
         self.effects = effects if effects is not None else EffectLog.memory(redact=redact)
+        # One gateway for the listen path (RFC-01 Q2, BC-5): every runtime it makes and its dictator ask it, its
+        # questions wait in one broker whose trail is ``approvals_log`` (state/approvals.jsonl from ``voice-os
+        # listen``), and its Stop goes through it. A registered capability's tier is the browser table's.
+        self.gateway = Gateway(Broker(trail=approvals_log), registry_tier=self._registered_tier, redact=redact,
+                               effects=self.effects)
         self.session = session or Session.load()
         self.desktop = desktop or Desktop()
         self.a11y = a11y if a11y is not None else A11y()
@@ -83,7 +91,8 @@ class Engine:
         self.audit = audit
         self.profile = profile
         self._action_runtime: Runtime | None = None
-        self.dictator = Dictator(self.desktop, self.a11y, self.screen, self.session, read_only=read_only)
+        self.dictator = Dictator(self.desktop, self.a11y, self.screen, self.session, gateway=self.gateway,
+                                 read_only=read_only, dry_run=dry_run)
         if installer is not None:
             self.installer = installer
         elif dry_run:
@@ -126,11 +135,12 @@ class Engine:
             return Outcome(say=self._actions().reject())
         if self._action_runtime is not None and self._action_runtime.pending is not None:
             if command.name == "stop":
-                # The step's token first: dropping the question records its end, which may wait for the effect log
-                # (at most authgate.LOCK_WAIT; the C2 re-check's N1).
+                # Safety first, records after (GATE-1's order): the step's token, then the gateway's Stop in memory
+                # (no question or grant survives it), then its records, each write bounded (authgate.LOCK_WAIT).
                 self._action_runtime.pending = None
                 self._action_runtime.cancel.cancel()
-                self._action_runtime.approvals.cancel("stopped")
+                self.gateway.stop_now("stopped")
+                self.gateway.write_stopped()
                 return Outcome(say="Stopped.")
             echo = self._action_runtime.pending_mode == "echo"
             return Outcome(say="Say approve submit or reject." if echo else "Say approve or reject.")
@@ -195,7 +205,7 @@ class Engine:
             audit=self.audit if self.audit is not None else AuditLog(),
             dry_run=self.dry_run,
             read_only=self.read_only,
-            effects=self.effects,
+            gateway=self.gateway,
         )
         if command.name != "open_app":
             return runtime.command(command.text)
@@ -219,6 +229,16 @@ class Engine:
             return "I can download a browser extension."
         return runtime.command(f"download extension {command.query}")
 
+    def _registered_tier(self, name: str) -> int | None:
+        """A registered capability's base tier in the table of the runtime that asks (the add-on runtime's, else the
+        browser table: the registry's and the add-on installer), None for a name it does not have: the gateway's
+        registry_tier."""
+        from voice_os.installcap import browser_capabilities
+
+        runtime = self._action_runtime
+        capability = (runtime.capabilities if runtime is not None else browser_capabilities()).get(name)
+        return None if capability is None else int(capability.tier)
+
     def _actions(self) -> Runtime:
         if self._action_runtime is not None:
             return self._action_runtime
@@ -236,7 +256,7 @@ class Engine:
             read_only=self.read_only,
             capabilities=browser_capabilities(),
             planner=planner,
-            effects=self.effects,
+            gateway=self.gateway,
         )
         runtime.installer = self.installer
         runtime.speaker = self.speaker
@@ -248,3 +268,4 @@ class Engine:
 
 def _choose(query: str) -> Any:
     return choose(query)
+

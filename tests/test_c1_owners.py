@@ -46,6 +46,8 @@ OWNER_TABLE = {
     # RFC-01 A7 (field dictation's typing) and GATE-2's A7+ (the other typing parts), tier 1 from the code.
     ("field", "dictate_text"): 1, ("writer", "type_text"): 1, ("writer", "undo_typing"): 1,
     ("page", "aim_field"): 1, ("page", "type_text"): 1,
+    # RFC-01 Q2 (GATE-2): the listen path's prototype dictator, tier 1, new.
+    ("engine", "dictate_text"): 1,
 }
 # Pairs that wait for their reader: none since A7 gave ("field", "dictate_text") one (voice_os.phrases).
 HELD_PAIRS: dict[tuple[str, str], int] = {}
@@ -95,7 +97,7 @@ PATHS: dict[str, OwnerPath] = {
                                "partial", (PHRASE,), FIELD),
     "field-read": _p("dictation", "text-entry-dictation", 0, "clipboard keys", "none", LOGGED, "", "yes"),
     "prototype-dictator": _p("dictate", "text-entry-dictation", 1, "keys pointer type", "none", NONE, "", "partial",
-                             ("dictate:Dictator._refusal", "dictate:Dictator.stop")),
+                             ("dictate:Dictator._refusal", "dictate:Dictator.stop"), ("engine", "dictate_text")),
     "second-launch-raise": _p("lifecycle", "desktop-app-control", 1, "pointer", "none", NONE, "", "yes"),
     "terminal-agent-dictation": _p("dictation", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED, "",
                                    "partial", ("dictation:FieldDictation._start_terminal",), FIELD),

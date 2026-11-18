@@ -53,10 +53,9 @@ from voice_os.contracts import Capability
 # after A3 took the runtime's four off, 14 after A4 took the forms' seven, 11 after A5 took the writer's three. Each
 # unit takes its own off (A6 the actor's, A10 the rest: the window's and the schedules' heard, the listen path's Stop);
 # a new one fails.
-LEGACY_BROKER_CALLS = {
-    # A6 took the actor's eight (its question, answer, refusal and lease) and the window's and the schedules' heard.
-    "engine:Engine._dispatch:cancel": 1,
-}
+# A6 took the actor's eight (its question, answer, refusal and lease) and the window's and the schedules' heard; Q2 the
+# listen path's Stop. None is left.
+LEGACY_BROKER_CALLS: dict[str, int] = {}
 # Where the gate's rule is applied: the gateway, and policy.gate itself (which returns verdict_for); nowhere else
 # since A3 (the runtime's call of policy.gate was the last).
 LEGACY_GATE_CALLS: dict[str, int] = {}
@@ -104,7 +103,7 @@ class DenyByDefaultTests(unittest.TestCase):
             "tier -1": (_request(tier=-1), "unknown", None),
             "tier '2'": (_request(tier="2"), "unknown", None),
             "tier True": (_request(tier=True), "unknown", None),
-            "unknown owner": (_request(owner="engine"), "unknown", None),
+            "unknown owner": (_request(owner="stranger"), "unknown", None),
             "unknown capability": (_request(capability="format_disk"), "unknown", None),
             "unknown tier source": (_request(tier_source="model"), "unknown", None),
             "unlisted owner pair": (_request(owner="forms", capability="run_plan", tier_source="code", tier=2),

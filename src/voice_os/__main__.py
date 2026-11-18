@@ -220,7 +220,9 @@ def _listen(profile: str | None, read_only: bool = False) -> int:
 
     ensure_model()
     # Every effect of the listen path is recorded in state/effects.jsonl first (C2-2).
-    engine = Engine(_speak, profile=profile, read_only=read_only, effects=EffectLog(STATE / EFFECTS_FILE, redact=redact))
+    # Its questions wait in one broker whose trail is state/approvals.jsonl, as the window's (RFC-01 Q2, BC-5).
+    engine = Engine(_speak, profile=profile, read_only=read_only, effects=EffectLog(STATE / EFFECTS_FILE, redact=redact),
+                    approvals_log=STATE / "approvals.jsonl")
     run_voice(engine, Transcriber(), _speak)
     return 0
 

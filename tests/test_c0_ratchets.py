@@ -68,7 +68,7 @@ BROKER_CALLS = {
     "authgate:Gateway.revoke:end_lease": 1,
     "authgate:Gateway.revoke:reject": 1,
     "authgate:Gateway.stop_now:cancel": 1,
-    "engine:Engine._dispatch:cancel": 1,
+    "engine:Engine._dispatch:stop_now": 1,
     "forms:FormSession._arm_submit:authorise": 1,
     "forms:FormSession._ask_fill:authorise": 1,
     "forms:FormSession._drop_expired:reject": 1,
@@ -97,17 +97,17 @@ BROKER_CALLS = {
 
 # Where a Broker is made: the actor's shared one, and the defaults of the parts it hands it to.
 BROKERS_MADE = {
+    # RFC-01 Q2: the listen path's one gateway's broker, with the approvals trail (BC-5).
+    "engine:Engine.__init__": 1,
     "forms:FormSession.__init__": 1,
     "ptt:Actor.__init__": 1,
     "runtime:Runtime.__init__": 1,
     "writing:Writer.__init__": 1,
 }
 
-# Parts built without the actor's broker, so with one of their own: the prototype listen path (RFC-01 E6).
-PRIVATE_BROKERS = {
-    "engine:Engine._actions:Runtime": 1,
-    "engine:Engine._open_app:Runtime": 1,
-}
+# Parts built without the actor's broker, so with one of their own: none since RFC-01 Q2 gave the prototype listen
+# path one gateway (its runtimes take it).
+PRIVATE_BROKERS: dict[str, int] = {}
 
 # The actor's own questions: every place Actor._ask_confirm is called, with the question it asks (the third argument),
 # or handed on to ask later ("passed on": ptt hands it to rewrite.offer, which asks "rewrite_draft").
