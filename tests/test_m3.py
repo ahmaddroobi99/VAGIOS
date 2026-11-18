@@ -484,14 +484,15 @@ class GateTests(unittest.TestCase):
         dry, dry_calls = self._pair(dry_run=True)
         self.assertEqual(
             dry.accept("download the app called ublock origin and open git"),
-            "I would install uBlock Origin by Raymond Hill. The browser would not open. "
-            "Then GitHub would be opened.",
+            # BC-8 (Ahmad, 2026-11-18; GATE-2's E1): a dry run makes no request to the add-on store.
+            "I would look up ublock origin in the add-on store, then ask before installing it.",
         )
         self.assertEqual(dry_calls, [])
         locked, locked_calls = self._pair(read_only=True)
         self.assertEqual(
             locked.accept("download the app called ublock origin and open git"),
-            "Read only mode will not install uBlock Origin.",
+            # BC-8: read-only refuses before the store is asked, so the add-on is named by the words said.
+            "Read only mode will not install ublock origin.",
         )
         self.assertEqual(locked_calls, [])
 
@@ -499,13 +500,13 @@ class GateTests(unittest.TestCase):
         dry, dry_calls = self._pair(dry_run=True)
         self.assertEqual(
             dry.accept("download extension ublock origin"),
-            "I would install uBlock Origin by Raymond Hill. The browser would not open.",
+            "I would look up ublock origin in the add-on store, then ask before installing it.",  # BC-8
         )
         self.assertEqual(dry_calls, [])
         locked, locked_calls = self._pair(read_only=True)
         self.assertEqual(
             locked.accept("download extension ublock origin"),
-            "Read only mode will not install uBlock Origin.",
+            "Read only mode will not install ublock origin.",  # BC-8
         )
         self.assertEqual(locked_calls, [])
 

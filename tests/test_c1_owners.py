@@ -53,6 +53,8 @@ OWNER_TABLE = {
     ("actor", "plan_request"): 2, ("actor", "autopilot_round"): 2,
     # GATE-2's E7 (the writer's undo, derived, never asked) and E8 (cancel all asks; one named schedule does not).
     ("writer", "restore_text"): 2, ("actor", "cancel_schedules"): 2, ("actor", "cancel_schedule"): 1,
+    # GATE-2's E1 (BC-8): the add-on store lookup while planning, tier 1, new.
+    ("runtime", "addon_lookup"): 1,
 }
 # Pairs that wait for their reader: none since A7 gave ("field", "dictate_text") one (voice_os.phrases).
 HELD_PAIRS: dict[tuple[str, str], int] = {}
@@ -69,6 +71,8 @@ READERS = frozenset({
     "consent:Gated.ask",
     # GATE-2's E7 and E8: the undo and the one-schedule cancel read their pairs' tiers where they ask.
     "writing:Writer.undo_revision", "actorschedules:ActorSchedules._decided",
+    # GATE-2's E1: the add-on lookup reads its pair's tier where the runtime asks for it.
+    "runtime:Runtime._addon_lookup",
     "forms:FormSession._arm_submit", "forms:FormSession.confirm_submit", "writing:Writer.propose_revision",
     "writing:Writer.approve_revision",
     # RFC-01 A4: FormSession._propose and _change no longer read the table themselves; the gateway refuses an unlisted
@@ -144,7 +148,8 @@ PATHS: dict[str, OwnerPath] = {
     "page-type": _p("sites", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED, "", "partial",
                     asks=("page", "type_text")),
     # network and cloud
-    "addon-lookup-at-plan": _p("amo", "search-information", 1, "network", "none", NONE, "", "partial"),
+    "addon-lookup-at-plan": _p("amo", "search-information", 1, "network", "none", NONE, "", "partial",
+                               asks=("runtime", "addon_lookup")),
     "autopilot-goal": _p("autopilot", "agent-orchestration", 2, "cloud_send", "none", NONE, "", "partial",
                          ("ptt:Actor._plan_confirm", *ASKED, SENT), ("actor", "run_plan"), ("actor", "autopilot_round")),
     "compose-into-mousepad": _p("ptt", "text-entry-dictation", 2, TYPED + " cloud_send pointer", "none", LOGGED, "",

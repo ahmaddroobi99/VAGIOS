@@ -47,6 +47,8 @@ OWNER_TABLE = {
     ("actor", "plan_request"): 2, ("actor", "autopilot_round"): 2,
     # GATE-2's E7 (the writer's undo, derived, never asked) and E8 (cancel all asks; one named schedule does not).
     ("writer", "restore_text"): 2, ("actor", "cancel_schedules"): 2, ("actor", "cancel_schedule"): 1,
+    # GATE-2's E1 (BC-8): the add-on store lookup while planning, tier 1, new.
+    ("runtime", "addon_lookup"): 1,
 }
 
 

@@ -606,3 +606,15 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       new pair at tier 1 (the audit's own `cancel_schedule` tier), recorded, the cancel inside its grant; its replies
       are unchanged. The coordinator's reading of Ahmad's "bulk" rule, for him to confirm. The schedule-cancel
       exception row goes (it asks now).
+40. **Step 6, E1: the add-on lookup at planning (BC-8, approved by Ahmad on 2026-11-18)** (inventory row 20).
+    - The browser planner's lookup (`amo.choose` → `amo.search` → `urlopen`) is a gateway decision of the runtime that
+      plans with it before any request leaves: `Runtime._addon_lookup`, `("runtime", "addon_lookup")`, a new pair at
+      tier 1 from the code, contract {network}, search-information, partial. The planner holds the hook
+      (`installcap._Planner.lookup`), which the runtime sets when it is given the planner; a planner no runtime holds
+      looks up as before (none in src).
+    - **Read-only** refuses before any network access, with the install step's own form of words for the add-on asked
+      for: "Read only mode will not install <the words asked>." (before, the lookup ran and the install step was then
+      refused with "Read only mode will not install <the store's name>.": the name now is the person's words, since no
+      lookup is made; BC-8's words). **A dry run** previews and sends nothing: "I would look up <the words> in the
+      add-on store, then ask before installing it." (the brief's words). **Ordinary mode** looks it up inside the
+      grant, the replies unchanged; no record possible: C2's sentence, nothing looked up.

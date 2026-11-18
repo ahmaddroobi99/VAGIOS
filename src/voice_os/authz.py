@@ -125,6 +125,8 @@ OWNER_TIERS: Mapping[tuple[Owner, str], int] = MappingProxyType({
     # GATE-2's E8 (BC-10): cancelling every schedule asks first, at the tier of create_schedule; cancelling one named
     # schedule stays unasked, a tier-1 decision of its own.
     ("actor", "cancel_schedules"): 2, ("actor", "cancel_schedule"): 1,
+    # GATE-2's E1 (BC-8): the add-on store lookup while planning, tier 1 from the code (network).
+    ("runtime", "addon_lookup"): 1,
 })
 # The tier nothing is ever allowed at (voice_os.policy.gate blocks it; voice_os.approvals never asks it).
 NEVER = 4
@@ -503,6 +505,7 @@ OWNER_CONTRACTS: Mapping[tuple[Owner, str], tuple[frozenset[EffectKind], str, Re
     ("writer", "restore_text"): (frozenset({"clipboard", "keys", "pointer", "type"}), "text-entry-dictation", "partial"),
     ("actor", "cancel_schedules"): (frozenset({"schedule"}), "task-scheduling", "no"),
     ("actor", "cancel_schedule"): (frozenset({"schedule"}), "task-scheduling", "no"),
+    ("runtime", "addon_lookup"): (frozenset({"network"}), "search-information", "partial"),
 })
 # Owner actions authorised only by a single-use grant derived from the approved action they undo (GATE-2's E7): the
 # request names it (``undoes_action``), and the gateway grants one only when that action completed on it and declared

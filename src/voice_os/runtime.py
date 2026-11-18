@@ -17,7 +17,7 @@ from voice_os.apps import resolve_app
 from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog, redact
 from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, EffectLog, Gateway, Refused, Stopped, Unrecorded
-from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict
+from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict, owner_tier
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
 from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, contract_keys, expected, target_for
@@ -208,6 +208,8 @@ class Runtime:
         self._config_files: FileLibrary | None = None
         self._config_stamp: float | None = None
         self.planner = planner or (lambda text: plan(text, self.files, here=self.project_here))
+        if hasattr(self.planner, "lookup"):
+            self.planner.lookup = self._addon_lookup  # E1: its add-on lookup is this runtime's gateway's decision
         self.plan_text = ""
         self.pending: Task | None = None
         self.pending_index = 0
@@ -230,6 +232,30 @@ class Runtime:
         self.on_prepared: Callable[[ActionSpec], None] | None = None
         # The last snapshot of the desktop (voice_os.snapshot), reused only while young enough for the tier asking.
         self.seen: ContextSnapshot | None = None
+
+    def _addon_lookup(self, query: str, pick: Callable[[str], Any]) -> Any:
+        """The add-on store lookup a plan needs (GATE-2's E1, BC-8, approved by Ahmad on 2026-11-18): a gateway
+        decision, ``("runtime", "addon_lookup")`` at tier 1 from the code with the network effect, before any request
+        leaves the machine. Read-only mode refuses before it with the install step's own words, a dry run previews
+        and sends nothing, and in ordinary mode the lookup runs inside its grant, its replies unchanged."""
+        decision = self.gateway.authorise(AuthorisationRequest(
+            owner="runtime", capability="addon_lookup", tier=owner_tier("runtime", "addon_lookup"),
+            tier_source="code", arguments={"query": query}, summary="look up the add-on", seconds=15.0,
+            read_only=self.read_only, dry_run=self.dry_run))
+        words = query.strip() or "that add-on"
+        if decision.verdict is Verdict.PREVIEW:
+            return f"I would look up {words} in the add-on store, then ask before installing it."
+        if decision.grant is None:
+            if decision.reason == "read_only":
+                return f"Read only mode will not install {words}."
+            return UNRECORDED if decision.reason == "unrecorded" else "I cannot do that."
+        try:
+            with self.gateway.executing(decision.grant, stopped=lambda: self.cancel.cancelled):
+                return pick(query)
+        except Refused as refused:
+            if refused.part_way:
+                raise
+            return UNRECORDED if isinstance(refused, Unrecorded) else "Stopped."
 
     def registry_tier(self, name: str) -> int | None:
         """The base tier of ``name`` in this runtime's table, None when it has no such capability (the gateway's
