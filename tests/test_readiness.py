@@ -18,10 +18,10 @@ class ReadinessTests(unittest.TestCase):
     def test_missing_model_does_not_download(self):
         with tempfile.TemporaryDirectory() as folder:
             with patch.object(stt, 'MODEL', Path(folder) / 'missing'):
-                with patch.object(stt, '_download_with_python') as download:
-                    with self.assertRaisesRegex(RuntimeError, 'missing'):
-                        stt.ensure_model()
-                    download.assert_not_called()
+                # GATE-2's E10: the refusal is all there is; no downloader is left to call.
+                with self.assertRaisesRegex(RuntimeError, 'Model download requires explicit approval'):
+                    stt.ensure_model()
+                self.assertFalse(hasattr(stt, '_download_with_python'))
 
 def _xclip(held=b'old clipboard', offered=b'TARGETS\nUTF8_STRING\nSTRING\n', owner=True, readable=True, calls=None):
     """A stand-in for subprocess.run that answers xclip like a clipboard owner would."""

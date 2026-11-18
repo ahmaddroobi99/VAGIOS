@@ -618,3 +618,15 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       lookup is made; BC-8's words). **A dry run** previews and sends nothing: "I would look up <the words> in the
       add-on store, then ask before installing it." (the brief's words). **Ordinary mode** looks it up inside the
       grant, the replies unchanged; no record possible: C2's sentence, nothing looked up.
+41. **Step 7, E9 and E10: removed, and the install shown unbypassable** (Ahmad: "dormant code is not automatically
+    safe").
+    - E9: `ExtensionInstaller.install(query)` (an add-on looked up and installed with no question and none of
+      `installcap._install`'s checks; no caller) is removed. `install_addon` is called only from `installcap` (an AST
+      test of its callers), and now refuses (`Unauthorised`) unless the running block holds the grant of the approved
+      tier-3 `install_extension` step, before anything is opened, the guard being off: the small explicit check the
+      brief allows; GATE-3 generalises it.
+    - E10: `stt._download_with_python` (a model download with no caller) is removed with its `urllib` and `zipfile`
+      use; `ensure_model` refuses ("Model download requires explicit approval"), and an AST test pins that `stt`
+      imports no network module and that neither removed function comes back (`tests/test_readiness.py` asserts the
+      refusal).
+42. **Step 8, the non-effect proofs.** M7: an AST test that no module of the package imports `devgate`, `devgit` or
