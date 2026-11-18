@@ -166,3 +166,20 @@ worktree's `src` (commands in this batch's test log):
   question with `tier=2`, so its ordinary-mode test approved `forget_tasks` with "approve". Its only real caller
   (`LongTasks.offer_forget`) always asked it at 3; from C1.3 the table gives 3 wherever it is asked, so the test answers
   "approve submit" for it.
+
+## C1.5 — the development gate checks the contracts
+
+- **`contracts`**, a new check of `voice_os.devgate`, in `DEFAULT_CHECKS` right after `catalog`, so every gate run
+  (with or without `--targeted`) runs `devgate.CONTRACT_TESTS` under the shared lock on the working tree:
+  `tests/test_c1_contracts.py` (conformance, decision table, tier pins, direct phrases, audit keys and readers),
+  `tests/test_c1_owners.py` (the owner table, fail-closed refusals, the 60 paths and their ratchet, T5) and
+  `tests/test_c0_ratchets.py` (the C0.x tables and ratchets they build on). It is the default gate's one pytest; the
+  docstring of `scripts/gate.py` and `docs/process/PS2_WORKFLOW.md` say so. A contract test file the base has and the
+  branch deleted is a violation (as for the catalog script). It is a tool check (`TOOLS`): with `--committed` it fails
+  when the working tree is not HEAD.
+- **Decided overnight, for Ahmad to confirm:** `test_c0_ratchets.py` is in the set (the design names "the conformance
+  test, the owner-table and T5 ratchets and the audit-key test"; the C0.x ratchets are the sites C1.3's ratchet
+  covers, and they cost under a second).
+- `tests/test_gate.py` `ContractCheckTests`: no contract tests is no violation; passing ones pass; a failing one is one
+  violation; one that was at the base and is gone is a violation; the check is a default one and its three files exist.
+- No runtime file changes in C1.5.

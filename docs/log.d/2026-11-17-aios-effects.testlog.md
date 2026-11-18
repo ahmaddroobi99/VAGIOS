@@ -93,3 +93,12 @@ no:cacheprovider …`). Fakes only: nothing touches the real desktop, browser, m
   - All restored; the new module removed. PASS.
 - `scripts/gate.py --targeted --message-file <the commit message>` on the staged C1.3: every check passed, the same 7
   advisories. Exit 0. (The test log lines above were added after the gate run: documents only.) PASS.
+- Committed `7a667d1`. **Whole suite at `7a667d1`** (export, `models` linked, scratch `TMPDIR`, lock,
+  `--junitxml`): **2818 passed, 0 failed**, 0 errors, 0 skipped, 8313 subtests passed in 386.19 s; 131 test files
+  (unit 641, integration 404, speech 247, browser 298, memory 114, safety 877, agents 237); exit 0; `TMPDIR` empty
+  after it. 2818 = 2803 + the 15 tests of `tests/test_c1_owners.py`. PASS.
+
+## 2026-11-17 — C1.5
+
+- `mypy --strict src`: no issues in 132 source files; `ruff check src tests scripts`: all passed.
+  `pytest tests/test_gate.py -k Contract`: 4 passed. PASS.
