@@ -320,3 +320,26 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     - **N8, writer identity.** The module docstring and `writer_alive` name its limits: a zombie keeps its start time,
       so its attempt waits as "attempted" until it is reaped (conservative); a writer in another PID namespace or a
       sandbox is taken as gone; every writer is this user's.
+28. **Correction to entry 16 and the status file: the new part-way sentence (`authgate.PART_WAY`) is BC-12, not
+    BC-8.** BC-8 is Ahmad's number for E1, the add-on lookup. The comment above `authgate.PART_WAY` and
+    `docs/status.d/aios-gateway.md` now say BC-12; entry 16 stays as it was written, and this entry corrects it.
+29. **Known residuals, left as the round-2 brief says, and why each is bounded.**
+    - **The auth re-check's N5, its other static variants.** The static tests still miss: a gateway alias with a
+      private name another module also defines for itself (`gw = session.gateway; gw._live.clear()`; likewise
+      `_asked`, `_revoked`, `_settle`, `_decide`, `_ask`, `_safe`), an unannotated broker parameter (`def f(store,
+      t): store.grant(…)`), and dynamic access (`vars(gw)["_live"]`, `object.__getattribute__`). Each needs
+      deliberately unusual code that review sees, and the gateway's runtime checks bound what it can do: no tier can
+      be lowered (the table and the registry floor are applied inside `_decide`), no grant is live unless `_issue`
+      made it (`Grant` and `_Live` are made only in authgate, T3; a grant the gateway did not issue is refused as
+      forged), `gw._ask` would skip only L7's ask-once check, `gw._decide` only the `requested` record, and
+      `gw._live.clear()` drops grants, which fails closed. The positional `tier_source`, the variant asked for, is
+      caught now (entry 26).
+    - **The auth re-check's N6 (L8's residual).** The event fields and the revocation check in `_spend` and in
+      `executing` read the grant's `scope` and `owner` from the token, which in-process code holding it could change
+      with `object.__setattr__` (a capability's run can reach its own through `authgate.current()`). Bounded: only
+      code inside Voice OS's own process can do it; the expiry, tier and effects come from the gateway's `_Live`
+      record (L8), so the grant can be neither lengthened nor widened; Stop does not read the token (the Stop count,
+      and the live table by id), so Stop cannot be evaded; what such a change could do is mislabel the grant's later
+      events and pass a revocation check for its own scope, and `revoke` has no caller a spoken phrase reaches (RFC-01
+      Q5). Copying `scope` and `owner` into `_Live` would close it; it is a change to every event writer, left for
+      the unit that gives `revoke` a caller.

@@ -115,3 +115,6 @@ the lock itself.
 | C2 lows, against `51d79ae` | `C2RecheckTests` and the composition-root pin copied into the export | FAIL as meant: N3 (ten parts in field_check and slice_demo with the memory default), N2 (two `recovered_unknown` for one attempt), N5 (3 recoveries for 3 apps), N6 (the write that made the file reported success with its folder unsynced), N7 (wrote while another writer held the replaced, and the removed, lock file); N4 passes there, as a pin does |
 | N4, mutation | the runtime's step id made `"<capability> #1"` (outside its shape) in a scratch copy | at the fix the N4 test FAILS as meant (`step_id` written as `""`); at `51d79ae` the same plant passes test_authgate, test_effect_events, test_action_specs and test_authz (152 passed) |
 | C2 lows | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| numbering, residuals | `git grep BC-8 -- src docs/status.d docs/aios` | none left (BC-12 in the `PART_WAY` comment and the status file; entry 16 stays, corrected by entry 28) |
+| numbering, residuals | `scripts/gate.py` (the full default gate, before the last commit) | PASS (exit 0, every check) |
+| numbering, residuals | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

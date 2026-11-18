@@ -14,7 +14,7 @@ Branch `feat/aios-gateway` (worktree `.claude/worktrees/aios-gateway`), base `36
 
 - [x] Review round (2026-11-18): the authorisation review (approve with fixes: H1, M1–M3, L1–L8, I2) and the C2
   review (request changes: C2-1 to C2-14) fixed in ten commits `9703cd7`..`e0372ba`, each gated; whole suite at
-  `e0372ba`: 3256 passed, 0 failed, 9177 subtests, 423 s, runner peak RSS 1.15 GB. New sentence BC-8 (enforce mode
+  `e0372ba`: 3256 passed, 0 failed, 9177 subtests, 423 s, runner peak RSS 1.15 GB. New sentence BC-12 (enforce mode
   only). Effect events schema `aios.effect-event/2`. For Ahmad: I1 (`effects.jsonl`, `.1` and `.lock` as audit sinks).
 
 Next (second agent): A6 actor (E4 test first; BC-1/BC-2 are F1's words), A7 field, Q2 listen path (BC-5), A8 observe,

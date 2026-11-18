@@ -618,7 +618,7 @@ EXEMPT: frozenset[str] = frozenset({"desktop.Desktop.release_modifiers", "cancel
                                     "procctl.send_signal", "agentjobs.stop_all"})
 # Told of an effect with no live grant in observe mode: where, its kind, the owner of a grant held for another kind.
 observer: Callable[[dict[str, str]], None] | None = None
-# Said when an effect's permission ended while it ran (enforce mode only, A9): part of it may have been done (BC-8).
+# Said when an effect's permission ended while it ran (enforce mode only, A9): part of it may have been done (BC-12).
 PART_WAY = ("That stopped part way because its permission ended, so some of it may have been done. Check it before "
             "you ask again.")
 
