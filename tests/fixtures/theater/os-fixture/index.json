@@ -1,0 +1,37 @@
+{
+ "schema": "aios.design-index/1",
+ "project": {
+  "name": "OS",
+  "slug": "os-fixture",
+  "root": "/nonexistent/theater-fixture/OS"
+ },
+ "versions": [
+  {
+   "commit": "508143d0d07bd9e6ee932f5059b449581cd9bf39",
+   "short": "508143d",
+   "date": "2026-10-31T13:54:03-07:00",
+   "subject": "feat: adaptive local model selection by installed models and free memory",
+   "author": "Project Owner",
+   "index": 0,
+   "file": "508143d0d07bd9e6ee932f5059b449581cd9bf39.json"
+  },
+  {
+   "commit": "4b3efc818a2a39d4b6390ea5fbe7009ff899ea37",
+   "short": "4b3efc8",
+   "date": "2026-11-08T16:24:44-07:00",
+   "subject": "Merge pull request #20 from ahmaddroobi99/feat/p8-bound-steps",
+   "author": "Project Owner",
+   "index": 1,
+   "file": "4b3efc818a2a39d4b6390ea5fbe7009ff899ea37.json"
+  },
+  {
+   "commit": "0733483fbee00ea58eff3578734723e01eea60e0",
+   "short": "0733483",
+   "date": "2026-11-17T21:26:36-07:00",
+   "subject": "docs(aios): design for the general operating layer program (console, studio, theater, nav, effects)",
+   "author": "Project Owner",
+   "index": 2,
+   "file": "0733483fbee00ea58eff3578734723e01eea60e0.json"
+  }
+ ]
+}

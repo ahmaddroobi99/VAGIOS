@@ -16,6 +16,7 @@ from voice_os.listen import capture_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
 from voice_os.speech import speak, voice_label
 from voice_os.stt import Transcriber, ensure_model
+from voice_os.theater import cli as theater_cli
 
 # "continue the plan" on the command line while the window keeps a plan.
 WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue the plan there; the command line "
@@ -46,6 +47,7 @@ def main(argv: list[str] | None = None) -> int:
     studio.add_argument("path")
     studio.add_argument("--history", type=int, default=8, help="How many versions (commits) to analyse.")
     studio.add_argument("--out", help="Folder for report.html (default: the project's snapshot folder).")
+    theater_cli.configure(sub.add_parser("theater", help=theater_cli.HELP, description=theater_cli.HELP))
 
     run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
     # SUPPRESS: a subcommand's own default would overwrite the flag given before "run", so
@@ -74,6 +76,8 @@ def main(argv: list[str] | None = None) -> int:
             from voice_os.studio.cli import run as run_studio
 
             return run_studio(args.path, history=args.history, out=args.out)
+        if command == "theater":
+            return theater_cli.run(args)
         if command == "run":
             return _run(
                 " ".join(args.phrase),

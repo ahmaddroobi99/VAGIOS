@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>Theater</title>
+<link rel="stylesheet" href="/static/console.css">
+<link rel="stylesheet" href="theater.css">
+</head>
+<body>
+<div class="th-app" id="app">
+  <header class="th-head">
+    <div class="th-brand"><span class="th-mark" aria-hidden="true"></span><span>Theater</span></div>
+    <div class="th-titles">
+      <div class="th-title" id="ep-title">Loading the episode…</div>
+      <div class="th-subtitle" id="ep-subtitle"></div>
+    </div>
+    <div class="th-head-actions">
+      <button type="button" class="th-btn" id="btn-memories" title="Memories (M)">Memories</button>
+      <button type="button" class="th-btn" id="btn-events" title="Event list (E)" aria-pressed="true">Events</button>
+    </div>
+  </header>
+
+  <main class="th-main">
+    <section class="th-stage-wrap">
+      <div class="th-stage" id="stage" tabindex="0" aria-label="The episode">
+        <div class="th-camera" id="camera">
+          <div class="th-layer th-far" id="layer-far">
+            <div class="th-wall"></div>
+            <div class="th-window" id="window">
+              <div class="th-sky" id="sky"></div>
+              <div class="th-sun" id="sun"></div>
+              <svg class="th-city" id="city" viewBox="0 0 430 500" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg>
+              <div class="th-glass"></div>
+              <div class="th-mullion th-mullion-v"></div>
+              <div class="th-mullion th-mullion-h"></div>
+            </div>
+            <div class="th-sill"></div>
+            <div class="th-shaft" id="shaft"></div>
+            <div class="th-frame-art"><span></span></div>
+            <div class="th-dim th-dim-far" id="dim-far"></div>
+          </div>
+          <div class="th-layer th-mid" id="layer-mid">
+            <div class="th-monitor-glow" id="monitor-glow"></div>
+            <div class="th-monitor">
+              <div class="th-bezel">
+                <div class="th-screen-host" id="screen-host">
+                  <div class="os" id="screen">
+                    <div class="os-wall" id="os-wall"><div class="os-aurora"></div><div class="os-wall-mark" id="os-wall-mark"></div></div>
+                    <div class="os-top" id="os-top">
+                      <div class="os-top-left"><span class="os-logo" id="os-logo"></span><span class="os-name" id="os-name"></span><span class="os-app-name" id="os-app-name"></span></div>
+                      <div class="os-top-right"><span class="os-ind os-ind-focus" id="ind-focus" title="Do not disturb"></span><span class="os-ind os-ind-night" id="ind-night" title="Night light"></span><span class="os-ind os-ind-net"><i></i><i></i><i></i></span><span class="os-ind os-ind-bat"><i></i></span><span class="os-clock" id="os-clock"></span></div>
+                    </div>
+                    <div class="os-windows" id="os-windows"></div>
+                    <div class="os-toasts" id="os-toasts"></div>
+                    <div class="os-dock" id="os-dock"></div>
+                    <div class="os-ripple" id="os-ripple"></div>
+                    <div class="os-pointer" id="os-pointer"><svg viewBox="0 0 20 28" aria-hidden="true"><path d="M2 2 L2 22 L7 17 L11 26 L14.5 24.5 L10.6 15.8 L17.5 15.8 Z"/></svg></div>
+                    <div class="os-night" id="os-night"></div>
+                    <div class="os-bright" id="os-bright"></div>
+                    <div class="os-sleep" id="os-sleep"><div class="os-sleep-clock" id="os-sleep-clock"></div><div class="os-sleep-line" id="os-sleep-line"></div></div>
+                  </div>
+                </div>
+              </div>
+              <div class="th-stand"></div>
+              <div class="th-foot"></div>
+            </div>
+          </div>
+          <div class="th-layer th-near" id="layer-near">
+            <div class="th-desk"></div>
+            <div class="th-desk-edge"></div>
+            <div class="th-plant"><i></i><i></i><i></i><i></i><i></i><span class="th-pot"></span></div>
+            <div class="th-lamp" id="lamp"><span class="th-lamp-base"></span><span class="th-lamp-arm1"></span><span class="th-lamp-arm2"></span><span class="th-lamp-head"></span><span class="th-lamp-bulb"></span></div>
+            <div class="th-lamp-light" id="lamp-light"></div>
+            <div class="th-notebook"><span></span></div>
+            <div class="th-keyboard" id="keyboard"><div class="th-keys" id="keys"></div></div>
+            <div class="th-mouse" id="mouse"></div>
+            <div class="th-mug" id="mug"><span class="th-mug-handle"></span><span class="th-steam"><i></i><i></i><i></i></span></div>
+            <div class="th-person" id="person"><div class="th-chair"></div><div class="th-shoulders"></div><div class="th-head-shape"></div></div>
+            <div class="th-dim th-dim-near" id="dim-near"></div>
+          </div>
+          <div class="th-vignette"></div>
+        </div>
+        <div class="th-titlecard" id="titlecard">
+          <div class="th-tc-company" id="tc-company"></div>
+          <div class="th-tc-title" id="tc-title"></div>
+          <div class="th-tc-meta" id="tc-meta"></div>
+        </div>
+        <div class="th-lower" id="lower"><span class="th-lower-scene" id="lower-scene"></span><span class="th-lower-meta" id="lower-meta"></span></div>
+        <div class="th-caption" id="caption" aria-live="off"></div>
+        <div class="th-empty" id="empty" hidden></div>
+      </div>
+      <div class="th-controls">
+        <button type="button" class="th-play" id="btn-play" title="Play or pause (Space)" aria-label="Play"><span class="th-play-icon"></span></button>
+        <div class="th-time"><span id="time-now">0:00</span><span class="th-time-sep">/</span><span id="time-total">60:00</span><span class="th-story" id="time-story"></span></div>
+        <div class="th-scrub" id="scrub" role="slider" tabindex="0" aria-label="Episode time" aria-valuemin="0" aria-valuemax="3600" aria-valuenow="0">
+          <div class="th-scrub-track"><div class="th-scrub-fill" id="scrub-fill"></div></div>
+          <div class="th-scrub-marks" id="scrub-marks"></div>
+          <div class="th-scrub-handle" id="scrub-handle"></div>
+          <div class="th-scrub-tip" id="scrub-tip" hidden></div>
+        </div>
+        <div class="th-speeds" id="speeds" role="group" aria-label="Speed"></div>
+        <button type="button" class="th-btn th-btn-small" id="btn-captions" aria-pressed="true" title="Captions (C)">CC</button>
+        <button type="button" class="th-btn th-btn-small" id="btn-camera" title="Camera (V)">Cinematic</button>
+      </div>
+      <div class="th-strip" id="strip" aria-label="Five-year lifecycle (a projection)"></div>
+    </section>
+    <aside class="th-events" id="events-panel">
+      <div class="th-events-head"><span>Events</span><span class="th-events-count" id="events-count"></span></div>
+      <div class="th-events-scenes" id="events-scenes"></div>
+      <ol class="th-events-list" id="events-list"></ol>
+    </aside>
+  </main>
+
+  <div class="th-gallery" id="gallery" hidden>
+    <div class="th-gallery-box" role="dialog" aria-label="Memories">
+      <div class="th-gallery-head"><span>Memories</span><button type="button" class="th-btn th-btn-small" id="btn-gallery-close">Close</button></div>
+      <form class="th-generate" id="generate" hidden>
+        <label>Project <select id="gen-project"></select></label>
+        <label>Version <select id="gen-version"></select></label>
+        <label>Persona <select id="gen-persona"><option value="coding">Coding agent</option><option value="general">General agent</option><option value="staff">Staff agent</option></select></label>
+        <label>Seed <input id="gen-seed" type="number" min="0" max="2147483647" value="1"></label>
+        <button type="submit" class="th-btn">New episode</button>
+        <span class="th-gen-status" id="gen-status"></span>
+      </form>
+      <div class="th-gallery-note" id="gallery-note"></div>
+      <div class="th-cards" id="cards"></div>
+    </div>
+  </div>
+</div>
+<script src="player.js"></script>
+</body>
+</html>
