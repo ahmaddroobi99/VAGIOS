@@ -202,3 +202,14 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     (`runtime.NotesRevoked.may_have_acted`: its work was done after its limit, then its notes write was refused) ends
     `cancelled` with execution `unknown` and reason `after_limit`, read as "unknown" (State UNCONFIRMED). The contract
     now states that a `cancelled` after `attempted` may have partly happened unless its execution is `not_started`.
+22. **The C2 mediums.** C2-6: only a synced write heals the log, and while it is unhealthy each request's own
+    `requested` is written synced, so a tier-1 action is refused and a tier-2 question is not asked until the disk
+    keeps a synced record again. C2-7: `audit.redact` is applied to each value, never to the keys (it took the
+    contract key `authorization` for a secret's name and wrote `[redacted]`), and `authz.conforms` refuses an event
+    whose closed fields a redaction changed. C2-8: the folder is fsync'd after the file is made and after the
+    rotation's rename (`paths.sync_folder`, a public name for the helper `write_private` uses). C2-10: **the digest
+    is dropped**, not keyed: nothing reads it (`grant_id` and `approval` already link an event to its question in the
+    approvals trail), a keyed digest would need a new key file in `state/` and its own retention, and an unkeyed one
+    lets a guessed search, file name or typed text be confirmed offline. The gateway's own lines in the approvals
+    trail (`blocked`, `previewed`, `granted_auto`) keep their `digest` key, empty; the broker's existing digests of the
+    questions it asks are as before (pre-existing, outside C2, for Ahmad if he wants them keyed too).

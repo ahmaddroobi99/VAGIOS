@@ -188,9 +188,11 @@ def verdict_for(tier: int, *, read_only: bool, dry_run: bool, stores: bool = Fal
 # later start has recorded ``recovered_unknown`` for it.
 #
 # No field holds arguments, a summary, dictated or page text, a token or a verify's evidence string: only names from
-# the code, ids, closed sets and the approvals digest of the arguments (voice_os.approvals.digest).
+# the code, ids and closed sets. Not even a digest of the arguments (C2-10): an unkeyed digest of a search, a file name
+# or typed text lets anyone holding the file confirm a guess; ``grant_id`` and ``approval`` link an event to its
+# question in the approvals trail.
 
-# 2: the writer's ``run`` (C2-9) and each try's ``attempt`` (C2-3); see EVENT_FIELDS.
+# 2: the writer's ``run`` (C2-9) and each try's ``attempt`` (C2-3), and no ``digest`` (C2-10); see EVENT_FIELDS.
 EFFECT_EVENT_SCHEMA = "aios.effect-event/2"
 EffectEvent = Literal["requested", "authorized", "denied", "attempted", "completed", "failed", "cancelled", "verified",
                       "verification_failed", "rolled_back", "rollback_failed", "recovered_unknown"]
@@ -206,8 +208,8 @@ EFFECT_EVENTS: frozenset[str] = frozenset(get_args(EffectEvent))
 EVENT_FIELDS = ("schema", "ts", "seq", "pid", "run", "event", "event_id", "correlation_id", "attempt", "task_id",
                 "step_id", "action_id",
                 "owner", "capability", "tier", "effects", "category", "reversible", "rollback", "verdict",
-                "authorization", "approval", "reason", "execution", "verification", "verify_level", "digest",
-                "grant_id", "recovers")
+                "authorization", "approval", "reason", "execution", "verification", "verify_level", "grant_id",
+                "recovers")
 EVENT_STATES: Mapping[str, str] = MappingProxyType({
     "requested": "ready", "authorized": "ready", "denied": "blocked", "attempted": "running",
     "completed": "verifying", "failed": "failed", "cancelled": "cancelled", "verified": "completed",
@@ -288,7 +290,6 @@ def effect_event(event: str, **fields: object) -> dict[str, object]:
         "execution": _closed(fields.get("execution", ""), EXECUTION, "execution"),
         "verification": _closed(fields.get("verification", ""), VERIFICATION, "verification"),
         "verify_level": _name(fields.get("verify_level"), 32),
-        "digest": _name(fields.get("digest"), 64),
         "grant_id": _name(fields.get("grant_id"), 32),
         "recovers": _name(fields.get("recovers"), 32),
     }
@@ -305,6 +306,22 @@ def _attempt_of(event: Mapping[str, object]) -> int:
     if type(attempt) is int and attempt >= 1:
         return attempt
     return 1 if event.get("event") in ATTEMPT_EVENTS else 0
+
+
+def conforms(event: Mapping[str, object]) -> bool:
+    """Whether ``event`` still holds only the contract's values in its closed fields (after a redaction, C2-7)."""
+    try:
+        return (event.get("schema") == EFFECT_EVENT_SCHEMA and event.get("event") in EFFECT_EVENTS
+                and event.get("verdict") in {"", *(verdict.value for verdict in Verdict)}
+                and event.get("authorization") in AUTHORIZATION and event.get("reason") in REASONS
+                and event.get("execution") in EXECUTION and event.get("verification") in VERIFICATION
+                and event.get("category") in {"", *CATEGORIES, *OWNER_CATEGORIES}
+                and event.get("reversible") in {"", *REVERSIBLE}
+                and set(_kinds(event.get("effects"))) <= EFFECT_KINDS
+                and (event.get("tier") is None or type(event.get("tier")) is int)
+                and type(event.get("attempt")) is int)
+    except (TypeError, ValueError):
+        return False
 
 
 def outcomes(events: Iterable[Mapping[str, object]]) -> tuple[dict[str, str], dict[str, list[str]]]:

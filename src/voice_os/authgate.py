@@ -87,11 +87,12 @@ from voice_os.authz import (
     Scope,
     Verdict,
     Via,
+    conforms,
     effect_event,
     unfinished,
     verdict_for,
 )
-from voice_os.paths import private_dir
+from voice_os.paths import private_dir, sync_folder
 
 EFFECTS_FILE = "effects.jsonl"
 EFFECTS_LIMIT = 2_000_000
@@ -152,7 +153,11 @@ class EffectLog:
             event = {**event, "seq": self._seq, "pid": os.getpid(), "run": self.run}
             try:
                 if self._redact is not None:
-                    event = self._redact(event)
+                    # Values only: a key of the contract is never taken for a secret's name (``authorization`` is
+                    # one to the audit predicate), and a closed field must still hold a contract value after it (C2-7).
+                    event = {key: self._redact(value) for key, value in event.items()}
+                    if not conforms(event):
+                        raise ValueError("the redaction changed a field of the contract")
                 line = (json.dumps(event, ensure_ascii=True, separators=(",", ":")) + "\n").encode("ascii")
             except Exception:
                 self.healthy = False
@@ -170,7 +175,10 @@ class EffectLog:
             except OSError:
                 self.healthy = False
                 return False
-            self.healthy = True
+            if durable:
+                # Only a synced write shows the disk keeps records again: an un-synced append can succeed while fsync
+                # fails (a writeback error, C2-6).
+                self.healthy = True
             return True
 
     def read(self) -> list[dict[str, object]]:
@@ -226,10 +234,12 @@ class EffectLog:
         private_dir(path.parent)
         try:
             size = os.lstat(path).st_size
+            new = False
         except FileNotFoundError:
-            size = 0
+            size, new = 0, True
         if size and size + len(line) > self.limit and self.rotated is not None:
             os.replace(path, self.rotated)
+            new = True
         descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         try:
             # A file that does not end in a newline holds half a line (a short write before, C2-4): this line starts
@@ -247,6 +257,9 @@ class EffectLog:
                 self._sync(descriptor)
         finally:
             os.close(descriptor)
+        if new:
+            # A new file, or a rename at rotation, is kept only once its folder is synced (C2-8).
+            sync_folder(path.parent)
 
 
 def _events_in(line: str) -> list[dict[str, object]]:
@@ -286,7 +299,7 @@ def recovered(attempted: Mapping[str, object]) -> dict[str, object] | None:
 
 # What a recovered_unknown keeps of its attempted event.
 _CARRIED = ("correlation_id", "attempt", "task_id", "step_id", "action_id", "owner", "capability", "tier", "effects",
-            "category", "reversible", "rollback", "verdict", "approval", "digest", "grant_id")
+            "category", "reversible", "rollback", "verdict", "approval", "grant_id")
 
 
 def now() -> str:
@@ -515,8 +528,10 @@ class Gateway:
         stops = self._stops
         try:
             request = _contracted(request)
+            # While the log is unhealthy, the request's own record is written synced: only that can show it healthy
+            # again (C2-6), so a question is not asked on a disk that cannot keep its answer.
             self._write("requested", request, decision_id, tier=request.tier, verdict=_verdict_of(request),
-                        digest=_digest(request.arguments))
+                        durable=not self.effects.healthy)
             decision = replace(self._decide(request, decision_id, stops), generation=stops)
         except Exception:
             decision = Decision(Verdict.BLOCK, NEVER, "error", decision_id, asked=request, generation=stops)
@@ -809,7 +824,7 @@ class Gateway:
                 if grant is None:
                     return replace(decision, verdict=Verdict.BLOCK, reason="stopped", asked=request)
                 self.broker.note("granted_auto", owner=request.owner, capability=request.capability, tier=tier,
-                                 digest=digest, task=request.task_id, step=request.step_id, request=leased)
+                                 task=request.task_id, step=request.step_id, request=leased)
                 return replace(decision, verdict=Verdict.ALLOW, reason="lease", grant=grant, lease=leased,
                                asked=request)
         on_drop = request.on_drop
@@ -919,26 +934,27 @@ class Gateway:
             approval=request.request_id, effects=asked.effects if asked else (),
             category=asked.category if asked else "", reversible=asked.reversible if asked else "",
             rollback=asked.rollback if asked else "", task_id=request.task_id, step_id=request.step_id,
-            action_id=asked.action_id if asked else "", digest=request.digest, reason=reason))
+            action_id=asked.action_id if asked else "", reason=reason))
 
     def _refused(self, request: AuthorisationRequest, decision: Decision) -> None:
         """A decision with neither a grant nor a question (block, preview): ``denied``, and, as BC-4 records it,
         ``blocked`` or ``previewed`` in the approvals trail (ids, owner, capability, tier, digest, reason only)."""
-        digest = _digest(request.arguments)
         self._write("denied", request, decision.decision_id, tier=decision.tier, verdict=decision.verdict,
-                    digest=digest, reason=decision.reason, authorization="refused")
+                    reason=decision.reason, authorization="refused")
+        # Its digest key stays and is empty: a digest of a refused step's own arguments would let a guess at them be
+        # confirmed from the file (C2-10).
         self.broker.note("previewed" if decision.verdict is Verdict.PREVIEW else "blocked", owner=request.owner,
-                         capability=request.capability, tier=decision.tier, digest=digest, task=request.task_id,
+                         capability=request.capability, tier=decision.tier, task=request.task_id,
                          step=request.step_id, reason=decision.reason)
 
     def _write(self, event: str, request: AuthorisationRequest, decision_id: str, *, tier: object, verdict: object,
-               digest: str, reason: str = "ok", authorization: str = "") -> bool:
+               reason: str = "ok", authorization: str = "", durable: bool = False) -> bool:
         return self._safe(lambda: effect_event(
             event, ts=now(), event_id=uuid.uuid4().hex, correlation_id=decision_id, owner=request.owner,
             capability=request.capability, tier=tier, verdict=verdict, authorization=authorization,
             effects=request.effects, category=request.category, reversible=request.reversible,
             rollback=request.rollback, task_id=request.task_id, step_id=request.step_id,
-            action_id=request.action_id, digest=digest, reason=reason))
+            action_id=request.action_id, reason=reason), durable=durable)
 
     def _grant_write(self, event: str, grant: Grant | None, reason: str, *, durable: bool = False,
                      authorization: str = "granted", attempt: int = 0, **more: str) -> bool:
@@ -950,8 +966,7 @@ class Gateway:
             owner=grant.owner, capability=grant.scope.capability, tier=grant.tier, verdict=grant.verdict,
             authorization=authorization, approval=grant.approval, effects=grant.effects, category=grant.category,
             reversible=grant.reversible, rollback=grant.rollback, task_id=grant.task_id, step_id=grant.step_id,
-            action_id=grant.action_id, digest=grant.scope.digest, reason=reason, attempt=attempt, **more),
-            durable=durable)
+            action_id=grant.action_id, reason=reason, attempt=attempt, **more), durable=durable)
 
     def _safe(self, build: Callable[[], dict[str, object]], *, durable: bool = False) -> bool:
         """Build an event and write it; a build that fails (a code change outside the contract) is a failed write."""

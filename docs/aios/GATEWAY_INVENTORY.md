@@ -175,8 +175,10 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
   `event`, `event_id`, `correlation_id`, `task_id`, `step_id`, `action_id`, `owner`, `capability`, `tier`, `effects`,
   `category`, `reversible`, `rollback`, `verdict`, `authorization` (granted, refused), `approval` (the approvals
   request id, the lease id, or "auto"), `reason` (a closed set), `execution` (started, returned, raised, cancelled,
-  unknown), `verification` (proved, not proved), `verify_level`, `digest` (the approvals digest of the arguments),
-  `grant_id`, `recovers`. Never arguments, summaries, dictated or page text, tokens, or a verify's evidence string.
+  unknown, not started), `verification` (proved, not proved), `verify_level`, `grant_id`, `recovers`. Never
+  arguments, summaries, dictated or page text, tokens, or a verify's evidence string, and no digest of the arguments
+  (an unkeyed digest lets a guess at a search or a file name be confirmed; `grant_id` and `approval` link to the
+  approvals trail); the gateway's own lines in the approvals trail leave their digest empty too.
 - **Outcomes a reader tells apart** (`authz.outcomes`), read from an action's last try: not attempted, attempted,
   unknown, completed, failed, cancelled, verification failed, verified, rolled back. "Attempted" is an effect that started with no end recorded
   (still running, or its end was not written: it may have happened); "unknown" is the same after a later start
@@ -184,10 +186,12 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
 - **Persistence failure.** `attempted` is written and fsync'd before the effect; if it cannot be, the effect does not
   start and the step fails closed with "I cannot keep a record of actions right now, so I will not act." Any other
   failed write marks the log unhealthy, and the gateway refuses every authorisation of tier 1 or more, or of tier 0
-  with declared effects, with the same sentence, until a write succeeds again (the refused request's own events are
-  such writes). Tier-0 reads with no declared effect are allowed.
-- **Durability.** Only `attempted` is fsync'd; a power cut can lose later events, never the `attempted` of an effect
-  that started.
+  with declared effects, with the same sentence, before anything is asked, until a synced write succeeds again (an
+  un-synced append that succeeds proves nothing: while the log is unhealthy every request's own `requested` is
+  written synced, and is that write). An attempt whose synced record failed gets a `failed` end (not started), as
+  best it can, since its line may still reach the disk. Tier-0 reads with no declared effect are allowed.
+- **Durability.** Only `attempted` is fsync'd, and the folder is fsync'd when the file is made and after the rename
+  at a rotation; a power cut can lose later events, never the `attempted` of an effect that started.
 - **Concurrency.** One whole line per `os.write`, through O_APPEND, under the log's lock and an inter-process
   `flock` on `effects.jsonl.lock` (mode 600) held across the size check, the rotation and the append: two processes
   never interleave lines or lose each other's rotation; `seq` follows the file for one log.
@@ -202,4 +206,6 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
   about 4 MB, the newest kept; recovery reads both. Mode 600, folders 700, O_NOFOLLOW; with its lock file, an audit
   sink a restricted session may write (`policy.AUDIT_SINKS`).
 - **Redaction.** Every field is a name, an id, a number or a closed-set value; the composition roots also pass
-  `voice_os.audit.redact` (the audit log's secret predicate), applied to every event before it is written.
+  `voice_os.audit.redact` (the audit log's secret predicate), applied to every value (never to the keys, one of which,
+  `authorization`, is a secret's name to it) before the event is written, and an event whose closed fields it would
+  change is not written.

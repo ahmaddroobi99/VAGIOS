@@ -77,13 +77,14 @@ class ContractTests(unittest.TestCase):
 
     def test_a_name_or_id_cannot_carry_a_sentence(self):
         event = authz.effect_event("requested", capability="open the door, then type my password hunter2",
-                                   task_id="a b\nc", step_id="x" * 500, digest="<script>")
-        for field in ("capability", "task_id", "step_id", "digest"):
+                                   task_id="a b\nc", step_id="x" * 500)
+        for field in ("capability", "task_id", "step_id"):
             with self.subTest(field=field):
                 self.assertNotIn(" ", str(event[field]))
                 self.assertNotIn("\n", str(event[field]))
                 self.assertLessEqual(len(str(event[field])), 80)
-        self.assertEqual(event["digest"], "_script_")
+        with self.assertRaises(ValueError):
+            authz.effect_event("requested", digest="<script>")  # no digest of the arguments in an event (C2-10)
 
     def test_a_tier_that_is_not_one_is_none(self):
         for tier, kept in ((2, 2), (0, 0), (4, 4), (5, None), (-1, None), ("2", None), (True, None), (None, None)):
@@ -179,7 +180,7 @@ class WriterTests(unittest.TestCase):
         log.write(_event("attempted"), durable=True)
         self.assertEqual(len(synced), 1)
 
-    def test_a_failed_write_marks_it_unhealthy_never_raises_and_a_good_one_heals_it(self):
+    def test_a_failed_write_marks_it_unhealthy_never_raises_and_only_a_synced_one_heals_it(self):
         folder = _folder(self)
 
         def broken(_descriptor: int) -> None:
@@ -188,7 +189,11 @@ class WriterTests(unittest.TestCase):
         log = authgate.EffectLog(folder / authgate.EFFECTS_FILE, sync=broken)
         self.assertFalse(log.write(_event("attempted"), durable=True))
         self.assertFalse(log.healthy)
+        # An un-synced append can succeed while fsync fails (C2-6): it does not show the disk is well again.
         self.assertTrue(log.write(_event("requested")))
+        self.assertFalse(log.healthy)
+        log._sync = os.fsync
+        self.assertTrue(log.write(_event("requested"), durable=True))
         self.assertTrue(log.healthy)
         (folder / "dir").mkdir()
         blocked = authgate.EffectLog(folder / "dir")

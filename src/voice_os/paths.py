@@ -174,6 +174,11 @@ def _private_file(path: Path, moment: float) -> None:
         os.utime(path, (moment, moment))
 
 
+def sync_folder(folder: Path) -> None:
+    """fsync ``folder`` itself, so a file made or renamed in it is kept after a power cut (as write_private does)."""
+    _sync_folder(folder)
+
+
 def _sync_folder(folder: Path) -> None:
     try:
         descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)

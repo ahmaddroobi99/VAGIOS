@@ -79,3 +79,6 @@ the lock itself.
 | C2-4, C2-5 | `pytest` m2 task_approvals cancel_safety step_tokens controls autonomy schedules approvals lifecycle_states | PASS, 279 passed, 254 subtests |
 | C2-4, C2-5, against `b804423` | `TornLineTests`, `AfterTheLimitTests` copied into the export | FAIL as meant: 4 of 4 (the attempted after a fragment read `not_attempted`; the late work read `cancelled`) |
 | C2-4, C2-5 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| mediums | `pytest tests/test_authgate.py tests/test_effect_events.py` m2 task_approvals readonly_strict approvals autofix cancel_safety controls form_submit revision | PASS, 308 passed, 214 subtests (the writer test now heals only on a synced write) |
+| mediums, against `b804423` | `MediumFindingTests` copied into the export | FAIL as meant: 4 of 4 (tier 1 allowed and tier 2 asked after a failed fsync; `authorization` written `[redacted]`; the folder never synced; the digest of the arguments in the file) |
+| mediums | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

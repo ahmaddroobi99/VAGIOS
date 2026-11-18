@@ -43,6 +43,7 @@ from unittest import mock
 from tests.test_c0_ratchets import BROKER, BROKER_CHANGES, SRC, _count, _is
 from voice_os import approvals, authgate, authz
 from voice_os.approvals import Broker
+from voice_os.audit import redact
 from voice_os.authz import AuthorisationRequest, Grant, Scope, Verdict
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.contracts import Capability
@@ -784,6 +785,72 @@ class AfterTheLimitTests(unittest.TestCase):
         before = authz.effect_event("cancelled", execution="not_started", reason="stopped")
         self.assertEqual((authz.event_state(part_way), authz.event_state(before)), ("cancelled", "cancelled"))
         self.assertNotEqual(part_way["execution"], before["execution"])
+
+
+class MediumFindingTests(unittest.TestCase):
+    """The C2 review's mediums: C2-6, C2-7, C2-8, C2-10."""
+
+    def test_c2_6_after_a_failed_fsync_nothing_is_allowed_or_asked_until_a_synced_write_succeeds(self):
+        gateway = _gateway(trail=_folder(self) / "approvals.jsonl")
+
+        def broken(_fd: int) -> None:
+            raise OSError(5, "Input/output error")
+
+        gateway.effects._sync = broken
+        grant = gateway.authorise(_request()).grant
+        with self.assertRaises(authgate.Unrecorded), gateway.executing(grant):
+            self.fail("ran")
+        again = gateway.authorise(_request())
+        asked = gateway.authorise(_request(capability="save_file", tier=2))
+        self.assertEqual((again.verdict, again.reason), (Verdict.BLOCK, "unrecorded"))
+        self.assertEqual((asked.verdict, asked.reason, asked.request), (Verdict.BLOCK, "unrecorded", None))
+        self.assertIsNone(gateway.broker.current)
+        gateway.effects._sync = os.fsync  # the disk keeps records again: the next request's synced record shows it
+        self.assertEqual(gateway.authorise(_request()).verdict, Verdict.ALLOW)
+
+    def test_c2_7_the_production_redaction_keeps_every_contract_field(self):
+        token = "ghp_" + "a1B2c3D4" * 5
+        path = _folder(self) / authgate.EFFECTS_FILE
+        gateway = _gateway(effects=authgate.EffectLog(path, redact=redact))
+        grant = gateway.authorise(_request(step_id=token)).grant
+        with gateway.executing(grant):
+            pass
+        on_disk = gateway.effects.read()
+        self.assertEqual({event["authorization"] for event in on_disk}, {"", "granted"})
+        self.assertTrue(all(authz.conforms(event) for event in on_disk))
+        self.assertNotIn(token, path.read_text())
+        mangled = authgate.EffectLog(path, redact=lambda value: "[redacted]" if value == "granted" else value)
+        self.assertFalse(mangled.write(authz.effect_event("attempted", authorization="granted")))
+
+    def test_c2_8_the_folder_is_synced_when_the_file_is_made_and_when_it_is_rotated(self):
+        folder = _folder(self)
+        synced: list[str] = []
+        real_fsync = os.fsync
+
+        def record(descriptor: int) -> None:
+            synced.append(os.readlink(f"/proc/self/fd/{descriptor}"))
+            real_fsync(descriptor)
+
+        log = authgate.EffectLog(folder / authgate.EFFECTS_FILE, sync=record, limit=1500)
+        event = authz.effect_event("attempted", ts=authgate.now(), event_id="e" * 32, correlation_id="c1", attempt=1)
+        with mock.patch("os.fsync", side_effect=record):
+            for _ in range(5):
+                self.assertTrue(log.write(event, durable=True))
+        self.assertTrue((folder / "effects.jsonl.1").exists())
+        self.assertGreaterEqual(synced.count(str(folder)), 2)
+
+    def test_c2_10_no_record_carries_a_digest_of_the_arguments(self):
+        folder = _folder(self)
+        gateway = _gateway(trail=folder / "approvals.jsonl")
+        arguments = {"query": "my secret plans"}
+        grant = gateway.authorise(_request(arguments=arguments)).grant
+        with gateway.executing(grant):
+            pass
+        gateway.authorise(_request(arguments=arguments, read_only=True))
+        written = (folder / authgate.EFFECTS_FILE).read_text() + (folder / "approvals.jsonl").read_text()
+        self.assertNotIn(approvals.digest(arguments), written)
+        self.assertNotIn("digest", authz.EVENT_FIELDS)
+        self.assertEqual(json.loads((folder / "approvals.jsonl").read_text().splitlines()[-1])["digest"], "")
 
 
 class TrailTests(unittest.TestCase):
