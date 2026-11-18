@@ -55,13 +55,20 @@ lifecycle_states.State are documented there, with the reader ``authz.outcomes``)
 - **Duplicates.** Every event has its own ``event_id`` (a random UUID); a reader collapses a repeated ``event_id``
   (a copied or carried line). A second end of one try (``correlation_id`` and ``attempt``) is never written over: the
   writer only appends, and ``authz.outcomes`` lists it as a conflict; ends of two tries are none (C2-3).
-- **Crash recovery.** A gateway whose log has a file reads it when it starts (``EffectLog.recover``). An ``attempted``
-  with no end of its try (completed, failed, cancelled, or an earlier ``recovered_unknown``) whose writer is gone
-  (its ``pid`` no longer runs the process ``run`` names: another start time or boot, or, in this process, a log that
-  was closed) belonged to a process that died or was killed while its effect may have been happening: one
-  ``recovered_unknown`` event is appended for it, with that action's ids and contract, so its outcome reads "unknown"
-  and the next start does not report it again. An attempt whose writer still runs (the window, while ``voice-os run``
-  starts) is left alone (C2-9). ``recover`` reports only the events it wrote. Nothing is retried or undone.
+- **Crash recovery.** The first gateway of a log in a process reads its file (``EffectLog.recover_once``: once per
+  log, however many gateways share it, the C2 re-check's N5). An ``attempted`` with no end of its try (completed,
+  failed, cancelled, or an earlier ``recovered_unknown``) whose writer is gone (its ``pid`` no longer runs the process
+  ``run`` names: another start time or boot, or, in this process, a log that was closed) belonged to a process that
+  died or was killed while its effect may have been happening: one ``recovered_unknown`` event is appended for it,
+  with that action's ids and contract, so its outcome reads "unknown" and the next start does not report it again.
+  What was found open is looked at again under both locks, against the lines written since it was read, before
+  anything is written, so two starts at once record one dead writer's attempt once (N2). An attempt whose writer
+  still runs (the window, while ``voice-os run`` starts) is left alone (C2-9). ``recover`` reports only the events it
+  wrote. Nothing is retried or undone. The writer's name has limits, none of which marks a live writer's attempt
+  unknown (N8): a writer that died but is not yet reaped (a zombie) still has its start time, so its attempt waits,
+  as "attempted", until it is reaped; a writer in another PID namespace or a sandbox names a pid this one cannot read
+  as its own, and is taken as gone; every writer is this user's (the files must be), and a user can read their own
+  processes.
 - **Retention.** When a write would take the file past ``EFFECTS_LIMIT`` (2,000,000 bytes, about 4,000 events) it is
   renamed to ``effects.jsonl.1``, replacing the one before, and a new file begins: at most about 4 MB on disk, the
   newest events kept. The attempts with no end that only the replaced file held start the new one, so a long
@@ -151,6 +158,8 @@ class EffectLog:
         # The events a lock kept out in time (write): their own lock, which nothing holds across a wait or a disk.
         self._kept: deque[dict[str, object]] = deque(maxlen=KEPT)
         self._kept_lock = threading.Lock()
+        # Whether a gateway has recovered this log already (recover_once).
+        self._recovered = False
 
     @classmethod
     def memory(cls, *, redact: Callable[[Any], Any] | None = None) -> EffectLog:
@@ -222,7 +231,8 @@ class EffectLog:
             if durable:
                 self._sync(descriptor)
             if new:
-                # A new file, or a rename at rotation, is kept only once its folder is synced (C2-8).
+                # A new file, or a rename at rotation, is kept only once its folder is synced (C2-8); a folder sync that
+                # fails fails the write (the C2 re-check's N6).
                 sync_folder(path.parent)
         except OSError:
             self.healthy = False
@@ -274,16 +284,45 @@ class EffectLog:
         return found
 
     def recover(self) -> list[dict[str, object]]:
-        """At start: one ``recovered_unknown`` for every ``attempted`` the file holds with no end (crash recovery,
-        above). The events written."""
-        written = []
-        for attempted in unfinished(self.read()):
-            if writer_alive(attempted.get("pid"), attempted.get("run")):
-                continue  # its writer still runs: its end may yet come (C2-9)
-            event = recovered(attempted)
-            if event is not None and self.write(event):
-                written.append(event)  # only what reached the file (C2-14)
-        return written
+        """At start: one ``recovered_unknown`` for every ``attempted`` the file holds with no end whose writer is gone
+        (crash recovery, above). The events written (C2-14). What it found open is looked at again under both locks,
+        against the lines written since it read them (both files again after a rotation), before it writes: two starts
+        at once record one dead writer's attempt once (the C2 re-check's N2). A start that cannot get the locks within
+        LOCK_WAIT records nothing; the next start does."""
+        path = self.path
+        if path is None:
+            return []
+        before = _end_of(path)
+        # An attempt whose writer still runs is left: its end may yet come (C2-9).
+        gone = [attempted for attempted in unfinished(self.read())
+                if not writer_alive(attempted.get("pid"), attempted.get("run"))]
+        if not gone:
+            return []
+        deadline = time.monotonic() + LOCK_WAIT
+        if not self._lock.acquire(timeout=LOCK_WAIT):
+            return []
+        try:
+            with self._interprocess(path, deadline):
+                since = _written_since(path, before)
+                later = self.read() if since is None else since
+                ours = {id(attempted) for attempted in gone}
+                written = []
+                for attempted in unfinished([*gone, *later]):
+                    event = recovered(attempted) if id(attempted) in ours else None
+                    if event is not None and self.write(event):
+                        written.append(event)
+                return written
+        except OSError:
+            return []  # the lock was not free in time, or could not be taken
+        finally:
+            self._lock.release()
+
+    def recover_once(self) -> list[dict[str, object]]:
+        """``recover``, the first time a gateway asks it of this log; nothing after: a process recovers a log once,
+        however many gateways share it (the listen path makes one for each app it opens, the C2 re-check's N5)."""
+        with self._kept_lock:
+            first, self._recovered = not self._recovered, True
+        return self.recover() if first else []
 
     @contextmanager
     def _interprocess(self, path: Path, deadline: float) -> Iterator[None]:
@@ -302,31 +341,47 @@ class EffectLog:
 
     def _take(self, lock_path: Path, deadline: float) -> None:
         """``flock`` ``lock_path`` for this log, trying without blocking until ``deadline`` (a blocking ``flock`` takes
-        no time limit); its descriptor is kept between writes."""
-        if self._lock_file is None or self._lock_file[0] != lock_path:
-            if self._lock_file is not None:
-                os.close(self._lock_file[1])
-                self._lock_file = None
-            private_dir(lock_path.parent)
-            descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
-            try:
-                _own_regular(descriptor)
-            except OSError:
-                os.close(descriptor)
-                raise
-            self._lock_file = (lock_path, descriptor)
+        no time limit). Its descriptor is kept between writes, and holds the lock only while it is the file at the
+        path: one removed or replaced since it was opened locks nothing another writer opening the path locks, so it
+        is opened again (the C2 re-check's N7)."""
         pause = 0.0005
         for _try in range(1000):  # bounded even if the clock stands still
+            descriptor = self._lock_descriptor(lock_path)
             try:
-                fcntl.flock(self._lock_file[1], fcntl.LOCK_EX | fcntl.LOCK_NB)
-                return
+                fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 left = deadline - time.monotonic()
                 if left <= 0:
                     break
                 time.sleep(min(pause, left))
                 pause = min(pause * 2, 0.01)
+                continue
+            if _same_file(descriptor, lock_path):
+                return
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            self._lock_file = None
+            os.close(descriptor)
+            if time.monotonic() >= deadline:
+                break
         raise TimeoutError("another writer holds the effect log's lock")
+
+    def _lock_descriptor(self, lock_path: Path) -> int:
+        """The open lock file at ``lock_path``: kept from an earlier write, or opened (mode 600, never through a link,
+        only a regular file of this user, C2-11)."""
+        if self._lock_file is not None and self._lock_file[0] == lock_path:
+            return self._lock_file[1]
+        if self._lock_file is not None:
+            os.close(self._lock_file[1])
+            self._lock_file = None
+        private_dir(lock_path.parent)
+        descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+        try:
+            _own_regular(descriptor)
+        except OSError:
+            os.close(descriptor)
+            raise
+        self._lock_file = (lock_path, descriptor)
+        return descriptor
 
     def _append(self, path: Path, line: bytes) -> tuple[int, bool]:
         """Append ``line`` (rotating first when it would take the file past the limit), under both locks: the descriptor
@@ -396,6 +451,53 @@ def _read_regular(path: Path) -> str | None:
         return None
     finally:
         os.close(descriptor)
+
+
+def _same_file(descriptor: int, path: Path) -> bool:
+    """Whether ``descriptor`` is the file at ``path`` now (its device and inode), never through a link."""
+    try:
+        held, named = os.fstat(descriptor), os.lstat(path)
+    except OSError:
+        return False
+    return (held.st_dev, held.st_ino) == (named.st_dev, named.st_ino)
+
+
+def _end_of(path: Path) -> tuple[int, int] | None:
+    """Which file ``path`` is and how long: (its inode, its size); None when it is missing or not a regular file."""
+    try:
+        status = os.lstat(path)
+    except OSError:
+        return None
+    return (status.st_ino, status.st_size) if stat.S_ISREG(status.st_mode) else None
+
+
+def _written_since(path: Path, before: tuple[int, int] | None) -> list[dict[str, object]] | None:
+    """The events of the lines written to ``path`` since it was ``before`` (_end_of), read from the start of the line
+    that end fell in; None when it was no file then, or is another file now (a rotation since), or cannot be read."""
+    if before is None:
+        return None
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        status = os.fstat(descriptor)
+        inode, size = before
+        if (not stat.S_ISREG(status.st_mode) or status.st_uid != os.getuid() or status.st_ino != inode
+                or status.st_size < size):
+            return None
+        back = max(0, size - 65536)
+        os.lseek(descriptor, back, os.SEEK_SET)
+        chunks = []
+        while chunk := os.read(descriptor, 1 << 16):
+            chunks.append(chunk)
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+    data = b"".join(chunks)
+    text = data[data.rfind(b"\n", 0, size - back) + 1:].decode("utf-8", errors="replace")
+    return [event for line in text.splitlines() for event in _events_in(line)]
 
 
 def _own_regular(descriptor: int) -> None:
@@ -482,7 +584,10 @@ def _new_run() -> str:
 def writer_alive(pid: object, run: object) -> bool:
     """Whether the writer of an event (its ``pid`` and ``run``) still runs: this process with that log open, or
     another process with that pid that started at that time in this boot. An event with no run (schema 1), or whose
-    process cannot be read, is a gone writer's."""
+    process cannot be read, is a gone writer's. Its limits (the C2 re-check's N8): a zombie (dead, not yet reaped)
+    still runs by this test, so its attempt waits until it is reaped; a writer in another PID namespace or a sandbox
+    names a pid this process cannot read as its own, and is taken as gone. Neither happens to a writer of this user's
+    state folder here."""
     if type(pid) is not int or not isinstance(run, str) or run.count("-") < 2:
         return False
     boot, start, _nonce = run.split("-", 2)
@@ -651,7 +756,7 @@ class Gateway:
         # Actions that completed and declare a rollback: correlation id -> (capability, its rollback), newest last, for
         # an undo that names one (rolled_back, the C2 review's C2-1).
         self._completed: dict[str, tuple[str, str]] = {}
-        self.effects.recover()
+        self.effects.recover_once()
 
     # -- reading what waits (the window, hands-free, the actor)
 

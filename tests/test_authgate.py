@@ -534,23 +534,22 @@ class DurableLogTests(unittest.TestCase):
         self.assertTrue(authgate.EffectLog.memory().write(authz.effect_event("attempted"), durable=True))
 
     def test_every_production_composition_root_gives_a_durable_effect_log(self):
-        need = {"Actor": {"effects"}, "Engine": {"effects"}, "Runtime": {"gateway", "effects"},
-                "FormSession": {"gateway"}, "Writer": {"gateway"}}
-        missing, memory = [], set()
-        for module, tree in _MODULES:
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.Call):
-                    continue
-                name = getattr(node.func, "id", getattr(node.func, "attr", ""))
-                keywords = {keyword.arg for keyword in node.keywords}
-                if name in need and not need[name] & keywords and None not in keywords:
-                    missing.append(f"{module}:{node.lineno}:{name}")
-                if name == "memory" and getattr(node.func, "value", None) is not None and getattr(
-                        node.func.value, "id", "") == "EffectLog":
-                    memory.add(module)
+        # src's composition roots (C2-2) and every script that drives the real desktop (it calls Desktop(): the C2
+        # re-check's N3) give each part they build its effect log or a gateway, never None, which is the parts'
+        # test-only memory default; EffectLog.memory() is called only by those defaults.
+        roots = [*_MODULES, *((f"scripts/{name}", tree) for name, tree in _SCRIPTS if _drives_the_desktop(tree))]
+        self.assertLessEqual({"scripts/field_check", "scripts/slice_demo"}, {module for module, _tree in roots})
+        missing = [site for module, tree in roots for site in roots_without_a_log(module, tree)]
+        memory = {module for module, tree in roots for node in ast.walk(tree)
+                  if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "memory"
+                  and getattr(getattr(node.func, "value", None), "id", "") == "EffectLog"}
         self.assertEqual(missing, [], "pass the composition root's EffectLog(state/effects.jsonl) or its gateway")
         # The test-only defaults, each the constructor of a part a test builds alone (pinned: no other caller).
         self.assertEqual(memory, {"engine", "forms", "ptt", "runtime", "writing"})
+        probe = ast.parse("Actor(Desktop(), token, effects=None)\nRuntime(desk, token, gateway=None, effects=None)\n"
+                          "Engine(say)\nActor(desk, token, effects=log)\nRuntime(desk, token, **parts)\n")
+        self.assertEqual([site.split(":")[2] for site in roots_without_a_log("probe", probe)],
+                         ["Actor", "Runtime", "Engine"])
 
     def test_the_command_line_and_the_listen_path_write_the_state_folder_s_file(self):
         from tests.test_autonomy import _command_line, cli
@@ -920,6 +919,149 @@ class LowRecordTests(unittest.TestCase):
             self.fail("ran")
         end = _events(gateway)[-1]
         self.assertEqual((end["event"], end["execution"], end["reason"]), ("failed", "not_started", "unrecorded"))
+
+
+class C2RecheckTests(unittest.TestCase):
+    """The C2 re-check's lows at ``51d79ae``: N2 (two starts at once), N4 (names and ids keep their shapes), N5 (one
+    recovery per log), N6 (a failed folder sync), N7 (a lock file removed or replaced). N3 is the composition-root
+    pin in DurableLogTests; N8 is the writer-identity limits, in authgate's docstrings."""
+
+    def _event(self, number: int, name: str = "requested") -> dict[str, object]:
+        return authz.effect_event(name, ts=authgate.now(), event_id=f"{number:032d}", correlation_id=f"c{number}")
+
+    def test_n2_two_starts_at_once_record_one_dead_writer_s_attempt_once(self):
+        path = _folder(self) / authgate.EFFECTS_FILE
+        dead = authgate.EffectLog(path)
+        self.assertTrue(dead.write(authz.effect_event("attempted", ts=authgate.now(), event_id="d" * 32,
+                                                      correlation_id="gone", capability="open_app", tier=1,
+                                                      attempt=1), durable=True))
+        dead.close()
+        both_read = threading.Barrier(2, timeout=5)
+        real_read = authgate.EffectLog.read
+
+        def read(log: authgate.EffectLog) -> list[dict[str, object]]:
+            found = real_read(log)
+            both_read.wait()  # each start has read the file before either writes
+            return found
+
+        recovered: list[list[dict[str, object]]] = []
+        with mock.patch.object(authgate.EffectLog, "read", read):
+            starts = [threading.Thread(target=lambda log=log: recovered.append(log.recover()))
+                      for log in (authgate.EffectLog(path), authgate.EffectLog(path))]
+            for start in starts:
+                start.start()
+            for start in starts:
+                start.join(10)
+        events = authgate.EffectLog(path).read()
+        self.assertEqual([event["correlation_id"] for event in events if event["event"] == "recovered_unknown"],
+                         ["gone"])
+        self.assertEqual(sorted(len(found) for found in recovered), [0, 1])
+        self.assertEqual(authz.outcomes(events), ({"gone": "unknown"}, {}))
+
+    def test_n4_every_registered_name_owner_pair_and_generated_id_keeps_its_shape(self):
+        from tests.test_action_specs import _browser
+        from voice_os.installcap import browser_capabilities
+        from voice_os.orchestrator import _stamped
+
+        def kept(**fields: object) -> bool:
+            event = authz.effect_event("attempted", **fields)
+            return all(event[name] == value for name, value in fields.items())
+
+        lost = [f"capability {name}" for name, capability in browser_capabilities().items()
+                if not kept(capability=name, rollback=capability.rollback, verify_level=capability.verify_level)]
+        lost += [f"owner pair {owner}:{action}" for owner, action in authz.OWNER_TIERS
+                 if not kept(owner=owner, capability=action)]
+        lost += [f"owner {owner}" for owner in authz.OWNERS if not kept(owner=owner)]
+        self.assertEqual(lost, [], "a name outside its shape is written as \"\" on every event (authz._SHAPES)")
+        # The ids the code makes, through the code that makes them: a stored step's run (its task's id, its step's,
+        # and its action id "<task id>:<index>" from the orchestrator), the gateway's decision, grant and event ids,
+        # and a question's request id.
+        _desk, actor = _browser()
+        task_id = "0f1e2d3c4b5a"  # the orchestrator's own ids are uuid4().hex[:12]
+        stamped = _stamped(task_id, [actor.runtime.spec_for("open git hub")])[0]
+        self.assertEqual(actor.runtime.run_spec(stamped), "GitHub is open.")
+        record = actor.runtime.audit.records[-1]
+        mine = [event for event in actor.gateway.effects.events if event["task_id"] == record["task_id"]]
+        self.assertEqual([event["event"] for event in mine],
+                         ["requested", "authorized", "attempted", "completed", "verified"])
+        for event in mine:
+            self.assertEqual((event["step_id"], event["action_id"]), (record["step_id"], f"{task_id}:0"))
+            self.assertTrue(event["event_id"] and event["correlation_id"])
+        self.assertTrue(all(event["grant_id"] for event in mine[1:]))
+        gateway = _gateway()
+        decision = gateway.authorise(_request(capability="save_file", tier=2))
+        grant = gateway.confirm(decision, "approve", {"app": "firefox"}, 2, "save_file")
+        authorized = _events(gateway, "authorized")[-1]
+        self.assertEqual((authorized["approval"], authorized["grant_id"], authorized["correlation_id"]),
+                         (decision.request.request_id, grant.grant_id, decision.decision_id))
+
+    def test_n5_the_listen_path_recovers_its_log_once_however_many_apps_it_opens(self):
+        from tests.test_m1 import Desk
+        from voice_os.engine import Engine
+        from voice_os.session import Session
+
+        folder = _folder(self)
+        log = authgate.EffectLog(folder / authgate.EFFECTS_FILE)
+        reads: list[int] = []
+        real_read = authgate.EffectLog.read
+
+        def read(own: authgate.EffectLog) -> list[dict[str, object]]:
+            reads.append(1)
+            return real_read(own)
+
+        with mock.patch.object(authgate.EffectLog, "read", read):
+            engine = Engine(lambda _text: None, read_only=True, desktop=Desk(),
+                            session=Session.load(folder / "session.json"), a11y=None, screen=object(), effects=log)
+            for _ in range(3):
+                self.assertEqual(engine.handle("computer open mousepad").say, "Read only mode will not open Mousepad.")
+        self.assertEqual(len(reads), 1, "one recovery of the log, not one for each app opened")
+        self.assertEqual(authgate.EffectLog(folder / authgate.EFFECTS_FILE).recover_once(), [])
+
+    def test_n6_a_folder_sync_that_fails_fails_the_write_that_made_or_rotated_the_file(self):
+        folder = _folder(self)
+        path = folder / authgate.EFFECTS_FILE
+        real_fsync = os.fsync
+
+        def folders_fail(descriptor: int) -> None:
+            if os.path.isdir(f"/proc/self/fd/{descriptor}"):
+                raise OSError(5, "Input/output error")
+            real_fsync(descriptor)
+
+        log = authgate.EffectLog(path, limit=1500)
+        with mock.patch("os.fsync", side_effect=folders_fail):
+            made = log.write(self._event(0))
+        self.assertEqual((made, log.healthy), (False, False), "the file was made and its folder not synced")
+        self.assertTrue(log.write(self._event(1), durable=True))
+        self.assertTrue(log.healthy)
+        results = []
+        with mock.patch("os.fsync", side_effect=folders_fail):
+            for number in range(2, 60):
+                results.append(log.write(self._event(number)))
+                if path.with_name("effects.jsonl.1").exists():
+                    break
+        self.assertTrue(path.with_name("effects.jsonl.1").exists())
+        self.assertEqual((results[-1], all(results[:-1]), log.healthy), (False, True, False))
+
+    def test_n7_a_lock_file_removed_or_replaced_is_opened_again_so_writers_still_exclude_each_other(self):
+        for how in ("replaced", "removed"):
+            with self.subTest(how=how):
+                folder = _folder(self)
+                log = authgate.EffectLog(folder / authgate.EFFECTS_FILE)
+                self.assertTrue(log.write(self._event(1)))  # its lock file is open now
+                lock = folder / "effects.jsonl.lock"
+                if how == "replaced":
+                    other = folder / "other.lock"
+                    other.write_text("")
+                    other.chmod(0o600)
+                    os.replace(other, lock)
+                else:
+                    lock.unlink()
+                release = _hold_the_lock(self, folder)  # another writer locks the file at the path now
+                self.assertFalse(log.write(self._event(2)), "it wrote while another writer held the lock")
+                release()
+                self.assertTrue(log.write(self._event(3), durable=True))
+                self.assertEqual([event["event_id"] for event in log.read()],
+                                 [f"{number:032d}" for number in (1, 2, 3)])
 
 
 SPAWNING = """A capability whose run starts its own helper (sleep), tracked by its step's token, and waits for it."""
@@ -2172,6 +2314,34 @@ def registry_sources(module: str, tree: ast.Module) -> list[str]:
 _MODULES = tuple((".".join(path.relative_to(SRC).with_suffix("").parts),
                   ast.parse(path.read_text(encoding="utf-8"))) for path in sorted(SRC.rglob("*.py")))
 _KNOWN = frozenset(module for module, _tree in _MODULES)
+_SCRIPTS = tuple((path.stem, ast.parse(path.read_text(encoding="utf-8")))
+                 for path in sorted((SRC.parents[1] / "scripts").glob("*.py")))
+# What each part needs from the root that builds it, or it falls back to the tests' memory log: its effect log, or a
+# gateway that has one.
+_LOG_KEYWORDS = {"Actor": {"effects"}, "Engine": {"effects"}, "Runtime": {"gateway", "effects"},
+                 "FormSession": {"gateway"}, "Writer": {"gateway"}}
+
+
+def _drives_the_desktop(tree: ast.Module) -> bool:
+    """Whether ``tree`` builds the real desktop (``Desktop()``)."""
+    return any(isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == "Desktop"
+               for node in ast.walk(tree))
+
+
+def roots_without_a_log(module: str, tree: ast.Module) -> list[str]:
+    """Each construction in ``tree`` of a part that would fall back to the tests' memory log: it passes none of the
+    keywords the part needs, or only None for them ("module:line:Part"); a ``**`` mapping is taken to pass them."""
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+        if name not in _LOG_KEYWORDS or any(keyword.arg is None for keyword in node.keywords):
+            continue
+        given = [keyword.value for keyword in node.keywords if keyword.arg in _LOG_KEYWORDS[name]]
+        if all(isinstance(value, ast.Constant) and value.value is None for value in given):
+            found.append(f"{module}:{node.lineno}:{name}")
+    return found
 
 # The reviewer's bypass (M2): a grant minted through the gateway's private method and the broker granted through its
 # class, with no question asked. Each static test below must find it.

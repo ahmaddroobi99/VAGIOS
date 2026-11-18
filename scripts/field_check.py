@@ -31,7 +31,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from voice_os.audit import AuditLog  # noqa: E402
+from voice_os.audit import AuditLog, redact  # noqa: E402
+from voice_os.authgate import EFFECTS_FILE, EffectLog  # noqa: E402
 from voice_os.cancel import CancelToken  # noqa: E402
 from voice_os.desktop import Desktop  # noqa: E402
 from voice_os.dictation import FieldDictation, describe  # noqa: E402
@@ -41,6 +42,9 @@ from voice_os.ptt import Actor  # noqa: E402
 from voice_os.screen import Screen  # noqa: E402
 
 WORK = STATE / "field-check"
+# The effects these checks make on the real desktop are recorded where the window's and voice-os run's are, in one
+# log for the run (voice_os.authgate; the C2 re-check's N3): no actor here runs on the parts' memory default.
+EFFECTS = EffectLog(STATE / EFFECTS_FILE, redact=redact)
 PAGE_TITLE = "Voice OS field check"
 PAGE = f"""<!doctype html><meta charset="utf-8"><title>{PAGE_TITLE}</title>
 <body style="font: 18px sans-serif; margin: 40px">
@@ -188,7 +192,7 @@ def check_mousepad(desk: Desktop) -> list[bool]:
             return [step("scratch Mousepad window", "did not appear", False)]
         time.sleep(0.5)
         desk.activate(wid)
-        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "audit.jsonl"))
+        actor = Actor(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(WORK / "audit.jsonl"))
         said = actor.accept("start dictation")
         results.append(step("start dictation routes to Mousepad", said, said == "Writing in Mousepad."))
         said = actor.accept("the quick brown fox period")
@@ -346,7 +350,7 @@ def check_browse(desk: Desktop) -> list[bool]:
             return [step("throwaway Firefox window", "did not appear", False)]
         time.sleep(1.5)
         desk.activate(wid)
-        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "browse-audit.jsonl"), screen=Screen(desk))
+        actor = Actor(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(WORK / "browse-audit.jsonl"), screen=Screen(desk))
         tab = BROWSE_A if BROWSE_A in desk.title(wid) else BROWSE_B
         said, ok = _ask(actor, desk, wid, "read this page")
         results.append(step("read this page", said[:70], ok and "Disposable page" in said))
@@ -397,7 +401,7 @@ def check_form(desk: Desktop) -> list[bool]:
             return [step("throwaway Firefox window", "did not appear", False)]
         time.sleep(1.5)
         desk.activate(wid)
-        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "form-audit.jsonl"))
+        actor = Actor(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(WORK / "form-audit.jsonl"))
         for phrase, expect in (
             ("start dictation", "Dictation on in Firefox."),
             ("ada lovelace", "Wrote that."),
@@ -446,7 +450,7 @@ def check_windows(desk: Desktop) -> list[bool]:
             return [step("throwaway Firefox window", "did not appear", False)]
         time.sleep(1.5)
         desk.activate(wid)
-        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "window-audit.jsonl"))
+        actor = Actor(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(WORK / "window-audit.jsonl"))
         for phrase, expect, state in (
             ("maximize it", "Firefox is maximized.", "maximized_vert"),
             ("restore it", "Firefox is restored.", ""),
@@ -486,7 +490,7 @@ def check_github(desk: Desktop) -> list[bool]:
             return [step("throwaway Firefox window", "did not appear", False)]
         time.sleep(1.5)
         desk.activate(wid)
-        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "github-audit.jsonl"), screen=Screen(desk))
+        actor = Actor(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(WORK / "github-audit.jsonl"), screen=Screen(desk))
         said, ok = _ask(actor, desk, wid, "find the phone reachability verifier repository and open its read me")
         results.append(step("find a repository, open its README", said[:100], ok and said.startswith("Done, 2 steps.")))
         title = desk.title(wid)
@@ -535,7 +539,7 @@ def check_clicks(desk: Desktop) -> list[bool]:
             return [step("throwaway Firefox window", "did not appear", False)]
         time.sleep(1.5)
         desk.activate(wid)
-        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "click-audit.jsonl"), screen=Screen(desk))
+        actor = Actor(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(WORK / "click-audit.jsonl"), screen=Screen(desk))
         said, ok = _ask(actor, desk, wid, "click next page")
         results.append(step("click a link by its words", said, ok and desk.title(wid).startswith(f"{CLICK_TITLE} two")))
         said, ok = _ask(actor, desk, wid, "go back")
@@ -584,7 +588,7 @@ def check_copy(desk: Desktop) -> list[bool]:
             return [step("throwaway Firefox window", "did not appear", False)]
         time.sleep(1.5)
         desk.activate(wid)
-        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "copy-audit.jsonl"))
+        actor = Actor(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(WORK / "copy-audit.jsonl"))
         desk.key("ctrl+a")
         said, ok = _ask(actor, desk, wid, "copy that")
         results.append(step("copy that", said, ok and desk.clipboard_text() == "The quick brown fox"))
@@ -641,7 +645,7 @@ def check_empty_clipboard(desk: Desktop) -> list[bool]:
         else:
             # xfce4-clipman takes the clipboard back with its newest entry as soon as the owner leaves.
             print(f"NOTE  a clipboard manager put {len(held[1]) if held else 0} bytes back; this run tests a held clipboard", flush=True)
-        actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "empty-audit.jsonl"))
+        actor = Actor(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(WORK / "empty-audit.jsonl"))
         for phrase, expect in (("start dictation", "Dictation on in Firefox."), ("hello there", "Wrote that.")):
             said = actor.accept(phrase)
             results.append(step(phrase, said, said.startswith(expect)))
@@ -676,7 +680,7 @@ def check_project(desk: Desktop) -> list[bool]:
         launched.append(process)
         return process
 
-    actor = Actor(desk, CancelToken(), audit=AuditLog(WORK / "project-audit.jsonl"), files=load_library(roots), spawn=spawn)
+    actor = Actor(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(WORK / "project-audit.jsonl"), files=load_library(roots), spawn=spawn)
     results: list[bool] = []
     wid = None
     try:
@@ -741,7 +745,8 @@ def check_menu(desk: Desktop) -> list[bool]:
                 results.append(step("menu window", "did not appear", False))
                 return
             desk.activate(wid)
-            runtime = Runtime(desk, CancelToken(), audit=AuditLog(Path(tempfile.mkdtemp()) / "audit.jsonl"), screen=Screen(desk))
+            runtime = Runtime(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(Path(tempfile.mkdtemp()) / "audit.jsonl"),
+                              screen=Screen(desk))
             for phrase, expect in (("click document", "Clicked document"), ("click export copy", "Clicked export copy")):
                 started = time.monotonic()
                 said = runtime.command(phrase)

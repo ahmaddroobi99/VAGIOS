@@ -288,3 +288,35 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     - **N4, a step's own time limit during its `attempted` is recorded `timed_out`.** The runtime's predicate answers
       "timed_out" when the step's own token was cancelled and the utterance's was not (its time limit, not Stop), and
       the gateway writes that reason (new in `authz.REASONS`); what is said ("That timed out.") is unchanged.
+27. **Review round 2, the C2 lows** (the C2 re-check at `51d79ae`).
+    - **N2, two starts at once.** `EffectLog.recover` notes which file it is about to read and how long it is
+      (`_end_of`), reads both files as before, and when it finds an attempt to recover takes both locks (within
+      `LOCK_WAIT`) and reads the lines written since (`_written_since`, from the start of the line that length fell
+      in; both files again after a rotation): an attempt that another start has ended meanwhile is left. Only then
+      does it write, under the locks, so two starts over one dead writer's attempt record it once. Reading the whole
+      log again under the lock was not taken: it holds the lock for as long as a full read (about 0.2 s at 4 MB, the
+      re-check's B8), which other writers would then wait out to their bound. A start that cannot get the locks in
+      time records nothing; the next start does.
+    - **N3, the scripts.** `scripts/field_check.py` (nine actors and one runtime: the pin found the runtime of its
+      menu check, which the re-check did not list) and `scripts/slice_demo.py` (one actor), the scripts that build the
+      real `Desktop()`, give their parts `EffectLog(STATE / "effects.jsonl", redact=redact)`, the file the window's and
+      `voice-os run`'s go to (one log for field_check's run). The composition-root pin now walks those
+      scripts too (any script that calls `Desktop()`), and refuses a part built with none of the keywords it needs or
+      with `None` for them (`roots_without_a_log`, which a probe tree checks), and any `EffectLog.memory()` outside the
+      parts' own defaults. field_check was not run (live checks are Ahmad's).
+    - **N4, shapes.** A test passes every registered capability's name, rollback and verify level, every owner and
+      owner pair, and the ids the code makes, through the code that makes them (a stored step run with the
+      orchestrator's action id, the gateway's decision, grant and event ids, a question's request id), through
+      `authz.effect_event` and finds each kept.
+    - **N5, one recovery per log.** `Gateway.__init__` calls `EffectLog.recover_once`: the first gateway of a log in
+      a process recovers it, later ones do not (the listen path makes one for each app it opens and they share the
+      engine's log). This did not need GATE-2's one-gateway engine. `recover` itself still runs whenever it is called.
+    - **N6, the folder sync.** `paths.sync_folder` now raises when the folder cannot be opened or synced (its only
+      caller is the effect log; `write_private`'s own folder sync stays best effort), so a write that made the file
+      or rotated it fails, and the log is unhealthy, when its folder sync fails.
+    - **N7, the lock file.** After taking `flock`, the log checks that its kept descriptor is still the file at the
+      path (device and inode, `_same_file`); when the file was removed or replaced it lets go, opens the path again and
+      tries again, within the same bound, so writers never lock different files.
+    - **N8, writer identity.** The module docstring and `writer_alive` name its limits: a zombie keeps its start time,
+      so its attempt waits as "attempted" until it is reaped (conservative); a writer in another PID namespace or a
+      sandbox is taken as gone; every writer is this user's.

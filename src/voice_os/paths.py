@@ -175,8 +175,14 @@ def _private_file(path: Path, moment: float) -> None:
 
 
 def sync_folder(folder: Path) -> None:
-    """fsync ``folder`` itself, so a file made or renamed in it is kept after a power cut (as write_private does)."""
-    _sync_folder(folder)
+    """fsync ``folder`` itself, so a file made or renamed in it is kept after a power cut; OSError when it cannot be
+    opened or synced, so its caller knows (voice_os.authgate's effect log fails the write: the C2 re-check's N6).
+    write_private's own folder sync stays best effort."""
+    descriptor = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def _sync_folder(folder: Path) -> None:
