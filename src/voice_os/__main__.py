@@ -42,6 +42,11 @@ def main(argv: list[str] | None = None) -> int:
     pairing = sub.add_parser("bridge", help="The Voice OS Bridge add-on for Firefox pages: on, off, status, pair.")
     pairing.add_argument("choice", choices=("on", "off", "status", "pair"))
 
+    studio = sub.add_parser("studio", help="System design of a project per version: snapshots and an HTML report.")
+    studio.add_argument("path")
+    studio.add_argument("--history", type=int, default=8, help="How many versions (commits) to analyse.")
+    studio.add_argument("--out", help="Folder for report.html (default: the project's snapshot folder).")
+
     run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
     # SUPPRESS: a subcommand's own default would overwrite the flag given before "run", so
     # "voice-os --dry-run run …" acted on the real desktop until 2026-11-01.
@@ -65,6 +70,10 @@ def main(argv: list[str] | None = None) -> int:
             return _lifecycle(command, args)
         if command == "bridge":
             return _bridge(args.choice)
+        if command == "studio":
+            from voice_os.studio.cli import run as run_studio
+
+            return run_studio(args.path, history=args.history, out=args.out)
         if command == "run":
             return _run(
                 " ".join(args.phrase),
