@@ -94,6 +94,14 @@
   "kind": "dictation",
   "text": "approve submit"
  },
+ "are notifications on": {
+  "extra": {
+   "setting": "do_not_disturb"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "are notifications on"
+ },
  "ask claude code to explain the failing tests": {
   "extra": {
    "agent": "claude",
@@ -814,6 +822,15 @@
   "kind": "action",
   "name": "key_action",
   "text": "delete the line"
+ },
+ "describe extension python": {
+  "extra": {
+   "editor": "code",
+   "name": "python"
+  },
+  "kind": "action",
+  "name": "describe_editor_extension",
+  "text": "describe extension python"
  },
  "describe my screen": {
   "kind": "action",
@@ -1666,6 +1683,14 @@
   "name": "agent_answer",
   "text": "is claude done"
  },
+ "is dark mode on": {
+  "extra": {
+   "setting": "color_scheme"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "is dark mode on"
+ },
  "is firefox responding": {
   "extra": {
    "app": "firefox"
@@ -1682,6 +1707,14 @@
   "name": "app_status",
   "text": "is mousepad responding"
  },
+ "is night light on": {
+  "extra": {
+   "setting": "night_light"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "is night light on"
+ },
  "is vs code responding": {
   "extra": {
    "app": "vs code"
@@ -1694,9 +1727,25 @@
   "kind": "dictation",
   "text": "list every command"
  },
+ "list my editor extensions": {
+  "extra": {
+   "editor": "code"
+  },
+  "kind": "action",
+  "name": "list_editor_extensions",
+  "text": "list my editor extensions"
+ },
  "list my tasks": {
   "kind": "dictation",
   "text": "list my tasks"
+ },
+ "list the appearance settings": {
+  "extra": {
+   "channel": "appearance"
+  },
+  "kind": "action",
+  "name": "list_os_settings",
+  "text": "list the appearance settings"
  },
  "list the files here": {
   "extra": {
@@ -1706,6 +1755,14 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "list the files here"
+ },
+ "list the notification settings": {
+  "extra": {
+   "channel": "notification"
+  },
+  "kind": "action",
+  "name": "list_os_settings",
+  "text": "list the notification settings"
  },
  "list the processes": {
   "extra": {
@@ -3557,6 +3614,22 @@
   "name": "undo_files",
   "text": "put everything back"
  },
+ "put the editor setting back": {
+  "extra": {
+   "entry": "new"
+  },
+  "kind": "action",
+  "name": "undo_editor_setting",
+  "text": "put the editor setting back"
+ },
+ "put the system setting back": {
+  "extra": {
+   "entry": "new"
+  },
+  "kind": "action",
+  "name": "undo_os_setting",
+  "text": "put the system setting back"
+ },
  "quick open": {
   "extra": {
    "action": "quick_open",
@@ -4445,6 +4518,17 @@
   "name": "click_control",
   "text": "select the installation tab"
  },
+ "set editor setting type checking mode to strict": {
+  "extra": {
+   "digest": "new",
+   "editor": "code",
+   "key": "type checking mode",
+   "value": "strict"
+  },
+  "kind": "action",
+  "name": "set_editor_setting",
+  "text": "set editor setting type checking mode to strict"
+ },
  "set it as my theme": {
   "extra": {
    "kind": "-",
@@ -4455,6 +4539,26 @@
   "kind": "action",
   "name": "use_option",
   "text": "set it as my theme"
+ },
+ "set the cursor size to thirty two": {
+  "extra": {
+   "seen": "new",
+   "setting": "cursor_size",
+   "value": "thirty two"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "set the cursor size to thirty two"
+ },
+ "set the key repeat delay to five hundred": {
+  "extra": {
+   "seen": "new",
+   "setting": "key_repeat_delay",
+   "value": "five hundred"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "set the key repeat delay to five hundred"
  },
  "show desktop": {
   "extra": {
@@ -4549,6 +4653,15 @@
   "name": "show_change",
   "text": "show the change"
  },
+ "show the commands of extension python": {
+  "extra": {
+   "editor": "code",
+   "name": "python"
+  },
+  "kind": "action",
+  "name": "editor_extension_commands",
+  "text": "show the commands of extension python"
+ },
  "show the current plan": {
   "kind": "dictation",
   "text": "show the current plan"
@@ -4557,6 +4670,14 @@
   "kind": "action",
   "name": "show_details",
   "text": "show the details"
+ },
+ "show the editor settings": {
+  "extra": {
+   "editor": "code"
+  },
+  "kind": "action",
+  "name": "open_editor_settings",
+  "text": "show the editor settings"
  },
  "show the extensions": {
   "extra": {
@@ -4619,6 +4740,15 @@
   "name": "key_action",
   "text": "show the output"
  },
+ "show the page of extension python": {
+  "extra": {
+   "editor": "code",
+   "name": "python"
+  },
+  "kind": "action",
+  "name": "open_extension_page",
+  "text": "show the page of extension python"
+ },
  "show the plan": {
   "kind": "dictation",
   "text": "show the plan"
@@ -4647,6 +4777,15 @@
   "name": "key_action",
   "text": "show the search view"
  },
+ "show the settings of extension python": {
+  "extra": {
+   "editor": "code",
+   "name": "python"
+  },
+  "kind": "action",
+  "name": "editor_extension_settings",
+  "text": "show the settings of extension python"
+ },
  "show the terminal panel": {
   "extra": {
    "action": "terminal_panel",
@@ -4658,6 +4797,14 @@
   "kind": "action",
   "name": "key_action",
   "text": "show the terminal panel"
+ },
+ "show the vs code settings": {
+  "extra": {
+   "editor": "code"
+  },
+  "kind": "action",
+  "name": "open_editor_settings",
+  "text": "show the vs code settings"
  },
  "shut down the computer": {
   "kind": "refuse",
@@ -4917,6 +5064,36 @@
   "name": "set_volume",
   "text": "turn it up"
  },
+ "turn off do not disturb": {
+  "extra": {
+   "seen": "new",
+   "setting": "do_not_disturb",
+   "value": "off"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "turn off do not disturb"
+ },
+ "turn on dark mode": {
+  "extra": {
+   "seen": "new",
+   "setting": "color_scheme",
+   "value": "dark"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "turn on dark mode"
+ },
+ "turn on do not disturb": {
+  "extra": {
+   "seen": "new",
+   "setting": "do_not_disturb",
+   "value": "on"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "turn on do not disturb"
+ },
  "turn the sound on": {
   "extra": {
    "change": "unmute"
@@ -4954,6 +5131,14 @@
   "name": "undo_change",
   "text": "undo the change"
  },
+ "undo the editor setting": {
+  "extra": {
+   "entry": "new"
+  },
+  "kind": "action",
+  "name": "undo_editor_setting",
+  "text": "undo the editor setting"
+ },
  "undo the file changes": {
   "extra": {
    "digest": "new",
@@ -4962,6 +5147,14 @@
   "kind": "action",
   "name": "undo_files",
   "text": "undo the file changes"
+ },
+ "undo the system setting": {
+  "extra": {
+   "entry": "new"
+  },
+  "kind": "action",
+  "name": "undo_os_setting",
+  "text": "undo the system setting"
  },
  "use it": {
   "extra": {
@@ -5212,6 +5405,30 @@
   "name": "list_subfolders",
   "text": "what is inside lab projects"
  },
+ "what is my default browser": {
+  "extra": {
+   "setting": "default_browser"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my default browser"
+ },
+ "what is my desktop theme": {
+  "extra": {
+   "setting": "theme"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my desktop theme"
+ },
+ "what is my icon theme": {
+  "extra": {
+   "setting": "icon_theme"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my icon theme"
+ },
  "what is my ip address": {
   "extra": {
    "line": "ip -brief address",
@@ -5220,6 +5437,22 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "what is my ip address"
+ },
+ "what is my keyboard layout": {
+  "extra": {
+   "setting": "keyboard_layout"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my keyboard layout"
+ },
+ "what is my screen brightness": {
+  "extra": {
+   "setting": "brightness"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my screen brightness"
  },
  "what is on my desktop": {
   "kind": "action",
@@ -5243,6 +5476,15 @@
  "what is the date": {
   "kind": "dictation",
   "text": "what is the date"
+ },
+ "what is the editor setting type checking mode": {
+  "extra": {
+   "editor": "code",
+   "key": "type checking mode"
+  },
+  "kind": "action",
+  "name": "read_editor_setting",
+  "text": "what is the editor setting type checking mode"
  },
  "what is the plan": {
   "kind": "dictation",
@@ -5355,6 +5597,14 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "which branch am i on"
+ },
+ "which editor extensions do i have": {
+  "extra": {
+   "editor": "code"
+  },
+  "kind": "action",
+  "name": "list_editor_extensions",
+  "text": "which editor extensions do i have"
  },
  "which folder has my projects": {
   "extra": {

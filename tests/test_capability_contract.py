@@ -68,9 +68,11 @@ SENDS = ("send_message", "submit_form", "explain_with_claude", "start_agent_job"
          "install_option", "install_extension")
 WRITES = ("save_summary_file", "create_folder", "create_file", "move_download", "move_back", "project_summary",
           "apply_change", "undo_change", "organize_files", "move_files", "rename_files", "undo_files", "save_report",
-          "propose_change", "propose_fix", "propose_tests", "forget_last", "clear_task_context")
+          "propose_change", "propose_fix", "propose_tests", "forget_last", "clear_task_context", "set_editor_setting",
+          "undo_editor_setting", "set_os_setting", "undo_os_setting")
 STARTS = ("run_tests", "run_command", "start_agent_job", "start_agent_pipeline", "open_installed_app",
-          "open_coding_agent", "open_folder", "open_desktop_folder", "open_folder_for", "open_here", "restart_app")
+          "open_coding_agent", "open_folder", "open_desktop_folder", "open_folder_for", "open_here", "restart_app",
+          "open_extension_page")
 # Capabilities whose tier the arguments can raise to 3 (registry.tier_for), with arguments that do.
 RAISED_TO_THREE = {
     "click_control": {"label": "send", "index": "only"},
@@ -96,7 +98,7 @@ class ContractTests(unittest.TestCase):
 
     def test_every_capability_states_its_whole_contract(self):
         capabilities = _all()
-        self.assertEqual(len(capabilities), 147, "the registry's 75, the packs' 71 and the add-on install")
+        self.assertEqual(len(capabilities), 160, "the registry's 75, the packs' 84 and the add-on install")
         for name, capability in capabilities.items():
             with self.subTest(capability=name):
                 self.assertIsInstance(capability.idempotent, bool)
