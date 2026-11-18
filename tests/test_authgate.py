@@ -1686,6 +1686,100 @@ class StopNeverWaitsTests(unittest.TestCase):
                 self.assertIn("denied", [event["event"] for event in log.read() if event["correlation_id"] == asked])
 
 
+class StopFirstPartTests(unittest.TestCase):
+    """Review round 3 (both re-checks at ``d24bb36``): the C2 re-check's R6, Stop's first part writes no file, not even
+    the approvals trail, and the trail is never waited on; the auth re-check's R2-1, a dropped question's hook that
+    raises skips none of halt's safety actions."""
+
+    BOUND = 0.5  # seconds
+
+    def test_r6_a_fifo_in_the_trail_s_place_never_holds_up_halt_s_safety_actions(self):
+        from tests.test_revision import setup
+
+        folder = _folder(self)
+        trail = folder / "approvals.jsonl"
+        _desk, _wid, actor = setup(effects=authgate.EffectLog(folder / authgate.EFFECTS_FILE), approvals_log=trail)
+        self.assertIn("Say approve", actor.accept("proofread that"))  # a question waits; its lines are in the trail
+        trail.unlink()
+        os.mkfifo(trail)  # put in the trail's place: a writer's plain open waits for a reader
+        released: list[int] = []
+        jobs: list[int] = []
+        actor.desktop.release_modifiers = lambda: released.append(1)
+        with mock.patch("voice_os.agentpipes.stop_all", side_effect=lambda _ctx: jobs.append(1) or 0):
+            started = time.monotonic()
+            halter, _halted = _in_thread(actor.halt)
+            while time.monotonic() - started < self.BOUND and not (actor.cancel.cancelled and jobs and released):
+                time.sleep(0.005)
+            safe = {"token cancelled": actor.cancel.cancelled, "jobs stopped": bool(jobs), "keys let go": bool(released),
+                    "nothing waits": actor.gateway.waiting() is None}
+            halter.join(4 * self.BOUND)
+            stuck = halter.is_alive()
+            reader = os.open(trail, os.O_RDONLY | os.O_NONBLOCK)  # lets a writer stuck in its open go
+            try:
+                halter.join(10)
+            finally:
+                os.close(reader)
+        self.assertEqual(safe, dict.fromkeys(safe, True))
+        self.assertFalse(stuck, "halt waited on the FIFO in the trail's place")
+        self.assertTrue(stat.S_ISFIFO(os.lstat(trail).st_mode))
+
+    def test_r6_the_trail_is_written_only_into_a_regular_file_of_this_user_and_never_waited_on(self):
+        folder = _folder(self)
+        trail = folder / "approvals.jsonl"
+        broker = Broker(trail=trail)
+
+        def note() -> None:
+            broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only")
+
+        os.mkfifo(trail)
+        writer, _done = _in_thread(note)
+        writer.join(4 * self.BOUND)
+        hung = writer.is_alive()
+        reader = os.open(trail, os.O_RDONLY | os.O_NONBLOCK)  # lets a writer stuck in its open go
+        try:
+            writer.join(10)
+        finally:
+            os.close(reader)
+        self.assertFalse(hung, "the trail's open waited on a FIFO")
+        trail.unlink()
+        elsewhere = folder / "elsewhere"
+        elsewhere.write_text("")
+        trail.symlink_to(elsewhere)
+        note()
+        self.assertEqual(elsewhere.read_text(), "")  # never through a link
+        trail.unlink()
+        trail.write_text("")
+        trail.chmod(0o644)
+        note()
+        self.assertEqual(stat.S_IMODE(trail.stat().st_mode), 0o600)  # a wider mode is made 600
+        self.assertEqual(json.loads(trail.read_text().splitlines()[-1])["event"], "blocked")
+
+    def test_r2_1_a_dropped_question_s_hook_that_raises_skips_none_of_halt_s_safety_actions(self):
+        from tests.test_revision import setup
+
+        _desk, _wid, actor = setup()
+
+        def broken() -> None:
+            raise RuntimeError("a waiting question's own hook that raises")
+
+        decision = actor.gateway.authorise(AuthorisationRequest(
+            owner="forms", capability="fill_form", tier=2, tier_source="code", arguments={}, summary="fill the form",
+            seconds=15.0, read_only=False, dry_run=False, on_drop=broken))
+        self.assertIsNotNone(decision.request)
+        released: list[int] = []
+        jobs: list[int] = []
+        actor.desktop.release_modifiers = lambda: released.append(1)
+        with mock.patch("voice_os.agentpipes.stop_all", side_effect=lambda _ctx: jobs.append(1) or 0), \
+                self.assertRaises(RuntimeError):
+            actor.halt()
+        self.assertEqual((actor.cancel.cancelled, jobs, released, actor.gateway.waiting()), (True, [1], [1], None))
+        # Stop's second part did not run: the question's end is written before the next decision's records.
+        actor.gateway.authorise(_request(capability="launch_application"))
+        self.assertEqual([event["reason"] for event in actor.gateway.effects.events
+                          if event["correlation_id"] == decision.decision_id and event["event"] == "denied"],
+                         ["dropped"])
+
+
 class GuardTests(unittest.TestCase):
     """M3 (auth review): the effect guard (RFC-01 §4.6) asks whether the grant is still live, holds no kind the grant
     does not declare, keeps nothing in a copied context after its block, and a refusal part way is never said as

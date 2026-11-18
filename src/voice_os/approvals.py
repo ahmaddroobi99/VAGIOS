@@ -27,10 +27,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import stat
+import threading
 import time
 import uuid
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -101,6 +103,8 @@ class Broker:
         self.lease: Lease | None = None
         # The last events, newest last, for tests and "why approval".
         self.history: deque[dict[str, Any]] = deque(maxlen=200)
+        # The trail lines a caller holds back on this thread (cancel's ``hold``), else None.
+        self._holding = threading.local()
 
     def ask(
         self,
@@ -176,10 +180,21 @@ class Broker:
         self._end(request, "expired" if request.expired() else "rejected")
         return True
 
-    def cancel(self, reason: str = "stopped") -> bool:
-        """Stop: whatever waits is dropped, and its owner forgets it; a lease ends too."""
-        self.end_lease(reason)
-        return self._drop(reason)
+    def cancel(self, reason: str = "stopped", *, hold: list[dict[str, Any]] | None = None) -> bool:
+        """Stop: whatever waits is dropped, and its owner forgets it; a lease ends too. With ``hold``, the trail's
+        lines for it are added there instead of written, for a caller that may not touch a file yet and writes them
+        later (``write_held``): the gateway's Stop, whose first part needs no disk (the C2 re-check's R6)."""
+        self._holding.lines = hold
+        try:
+            self.end_lease(reason)
+            return self._drop(reason)
+        finally:
+            self._holding.lines = None
+
+    def write_held(self, lines: Iterable[dict[str, Any]]) -> None:
+        """Write the trail lines a caller held back (``cancel``'s ``hold``), in their order."""
+        for line in lines:
+            self._append(line)
 
     def open_lease(self, granted: Request, *, project: str, capabilities: frozenset[str], uses: int, seconds: float,
                    clock: Callable[[], float] = time.monotonic) -> Lease:
@@ -260,14 +275,36 @@ class Broker:
 
     def _write(self, line: dict[str, Any]) -> None:
         self.history.append(line)
+        held = getattr(self._holding, "lines", None)
+        if held is not None:
+            held.append(line)
+            return
+        self._append(line)
+
+    def _append(self, line: dict[str, Any]) -> None:
+        """One line at the end of the trail, in one write, and only into a regular file of this user: never through a
+        link, never waiting on a FIFO or a device put in its place, a wider mode made 600 (the C2 re-check's R6, as
+        C2-11 for the effect log). A trail it cannot write is passed over; this never raises."""
         if self.trail is None:
             return
         try:
             private_dir(self.trail.parent)
-            if self.trail.exists() and self.trail.stat().st_size > TRAIL_LIMIT:
+            try:
+                found = os.lstat(self.trail)
+            except FileNotFoundError:
+                found = None
+            if found is not None and stat.S_ISREG(found.st_mode) and found.st_size > TRAIL_LIMIT:
                 self.trail.replace(self.trail.with_suffix(".old.jsonl"))
-            fd = os.open(self.trail, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as stream:
-                stream.write(json.dumps(line) + "\n")
+            fd = os.open(self.trail, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+                         | os.O_CLOEXEC, 0o600)
+            try:
+                opened = os.fstat(fd)
+                if not stat.S_ISREG(opened.st_mode) or opened.st_uid != os.getuid():
+                    return
+                if opened.st_mode & 0o077:
+                    os.fchmod(fd, 0o600)
+                os.write(fd, (json.dumps(line) + "\n").encode("utf-8"))
+            finally:
+                os.close(fd)
         except OSError:
             pass

@@ -1063,21 +1063,21 @@ class Actor:
 
     def halt(self) -> None:
         """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""
-        # First what needs no disk, so a slow or held effect log cannot delay it (the C2 re-check's N1): no question
-        # that waits (the actor's own included) or grant survives Stop (RFC-01 §4.5), the step is cancelled, coding-agent
-        # pipelines and jobs end (voice_os.agentpipes: each pipeline marked first, SIGTERM to each job's process group
-        # now, SIGKILL after a grace), and held keys are let go. The records of what it ended come last.
-        self.gateway.stop_now("stopped")
+        # First what needs no disk (the C2 re-check's N1, R6): the step's token; Stop's own part (no waiting question or
+        # grant survives it, RFC-01 §4.5); and, even if a dropped question's hook raised (the auth re-check's R2-1), the
+        # coding agents' pipelines and jobs (voice_os.agentpipes) and held keys. The records of what it ended come last.
         self.cancel.cancel()
         from voice_os.agentpipes import stop_all
-
-        stop_all(self.runtime)
-        release = getattr(self.desktop, "release_modifiers", None)
-        if callable(release):
-            try:
-                release()
-            except Exception:
-                pass
+        try:
+            self.gateway.stop_now("stopped")
+        finally:
+            stop_all(self.runtime)
+            release = getattr(self.desktop, "release_modifiers", None)
+            if callable(release):
+                try:
+                    release()
+                except Exception:
+                    pass
         self.page.abandon()
         self.writer.abandon()
         self.field.abandon()

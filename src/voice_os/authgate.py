@@ -750,10 +750,11 @@ class Gateway:
         self._revoked: set[tuple[str | None, str | None]] = set()
         # The decision behind each question that waits, by its request id (for confirm's and reject's events).
         self._asked: dict[str, Decision] = {}
-        # Stop's first part runs on this thread now (stop_now), and the ends of the questions it dropped, which its
-        # second part records (write_stopped).
+        # Stop's first part runs on this thread now (stop_now), and what its second part writes (write_stopped): the
+        # ends of the questions it dropped, and the approvals-trail lines of that drop.
         self._stopping = threading.local()
         self._unsettled: list[tuple[Request, Decision, str]] = []
+        self._trail: list[dict[str, Any]] = []
         # Actions that completed and declare a rollback: correlation id -> (capability, its rollback), newest last, for
         # an undo that names one (rolled_back, the C2 review's C2-1).
         self._completed: dict[str, tuple[str, str]] = {}
@@ -781,7 +782,7 @@ class Gateway:
         is a block ("error"). Every decision is recorded: ``requested``, then ``authorized`` or ``denied``."""
         decision_id = uuid.uuid4().hex[:16]
         stops = self._stops
-        if self._unsettled:
+        if self._unsettled or self._trail:
             self.write_stopped()  # a Stop whose caller raised between its two parts: its records come first
         try:
             request = _contracted(request)
@@ -928,24 +929,31 @@ class Gateway:
         them (a slow disk, a process stopped part way through a write) cannot delay it (the C2 re-check's N1). The Stop
         count goes up (nothing that began before it issues a grant or starts an effect), every live grant is removed,
         the revoked scopes return to today's defaults, and what waits is dropped and its owner forgets it, with the
-        lease (Broker.cancel, whose approvals-trail line is an append that takes no lock). The end of each question it
-        dropped is recorded by ``write_stopped``."""
+        lease (Broker.cancel). It writes no file at all: the end of each question it dropped, and the approvals-trail
+        lines of the drop (the C2 re-check's R6), are written by ``write_stopped``."""
         with self._lock:
             self._stops += 1
             self._stopped_grants.extend(live.grant for live in self._live.values())
             self._live.clear()
             self._revoked.clear()
         self._stopping.now = True
+        held: list[dict[str, Any]] = []
         try:
-            self.broker.cancel(reason)
+            self.broker.cancel(reason, hold=held)
         finally:
             self._stopping.now = False
+            with self._lock:
+                self._trail.extend(held)
 
     def write_stopped(self) -> None:
-        """Stop's second part: a ``denied`` for each question its first part dropped. Each write waits for the log at
-        most EffectLog's LOCK_WAIT; one it could not make is kept and made by the next (EffectLog.write)."""
+        """Stop's second part: the approvals-trail lines of its first part's drop (an append that never waits on a
+        file put in the trail's place, approvals.Broker), then a ``denied`` for each question it dropped. Each write
+        waits for the log at most EffectLog's LOCK_WAIT; one it could not make is kept and made by the next
+        (EffectLog.write)."""
         with self._lock:
             unsettled, self._unsettled = self._unsettled, []
+            trail, self._trail = self._trail, []
+        self.broker.write_held(trail)
         for request, decision, reason in unsettled:
             self._denied(request, decision, reason)
 

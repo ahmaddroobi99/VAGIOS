@@ -126,3 +126,12 @@ the lock itself.
 | lock polling | `scripts/gate.py` (the full default gate, before the last code commit) | PASS (exit 0, every check) |
 | **whole suite at `749bd61`** (the last code commit) | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **PASS: 3270 passed, 0 failed, 9189 subtests, 425.6 s** (3256 before round 2 + 14 new tests); peak RSS 1,256,068 KiB, wall 7:16; output `state/backups/program/aios-2026-11-18-phase3/suite-749bd61.txt` |
 | records | `scripts/gate.py` (every check) | PASS (exit 0) |
+
+## Review round 3 (2026-11-18)
+
+| When | Command | Result |
+|---|---|---|
+| R6, R2-1 | `pytest tests/test_authgate.py -k "StopFirstPart or StopNeverWaits or StopTests"` | PASS, 13 passed, 10 subtests |
+| R6, R2-1, against `d24bb36` | `StopFirstPartTests` copied into an export of `d24bb36` | FAIL as meant: 3 of 3 (halt left the token, the jobs and the keys untouched while its trail write waited on a FIFO; the trail's open waited on the FIFO for 2 s; a raising hook left the token, the jobs and the keys untouched) |
+| R6, R2-1 | `pytest` authgate effect_events authz approvals task_approvals readonly_strict readonly_confirm_gap c0_ratchets c1_owners size_budget controls handsfree revision form_submit form_fill_target cancel_safety step_tokens m2 agentpipes agentjobs schedules autonomy; `mypy --strict src` | PASS, 663 passed, 1527 subtests; mypy no issues |
+| R6, R2-1 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

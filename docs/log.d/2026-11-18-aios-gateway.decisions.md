@@ -355,3 +355,20 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     the lock across its fsync and the two moved in lock-step. The C2 re-check's A8 holds the lock for 0.2 s on
     purpose, the bound itself: its waiting write is kept back and lands with that log's next write; with the bound
     above the probe's hold it passes as written.
+31. **Review round 3, Stop's first part touches no file** (both re-checks at `d24bb36` passed; the coordinator asked
+    for six hardening items before GATE-2; this entry is the first two).
+    - **The C2 re-check's R6.** `Gateway.stop_now` still wrote the approvals-trail lines of its drop (`Broker._end`,
+      `end_lease`), and the trail's open blocked on a FIFO put in its place. `Broker.cancel` now takes `hold=`: the
+      lines go to that list (the broker's history still gets them at once) and the gateway's `write_stopped` writes
+      them (`Broker.write_held`), before Stop's `denied` records; a caller that raises between the two parts leaves them
+      to the next `authorise`, as the records. The trail's own open is hardened as C2-11 did the effect log's:
+      `O_NOFOLLOW|O_NONBLOCK|O_CLOEXEC`, only a regular file of this user is written (a FIFO, a device or a link is
+      passed over, never waited on), a wider mode is made 600, and the line goes in one `os.write`; a trail that cannot
+      be written is passed over, as before, and `_append` never raises.
+    - **The auth re-check's R2-1.** `Actor.halt` now cancels the step's token first, then runs `stop_now` inside a
+      `try` whose `finally` ends the coding agents' pipelines and jobs and lets held keys go, so a dropped question's
+      hook that raises skips none of them; the exception still goes on up (the owners' state, the records and the
+      resets after it are left to the next Stop and the next decision, which writes Stop's records first). Token first
+      is as safe for H1 as Stop first (the reviewer's note): a step between its `attempted` and the Stop check sees the
+      cancelled token, and the Stop count follows at once. `ptt.py` stays at 1,877 lines (the comment is a line shorter,
+      the blank line after the local import is gone).
