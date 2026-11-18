@@ -1,8 +1,8 @@
 # Voice OS
 
-Start here: [docs/AIOS_MASTER.md](docs/AIOS_MASTER.md) — the whole project in one document.
-
 Speech is the input. The system types, or it carries out an action.
+
+Start here: [docs/AIOS_MASTER.md](docs/AIOS_MASTER.md) — the whole project in one document.
 
 The governing spec is [docs/SPEC.md](docs/SPEC.md). The original notes are in [requirements/REQUIREMENTS.md](requirements/REQUIREMENTS.md).
 
