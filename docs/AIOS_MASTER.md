@@ -1605,3 +1605,431 @@ PRs #29–#42 were all opened on 2026-11-11 around 16:00 UTC to keep these branc
 | Remote branches | 125, of which 17 are not in `main` | |
 | Worktrees | 115 | deleting any needs Ahmad's word ([GIOS-A-D19](gios/phase-a/UNRESOLVED_AND_DEBT.md)) |
 | Tonight's branches (2026-11-17 program) | `aios/docs` (this branch), `aios/effects`, `aios/safety`, `aios/console`, `aios/nav`, `aios/studio`, `aios/theater`, `feat/aios-general-os` (integration) | all from `0733483`; `aios/effects` and `aios/safety` had commits at ~22:00, the others none yet; never pushed |
+
+## 8. Work breakdown: processes and subtasks
+
+The remaining work, once, grouped into processes. Each subtask names its acceptance criteria, what it depends on and
+who must act: **Agent** (a coding agent in its own worktree), **Reviewer** (an independent agent), **Integrator**
+(the agent allowed to merge batches and edit STATUS/DECISIONS/TESTLOG), **Ahmad** (a decision, his word to merge, or
+a check at the machine).
+
+**Definition of done for every agent subtask** ([AGENTS.md](../AGENTS.md) §4–§7,
+[PROGRAM_PHASES_8_12](PROGRAM_PHASES_8_12.md), [PS2_WORKFLOW](process/PS2_WORKFLOW.md), C1 §9): its own worktree and
+branch; for a behaviour change, the old and new behaviour written down and a failing test first; `mypy --strict`,
+`ruff`, `scripts/gate.py --targeted` exit 0 before each commit; the whole suite under `state/pytest.lock`; an
+independent review that approves; `status.d/<batch>.md` and `log.d/<date>-<batch>.{decisions,testlog}.md`; live parts
+written as MANUAL-PENDING with numbered steps; merge only on Ahmad's word (T∧R∧C∧S: tests, review, the exact tested
+commit, no open safety finding).
+
+### 8.0 Order
+
+```mermaid
+flowchart LR
+    subgraph tonight["2026-11-17 program (in progress tonight)"]
+        DOCS
+        SAFETY["SAFETY: I-4, I-5, I-9, I-3"] --> EFFECTS["EFFECTS: C1.1 → C1.2 / C1.3 → C1.5"]
+        NAV
+        STUDIO --> THEATER
+        CONSOLE
+    end
+    tonight --> INT["8.2 Integration on feat/aios-general-os, full suite, review"]
+    INT --> MERGE{"Ahmad: merge into main?"}
+    MERGE --> REFACTOR["REFACTOR branch (ADR-0003: Ahmad's approval)"]
+    MERGE --> LIVE["8.3 Live acceptance (Ahmad at the machine)"]
+    MERGE --> PC["8.4 Phase C: C1.4, I-8, I-2, I-6, I-7, then C2–C5 and the RFC units"]
+    PC --> GAPS["8.5 Earlier-phase gaps · 8.6 security follow-ups · 8.7 engineering"]
+    LIVE --> GAPS
+    INT --> DOCSCLEAN["8.8 Docs cleanup (integrator)"]
+    MERGE -.-> DEF["8.9 Deferred: only on Ahmad's word"]
+```
+
+### 8.1 The 2026-11-17 program (in progress tonight)
+
+From [aios/GENERAL_OS_DESIGN.md](aios/GENERAL_OS_DESIGN.md) §1–§8; each workstream on `aios/<name>` in
+`.claude/worktrees/aios-<name>`; no push, merge or PR tonight; tests on fakes only.
+
+| Id | Subtask | Acceptance criteria | Depends on | Who |
+|---|---|---|---|---|
+| **DOCS** | | | | |
+| DOCS-1 | `docs/AIOS_MASTER.md`: every document summarised, every requirement with a status, this work breakdown | Nine sections; statuses from git; every relative link resolves; gate exit 0 | — | Agent (on `aios/docs`) |
+| DOCS-2 | A "Start here" line near the top of `README.md` | One line; no other README change | DOCS-1 | Agent |
+| DOCS-3 | Review the master's statuses | A sample of rows per sub-section checked against code and tests; corrections taken | DOCS-1 | Reviewer |
+| DOCS-4 | Keep it current at integration | §3 counts re-measured; SAFETY/EFFECTS/NAV/STUDIO/THEATER/CONSOLE rows (§4.8, §4.10) updated; §7 refreshed | 8.2 | Integrator |
+| **SAFETY** (C1 §5.3, §9 Q6; each its own reviewed commit series) | | | | |
+| I-4 | `propose_fix` sends exactly the bound, approved project | A failing test where the last test run's project differs from the approved one; after the fix only the approved project is sent or the step refuses; mutation caught | I-1 (merged) | Agent |
+| I-5 | Task commands during dictation need her name ("cancel the task", "continue the plan", "long task …") | Without the name they are typed as text; with it they act; tests for each phrase | I-4 order | Agent |
+| I-9 | Every planned step is taken through the runtime's gate (`ptt.py:324`, `1377-1387`) | No actor branch runs a planned step outside `policy.gate`; ratchet test | Ahmad: I-9 scope (§8.10) | Agent |
+| I-3 | One operation, one tier on every path ("click close" vs "close this window"; Ctrl+Z; cancelling a schedule) | A test per pair asserting the same tier and approval | I-9 order | Agent |
+| **EFFECTS** (C1 §6, §7; RFC-01 §11) | | | | |
+| C1.1 | `authz.EffectKind` and `CONTRACT_SCHEMA` 1 in a standard-library leaf; `effects` on all 146 with no default; `stores` becomes `memory`; conformance test; audit keys | Every capability declares effects; a read declares the empty set; the leaf imports nothing from `voice_os` (ADR-0005); audit records carry `effects`, `contract_schema` | I-4, I-5, I-9, I-3 | Agent |
+| C1.2 | `category`, `rollback`, `reversible` required; `CONTRACT_SCHEMA` 2; `step_tier` in the audit | Conformance test extended; no default values | C1.1 | Agent |
+| C1.3 | The owner table (10 asking actions) failing closed in every mode; a held table of the 60 paths outside the runtime; the T5 ratchet | An unknown owner action is refused at build time and at run time | C1.1 | Agent |
+| C1.5 | The gate checks the contracts: conformance, owner table, T5, audit keys; docs | `scripts/gate.py` fails a branch that breaks any of them | C1.1–C1.3, `devgate` (#47) | Agent |
+| **NAV** (design §6) | | | | |
+| NAV-1 | Editor extensions: list, describe, settings (with current values), commands; VS Code, VSCodium, Cursor folders | Tier 0, effects empty; manifests are data; tests on fake extension folders under `tmp_path` | — | Agent |
+| NAV-2 | Open an extension's page or the settings UI in the editor | Tier 1 keys into the editor window, using `voice_os.editor`'s window checks | NAV-1 | Agent |
+| NAV-3 | Change an editor setting | Tier 2; preview names key and value; refused when `settings.json` has comments or is not plain JSON; backup through `filejournal`; verify by reading back | NAV-1 | Agent |
+| NAV-4 | Read OS settings through `xfconf-query` and `gsettings` (theme, icons, font, keyboard, brightness, night light, notifications, default browser) | Tier 0; tests with a fake runner | — | Agent |
+| NAV-5 | Change an OS setting from an allow-list | Tier 2; preview old and new; read-back verify; undo record; security, network, power-off, user and package settings refused | NAV-4 | Agent |
+| NAV-L | Live: one editor setting and one OS setting changed and undone at the machine | MANUAL-PENDING with numbered steps | NAV-3, NAV-5 merged | Ahmad |
+| **STUDIO** (design §4) | | | | |
+| ST-1 | `analyze`: Python `ast` imports, classes, functions, entry points; JS/TS imports; components; layers by longest path after Tarjan SCC condensation; external dependencies | Deterministic snapshot of a fixture repository; skips `.git`, `.venv`, binaries, files over 1 MiB | — | Agent |
+| ST-2 | `sequences`: bounded depth-first call walks from each entry point | Steps per component; bounded depth | ST-1 | Agent |
+| ST-3 | `history`: versions sampled with `git rev-list --first-parent`, files read with `ls-tree`/`cat-file --batch` | The working tree is never touched; a non-git folder gives one version | ST-1 | Agent |
+| ST-4 | `diagrams`: Mermaid text; SVG layered drawing (Sugiyama: longest-path layers, barycentre sweeps) and sequence SVG | All text escaped; snapshot tests of the SVG | ST-1, ST-2 | Agent |
+| ST-5 | `store` and `diff`: `aios.design/1` snapshots in `state/studio/<slug>/`, index, diff of two versions | Added/removed components, modules, dependencies; size changes | ST-3 | Agent |
+| ST-6 | Console app (`NAME = "studio"`) routes and UI; CLI `voice-os studio <path>` with a self-contained HTML report | A path must be an existing directory under home; "Watch this version" opens the Theater | ST-4, ST-5, CON-4 | Agent |
+| **THEATER** (design §5) | | | | |
+| TH-1 | `lifecycle`: 20 quarters over software, hardware and operations from the versions' growth (least squares on log size) | Labelled a projection, never fact; deterministic from a seed | ST-5 | Agent |
+| TH-2 | `company`: fictional name, city, office and roster (coding, general and staff agents) | No real company, person, product or brand | — | Agent |
+| TH-3 | `episode` (`aios.episode/1`): about 60 minutes of timed events on a fictional desktop (files, browser tabs, editor with real excerpts from git, extensions panel, terminal tests, chat, settings, commit, dashboard) with plain captions | Persona changes the mix; deterministic from seed and design | TH-1, TH-2 | Agent |
+| TH-4 | `store`: episodes kept as memories in `state/theater/memories/`; list, load, delete by id | Deletes only Theater's own files | TH-3 | Agent |
+| TH-5 | Console app and player (room in CSS/SVG, scrubber, 1×–300×, captions, gallery, lifecycle strip); CLI `voice-os theater` | Plays an episode offline; no network or CDN | TH-4, CON-4 | Agent |
+| **CONSOLE** (design §3) | | | | |
+| CON-1 | Server on `127.0.0.1` with a per-run token, Host check, GET only, no CORS, CSP `default-src 'self'`, `nosniff`, contained static paths | Tests for each refusal (wrong token, Host, method, `..`, symlink out) | — | Agent |
+| CON-2 | Live page: SSE following `state/audit.jsonl` and `panel.log`, recent history, filters; one voice → action → effect trace per record | Private records shown as kept (lengths) | CON-1 | Agent |
+| CON-3 | Dashboard: actions per hour, verified rate, tiers, approvals, top capabilities, failures, catalogue, memory log | `tasks.sqlite3` opened read-only (`mode=ro`, private copy if busy) | CON-1 | Agent |
+| CON-4 | Apps (`voice_os.console.apps.APPS`): `NAME`, `TITLE`, `STATIC`, `ROUTES` | A module that fails to import is shown unavailable, never crashes the console | CON-1 | Agent |
+| CON-5 | CLI `voice-os console [--port N] [--no-open]` | Prints the URL; Ctrl+C stops it; never started at login | CON-1 | Agent |
+| CON-6 | Stretch: the spoken "open the console" (tier 1, effects `spawn`) | Same server on a thread in the running process | CON-5, C1.1 | Agent |
+| CON-L | Live: open the console beside the running app, say a command, see its trace | MANUAL-PENDING | 8.2 | Ahmad |
+
+### 8.2 Integration and merge
+
+| Id | Subtask | Acceptance criteria | Depends on | Who |
+|---|---|---|---|---|
+| INT-1 | Merge the workstreams onto `feat/aios-general-os` in the order DOCS, SAFETY, EFFECTS, NAV, STUDIO, THEATER, CONSOLE | Each merge followed by the gate; EFFECTS declares the effect kinds the other workstreams listed in their decisions files | 8.1 | Integrator |
+| INT-2 | The whole suite, `mypy --strict`, `ruff`, catalogue on the integrated head | 0 failed, recorded in a testlog entry | INT-1 | Integrator |
+| INT-3 | An independent review of the integrated branch; findings fixed test-first | Approve | INT-2 | Reviewer, Agent |
+| INT-4 | Ahmad's word to merge into `main` as one piece (or as one PR per workstream, C1 §6) | His decision recorded | INT-3 | Ahmad |
+| INT-5 | Collect the batch logs and refresh STATUS (8.8 K-1) | Gate `--strict-logs` passes | INT-4 | Integrator |
+| REF-1 | REFACTOR: `git mv` into `core`, `speech`, `desktop`, `browser`, `files`, `dev`, `memory`, `packs`, `ui`, `console`, `studio`, `theater`; imports rewritten mechanically | Suite green before and after; tested document paths unchanged; on its own branch | INT-4; Ahmad's approval under ADR-0003 | Agent, Ahmad |
+
+### 8.3 Live acceptance backlog (Ahmad at the machine)
+
+Every check is in §6.3 with the document that has its steps. Suggested sittings, each recorded through
+`scripts/acceptance_guide.py` (microphone steps) or the status table of
+[HARDWARE_ACCEPTANCE_CHECKLIST](HARDWARE_ACCEPTANCE_CHECKLIST.md); a failing check becomes an agent batch.
+
+| Id | Sitting | §6.3 rows | Acceptance | Depends on |
+|---|---|---|---|---|
+| L-0 | Setup: current build, one instance, back up `state/context.sqlite3` and `state/tasks.sqlite3`, throwaway windows and pages | — | Checklist §0 done | Ahmad closes the running app when asked |
+| L-1 | I-1 cloud disclosure (push-to-talk only); then decide whether hands-free goes back on | #26 | 3 (or 4, PR #63) checks recorded | PR #63 optional |
+| L-2 | Microphone and Layla: the guided microphone steps, Layla's voice and wakes, direct commands, hands-free tier 3, the read-only window | #1, #4–#7 | Each answer recorded by Ahmad | L-1 |
+| L-3 | Desktop safety: HW-4.1..4.10, the M8.1 target checks (HW-5.x), tier spot checks, quit and force quit | #9, #10, #12, #13 | Each pass/fail recorded | L-0 |
+| L-4 | Firefox and the Bridge: pair, P7-1..4, the 20 live trials, add-on 0.2.2 behaviour, navigation proof, install prompt | #14–#18 | Pairing works; trials 20/20 or failures filed | L-0 |
+| L-5 | Forms and sending; dictation into agent boxes | #21–#23 | Previews and "approve submit" as written | L-4 |
+| L-6 | Coding agents: one read-only Codex and one Claude Code job, cancel, a two-step pipeline, the Codex hooks check | #24, #25 | Needs Ahmad's word for the paid calls | L-0 |
+| L-7 | Cloud and models: DeepSeek route, cloud route consent, autopilot with a key, `plan_eval` | #27–#30 | Usage lines in `state/logs/model-usage.jsonl` | L-1 |
+| L-8 | Memory, files, autopilot, long tasks, supervision, schedules, perception | #31–#38 | As written per row | L-0 |
+| L-9 | Benchmark live (T12), idle/peak RSS and CPU, Stop latency, the two-hour soak | #39–#41 | Numbers recorded in a testlog; Stop under 500 ms | L-2, L-3 |
+| L-10 | The older checklist steps (MANUAL-ACCEPTANCE 1–121, Test A and E) | #2, #3, #8, #11, #19, #20 | Re-run or retire each, by Ahmad's choice | — |
+
+### 8.4 Phase C continuation (after tonight)
+
+| Id | Subtask | Acceptance criteria | Depends on | Who |
+|---|---|---|---|---|
+| N5 | Merge PR #64 (the choice reply derives from what was actually sent) | Ahmad's word | — | Ahmad |
+| I-8 | Five memory forgets and `discard_change` need explicit approval | Failing tests first; the tier per C1's matrix | the five fixes | Agent |
+| I-2 | Remote processing of the person's own words made visible and policy-controlled (free answer, compose, write into a field, autopilot planning) | Same "ask" shape as I-1, or Ahmad's other choice | the five; Ahmad's choice of how to ask | Agent, Ahmad |
+| I-6 | Reads that act or keep classified and governed (`list_here` Ctrl+L, `recall_context` expiry, clipboard round trips) | Declared effects match behaviour; tests | C1.1 | Agent |
+| I-7 | One privacy rule for the same words (`read_report` private) | Audit keeps lengths only | the five | Agent |
+| C1-S | The 11 smaller items of C1 §5.3 (`pip list --outdated` at tier 0 in read-only, `explain_with_claude` ignoring `cloud_files no`, overclaimed `verify_level`, …) | One small PR each | Ahmad decides each | Ahmad, Agent |
+| C1.4 | `argspec` typed input schemas, one family per PR; `CONTRACT_SCHEMA` 3 | Every capability's arguments typed (kinds, lengths, choices) | C1.2 | Agent |
+| C2 | Execution lifecycle: the directive's states on `lifecycle_states.State`; RFC-01 A1–A3 | Lifecycle adopted in runtime and orchestrator (GIOS unit 10) | C1; RFC-01 implementation approval | Agent, Ahmad |
+| C3 | Recovery and persistence: a spoken undo from `rollback`, `move_download` undo on the journal, D-3 | Undo survives a restart | C1.2 | Agent |
+| C4 | Browser reliability: Bridge pairing and reconnection, window and tab targeting; the Bridge proves its token (HMAC over a nonce, NFR-002.3); the add-on stops trusting any listener | Tests on fakes; live pairing | L-4 | Agent, Ahmad |
+| C5 | Autopilot only through registered capabilities and owner actions (actor-only steps become capabilities: REQ-P8-002.2) | No plan refused for actor-only steps; none bypasses the gate | C1, C2 | Agent |
+| RFC-01 | The gateway units A1–A10 (`authorise`, grants, deny by default, AST ratchets, effect guard); the listen path through it (D14) | Each unit its own PR | Ahmad: implementation approval and RFC-01 Q1, Q4, Q5 | Agent, Ahmad |
+| RFC-02 | `QuotedData` units U0–U8; fixes F3–F5 and `unescaped-quoted-data-delimiters` | Every model prompt built from typed data | Ahmad: approval and RFC-02 Q1–Q5 | Agent, Ahmad |
+| RFC-03 | Typed configuration C0–C4; RFC-03 Q2's change (a misspelt consent value means private: `report.py:81-83`) | Unknown keys reported, never silently defaulted | Ahmad: approval and RFC-03 Q3–Q6 | Agent, Ahmad |
+| D1 / U8 | One audit-writing interface; audit rotation and a correlation id | One writer; rotation tested | D1 final (2026-11-14) | Agent |
+
+### 8.5 Product gaps from earlier phases
+
+| Id | Subtask | Acceptance criteria | Source rows | Who |
+|---|---|---|---|---|
+| G-1 | Hear Stop and supervision while a step runs | A spoken stop mid-step ends it within 500 ms; live check | SPEC-M1.5, §4.4, REQ-P8-003.1 | Agent, Ahmad (live) |
+| G-2 | Refuse negated requests ("… not to modify the code") | Plan-level refusal; tests | REQ-P7-006.2, REQ-P8-002.7 | Agent |
+| G-3 | Guard tier-2 approvals against mishearings ("approved", "do not approve") | Speech safety suite: zero approval bypasses | REQ-P7-006.4, SEC-07, P7-SPEECH-1 | Agent |
+| G-4 | Phase 8 residuals: accessibility-tree interaction (task 4); relevance ranking (task 11); reopen the produced URL after a restart or a Firefox crash; verify with its own time limit; audit `plan_id`, grant digest, before/after; retention from last use; "explain this step"; the listening indicator | One slice each, test-first | §4.3 Partial/Open rows | Agent |
+| G-5 | Phase 9: region signatures; `run_click` uses the fused elements with freshness | Small changes detected; one lookup | P9-3, P9-4, BL-4 | Agent |
+| G-6 | Phase 10: resume a pipeline step cut by a restart; routing progress and error classes | Restart test | P10-2, P10-3 | Agent |
+| G-7 | Phase 12: "half past", schedules inside a sentence, editing, a recurring download trigger | Parser tests | P12-3 | Agent |
+| G-8 | Save verification for Mousepad titles and VS Code's in-window dialogs | Tests per editor | REQ-P7-004 | Agent |
+| G-9 | SPEC gaps: resume tailoring to a job description (facts vs suggestions); field character limits; payment and identity fields as high risk; speaker device detection; barge-in; speech rate setting; Settings for provider and roots | One slice each | SPEC-§8.4, §8.5, §8.2, §4.5–§4.7, §12.2 | Agent |
+| G-10 | Coding agents that write: one worktree per job, apply at tier 3 after tests and a diff | Deferred until Ahmad asks | FUT-13 | Ahmad, Agent |
+
+### 8.6 Security follow-ups
+
+| Id | Subtask | Acceptance criteria | Source | Who |
+|---|---|---|---|---|
+| S-1 | Click words: "Continue"/"Next" beside "Pay now"; destroy, withdraw, wire, purge, drop table, add card … | Tier 3 with tests | PR23-F1, F2 | Agent |
+| S-2 | Secret shapes: plural names with unquoted values; Unicode look-alike labels | Withheld on every route | PR23-F3, F4 | Agent |
+| S-3 | Forms: two submit buttons with a voice route; the hidden-tab guard for every role; the ask names the button | Tests | PR23-F6–F8 | Agent |
+| S-4 | Runner deny-list (`.coveragerc`, `sitecustomize.py`, Justfile, Taskfile, Gradle, Maven); exact target names | Tests | PR23-F10, F11 | Agent |
+| S-5 | Agent-job hardening: memory headroom, `--safe-mode`, `GIT_OPTIONAL_LOCKS`, unsafe folder names, a named cancel, done notices; agent answers not stored raw | Tests; live job (L-6) | audit (agents), `raw-agent-output-at-rest` | Agent |
+| S-6 | An OS-level boundary for agent jobs and for processes that change group or session | A design for Ahmad first | GIOS-A-D17, D18 | Agent, Ahmad |
+| S-7 | The Bridge's lifecycle visible (connected or not); a second instance and the port | Status shown; tests | `bridge-lifecycle-invisible`, C8 | Agent |
+| S-8 | A dependency audit and a new history credential scan (before the repository is public) | Reports recorded | SR-1101-7, P7-SEC-scan | Ahmad (installs), Agent |
+
+### 8.7 Engineering and repository hygiene
+
+| Id | Subtask | Acceptance criteria | Depends on | Who |
+|---|---|---|---|---|
+| E-1 | CI that runs the gate and the suite | A workflow on GitHub (a new service) | Ahmad's word | Ahmad, Agent |
+| E-2 | Coverage measurement | `coverage` installed (a gate) | Ahmad's word | Ahmad, Agent |
+| E-3 | One version string (`__init__` 1.0.0 vs `pyproject` 0.1.0); tags and a changelog | Consistent; a release note | — | Agent |
+| E-4 | Shrink `ptt.py` (the hub, at its 1,943-line budget) and `autopilot.py` by moving code out | Budgets lowered as they shrink | ADR-0002 | Agent |
+| E-5 | Close the PRs #29–#42 left from 2026-11-11; delete merged branches and finished worktrees (115 now) | Nothing unmerged lost (`git cherry` first) | Ahmad's word | Ahmad |
+| E-6 | Remove old `state/debug/*.png`, the 1.8 GB of test material under `state/` | Ahmad deletes or approves | — | Ahmad |
+
+### 8.8 Docs cleanup
+
+Proposals from §9's overlaps; nothing is moved without checking the paths tests and code cite.
+
+| Id | Subtask | Acceptance criteria | Who |
+|---|---|---|---|
+| K-1 | `scripts/gate.py --integrator --collect` for the 19 batches (2026-11-11 to 16, and tonight's), STATUS.md rewritten from `status.d/` (under 80 lines), folded `status.d/` files removed | Collect markers present; `--strict-logs` passes | Integrator |
+| K-2 | README's status paragraph and CLAUDE.md's phase line point to this document and STATUS instead of stating status | One line each | Integrator, Ahmad (CLAUDE.md) |
+| K-3 | KNOWN_LIMITS refreshed from §6 (C0 §3, UNRESOLVED_AND_DEBT); other lists link to it | No limit listed that a PR removed | Agent |
+| K-4 | HARDWARE_ACCEPTANCE_CHECKLIST: cover MANUAL-ACCEPTANCE, AUTONOMY's manual checks and I-1 §10; un-block HW-5.x; reword the pause check | One checklist for every live check | Agent |
+| K-5 | SPEC amended for the accepted exceptions (wake-word order, add-on tier, X11 prompt click, small Vosk model, `file://` fixtures, daily profile) | Each with Ahmad's word | Ahmad, Agent |
+| K-6 | A traceability matrix generated from code (as CAPABILITIES.md is), or TRACEABILITY marked historical | No stale "current" matrix | Agent |
+| K-7 | Stale headers fixed: GIOS phase-a/b READMEs, phase-b ROADMAP rows, SECURITY_BOUNDARY_MAP §5, architecture/security.md, PROGRAM_PHASES_8_12 PR numbers | Each matches git | Agent |
+| K-8 | Closed reports and mission logs moved to `history/` with rows in history/README.md; ROBOT_PROGRAM_DESIGN to its own repo; `.grok/GROK.md` a pointer to AGENTS.md | Only paths nothing cites; Ahmad's word | Ahmad, Agent |
+
+### 8.9 Deferred (only on Ahmad's word)
+
+| Item | Why deferred | Source |
+|---|---|---|
+| The inbox build specification (phases 0–15) in `~/Desktop/aios`; its phase 0 gate (Ollama, 8 GiB swap, `v0.1.0`) | CLAUDE.md: not from this tree; installs and sudo are gates | §4.7 |
+| Inbox phases 16–25: research engine, lab notebook, communications, self-improvement, wearables, embodied agent, red team, household mode, wellbeing, plugin SDK | Their own activation conditions (devices, v1.0, months of logs) | §4.7 P16–P25 |
+| Inbox phase 7 gateway and Android client; nightly backups | A new listener or service is a gate | INBOX-P7, P11.1 |
+| A local vision model (FUT-6); cross-device approvals (FUT-14); ROS 2 / robot adapters (FUT-15) | A model download, a new listener, a separate program | §4.4 |
+| Provider quality by `plan_eval` (DET-LLM-007) | Paid calls need Ahmad's approval | §4.5 |
+| CAP-0001..0005 drafts | For the separate `aios` repository | §4.5 |
+| Wayland | X11 only by design so far | AUT-4 |
+
+### 8.10 Ahmad's open decisions
+
+Gathered once from §4.8, §4.9, §5 and the sources they cite; each blocks or shapes work above.
+
+- **Merges and the repository:** PRs #63 and #64; close or keep #29–#42; tonight's integration (one piece or one PR
+  per workstream); REFACTOR under ADR-0003; branch and worktree clean-up.
+- **Safety scope:** I-9's scope (planned steps only, or RFC-01's gateway on all 60 paths); D2's open half (must the
+  spoken tier-3 words name the action); C1's readings (the empty effect set and `reversible`, what counts as an
+  "unknown action", contract keys for paths outside the runtime with D1, "I cannot do that." for an unknown owner
+  question); C1's 11 smaller items and the `copy_selection` exception; when I-8, I-2, I-6, I-7 land relative to C1.
+- **I-1 follow-ups:** the folder list with parentheses (the approved text has a colon); the theme picker's phrase;
+  N5 (PR #64); when hands-free goes back on.
+- **Tiers:** the add-on install at tier 3 or back to tier 2 (PR #41); force quit at tier 3 (`git revert 325a8e2` for
+  tier 2); title-only page verification as "likely success" or UNCERTAIN; tier 2 for download destinations that cannot
+  be read without the Bridge; "click ok" in a window whose words delete (tier 1 by words, tier 3 by number).
+- **Cloud and models:** pin OpenRouter's hosts; one approval for a whole cloud "fix the failing tests" job;
+  `cloud_choice_text`; the three `True` cloud-consent defaults (RFC-03 Q3); whether numeric usage metadata is private.
+- **RFC questions (12 open):** RFC-01 Q1, Q4, Q5; RFC-02 Q1 (= RFC-03 Q1), Q2, Q3, Q4, Q5; RFC-03 Q3, Q4, Q5, Q6
+  ([DECISIONS_NEEDED](gios/rfcs/DECISIONS_NEEDED.md)); and whether to approve the implementation of RFC-01..03.
+- **Earlier follow-ups:** PR23 F9 (keep or withdraw `voice-os listen`), F12 (his own key chords); a spoken line for a
+  refused task-store write; the long-task resume rule for ordinary tasks; schedules storing an ActionSpec.
+- **Only Ahmad can do:** the earlyoom avoid list (sudo; commands in [SECURITY_REVIEW](SECURITY_REVIEW.md) §4);
+  `chmod 700 state/`; rotate the API keys pasted into chats; file modes of the old live-desktop scripts; installs
+  (`pip-audit`, `coverage`); CI; paid agent and model calls; the live acceptance of §8.3.
+
+## 9. Document map
+
+The map covers the 176 files under `docs/` at `0733483` (`main` `4cb28e9` plus the 2026-11-17 design), this document and its three batch files, and the four root files (AGENTS, CLAUDE, PROMPTS, README). By class at `0733483`: **current 68, log 53, historical 51, superseded 8** (now 69 current and 56 log with this batch). Several rows group files of one kind. "Last change" is each file's last commit date. **(tested path: do not move)** marks paths that code hard-codes: the gate's logs (`DECISIONS.md`, `TESTLOG.md`, `STATUS.md`, `log.d/`, `status.d/` in `voice_os.devlogs`, exercised by `tests/test_gate.py`), `CAPABILITIES.md` (the gate's `catalog` check; `scripts/gate.py --fix` regenerates it), `reports/PHASE8_BENCHMARK.md` (read by `tests/test_benchmark.py`), and `README.md` plus `architecture/system-overview.md` (the files `voice_os.files` sends when it explains a project). **(cited by code)** marks docs that module or test docstrings name; moving one of those breaks a reference but not a test.
+**Reading order for a newcomer, after this document:** [AGENTS.md](../AGENTS.md) → [README.md](../README.md) → [USER_GUIDE.md](USER_GUIDE.md) → [SPEC.md](SPEC.md) → [ARCHITECTURE.md](ARCHITECTURE.md) → [gios/phase-b/TARGET_ARCHITECTURE.md](gios/phase-b/TARGET_ARCHITECTURE.md) (with [adr/README.md](gios/phase-b/adr/README.md)) → [gios/phase-c/C0_BASELINE.md](gios/phase-c/C0_BASELINE.md) → [process/PS2_WORKFLOW.md](process/PS2_WORKFLOW.md). For where the work stands now, read `STATUS.md` together with `status.d/` (§9.6).
+
+### 9.1 Entry points and standing rules (root)
+
+| File | Summary (one line) | Class | Last change |
+|---|---|---|---|
+| [AIOS_MASTER.md](AIOS_MASTER.md) | This document: the whole project in one place | current (new, 2026-11-17) | 2026-11-17 |
+| [README.md](../README.md) | Front page: run, configure, uninstall; spoken commands by area; status paragraph dated 2026-11-08 | current (status paragraph stale) (tested path: do not move) | 2026-11-15 |
+| [AGENTS.md](../AGENTS.md) | Standing rules: session protocol, state files, gates, engineering, honesty, prohibitions, done | current (cited by code) | 2026-11-11 |
+| [CLAUDE.md](../CLAUDE.md) | Claude's entry: follow AGENTS.md, resume from STATUS.md; still says Phase 7 is in progress | current (content stale) | 2026-11-06 |
+| [PROMPTS.md](../PROMPTS.md) | Commands pasted into Grok for SPEC milestones M0–M7, each ending at a gate | historical | 2026-10-28 |
+
+Tracked outside `docs/` and not counted in the 176:
+
+| File | Summary (one line) | Class | Last change |
+|---|---|---|---|
+| [docs-GIOS/README.md](../docs-GIOS/README.md), [1.md](../docs-GIOS/1.md), [2_adv.md](../docs-GIOS/2_adv.md), [AIOS-X_2031_50_Architecture_Diagrams.md](../docs-GIOS/AIOS-X_2031_50_Architecture_Diagrams.md) | Ahmad's AIOS-X 2031 direction: the directive, the design and 50 diagrams; proposals only | current (direction) | 2026-11-11 |
+| [AIOS — Voice-First AI Operating Layer Build Specification.md](<../AIOS — Voice-First AI Operating Layer Build Specification.md>) | Deferred AIOS build spec, phases 0–15; CLAUDE.md keeps that run out of this tree | historical (dormant) | 2026-10-29 |
+| [requirements/REQUIREMENTS.md](../requirements/REQUIREMENTS.md) | Original notes: voice in, action out; the microphone is the only input | historical | 2026-10-28 |
+| [browser-extension/voice-os-bridge/README.md](../browser-extension/voice-os-bridge/README.md) | Firefox Bridge add-on: what it reports, and that it never clicks or types | current | 2026-11-11 |
+| [.grok/GROK.md](../.grok/GROK.md) | Grok's older copy of AGENTS.md | superseded by AGENTS.md | 2026-10-28 |
+
+### 9.2 Product, architecture and guides (docs/*.md top level, docs/architecture)
+
+| File | Summary (one line) | Class | Last change |
+|---|---|---|---|
+| [SPEC.md](SPEC.md) | Governing product spec: voice-first layer for Linux; architecture, milestones M0–M7, tests | current | 2026-10-28 |
+| [USER_GUIDE.md](USER_GUIDE.md) | Start, speak, dictate, stop, approve, resume, troubleshoot; what you can say | current | 2026-11-16 |
+| [CAPABILITIES.md](CAPABILITIES.md) | Every capability with its tier, arguments and phrases; generated from the registry | current (generated) (tested path: do not move) | 2026-11-11 |
+| [ENV.md](ENV.md) | Machine facts from the M0 probes onward: OS, hardware, tools, browser, services | current (re-run before trusting) | 2026-10-31 |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | As-built diagrams: components, pipeline, tiers, deployment, state; Phase 6–7 sections | current (header at `663e4fa`) (cited by code) | 2026-11-15 |
+| [SYSTEM_DESIGN_HANDOFF.md](SYSTEM_DESIGN_HANDOFF.md) | Handoff for a coding agent: module map, contracts, state on disk, testing | current (§1 state is from 2026-11-02) | 2026-11-11 |
+| [AUTONOMY.md](AUTONOMY.md) | Autopilot: one spoken goal becomes a checked plan; free planning models, cloud data | current (cited by code) | 2026-11-16 |
+| [KNOWN_LIMITS.md](KNOWN_LIMITS.md) | Missing, partial and MANUAL-PENDING items, approvals needed, next milestones | current (written at `663e4fa`, stale) | 2026-11-11 |
+| [MORNING.md](MORNING.md) | One-page setup and phrases for the morning of 2026-11-02 | historical (USER_GUIDE still links it) | 2026-11-01 |
+| [process/PS2_WORKFLOW.md](process/PS2_WORKFLOW.md) | The development gate: PS2 control layer, per-batch entry files, the integrator's collect step | current (cited by code) | 2026-11-13 |
+| [phase7/agents.md](phase7/agents.md) | Codex and Claude Code as read-only jobs: command lines, jobs on disk, cancel | current | 2026-11-11 |
+| [phase7/browser.md](phase7/browser.md) | Firefox Bridge, verified navigation, semantic targets; before and after Phase 7 | current | 2026-11-11 |
+| [phase7/fileops.md](phase7/fileops.md) | Reversible file operations: plan, approval bound to the plan, journal, undo, recovery | current | 2026-11-11 |
+| [phase7/memory.md](phase7/memory.md) | Persistent task context: "it" across restarts, remember and forget, limits | current (cited by code) | 2026-11-06 |
+| [phase10/agent-pipelines.md](phase10/agent-pipelines.md) | Coding-agent pipelines: one job's answer quoted into the next; cancel, restart | current | 2026-11-11 |
+| [architecture/system-overview.md](architecture/system-overview.md) | One-page overview: the loop as built, layer map, FR status table, page index | current (dated 2026-11-01) (tested path: do not move) | 2026-11-01 |
+| [architecture/component-design.md](architecture/component-design.md) | Parts and interfaces at 44 modules and about 15,300 lines (2026-10-30) | superseded by [gios/phase-a/ARCHITECTURE_INVENTORY.md](gios/phase-a/ARCHITECTURE_INVENTORY.md) | 2026-10-30 |
+| [architecture/data-flow.md](architecture/data-flow.md) | Data movement per workflow, and what is stored, as of 2026-10-30 | historical (newer: ARCHITECTURE.md §3, §13) | 2026-10-30 |
+| [architecture/deployment.md](architecture/deployment.md) | Running, start at login, dependencies, VS Code accessibility, updates and rollback | historical (newer: README "Run", ARCHITECTURE.md §12) | 2026-10-30 |
+| [architecture/development-roadmap.md](architecture/development-roadmap.md) | Phases 4.5–10, gates, Stage A–I tracking, ADRs, as of 2026-10-31 | superseded by [gios/phase-b/ROADMAP.md](gios/phase-b/ROADMAP.md) | 2026-10-31 |
+| [architecture/memory.md](architecture/memory.md) | Three kinds of memory kept apart; the task context store; rules every store keeps | current | 2026-11-06 |
+| [architecture/reliability.md](architecture/reliability.md) | The 2026-10-30 RAM incident, monitoring, failure modes, metrics | historical (same incident as PERFORMANCE_REPORT.md) | 2026-10-30 |
+| [architecture/security.md](architecture/security.md) | The policy as code enforces it: boundaries, tiers, approvals, typing guard, secrets | current | 2026-11-11 |
+| [architecture/task-orchestration.md](architecture/task-orchestration.md) | Utterance to steps, outcomes, task states, retries and cancellation, as built | current (target: gios/phase-b/EXECUTION_STATE_MACHINE.md) | 2026-11-10 |
+
+### 9.3 Requirements and phase briefs
+
+| File | Summary (one line) | Class | Last change |
+|---|---|---|---|
+| [AIOS_DETAILED_REQUIREMENTS.md](AIOS_DETAILED_REQUIREMENTS.md) | Target-state SRS v2.0: 130 requirement IDs, acceptance tests A–P, §22 deliverables | current (the baseline of requirement IDs; proposed) | 2026-11-03 |
+| [AIOS_NEXT_STEPS_REQUIREMENTS.md](AIOS_NEXT_STEPS_REQUIREMENTS.md) | Brief for Claude of 2026-10-31: Stages A–I, release gates, safety rules | historical (cited by code) | 2026-10-31 |
+| [AIOS_REQUIREMENTS_PHASE7_8.md](AIOS_REQUIREMENTS_PHASE7_8.md) | Ahmad's requirements of 2026-11-07: Phase 7 defects, speech, browser; Phase 8 REQ-P8 and NFR | historical (cited by code) | 2026-11-07 |
+| [PHASE8_REQUIREMENTS.md](PHASE8_REQUIREMENTS.md) | REQ-P8-001..006 and the NFRs refined into testable requirements | historical (Phase 8 built) (cited by code) | 2026-11-10 |
+| [PHASE8_ARCHITECTURE.md](PHASE8_ARCHITECTURE.md) | Phase 8 decision record: three designs scored, design A chosen | historical ("not authorized" header predates the build) | 2026-11-10 |
+| [PHASE8_ROADMAP.md](PHASE8_ROADMAP.md) | Phase 8 as 15 tasks: estimates, dependency order, milestones M8.1–M8.5 | historical | 2026-11-08 |
+| [PROGRAM_PHASES_8_12.md](PROGRAM_PHASES_8_12.md) | Autonomous program for Phases 8–12: definition of done, limits, slice status | historical (closed 2026-11-11) (cited by code) | 2026-11-11 |
+| [AIOS_FUTURE_ROADMAP.md](AIOS_FUTURE_ROADMAP.md) | Direction for Phase 9 perception and Phase 10 onward; nothing authorized | superseded by [../docs-GIOS/README.md](../docs-GIOS/README.md) and [gios/phase-b/ROADMAP.md](gios/phase-b/ROADMAP.md) | 2026-11-08 |
+| [aios-requirements/README.md](aios-requirements/README.md) | Draft Phase 0 capabilities for the deferred AIOS build spec; not reviewed | historical (dormant draft) | 2026-10-29 |
+| [CAP-0001](aios-requirements/P00-setup/CAP-0001-host-tier.md), [0002](aios-requirements/P00-setup/CAP-0002-owner-decisions.md), [0003](aios-requirements/P00-setup/CAP-0003-repository.md), [0004](aios-requirements/P00-setup/CAP-0004-model-runtime.md), [0005](aios-requirements/P00-setup/CAP-0005-phase-gate.md) | Draft Phase 0 capabilities: host tier, owner decisions, repository, model runtime, phase gate | historical (dormant drafts) | 2026-10-29 |
+
+### 9.4 Acceptance, test plans and reports (incl. docs/reports)
+
+| File | Summary (one line) | Class | Last change |
+|---|---|---|---|
+| [HARDWARE_ACCEPTANCE_CHECKLIST.md](HARDWARE_ACCEPTANCE_CHECKLIST.md) | Every live check in five sittings (Bridge, mic, agent, safety, M8.1); none run yet | current (the one live checklist) | 2026-11-11 |
+| [PHASE7_FINAL_ACCEPTANCE.md](PHASE7_FINAL_ACCEPTANCE.md) | Twenty live checks (ten desktop tasks, ten UATs) and the phrase checks; all pending | current (a source the checklist links) | 2026-11-08 |
+| [PHASE7_MICROPHONE_ACCEPTANCE.md](PHASE7_MICROPHONE_ACCEPTANCE.md) | MIC-06–12, Test I and the Phase 7 voice checks, with the evidence to keep | current (a source the checklist links) | 2026-11-11 |
+| [PHASE8_M8_1_ACCEPTANCE.md](PHASE8_M8_1_ACCEPTANCE.md) | M8.1 human checks of bound steps and safe stop on real devices | current (a source the checklist links, HW-5) | 2026-11-08 |
+| [PHASE7_BROWSER_TRIALS.md](PHASE7_BROWSER_TRIALS.md) | 20-trial "open the Nth result" benchmark: the simulated run passed, the live run pending | current (live run pending) | 2026-11-08 |
+| [MANUAL-ACCEPTANCE.md](MANUAL-ACCEPTANCE.md) | Older MANUAL-PENDING checklist (features of 2026-10-28 to 11-02); the hardware checklist omits it | current (overlaps, see below) | 2026-11-11 |
+| [TRACEABILITY.md](TRACEABILITY.md) | Requirement → code → test matrix for the detailed-requirements IDs, at `663e4fa` | current (stale; no newer matrix) | 2026-11-03 |
+| [TEST_MATRIX.md](TEST_MATRIX.md) | Ten test categories against the report's seven, with gaps by risk, at `b6d6c64` | historical | 2026-11-08 |
+| [ACCEPTANCE_REPORT.md](ACCEPTANCE_REPORT.md) | Three evidence kinds kept apart; integration-branch and 2026-11-01 records | historical | 2026-11-03 |
+| [COMPLETION-AUDIT.md](COMPLETION-AUDIT.md) | SPEC §§8, 13–15 reconciled with code and tests on 2026-10-29 | historical | 2026-10-30 |
+| [PERFORMANCE_REPORT.md](PERFORMANCE_REPORT.md) | Root cause of the lost session (memory), the changes, measurements of 2026-11-01 | historical | 2026-11-01 |
+| [SECURITY_REVIEW.md](SECURITY_REVIEW.md) | Dependabot alerts, findings and controls of 2026-11-01; the cloud-model note | historical | 2026-11-01 |
+| [PHASE7_ACCEPTANCE_MATRIX.md](PHASE7_ACCEPTANCE_MATRIX.md) | Phase 7 areas and REQ-P7-001..007, rated implemented / tested / live | historical | 2026-11-08 |
+| [PHASE7_AUDIT_FINDINGS.md](PHASE7_AUDIT_FINDINGS.md) | Generated Phase 7 audit findings by area; the wave-1 rows are partly outdated | historical | 2026-11-08 |
+| [PHASE7_FINAL_REPORT.md](PHASE7_FINAL_REPORT.md) | Phase 7 release-candidate report (2026-11-06), with a 2026-11-08 status on top | historical | 2026-11-11 |
+| [PHASE7_INTEGRATION_REPORT.md](PHASE7_INTEGRATION_REPORT.md) | How Phase 7 reached `main`, PR by PR, with the suite results | historical | 2026-11-08 |
+| [PHASE7_SECURITY_REVIEW.md](PHASE7_SECURITY_REVIEW.md) | Ten threat classes reviewed at `4b3efc8`; most "partly closed" | historical | 2026-11-08 |
+| [PHASE7_SPEECH_RESULTS.md](PHASE7_SPEECH_RESULTS.md) | Synthetic Piper → Vosk speech results, safety failures, two methodology reviews | historical | 2026-11-08 |
+| [PHASE8_M8_1_PROGRESS.md](PHASE8_M8_1_PROGRESS.md) | M8.1 part 2 progress, its verification and the second review's findings | historical | 2026-11-08 |
+| [NEXT_DEVELOPMENT_BASELINE.md](NEXT_DEVELOPMENT_BASELINE.md) | Stage 0 baseline of the 2026-11-08 cycle: features, findings, tests, worktrees | superseded by [gios/phase-c/C0_BASELINE.md](gios/phase-c/C0_BASELINE.md) | 2026-11-08 |
+| [reports/OVERNIGHT_2026-11-11_REPORT.md](reports/OVERNIGHT_2026-11-11_REPORT.md) | Night of 11-10/11: Layla, DeepSeek, open S1 fixes, M8.2, Phase 11 | historical | 2026-11-11 |
+| [reports/PHASE8_BENCHMARK.md](reports/PHASE8_BENCHMARK.md) | 36 simulated end-to-end workflows; written by `scripts/benchmark.py --report` | current (generated) (tested path: do not move) | 2026-11-11 |
+| [reports/PR23_FINAL_RELEASE_REPORT.md](reports/PR23_FINAL_RELEASE_REPORT.md) | PR #23 release decision: integration, QA, security, operations, human checklist | historical | 2026-11-10 |
+| [reports/S2_SECURITY_2026-11-11_REPORT.md](reports/S2_SECURITY_2026-11-11_REPORT.md) | The 12 S2 security batches: evidence, what is MANUAL-PENDING, Ahmad's decisions | historical | 2026-11-11 |
+
+### 9.5 GIOS (docs/gios/**) and the 2026-11-17 design (docs/aios)
+
+| File | Summary (one line) | Class | Last change |
+|---|---|---|---|
+| [gios/phase-a/README.md](gios/phase-a/README.md) | Phase A index: read-only survey of the repository for the AIOS-X directive | historical (stage done) | 2026-11-11 |
+| [gios/phase-a/ARCHITECTURE_INVENTORY.md](gios/phase-a/ARCHITECTURE_INVENTORY.md) | Every module mapped onto the AIOS-X planes, with evidence, at `99666f5` | current (the newest inventory; a snapshot) | 2026-11-11 |
+| [gios/phase-a/DEPENDENCY_GRAPH.md](gios/phase-a/DEPENDENCY_GRAPH.md) | Import graph of `src/voice_os`: layers, cycles, fan-in and fan-out, at `99666f5` | current (snapshot) | 2026-11-11 |
+| [gios/phase-a/OWNERSHIP_AND_TESTS.md](gios/phase-a/OWNERSHIP_AND_TESTS.md) | Who wrote each module, the open branches, the test inventory by category | historical (snapshot) | 2026-11-11 |
+| [gios/phase-a/SECURITY_BOUNDARY_MAP.md](gios/phase-a/SECURITY_BOUNDARY_MAP.md) | Where each security control is enforced, by file and line, at `99666f5` | current (the basis of SECURITY_MODEL) | 2026-11-11 |
+| [gios/phase-a/UNRESOLVED_AND_DEBT.md](gios/phase-a/UNRESOLVED_AND_DEBT.md) | Unresolved work, compatibility constraints and technical debt at `99666f5` | historical (newer defect list: C0_BASELINE §3) | 2026-11-11 |
+| [gios/phase-b/README.md](gios/phase-b/README.md) | Phase B index: specifications checked against the code at `5f3afbf` | current | 2026-11-11 |
+| [gios/phase-b/TARGET_ARCHITECTURE.md](gios/phase-b/TARGET_ARCHITECTURE.md) | Target architecture, component by component: what exists and what it becomes | current | 2026-11-11 |
+| [gios/phase-b/EXECUTION_STATE_MACHINE.md](gios/phase-b/EXECUTION_STATE_MACHINE.md) | One lifecycle vocabulary; observed transitions cited by line; spec of Phase C unit 1 | current (cited by code) | 2026-11-11 |
+| [gios/phase-b/DATA_CONTRACTS.md](gios/phase-b/DATA_CONTRACTS.md) | The directive's 17 contracts: full spec where a unit uses one, else proposed | current | 2026-11-11 |
+| [gios/phase-b/SECURITY_MODEL.md](gios/phase-b/SECURITY_MODEL.md) | Proposed: one authorisation decision and one QuotedData type | current | 2026-11-11 |
+| [gios/phase-b/PARAMETER_SCHEMA.md](gios/phase-b/PARAMETER_SCHEMA.md) | Proposed typed parameter schema that reads today's config files unchanged | current | 2026-11-11 |
+| [gios/phase-b/RECOVERY_MODEL.md](gios/phase-b/RECOVERY_MODEL.md) | Existing recovery stated as one model, mapped to directive §6–§7, with gaps | current | 2026-11-11 |
+| [gios/phase-b/MIGRATION_STRATEGY.md](gios/phase-b/MIGRATION_STRATEGY.md) | How to reach the target from today's code without a rewrite, under the ADRs | current | 2026-11-11 |
+| [gios/phase-b/ROADMAP.md](gios/phase-b/ROADMAP.md) | Five generations, re-based on the repository, with acceptance criteria and status | current | 2026-11-11 |
+| [gios/phase-b/adr/README.md](gios/phase-b/adr/README.md) | ADR index with each status: accepted, accepted for a unit, or proposed | current | 2026-11-11 |
+| ADRs [0001](gios/phase-b/adr/0001-types-land-with-real-callers.md), [0002](gios/phase-b/adr/0002-tighter-line-budgets.md), [0003](gios/phase-b/adr/0003-modular-monolith-no-folder-moves.md), [0004](gios/phase-b/adr/0004-one-lifecycle-vocabulary.md), [0005](gios/phase-b/adr/0005-new-contracts-are-leaf-modules.md), [0006](gios/phase-b/adr/0006-one-authorisation-decision.md), [0007](gios/phase-b/adr/0007-quoted-data-type.md), [0008](gios/phase-b/adr/0008-parameter-schema-reads-existing-files.md), [0009](gios/phase-b/adr/0009-persisted-formats-change-only-by-migration.md) | Types land with callers; tighter budgets; flat package; one lifecycle vocabulary; leaf contracts (accepted) · one authorisation decision; QuotedData; parameter schema (proposed) · one-way migrations (accepted) | current (each ADR's status in §4.8) | 2026-11-11 |
+| [gios/phase-c/C0_BASELINE.md](gios/phase-c/C0_BASELINE.md) | Phase C baseline at `d57e031`: suite, gate, policy facts, existing defects, ratchet inputs | current (cited by code) | 2026-11-14 |
+| [gios/phase-c/C1_ACTION_INVENTORY.md](gios/phase-c/C1_ACTION_INVENTORY.md) | Every capability, plus 60 acting paths outside the runtime, at `8fbc3bb` | current (input to the design) | 2026-11-16 |
+| [gios/phase-c/C1_ACTION_REGISTRY.md](gios/phase-c/C1_ACTION_REGISTRY.md) | C1 action registry design, permission matrix, findings; approved on a condition | current | 2026-11-16 |
+| [gios/phase-c/I1_CLOUD_DISCLOSURE.md](gios/phase-c/I1_CLOUD_DISCLOSURE.md) | I-1: ask before words or page text go to a cloud model; built (§11) | current (cited by code) | 2026-11-16 |
+| [gios/rfcs/README.md](gios/rfcs/README.md) | RFC index (design approved, implementation not), findings, open questions | current | 2026-11-14 |
+| [gios/rfcs/RFC-01-unified-authorization-gateway.md](gios/rfcs/RFC-01-unified-authorization-gateway.md) | Unified authorisation gateway; amended 2026-11-16 for the C1 registry | current (Draft) | 2026-11-16 |
+| [gios/rfcs/RFC-02-trusted-untrusted-data-types.md](gios/rfcs/RFC-02-trusted-untrusted-data-types.md) | Trusted and untrusted data types | current (Draft) | 2026-11-11 |
+| [gios/rfcs/RFC-03-typed-versioned-configuration.md](gios/rfcs/RFC-03-typed-versioned-configuration.md) | Typed, versioned configuration, with secrets kept apart | current (Draft) | 2026-11-11 |
+| [gios/rfcs/DECISIONS_NEEDED.md](gios/rfcs/DECISIONS_NEEDED.md) | Every open RFC question with a recommendation; four answers and D1–D2 confirmed 2026-11-14 | current | 2026-11-14 |
+| [aios/GENERAL_OS_DESIGN.md](aios/GENERAL_OS_DESIGN.md) | Design for the 2026-11-17 program: console, studio, theater, navigation, effects, refactor, docs | current (proposed; branch `feat/aios-general-os`, not merged) | 2026-11-17 |
+
+### 9.6 Logs and batch records (DECISIONS, TESTLOG, log.d, status.d)
+
+Under PS2 ([process/PS2_WORKFLOW.md](process/PS2_WORKFLOW.md) §6, from PR #45 on), each batch writes its own `log.d/<date>-<batch>.{decisions,testlog}.md` and `status.d/<batch>.md`. The integrator later appends the logs to DECISIONS/TESTLOG with `scripts/gate.py --integrator --collect` and folds the status files into STATUS.md. **None of this has happened yet:** neither log contains a `<!-- collected from … -->` marker, and their newest entry is from 2026-11-11. All 38 log.d files and all 13 status.d files (PRs #50–#62, all merged) are waiting for the integrator. Batches #45–#49 have no status file, and STATUS.md says nothing about GIOS, the gate or Phase C.
+
+| File | Summary (one line) | Class | Last change |
+|---|---|---|---|
+| [STATUS.md](STATUS.md) | Where work stands: milestone, resume list, known limits, gate; last fold 2026-11-11 | current (stale: nothing after PR #44) (tested path: do not move) | 2026-11-11 |
+| [DECISIONS.md](DECISIONS.md) | Append-only decisions since 2026-10-28; last entry is the PS2 gate review (2026-11-11) | log (tested path: do not move) | 2026-11-11 |
+| [TESTLOG.md](TESTLOG.md) | Append-only test runs; the gate reads it to certify a base | log (tested path: do not move) | 2026-11-11 |
+| PR #45 `gios-phase-b`: [decisions](log.d/2026-11-11-gios-phase-b.decisions.md), [testlog](log.d/2026-11-11-gios-phase-b.testlog.md) | GIOS Phase B specifications and Phase C unit 1 | log (not collected; no status file) | 2026-11-11 |
+| PR #46 `gios-rfcs`: [decisions 11-11](log.d/2026-11-11-gios-rfcs.decisions.md), [testlog 11-11](log.d/2026-11-11-gios-rfcs.testlog.md), [decisions 11-14](log.d/2026-11-14-gios-rfcs.decisions.md), [testlog 11-14](log.d/2026-11-14-gios-rfcs.testlog.md) | RFC-01..03 written; the RFC questions mapped to code and Ahmad's direction | log (not collected; no status file) | 2026-11-13 |
+| PR #47 `ps2-dev-gate`: [decisions](log.d/2026-11-11-ps2-dev-gate.decisions.md), [testlog](log.d/2026-11-11-ps2-dev-gate.testlog.md) | Gate brought up to date with main; AGENTS.md applied; strict logs | log (not collected; no status file) | 2026-11-13 |
+| PR #48 `lifecycle-enforce`: [decisions](log.d/2026-11-11-lifecycle-enforce.decisions.md), [testlog](log.d/2026-11-11-lifecycle-enforce.testlog.md) | Phase C unit 2: the task store enforces the lifecycle tables | log (not collected; no status file) | 2026-11-11 |
+| PR #49 `f1-readonly`: [decisions](log.d/2026-11-13-f1-readonly.decisions.md), [testlog](log.d/2026-11-13-f1-readonly.testlog.md) | F1: the actor's own questions in read-only and dry-run mode | log (not collected; no status file) | 2026-11-13 |
+| PR #50 `readonly-strict`: [decisions](log.d/2026-11-14-readonly-strict.decisions.md), [testlog](log.d/2026-11-14-readonly-strict.testlog.md), [status](status.d/readonly-strict.md) | Strict read-only and dry-run | log (not collected; status not folded) | 2026-11-13 |
+| PR #51 `latecancel-sync`: [decisions](log.d/2026-11-14-latecancel-sync.decisions.md), [testlog](log.d/2026-11-14-latecancel-sync.testlog.md), [status](status.d/latecancel-sync.md) | The LateCancel test read the pipeline record too early; now synchronized | log (not collected; status not folded) | 2026-11-14 |
+| PR #52 `test-temp-cleanup`: [decisions](log.d/2026-11-14-test-temp-cleanup.decisions.md), [testlog](log.d/2026-11-14-test-temp-cleanup.testlog.md), [status](status.d/test-temp-cleanup.md) | One temp folder per pytest run | log (not collected; status not folded) | 2026-11-14 |
+| PR #53 `c0-baseline`: [decisions](log.d/2026-11-14-c0-baseline.decisions.md), [testlog](log.d/2026-11-14-c0-baseline.testlog.md), [status](status.d/c0-baseline.md) | The Phase C C0 baseline document at `d57e031` | log (not collected; status not folded) | 2026-11-14 |
+| PR #54 `c0-ratchets`: [decisions](log.d/2026-11-14-c0-ratchets.decisions.md), [testlog](log.d/2026-11-14-c0-ratchets.testlog.md), [status](status.d/c0-ratchets.md) | C0.x ratchet tests: allowlists that may only shrink | log (not collected; status not folded) | 2026-11-14 |
+| PR #55 `rfc-answers-final`: [decisions](log.d/2026-11-14-rfc-answers-final.decisions.md), [testlog](log.d/2026-11-14-rfc-answers-final.testlog.md), [status](status.d/rfc-answers-final.md) | The RFC answers Ahmad confirmed on 2026-11-14 | log (not collected; status not folded) | 2026-11-14 |
+| PR #56 `test-fileops-isolation`: [decisions](log.d/2026-11-14-test-fileops-isolation.decisions.md), [testlog](log.d/2026-11-14-test-fileops-isolation.testlog.md), [status](status.d/test-fileops-isolation.md) | The remember tests keep their file journal to themselves (D-10) | log (not collected; status not folded) | 2026-11-14 |
+| PR #57 `readonly-exceptions`: [decisions](log.d/2026-11-14-readonly-exceptions.decisions.md), [testlog](log.d/2026-11-14-readonly-exceptions.testlog.md), [status](status.d/readonly-exceptions.md) | The read-only exceptions named (settles D-4) | log (not collected; status not folded) | 2026-11-14 |
+| PR #58 `direct-commands`: [decisions](log.d/2026-11-14-direct-commands.decisions.md), [testlog](log.d/2026-11-14-direct-commands.testlog.md), [status](status.d/direct-commands.md) | Simple hands-free commands no longer need the name ("safe direct") | log (not collected; status not folded) | 2026-11-15 |
+| PR #59 `c1-action-registry`: [decisions](log.d/2026-11-15-c1-action-registry.decisions.md), [testlog](log.d/2026-11-15-c1-action-registry.testlog.md), [status](status.d/c1-action-registry.md) | The C1 action registry design: Stage 0 baseline and Stage 1 design | log (not collected; status not folded) | 2026-11-16 |
+| PR #60 `c1-a3-wording`: [decisions](log.d/2026-11-16-c1-a3-wording.decisions.md), [testlog](log.d/2026-11-16-c1-a3-wording.testlog.md), [status](status.d/c1-a3-wording.md) | One wording fix to the C1 design after #59 | log (not collected; status not folded) | 2026-11-16 |
+| PR #61 `i1-cloud-disclosure`: [decisions](log.d/2026-11-16-i1-cloud-disclosure.decisions.md), [testlog](log.d/2026-11-16-i1-cloud-disclosure.testlog.md), [status](status.d/i1-cloud-disclosure.md) | I-1 write-up and failing tests: words sent to cloud models without asking | log (not collected; status not folded) | 2026-11-16 |
+| `aios-docs` (this batch, not merged): [decisions](log.d/2026-11-17-aios-docs.decisions.md), [testlog](log.d/2026-11-17-aios-docs.testlog.md), [status](status.d/aios-docs.md) | This document | log (open batch) | 2026-11-17 |
+| PR #62 `i1-cloud-disclosure-fix`: [decisions](log.d/2026-11-16-i1-cloud-disclosure-fix.decisions.md), [testlog](log.d/2026-11-16-i1-cloud-disclosure-fix.testlog.md), [status](status.d/i1-cloud-disclosure-fix.md) | I-1 fixed: ask every time; whole suite 2780 passed at `844fd50` | log (not collected; status not folded) | 2026-11-16 |
+
+### 9.7 History, research, superpowers plans, tools
+
+| File | Summary (one line) | Class | Last change |
+|---|---|---|---|
+| [history/README.md](history/README.md) | Index of the replaced design notes and what replaced each one | current (index) | 2026-11-01 |
+| [history/AIOS_FULL_SYSTEM_DESIGN.md](history/AIOS_FULL_SYSTEM_DESIGN.md) | Target-architecture blueprint of 2026-10-30 (1,470 lines) | superseded by SYSTEM_DESIGN_HANDOFF.md and architecture/ | 2026-11-01 |
+| [history/AIOS-PLAN.md](history/AIOS-PLAN.md) | Environment report and plan for the AIOS brief, 2026-10-30 | superseded by SYSTEM_DESIGN_HANDOFF.md §1–§4 | 2026-11-01 |
+| [history/ARCHITECTURE-MEMO.md](history/ARCHITECTURE-MEMO.md) | Architecture memo and what was left, 2026-10-31 | superseded by SYSTEM_DESIGN_HANDOFF.md §10–§11 | 2026-11-01 |
+| [history/NEXT_DEVELOPMENT_STEPS.md](history/NEXT_DEVELOPMENT_STEPS.md) | Next steps after the agent-engine session, 2026-11-01 | superseded by SYSTEM_DESIGN_HANDOFF.md §11 and STATUS.md | 2026-11-01 |
+| [research/AUTONOMOUS_OS_RESEARCH.md](research/AUTONOMOUS_OS_RESEARCH.md) | What an "autonomous, general-intelligence OS" means; where Layla stands; next-level work | historical | 2026-11-11 |
+| [research/autonomy_tasks.json](research/autonomy_tasks.json) | Research tasks T1… with the reason and acceptance for each | historical (data) | 2026-11-11 |
+| [superpowers/plans/2026-10-29-readiness.md](superpowers/plans/2026-10-29-readiness.md) | Readiness plan: dictation revision previews, closing safe workflow gaps | historical | 2026-10-30 |
+| [superpowers/plans/2026-10-31-click-safety.md](superpowers/plans/2026-10-31-click-safety.md) | Phase 5 click safety: guard targets, honour Stop | historical | 2026-10-31 |
+| [superpowers/plans/2026-10-31-patch-safety.md](superpowers/plans/2026-10-31-patch-safety.md) | Codex's corrective review of the approved-project patch write mode | historical | 2026-10-31 |
+| [AUTONOMOUS_DEVELOPMENT_LOG.md](AUTONOMOUS_DEVELOPMENT_LOG.md) | Log of the 10-hour autonomous mission of 2026-10-31 | historical (closed log) | 2026-10-31 |
+| [AUTONOMOUS_20H_PLAN.md](AUTONOMOUS_20H_PLAN.md) | The 20-hour mission of 2026-11-08: authorization, limits, backlog, order | historical | 2026-11-08 |
+| [AUTONOMOUS_20H_PROGRESS.md](AUTONOMOUS_20H_PROGRESS.md) | Progress of that mission, newest first (SEC-01, SEC-02 sweeps) | historical (closed log) | 2026-11-08 |
+| [AUTONOMOUS_20H_RESUME.md](AUTONOMOUS_20H_RESUME.md) | How to resume that mission; state as of 2026-11-08 17:05 | historical | 2026-11-08 |
+| [COLLABORATION.md](COLLABORATION.md) | The Codex ↔ Claude coordination channel of 2026-10-31 | historical | 2026-10-31 |
+| [ROBOT_PROGRAM_DESIGN.md](ROBOT_PROGRAM_DESIGN.md) | Design for an errand robot program; not Voice OS; nothing built | historical (off-topic) | 2026-11-01 |
+| [import_graph.py](gios/phase-a/tools/import_graph.py), [ownership.py](gios/phase-a/tools/ownership.py), [plane_report.py](gios/phase-a/tools/plane_report.py), [planes.tsv](gios/phase-a/tools/planes.tsv) | Phase A's read-only tools (import graph by `ast`, authorship from git, modules by plane) and their input | current (re-runnable) | 2026-11-11 |
+| [import_graph.json](gios/phase-a/tools/import_graph.json), [import_graph_output.md](gios/phase-a/tools/import_graph_output.md), [ownership_output.md](gios/phase-a/tools/ownership_output.md), [plane_report_output.md](gios/phase-a/tools/plane_report_output.md), [collect_only.txt](gios/phase-a/tools/collect_only.txt) | The tools' outputs at `99666f5`: 123 modules, 58,886 lines; ownership; planes; 2,436 test ids | historical (tool output) | 2026-11-11 |
+
+#### Overlaps and cleanup candidates
+
+The tasks that act on these are §8.8 K-1..K-8. This is a proposal only; nothing has been moved. A move must keep every tested path where it is. It must also update the code that cites a doc (`voice_os.devgate`, `devlogs`, `cloudsend`, `controls`, `lifecycle_states`, `contracts`, `llm`, and test docstrings) and keep history/README's rule that older log entries still cite `docs/<name>.md`.
+
+- **Status is reported in several places, and they disagree.** STATUS.md was last folded on 2026-11-11. CLAUDE.md says Phase 6 is merged and Phase 7 is in progress. README has "Where this work stands (2026-11-08)", SYSTEM_DESIGN_HANDOFF §1 has "Current state (2026-11-02)", and PROGRAM_PHASES_8_12 and AUTONOMOUS_20H_RESUME each call themselves "the resume point". *Proposal:* the integrator runs `scripts/gate.py --integrator --collect` in a commit of its own and rewrites STATUS.md from `status.d/`. CLAUDE.md and README then point to AIOS_MASTER.md and STATUS.md instead of stating the status themselves.
+- **Phase 7 has 13 documents:** nine top-level `PHASE7_*` files and four in `phase7/`. *Proposal:* move the six closed reports (ACCEPTANCE_MATRIX, AUDIT_FINDINGS, FINAL_REPORT, INTEGRATION_REPORT, SECURITY_REVIEW, SPEECH_RESULTS) to `history/phase7/`. Leave FINAL_ACCEPTANCE, MICROPHONE_ACCEPTANCE and BROWSER_TRIALS where they are until the hardware sittings are done, because the checklist links them by path. `phase7/memory.md` stays (tests cite it).
+- **There are five acceptance checklists.** HARDWARE_ACCEPTANCE_CHECKLIST merges FINAL, MIC, TRIALS, `phase7/`, `phase10/` and M8.1. It leaves out MANUAL-ACCEPTANCE.md (799 lines of pending checks), AUTONOMY.md "Manual checks", I1_CLOUD_DISCLOSURE §10 and MORNING §6. Its note that PHASE8_M8_1_ACCEPTANCE "exists only on `feat/p8-contract`" is stale. *Proposal:* add the missing checks to its coverage table and reclassify MANUAL-ACCEPTANCE as historical.
+- **Known limits are listed in six places:** KNOWN_LIMITS.md (at `663e4fa`), STATUS.md "Known limits", ARCHITECTURE.md §14, PHASE7_FINAL_REPORT §6, gios/phase-a/UNRESOLVED_AND_DEBT.md and C0_BASELINE §3 (defects). *Proposal:* refresh KNOWN_LIMITS.md from C0 §3 and UNRESOLVED_AND_DEBT, and have the others link to it.
+- **Architecture is described at five ages.** architecture/* is from 2026-10-30 (44 modules). ARCHITECTURE.md and SYSTEM_DESIGN_HANDOFF.md are headed `663e4fa` (98 files). gios/phase-a describes `99666f5` (123 modules), gios/phase-b is the target, and aios/GENERAL_OS_DESIGN.md is the newest program. *Proposal:* the as-is view is phase-a and the target is phase-b. ARCHITECTURE.md keeps its diagrams under a corrected "as of" line. Move component-design, data-flow, deployment, development-roadmap and reliability to `history/`. Keep `architecture/system-overview.md` (tested path), and keep security, memory and task-orchestration or fold them into ARCHITECTURE.md.
+- **Requirements are spread across seven sources:** SPEC.md, AIOS_NEXT_STEPS, AIOS_DETAILED, AIOS_REQUIREMENTS_PHASE7_8, PHASE8_REQUIREMENTS, docs-GIOS/1.md, and the dormant root build spec with `aios-requirements/`. *Proposal:* one requirements index in AIOS_MASTER. Move `aios-requirements/` to sit with the deferred build spec (CLAUDE.md puts that run in `OS-req-Claudi/inbox/`) or into `history/`.
+- **Test and traceability matrices exist at four commits:** TRACEABILITY (`663e4fa`, which README still links as current), TEST_MATRIX (`b6d6c64`), OWNERSHIP_AND_TESTS (`99666f5`) and C0_BASELINE (`d57e031`). *Proposal:* generate the traceability matrix from code the way CAPABILITIES.md is generated, or mark TRACEABILITY historical in README.
+- **Security has seven documents:** SECURITY_REVIEW (11-01), PHASE7_SECURITY_REVIEW (11-08), reports/S2 (11-11), architecture/security.md, SECURITY_BOUNDARY_MAP, phase-b/SECURITY_MODEL and RFC-01/02. *Proposal:* the current set is architecture/security.md (the policy), SECURITY_BOUNDARY_MAP (where it is enforced) and the RFCs (what comes next). Move the three dated reviews to `history/`.
+- **Mission and session records are still at the top level:** AUTONOMOUS_DEVELOPMENT_LOG, AUTONOMOUS_20H_PLAN/PROGRESS/RESUME, COLLABORATION, COMPLETION-AUDIT, MORNING, NEXT_DEVELOPMENT_BASELINE, and PERFORMANCE_REPORT (the same incident as architecture/reliability.md). *Proposal:* move them to `history/` with rows in history/README.md, along with `superpowers/plans/`.
+- **Seven roadmaps:** architecture/development-roadmap, AIOS_FUTURE_ROADMAP, PHASE8_ROADMAP, PROGRAM_PHASES_8_12, gios/phase-b/ROADMAP, C1_ACTION_REGISTRY §8 and aios/GENERAL_OS_DESIGN. *Proposal:* the current one is gios/phase-b/ROADMAP plus C1 §8 (with the 2026-11-17 design once it is approved); mark the rest historical.
+- **Off-topic files and duplicates:** ROBOT_PROGRAM_DESIGN.md (an errand robot, not Voice OS), `.grok/GROK.md` (an older copy of AGENTS.md) and PROMPTS.md (Grok era). *Proposal:* move the robot design to its own repository or to `history/`. Replace GROK.md with a one-line pointer to AGENTS.md. Mark PROMPTS.md historical.
