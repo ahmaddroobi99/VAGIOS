@@ -135,7 +135,8 @@ def render(snapshots: Sequence[Mapping[str, Any]]) -> str:
         sections.append(f"<h3>{esc(sequence['title'])}</h3>"
                         f'<div class="figure">{diagrams.sequence_svg(newest, sequence["id"], f"rseq{number}")}'
                         "</div>")
-    code = [item for item in newest.get("components", []) if item.get("classes")]
+    code = [item for item in newest.get("components", []) if item.get("classes")
+            and item.get("kind") not in {"tests", "docs", "config"}]
     if code:
         largest = max(code, key=lambda item: (int(item.get("classes", 0)), str(item["id"])))
         sections.append(f"<h2>Classes of {esc(largest['name'])}</h2>"

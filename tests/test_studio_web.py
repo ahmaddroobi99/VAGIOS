@@ -147,7 +147,7 @@ def test_cli_writes_snapshots_and_a_self_contained_report(homes: tuple[Path, Pat
     assert "Report:" in printed and "1 versions" in printed
     page = (out / "report.html").read_text(encoding="utf-8")
     assert page.startswith("<!doctype html>") and "<svg" in page and "<script" not in page
-    assert "&lt;script&gt;" in page
+    assert "&lt;script&gt;" in page and "<h2>Classes of demo</h2>" in page
     assert (state / "studio" / store.slug(project.resolve()) / "WORKTREE.json").is_file()
     assert cli.main([str(tmp_path / "missing")]) == 2
     assert cli.main([str(project), "--history", "0", "--state", str(state)]) == 2
