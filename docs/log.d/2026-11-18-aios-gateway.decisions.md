@@ -231,3 +231,38 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     policies (file, persistence failure, durability, concurrency, ordering, duplicates, crash recovery, retention,
     redaction). Two helpers were renamed as the private-name test found collisions with other modules' own names
     (`_line` in `browse`): a new private name in `authgate` must not be one another module uses.
+25. **Review round 2, the blocking item: Stop never waits on the effect log** (the C2 re-check's N1, the auth
+    re-check's N3; Ahmad's coordinator, round 2).
+    - **Stop is two parts.** `Gateway.stop_now` is in memory only: the Stop count, the live grants, the revoked
+      scopes, and what waits dropped with the lease (`Broker.cancel`, whose approvals-trail line is an `O_APPEND`
+      write that takes no lock and no fsync, so it stays in this part). The `denied` of each question it drops is kept
+      on the gateway and written by `Gateway.write_stopped`, Stop's second part; `Gateway.stop` is both. `Actor.halt`
+      now calls `stop_now`, cancels the step's token, ends the coding-agent pipelines and jobs and lets held keys go,
+      then forgets its owners' state (page, writer, field, forms, runtime, autopilot, its own question, the
+      orchestrator's waiting task), and only then calls `write_stopped`. A caller that raises between the two parts
+      leaves its records to the next `authorise`, which writes them first. The listen path (`Engine._dispatch`)
+      cancels the step's token before the broker's cancel; the forms' `clear`, the writer's `reject_revision` and the
+      runtime's `reject` forget their own state before their question's end is recorded. The listen path's Stop still
+      counts no Stop on its runtime's gateway: that is RFC-01 Q2/BC-5, GATE-2's one-gateway engine.
+    - **Every wait for the log's locks is bounded.** `EffectLog.write` takes its own lock with a timeout and the
+      inter-process `flock` with `LOCK_NB`, retried with short sleeps, both within one `LOCK_WAIT` (0.2 s; a blocking
+      `flock` takes no time limit). When it runs out the write fails closed: an `attempted` does not start its effect
+      (`UNRECORDED`, as for any attempted record that fails), the log is unhealthy (C2-6's rule), and the event is
+      kept back (at most `KEPT`, 256) and written in its order just before the next event that gets the locks. So
+      Stop's records reach the file once the lock is free, and until then the log reads unhealthy: nothing is lost
+      unseen. A kept event keeps the time it happened (`ts`) and gets its `seq` when it is written, so `seq` still
+      follows the file. `seq`, `pid` and `run` are now given as the line is appended, after the redaction (which can
+      no longer change a writer's name).
+    - **fsync is no longer under the locks (my call, as the coordinator allowed).** The locks guard what needs mutual
+      exclusion: the size check, the rotation and the append, micro- to milliseconds. The file's fsync (and the
+      folder's, for a new or rotated file) comes after both locks are let go and before `write` returns, on the
+      descriptor the line went through: it makes those bytes durable in the file they went into (its inode), whatever
+      another writer appended or renamed meanwhile, so "`attempted` is fsync'd before its effect starts" holds as
+      before, and no writer, Stop's records among them, waits for another's disk. Holding the lock across fsync made
+      every writer of the file wait for the slowest disk write of any of them; with a bounded wait it would have
+      turned a slow fsync in one process into refused actions in another.
+    - **Changes that follow.** Stop with a fill question waiting now records that question's end as `dropped`
+      (Stop's drop, as every other owner's question) rather than `rejected` (the forms' clear used to reject it before
+      the gateway's Stop); nothing spoken changes. `ptt.py` is a line shorter, so its budget is 1,877
+      (`tests/test_size_budget.py`). The C0 ratchet names the broker's cancel at `Gateway.stop_now` and the actor's
+      Stop at `Actor.halt:stop_now` (`stop_now` joins `GATEWAY_CHANGES`); the count stays 36.

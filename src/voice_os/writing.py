@@ -301,9 +301,12 @@ class Writer:
         return result
 
     def reject_revision(self) -> None:
-        if self.ticket is not None:
-            self.gateway.reject(self.ticket)
+        """Forgotten first, then its question ended, whose record may wait for the effect log (at most
+        authgate.LOCK_WAIT; the C2 re-check's N1)."""
+        ticket = self.ticket
         self._dropped()
+        if ticket is not None:
+            self.gateway.reject(ticket)
 
     def _dropped(self) -> None:
         self.revision = None

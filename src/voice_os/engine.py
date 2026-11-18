@@ -126,9 +126,11 @@ class Engine:
             return Outcome(say=self._actions().reject())
         if self._action_runtime is not None and self._action_runtime.pending is not None:
             if command.name == "stop":
+                # The step's token first: dropping the question records its end, which may wait for the effect log
+                # (at most authgate.LOCK_WAIT; the C2 re-check's N1).
                 self._action_runtime.pending = None
-                self._action_runtime.approvals.cancel("stopped")
                 self._action_runtime.cancel.cancel()
+                self._action_runtime.approvals.cancel("stopped")
                 return Outcome(say="Stopped.")
             echo = self._action_runtime.pending_mode == "echo"
             return Outcome(say="Say approve submit or reject." if echo else "Say approve or reject.")

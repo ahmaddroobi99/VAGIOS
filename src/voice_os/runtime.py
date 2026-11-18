@@ -557,10 +557,12 @@ class Runtime:
     def reject(self) -> str:
         if self.pending is None:
             return "There is nothing to reject."
-        task = self.pending
-        if self.ticket is not None:
-            self.gateway.reject(self.ticket)
+        task, ticket = self.pending, self.ticket
+        # Forgotten first, then its question ended, whose record may wait for the effect log (at most
+        # authgate.LOCK_WAIT; the C2 re-check's N1).
         self._clear_pending()
+        if ticket is not None:
+            self.gateway.reject(ticket)
         task.status = "rejected"
         self.plan_text = describe(task)
         self._log(task, None, approval="rejected", outcome="Rejected.", verified=False, evidence="rejected")

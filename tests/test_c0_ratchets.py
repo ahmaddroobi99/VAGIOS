@@ -35,7 +35,7 @@ POLICY_API = frozenset({"gate", "question_refusal", "persists", "keeps"})
 BROKER_CHANGES = frozenset({"ask", "grant", "reject", "cancel", "open_lease", "use_lease", "end_lease", "heard"})
 # RFC-01 A2: the gateway's methods that change what waits (voice_os.authgate.Gateway, which calls the broker's), counted
 # as broker changes where they are called, so a site keeps its place in these tables when it moves to the gateway.
-GATEWAY_CHANGES = frozenset({"authorise", "ask", "confirm", "reject", "heard", "stop", "revoke"})
+GATEWAY_CHANGES = frozenset({"authorise", "ask", "confirm", "reject", "heard", "stop", "stop_now", "revoke"})
 # Capabilities whose tier registry.tier_for computes from the arguments before it looks at tier_of.
 RAISED_BY_TIER_FOR = frozenset({CLICK, RUN_COMMAND})
 # Classes that make a broker of their own unless they are handed the actor's (approvals=, or since RFC-01 A2 its
@@ -51,7 +51,8 @@ GATE_CALLERS: dict[str, int] = {}
 
 # Calls that change the approval broker (C0_BASELINE §4: 26 in 7 modules), directly or through the gateway's methods
 # (GATEWAY_CHANGES). RFC-01 moves them behind one gateway: its own calls of the broker are the boundary's nine (A2),
-# and Stop went through it (ptt:Actor.halt: cancel became stop). tests/test_authgate.py's T1 counts the direct calls
+# and Stop went through it (ptt:Actor.halt: cancel became stop, then stop_now, Stop's first part, which drops what
+# waits before any record is written: the C2 re-check's N1). tests/test_authgate.py's T1 counts the direct calls
 # outside the gateway alone.
 BROKER_CALLS = {
     "actorschedules:ActorSchedules._fire:heard": 1,
@@ -63,7 +64,7 @@ BROKER_CALLS = {
     "authgate:Gateway.reject:reject": 1,
     "authgate:Gateway.revoke:end_lease": 1,
     "authgate:Gateway.revoke:reject": 1,
-    "authgate:Gateway.stop:cancel": 1,
+    "authgate:Gateway.stop_now:cancel": 1,
     "engine:Engine._dispatch:cancel": 1,
     "forms:FormSession._arm_submit:authorise": 1,
     "forms:FormSession._ask_fill:authorise": 1,
@@ -79,7 +80,7 @@ BROKER_CALLS = {
     "ptt:Actor._offer_fix_loop.job:end_lease": 1,
     "ptt:Actor._offer_fix_loop.job:open_lease": 1,
     "ptt:Actor._refuse:reject": 2,
-    "ptt:Actor.halt:stop": 1,
+    "ptt:Actor.halt:stop_now": 1,
     "runtime:Runtime._begin_step:ask": 1,
     "runtime:Runtime._begin_step:authorise": 1,
     "runtime:Runtime.approve:confirm": 1,

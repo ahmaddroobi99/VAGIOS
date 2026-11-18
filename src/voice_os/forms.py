@@ -298,10 +298,13 @@ class FormSession:
                     continue
 
     def clear(self) -> None:
-        for ticket in (self.fill_ticket, self.submit_ticket):
+        """Nothing of the form waits any more: forgotten first, then each question it asked ended, whose record may
+        wait for the effect log (at most authgate.LOCK_WAIT; the C2 re-check's N1)."""
+        tickets = (self.fill_ticket, self.submit_ticket)
+        self._dropped()
+        for ticket in tickets:
             if ticket is not None:
                 self.gateway.reject(ticket)
-        self._dropped()
 
     def _dropped(self) -> None:
         """Rejected, stopped, or superseded by another request: nothing of the form waits any more."""

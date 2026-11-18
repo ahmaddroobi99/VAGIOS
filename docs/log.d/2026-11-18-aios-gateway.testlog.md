@@ -91,3 +91,15 @@ the lock itself.
 | after the last fix (`e0372ba`) | `pytest` the touched modules' suites and the T6 suites (32 files) | PASS, 823 passed, 2092 subtests |
 | **whole suite at `e0372ba`** | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **PASS: 3256 passed, 0 failed, 9177 subtests, 422.9 s** (3202 before the review round + 54 new tests); peak RSS 1,152,460 KiB, wall 7:13; output `state/backups/program/aios-2026-11-18-phase3/suite-e0372ba.txt` |
 | records | `scripts/gate.py` (every check) | PASS (exit 0) |
+
+## Review round 2 (2026-11-18)
+
+| When | Command | Result |
+|---|---|---|
+| Stop no-wait (N1/N3), first run | `pytest tests/test_authgate.py -k StopNeverWaits` | FAIL as found: the actor's registry has no `open_app` (the probe step now uses `launch_application`, tier 1) and the fill reply names its fields (asserted with `assertIn`) |
+| Stop no-wait | same | PASS, 4 passed, 10 subtests (real holder processes, asleep and SIGSTOPped) |
+| Stop no-wait, against `51d79ae` | `StopNeverWaitsTests` copied into an export of `51d79ae` | FAIL as meant: 4 of 4 tests, 9 of 10 subtests (halt left the token, the jobs and the keys untouched while the holder held the lock; each owner's reject and the listen path's Stop waited; a write and an attempted waited with no limit). The one that passes there, halt with nothing waiting, writes no record in Stop |
+| Stop no-wait, against `51d79ae` | a probe (`scratchpad/probe_ran.py`): halt with a fill waiting, a step's attempted waiting for the lock | at `51d79ae` the step **ran after Stop** (`['ran']`); at the fix it does not (`Unrecorded`) |
+| Stop no-wait | `pytest tests/test_authgate.py tests/test_effect_events.py tests/test_authz.py tests/test_size_budget.py tests/test_c0_ratchets.py tests/test_c1_owners.py` | first FAIL as found (the C0 ratchet saw the broker's cancel move to `Gateway.stop_now`; `stop_now` joined `GATEWAY_CHANGES`), then PASS, 160 passed, 386 subtests |
+| Stop no-wait | `pytest` addon_prompt agentpipes agentjobs cross_safety m1 m2 reliability schedules voice_os controls form_submit form_fill_target revision cancel_safety step_tokens handsfree approvals task_approvals | PASS, 458 passed, 980 subtests |
+| Stop no-wait | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

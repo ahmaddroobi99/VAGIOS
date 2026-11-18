@@ -190,11 +190,18 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
   un-synced append that succeeds proves nothing: while the log is unhealthy every request's own `requested` is
   written synced, and is that write). An attempt whose synced record failed gets a `failed` end (not started), as
   best it can, since its line may still reach the disk. Tier-0 reads with no declared effect are allowed.
+- **No wait on another writer.** A write waits for the log's locks at most 0.2 s (`authgate.LOCK_WAIT`), however long
+  another writer holds them (a process stopped part way through a write, a hung disk); then it fails closed: an
+  `attempted` starts nothing, and an event is kept back (at most 256) and written, in its order, before the next one
+  that gets the locks, while the log reads unhealthy. Stop writes nothing before its safety actions: its first part
+  (`Gateway.stop_now`: the Stop count, the grants, what waits) is in memory, its records come after
+  (`Gateway.write_stopped`).
 - **Durability.** Only `attempted` is fsync'd, and the folder is fsync'd when the file is made and after the rename
-  at a rotation; a power cut can lose later events, never the `attempted` of an effect that started.
-- **Concurrency.** One whole line per `os.write`, through O_APPEND, under the log's lock and an inter-process
-  `flock` on `effects.jsonl.lock` (mode 600) held across the size check, the rotation and the append: two processes
-  never interleave lines or lose each other's rotation; `seq` follows the file for one log.
+  at a rotation; a power cut can lose later events, never the `attempted` of an effect that started. The fsyncs come
+  after the locks are let go (on the descriptor the line went through), so no writer waits for another's disk.
+- **Concurrency.** One `os.write` of whole lines, through O_APPEND, under the log's lock and an inter-process
+  `flock` on `effects.jsonl.lock` (mode 600) held across the size check, the rotation and the append, and only
+  those: two processes never interleave lines or lose each other's rotation; `seq` follows the file for one log.
 - **Ordering.** (pid, seq) orders one process's events exactly; `ts` orders processes.
 - **Duplicates.** Each event has a random `event_id`; a reader reads a repeated one once. A second end of one try
   is never written over (append only) and is listed by the reader as a conflict; ends of two tries are none.

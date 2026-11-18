@@ -1063,22 +1063,12 @@ class Actor:
 
     def halt(self) -> None:
         """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""
-        self.page.abandon()
-        self.writer.abandon()
-        self.field.abandon()
-        self.forms.clear()
-        self.runtime.pending = None
-        self.autopilot.drop()
-        # Whatever waited for approval can never be granted after Stop, the actor's own questions included, and no
-        # grant the gateway issued can start an effect (RFC-01 §4.5).
-        self.gateway.stop("stopped")
-        self.confirm_wait = None
-        self.confirm_ticket = None
-        self.suggested = None
-        self.orchestrator.stop_waiting()
+        # First what needs no disk, so a slow or held effect log cannot delay it (the C2 re-check's N1): no question
+        # that waits (the actor's own included) or grant survives Stop (RFC-01 §4.5), the step is cancelled, coding-agent
+        # pipelines and jobs end (voice_os.agentpipes: each pipeline marked first, SIGTERM to each job's process group
+        # now, SIGKILL after a grace), and held keys are let go. The records of what it ended come last.
+        self.gateway.stop_now("stopped")
         self.cancel.cancel()
-        # Coding-agent pipelines and jobs end too (voice_os.agentpipes, voice_os.agentjobs): every pipeline is marked
-        # first, so none starts its next step; SIGTERM to each job's process group now, SIGKILL after a grace.
         from voice_os.agentpipes import stop_all
 
         stop_all(self.runtime)
@@ -1088,6 +1078,15 @@ class Actor:
                 release()
             except Exception:
                 pass
+        self.page.abandon()
+        self.writer.abandon()
+        self.field.abandon()
+        self.forms.clear()
+        self.runtime.pending = None
+        self.autopilot.drop()
+        self.confirm_wait = self.confirm_ticket = self.suggested = None
+        self.orchestrator.stop_waiting()
+        self.gateway.write_stopped()
         self.paused = False
         self.site_mode = ""
         self.site_query = ""

@@ -590,7 +590,8 @@ class DurableLogTests(unittest.TestCase):
             return found
 
         big = {**event(10_001), "task_id": "t" * 80, "step_id": "s" * 80, "action_id": "a" * 80}
-        with mock.patch("os.lstat", side_effect=lstat):
+        # The first writer waits for the second here on purpose: longer than LOCK_WAIT, which would let it give up.
+        with mock.patch("os.lstat", side_effect=lstat), mock.patch.object(authgate, "LOCK_WAIT", 10.0):
             other = threading.Thread(target=lambda: second.write({**big, "event_id": "b" * 32}), name="second")
             other.start()
             paused.wait(5)
@@ -1280,6 +1281,267 @@ class StopTests(unittest.TestCase):
             ran.append("ran")
         self.assertEqual(ran, [])
         self.assertEqual((_events(gateway)[-1]["event"], _events(gateway)[-1]["reason"]), ("denied", "stopped"))
+
+
+# Another process holding the effect log's lock: it locks, says so, then sleeps (or is stopped by the test).
+HOLDER = """
+import fcntl, os, sys, time
+descriptor = os.open(sys.argv[1], os.O_RDWR | os.O_CREAT, 0o600)
+fcntl.flock(descriptor, fcntl.LOCK_EX)
+open(sys.argv[2], "w").write("held")
+time.sleep(120)
+"""
+
+
+def _hold_the_lock(case: unittest.TestCase, folder: Path, *, stopped: bool = False):
+    """Another process that holds ``folder``'s effect log lock (as a writer in the middle of a write does), asleep, or
+    stopped with SIGSTOP (Ctrl+Z part way through a write); the function that ends it, which the cleanup calls too."""
+    marker = folder / "held"
+    holder = subprocess.Popen([sys.executable, "-c", HOLDER, str(folder / "effects.jsonl.lock"), str(marker)])
+
+    def release() -> None:
+        if holder.poll() is None:
+            holder.kill()  # SIGKILL ends a stopped process too
+        holder.wait(10)
+
+    case.addCleanup(release)
+    for _ in range(400):
+        if marker.exists():
+            break
+        time.sleep(0.025)
+    if stopped:
+        os.kill(holder.pid, signal.SIGSTOP)
+    return release
+
+
+def _in_thread(work) -> tuple[threading.Thread, list[object]]:
+    """``work`` on a thread of its own, started; what it returned or raised, once it has."""
+    done: list[object] = []
+
+    def run() -> None:
+        try:
+            done.append(work())
+        except BaseException as error:  # noqa: B036 - reported to the test
+            done.append(error)
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    return thread, done
+
+
+class StopNeverWaitsTests(unittest.TestCase):
+    """The C2 re-check's N1 (the auth re-check's N3): another process that holds the effect log's lock, asleep or
+    stopped, never delays Stop's safety actions, and no step starts after Stop; every wait for the lock is bounded and
+    then fails closed (an ``attempted`` starts nothing); what could not be written is written once the lock is free,
+    and until then the log reads unhealthy; and the next request then runs as usual."""
+
+    BOUND = 0.5  # seconds: far longer than Stop's part in memory, far shorter than a holder that never lets go
+
+    def _actor(self, folder: Path, waiting: str):
+        from tests.test_form_fill_target import FILL, _field
+        from tests.test_revision import setup
+        from voice_os.forms import Button, Snapshot
+
+        writes: list[tuple[str, str, str]] = []
+        form = Snapshot("Application", 50, [_field(writes, "First name", required=True)],
+                        [Button("Submit", lambda: True)], window="Original form", window_id="0x101")
+        log = authgate.EffectLog(folder / authgate.EFFECTS_FILE)
+        _desk, _wid, actor = setup(effects=log, inspect=lambda: form, command_line=lambda _pid: "form-app")
+        if waiting == "a fill":
+            self.assertIn("Say approve to fill.", actor.forms.handle(FILL))
+        elif waiting == "a revision":
+            self.assertIn("Say approve", actor.accept("proofread that"))
+        asked = [event["correlation_id"] for event in log.events
+                 if event["event"] == "requested" and event["owner"] in {"forms", "writer"}]
+        return actor, log, asked
+
+    def test_halt_cancels_revokes_stops_jobs_and_lets_keys_go_at_once_while_another_process_holds_the_lock(self):
+        for waiting, stopped in (("nothing", False), ("a fill", False), ("a revision", False), ("a fill", True)):
+            with self.subTest(waiting=waiting, holder="stopped" if stopped else "asleep"):
+                folder = _folder(self)
+                actor, log, asked = self._actor(folder, waiting)
+                released: list[float] = []
+                actor.desktop.release_modifiers = lambda released=released: released.append(time.monotonic())
+                jobs: list[float] = []
+                # A step about to start (a tier-1 capability the actor's registry holds).
+                grant = actor.gateway.authorise(_request(capability="launch_application")).grant
+                release = _hold_the_lock(self, folder, stopped=stopped)
+
+                def step(grant=grant, actor=actor) -> str:
+                    with actor.gateway.executing(grant, stopped=lambda: actor.cancel.cancelled):
+                        return "ran"
+
+                worker, outcome = _in_thread(step)
+                time.sleep(0.05)  # its attempted now waits for the lock
+                with mock.patch("voice_os.agentpipes.stop_all", side_effect=lambda _ctx, jobs=jobs: jobs.append(1) or 0):
+                    started = time.monotonic()
+                    halter, _halted = _in_thread(actor.halt)
+                    while time.monotonic() - started < self.BOUND and not (
+                            actor.cancel.cancelled and released and jobs):
+                        time.sleep(0.005)
+                    took = time.monotonic() - started
+                    safe = {"token cancelled": actor.cancel.cancelled, "keys let go": bool(released),
+                            "jobs stopped": bool(jobs), "nothing waits": actor.gateway.waiting() is None}
+                    release()  # the holder lets go
+                    halter.join(10)
+                    worker.join(10)
+                safe["no step started after Stop"] = "ran" not in outcome
+                self.assertEqual(safe, dict.fromkeys(safe, True))
+                self.assertLess(took, self.BOUND)
+                self.assertFalse(halter.is_alive() or worker.is_alive())
+                # The lock is free: the next request runs as usual, and what Stop ended is on record.
+                again = actor.gateway.authorise(_request(capability="launch_application", step_id="s2"))
+                ran: list[str] = []
+                with actor.gateway.executing(again.grant):
+                    ran.append("ran")
+                self.assertEqual(ran, ["ran"])
+                self.assertTrue(log.healthy)
+                events = log.read()
+                found = authz.outcomes(events)[0]
+                self.assertEqual(found[again.decision_id], "completed")
+                self.assertIn(found[grant.decision_id], {"failed", "cancelled"})
+                for correlation in asked:
+                    self.assertEqual([event["reason"] for event in events if event["correlation_id"] == correlation
+                                      and event["event"] == "denied"], ["dropped"])
+
+    def test_an_attempted_that_cannot_get_the_lock_in_time_starts_nothing_and_is_written_once_it_is_free(self):
+        folder = _folder(self)
+        log = authgate.EffectLog(folder / authgate.EFFECTS_FILE)
+        gateway = _gateway(effects=log)
+        grant = gateway.authorise(_request()).grant
+        release = _hold_the_lock(self, folder)
+        ran: list[str] = []
+
+        def step() -> None:
+            with gateway.executing(grant):
+                ran.append("ran")
+
+        started = time.monotonic()
+        worker, outcome = _in_thread(step)
+        worker.join(4 * self.BOUND)
+        took, waited = time.monotonic() - started, worker.is_alive()
+        healthy = log.healthy
+        release()
+        worker.join(10)
+        self.assertFalse(waited, "the attempted waited for the lock with no limit")
+        self.assertLess(took, 2 * self.BOUND)
+        self.assertEqual((ran, [type(error) for error in outcome]), ([], [authgate.Unrecorded]))
+        self.assertFalse(healthy)
+        # Free again: the next write writes what was kept back first, in order, and the synced request heals the log.
+        self.assertEqual(gateway.authorise(_request(step_id="s2")).verdict, Verdict.ALLOW)
+        self.assertTrue(log.healthy)
+        events = log.read()
+        mine = [(event["event"], event["reason"], event["execution"]) for event in events
+                if event["correlation_id"] == grant.decision_id]
+        self.assertEqual(mine[-2:], [("attempted", "ok", "started"), ("failed", "unrecorded", "not_started")])
+        self.assertEqual([event["seq"] for event in events], list(range(1, len(events) + 1)))
+
+    def test_a_write_waits_a_bounded_time_for_either_lock_and_keeps_its_event_until_the_next_write(self):
+        cases = ("another process holds the file lock", "another thread of this process holds the log")
+        for case in cases:
+            with self.subTest(case=case):
+                folder = _folder(self)
+                log = authgate.EffectLog(folder / authgate.EFFECTS_FILE)
+                if case == cases[0]:
+                    release = _hold_the_lock(self, folder)
+                else:
+                    holding, letting_go = threading.Event(), threading.Event()
+
+                    def hold(log=log, holding=holding, letting_go=letting_go) -> None:
+                        with log._lock:
+                            holding.set()
+                            letting_go.wait(10)
+
+                    holder = threading.Thread(target=hold, daemon=True)
+                    holder.start()
+                    holding.wait(5)
+
+                    def release(letting_go=letting_go, holder=holder) -> None:
+                        letting_go.set()
+                        holder.join(10)
+
+                first = authz.effect_event("denied", ts=authgate.now(), event_id="1" * 32, correlation_id="c1",
+                                           reason="dropped")
+                writer, written = _in_thread(lambda log=log, first=first: log.write(first))
+                writer.join(4 * self.BOUND)
+                waited = writer.is_alive()
+                release()
+                writer.join(10)
+                self.assertFalse(waited, "the write waited for the lock with no limit")
+                self.assertEqual(written, [False])
+                self.assertFalse(log.healthy)
+                second = authz.effect_event("requested", ts=authgate.now(), event_id="2" * 32, correlation_id="c2")
+                self.assertTrue(log.write(second, durable=True))
+                self.assertTrue(log.healthy)
+                self.assertEqual([(event["event_id"], event["seq"]) for event in log.read()],
+                                 [("1" * 32, 1), ("2" * 32, 2)])
+
+    def test_each_owner_s_reject_and_the_listen_path_s_stop_forget_first_and_wait_only_a_bounded_time(self):
+        from tests.test_form_fill_target import FILL, _session
+        from tests.test_m1 import Desk
+        from tests.test_revision import setup
+        from voice_os.engine import Engine
+        from voice_os.runtime import Runtime
+        from voice_os.session import Session
+
+        def a_step_waits(runtime) -> None:
+            runtime.capabilities = {**runtime.capabilities, "note_it": _capability("note_it", 2, lambda _a, _c: "Noted.")}
+            self.assertEqual(runtime.execute(_task("note_it", 2)), "Say approve to note it.")
+
+        for case in ("forms", "writer", "runtime", "listen path"):
+            with self.subTest(case=case):
+                folder = _folder(self)
+                log = authgate.EffectLog(folder / authgate.EFFECTS_FILE)
+                token = CancelToken()
+                if case == "forms":
+                    session, _current, _writes, _audit = _session()
+                    session.gateway = _gateway(effects=log)
+                    self.assertIn("Say approve to fill.", session.handle(FILL))
+                    clear, broker = session.clear, session.gateway.broker
+
+                    def forgotten(session=session) -> bool:
+                        return session.pending is None and session.fill_ticket is None
+                elif case == "writer":
+                    _desk, _wid, actor = setup(effects=log)
+                    self.assertIn("Say approve", actor.accept("proofread that"))
+                    clear, broker = actor.writer.reject_revision, actor.gateway.broker
+
+                    def forgotten(actor=actor) -> bool:
+                        return actor.writer.revision is None and actor.writer.ticket is None
+                elif case == "runtime":
+                    runtime = Runtime(Desk(), token, effects=log)
+                    a_step_waits(runtime)
+                    clear, broker = runtime.reject, runtime.gateway.broker
+
+                    def forgotten(runtime=runtime) -> bool:
+                        return runtime.pending is None and runtime.ticket is None
+                else:
+                    engine = Engine(lambda _text: None, desktop=Desk(), session=Session.load(folder / "session.json"),
+                                    a11y=None, screen=object(), installer=object(), effects=log)
+                    runtime = engine._actions()
+                    runtime.cancel = token
+                    a_step_waits(runtime)
+                    clear, broker = (lambda engine=engine: engine.handle("stop", follow=True)), runtime.gateway.broker
+
+                    def forgotten(runtime=runtime, token=token) -> bool:
+                        return runtime.pending is None and token.cancelled
+                asked = [event["correlation_id"] for event in log.events if event["event"] == "requested"][-1]
+                release = _hold_the_lock(self, folder)
+                started = time.monotonic()
+                clearing, _cleared = _in_thread(clear)
+                while time.monotonic() - started < self.BOUND and not (forgotten() and broker.current is None):
+                    time.sleep(0.005)
+                took, state, gone = time.monotonic() - started, forgotten(), broker.current is None
+                clearing.join(4 * self.BOUND)
+                returned = not clearing.is_alive()
+                release()
+                clearing.join(10)
+                self.assertEqual((state, gone, returned), (True, True, True))
+                self.assertLess(took, self.BOUND)
+                # Once the lock is free, the question's end is written before the next event.
+                self.assertTrue(log.write(authz.effect_event("requested", ts=authgate.now(), event_id="f" * 32,
+                                                             correlation_id="next"), durable=True))
+                self.assertIn("denied", [event["event"] for event in log.read() if event["correlation_id"] == asked])
 
 
 class GuardTests(unittest.TestCase):
