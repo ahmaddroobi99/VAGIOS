@@ -24,6 +24,8 @@ never past Stop. Nothing of tier 3 or 4 is ever leased.
 
 from __future__ import annotations
 
+import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -238,12 +240,20 @@ class Broker:
             self.lease = None
 
     def _drop(self, reason: str) -> bool:
+        """End what waits as ``reason`` and tell its owner (``on_drop``). A hook that raises is contained and recorded
+        (``drop_hook_failed``, with the exception's class name only), so the drop, and every reset Stop does after it,
+        still happens (the auth re-check's R2-1, round 3)."""
         request = self.current
         if request is None:
             return False
         self._end(request, reason)
         if request.on_drop is not None:
-            request.on_drop()
+            try:
+                request.on_drop()
+            except Exception as error:
+                line = self._line(request, "drop_hook_failed")
+                line["error"] = type(error).__name__
+                self._write(line)
         return True
 
     def _end(self, request: Request, state: str) -> None:
@@ -261,7 +271,11 @@ class Broker:
                      "tier": 2, "digest": "", "uses_left": lease.uses})
 
     def _note(self, request: Request, event: str) -> None:
-        self._write({
+        self._write(self._line(request, event))
+
+    @staticmethod
+    def _line(request: Request, event: str) -> dict[str, Any]:
+        return {
             "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "event": event,
             "request": request.request_id,
@@ -271,7 +285,7 @@ class Broker:
             "capability": request.capability,
             "tier": request.tier,
             "digest": request.digest,
-        })
+        }
 
     def _write(self, line: dict[str, Any]) -> None:
         self.history.append(line)
@@ -282,9 +296,12 @@ class Broker:
         self._append(line)
 
     def _append(self, line: dict[str, Any]) -> None:
-        """One line at the end of the trail, in one write, and only into a regular file of this user: never through a
-        link, never waiting on a FIFO or a device put in its place, a wider mode made 600 (the C2 re-check's R6, as
-        C2-11 for the effect log). A trail it cannot write is passed over; this never raises."""
+        """One whole line at the end of the trail, and only into a regular file of this user: never through a link,
+        never waiting on a FIFO or a device put in its place, a wider mode made 600 (the C2 re-check's R6, as C2-11 for
+        the effect log). A short write is followed by the rest of the line until all of it is written, as the buffered
+        stream before did; a write that fails raises there, after ending the half line it left as best it can, and the
+        next line always starts on a line of its own (the C2 re-check's L-a, round 3). A trail it cannot write is
+        passed over; this never raises."""
         if self.trail is None:
             return
         try:
@@ -295,7 +312,7 @@ class Broker:
                 found = None
             if found is not None and stat.S_ISREG(found.st_mode) and found.st_size > TRAIL_LIMIT:
                 self.trail.replace(self.trail.with_suffix(".old.jsonl"))
-            fd = os.open(self.trail, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+            fd = os.open(self.trail, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
                          | os.O_CLOEXEC, 0o600)
             try:
                 opened = os.fstat(fd)
@@ -303,8 +320,28 @@ class Broker:
                     return
                 if opened.st_mode & 0o077:
                     os.fchmod(fd, 0o600)
-                os.write(fd, (json.dumps(line) + "\n").encode("utf-8"))
+                data = (json.dumps(line) + "\n").encode("utf-8")
+                if opened.st_size and os.pread(fd, 1, opened.st_size - 1) != b"\n":
+                    data = b"\n" + data  # a half line left before (a write that failed, a kill): this one is whole
+                _write_all(fd, data)
             finally:
                 os.close(fd)
         except OSError:
             pass
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    """Write all of ``data`` to ``fd``, a short write followed by the rest; a write that fails, or takes none of it,
+    raises OSError after ending the half line it left (best effort), so the next line is not glued to it."""
+    view = memoryview(data)
+    try:
+        while view:
+            written = os.write(fd, view)
+            if written <= 0:
+                raise OSError(errno.EIO, "the trail took none of the line")
+            view = view[written:]
+    except OSError:
+        if len(view) < len(data):
+            with contextlib.suppress(OSError):
+                os.write(fd, b"\n")
+        raise

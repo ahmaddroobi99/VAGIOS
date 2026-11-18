@@ -1757,7 +1757,12 @@ class StopFirstPartTests(unittest.TestCase):
     def test_r2_1_a_dropped_question_s_hook_that_raises_skips_none_of_halt_s_safety_actions(self):
         from tests.test_revision import setup
 
-        _desk, _wid, actor = setup()
+        folder = _folder(self)
+        trail = folder / "approvals.jsonl"
+        _desk, _wid, actor = setup(effects=authgate.EffectLog(folder / authgate.EFFECTS_FILE), approvals_log=trail)
+        # Dictation is on and Voice OS is speaking when Stop comes.
+        self.assertTrue(actor.writer.start().verified)
+        actor.phase = "speaking"
 
         def broken() -> None:
             raise RuntimeError("a waiting question's own hook that raises")
@@ -1769,15 +1774,82 @@ class StopFirstPartTests(unittest.TestCase):
         released: list[int] = []
         jobs: list[int] = []
         actor.desktop.release_modifiers = lambda: released.append(1)
-        with mock.patch("voice_os.agentpipes.stop_all", side_effect=lambda _ctx: jobs.append(1) or 0), \
-                self.assertRaises(RuntimeError):
-            actor.halt()
+        with mock.patch("voice_os.agentpipes.stop_all", side_effect=lambda _ctx: jobs.append(1) or 0):
+            actor.halt()  # GATE-1's residual: the broker contains the hook, so halt neither raises nor skips a reset
         self.assertEqual((actor.cancel.cancelled, jobs, released, actor.gateway.waiting()), (True, [1], [1], None))
-        # Stop's second part did not run: the question's end is written before the next decision's records.
-        actor.gateway.authorise(_request(capability="launch_application"))
+        self.assertEqual((actor.writer.drafting, actor.field.drafting, actor.page.drafting, actor.phase),
+                         (False, False, False, "idle"))
+        # Stop's second part ran in halt: the question's end is written, and the hook's failure is on the trail
+        # (its class name only).
         self.assertEqual([event["reason"] for event in actor.gateway.effects.events
                           if event["correlation_id"] == decision.decision_id and event["event"] == "denied"],
                          ["dropped"])
+        lines = [json.loads(line) for line in trail.read_text().splitlines()]
+        failed = [line for line in lines if line["event"] == "drop_hook_failed"]
+        self.assertEqual([(line["request"], line["error"]) for line in failed],
+                         [(decision.request.request_id, "RuntimeError")])
+        self.assertNotIn("hook that raises", trail.read_text())
+        # Nothing typed after it: a later utterance is a command again, not dictation.
+        self.assertFalse(actor.writer.drafting)
+
+    def test_r2_1_a_raising_hook_is_contained_by_the_broker_on_every_drop(self):
+        broker = Broker()
+
+        def broken() -> None:
+            raise ValueError("hook")
+
+        first = broker.ask("actor", capability="lease", arguments={}, tier=2, summary="q", seconds=30.0,
+                           on_drop=broken)
+        second = broker.ask("actor", capability="lease", arguments={}, tier=2, summary="q", seconds=30.0,
+                            on_drop=broken)  # supersedes the first: its hook raises, the new question still waits
+        self.assertEqual((first.state, broker.current), ("superseded", second))
+        self.assertTrue(broker.cancel("stopped"))
+        self.assertEqual((second.state, broker.current), ("stopped", None))
+        self.assertEqual([line["event"] for line in broker.history if line["event"] == "drop_hook_failed"],
+                         ["drop_hook_failed", "drop_hook_failed"])
+
+    def test_l_a_a_short_write_leaves_a_whole_line_in_the_trail(self):
+        # The C2 re-check's L-a (round 3): the trail took one os.write and ignored its count.
+        trail = _folder(self) / "approvals.jsonl"
+        broker = Broker(trail=trail)
+        real = os.write
+        calls: list[int] = []
+
+        def short(fd: int, data: bytes) -> int:
+            calls.append(len(data))
+            return real(fd, bytes(data[:7]))  # at most 7 bytes a call
+
+        with mock.patch("voice_os.approvals.os.write", side_effect=short):
+            broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only")
+        broker.note("previewed", owner="forms", capability="fill_form", tier=2, reason="dry_run")
+        self.assertGreater(len(calls), 10)
+        self.assertEqual([json.loads(line)["event"] for line in trail.read_text().splitlines()],
+                         ["blocked", "previewed"])
+
+    def test_l_a_a_write_that_fails_part_way_ends_its_half_line_and_never_raises(self):
+        trail = _folder(self) / "approvals.jsonl"
+        broker = Broker(trail=trail)
+        broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only")
+        real = os.write
+        state = {"calls": 0}
+
+        def full(fd: int, data: bytes) -> int:
+            state["calls"] += 1
+            if state["calls"] == 1:
+                return real(fd, bytes(data[:10]))  # part of the line, then the disk is full
+            raise OSError(28, "No space left on device")
+
+        with mock.patch("voice_os.approvals.os.write", side_effect=full):
+            broker.note("previewed", owner="forms", capability="fill_form", tier=2, reason="dry_run")  # never raises
+        self.assertEqual(broker.history[-1]["event"], "previewed")
+        broker.note("revoked", owner="forms", capability="fill_form", tier=0)
+        lines = trail.read_text().splitlines()
+        # The torn line stands alone: the line after it is whole and starts a line of its own.
+        self.assertEqual(json.loads(lines[0])["event"], "blocked")
+        self.assertEqual(json.loads(lines[-1])["event"], "revoked")
+        self.assertEqual(len(lines), 3)
+        with self.assertRaises(ValueError):
+            json.loads(lines[1])
 
 
 # A Voice OS-like process whose last end is kept back while another process holds the log's lock, then which ends

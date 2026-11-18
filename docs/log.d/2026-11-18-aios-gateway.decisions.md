@@ -393,3 +393,29 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
       only when its recovery ran (`_recover` says whether it got the locks); `EffectLog.recovered` tells the gateway,
       whose `authorise` tries again when its start's recovery had not run, so the window, which makes one gateway for
       its life, records a dead writer's attempt as unknown once the lock is free rather than at its next start.
+
+## GATE-2 (2026-11-18): every remaining acting path through the gateway (RFC-01 A6, A7, A7+, Q2, A10; E1–E10)
+
+Each entry below that says "decided overnight" is for Ahmad to confirm, with the alternatives named.
+
+33. **GATE-1's two residuals, fixed first** (the auth re-check's R2-1 residual and the C2 re-check's L-a, both round 3,
+    low).
+    - **A raising `on_drop` hook no longer skips halt's resets.** `Broker._drop` contains a hook's exception: the drop
+      is already ended and recorded, the hook's failure is written to the approvals trail as a line of its own,
+      `drop_hook_failed`, with the trail's usual keys and `error`, the exception's class name only (never its message,
+      which could hold text), and the drop goes on. So `stop_now` never raises from a hook, and `Actor.halt` runs every
+      reset after it: the page, the writer and the field abandoned, the forms cleared, the actor's question and the
+      orchestrator's wait dropped, Stop's records written, `phase` idle. The same holds for a question superseded by a
+      newer one. Decided overnight, for Ahmad to confirm: the new trail event name (an addition beside BC-4's
+      `blocked`, `previewed`, `revoked`, `granted_auto`; keys only added, nothing reads the trail in src). The
+      alternative was to record it only in the broker's in-memory history, which leaves no trace after a restart.
+    - **The trail is written whole.** `Broker._append` writes the line with `_write_all`, which follows a short write
+      with the rest until all of it is written, as the buffered stream before did; a write that fails (or takes none)
+      raises there, after ending the half line it left with a newline as best it can, and `_append`'s handler passes
+      the trail over as before, so the broker's callers never see a raise (its contract: "this never raises"). The
+      next line checks the file's last byte (the trail is opened read-write for that `pread`, still `O_NOFOLLOW`,
+      `O_NONBLOCK`, only a regular file of this user) and starts on a line of its own after a torn one, as the effect
+      log does (C2-4). The brief's "raise as the old stream did, so the trail's callers see the failure" is read as:
+      the write loop raises as the stream did, to `_append`, its caller, which handled the stream's raise the same way;
+      the safer reading, since a trail that raised to `Broker.ask` or to Stop would fail an approval or a Stop on a
+      full disk. For Ahmad to confirm.

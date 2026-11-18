@@ -141,3 +141,11 @@ the lock itself.
 | R3, R1, R2, R4 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
 | **whole suite at `24f5627`** (the last code commit) | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **PASS: 3277 passed, 0 failed, 9191 subtests, 426.1 s** (3270 before round 3 + 7 new tests); peak RSS 1,247,700 KiB, wall 7:16; output `state/backups/program/aios-2026-11-18-phase3/suite-24f5627.txt` |
 | records | `scripts/gate.py` (the full default gate, before the last commit) | PASS (exit 0, every check) |
+
+## GATE-2 (2026-11-18)
+
+| When | Command | Result |
+|---|---|---|
+| residuals | `pytest tests/test_authgate.py -k StopFirstPart` | PASS, 6 passed (4 new: a raising hook skips none of halt's resets and is recorded; the broker contains it on supersede and Stop; a short write leaves a whole line; a write that fails part way ends its half line and never raises) |
+| residuals, against `b9c1201` | the same file copied into an export of `b9c1201` | FAIL as meant: 4 of 4 new (halt raised `RuntimeError`; supersede raised `ValueError`; the trail held a torn line after 7-byte writes; the line after a failed write was glued to the half line) |
+| residuals | `scripts/gate.py --targeted` | PASS (exit 0, every check: mypy, ruff, catalog, contracts, size, append_only, categories, secrets, commits, mic, revert, logs, targeted) |
