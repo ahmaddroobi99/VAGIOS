@@ -85,7 +85,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `where_am_i` | 0 | yes | 30 s | window | read | self_reported | none | where am i | describe this window (0); where am i (0) |
 | `cancel_agent_job` | 1 | no | 10 s | job | subprocess | effect | agent | coding agents as read-only jobs | cancel the claude job (1); cancel the codex job (1); stop claude code (1); stop codex (1) |
 | `cancel_agent_pipeline` | 1 | no | 10 s | job | subprocess | effect | none | coding-agent pipelines and the board of agent jobs | cancel the pipeline (1); stop the pipeline (1) |
-| `click_control` | 1 | no | 45 s | window | click | delivered | index, label |  | click save (1); click accept (3); click back (1); click cancel (1) |
+| `click_control` | 1 | no | 45 s | window | click | delivered | index, label |  | click save (2); click accept (3); click back (1); click cancel (1) |
 | `click_hint` | 1 | no | 50 s | window | click | delivered | label, number, place, window | numbers on the screen | click twelve (1) |
 | `click_pointer` | 1 | no | 60 s | window | click | delivered | button, class, mode, title, wid | keys and pointer | click here (1); double click (2); right click (1) |
 | `copy_selection` | 1 | yes | 6 s | window | keys | effect | none |  | copy that (1) |
@@ -123,7 +123,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `open_section` | 1 | no | 22 s | site | subprocess | effect | section, site |  | calendar week (1); drive trash (1); git hub notifications (1); gmail compose (1) |
 | `open_site` | 1 | yes | 22 s | site | subprocess | effect | site |  | go to chat (1); go to claude (1); go to co lab (1); go to docs (1) |
 | `open_web_place` | 1 | no | 75 s | site | subprocess | effect | name | places by name | open calculator (1); open gimp (1); open lichess (1) |
-| `page_control` | 1 | no | 10 s | tab | keys | effect | action |  | scroll down (1); close the tab (1); close this tab (1); go back (1) |
+| `page_control` | 1 | no | 10 s | tab | keys | effect | action |  | scroll down (1); close the tab (2); close this tab (2); go back (1) |
 | `pick_result` | 1 | no | 30 s | tab | click | effect | index |  | click the first video (1); play one of the videos (1); play the fifth video (1); play the first one (1) |
 | `press_keys` | 1 | no | 15 s | window | keys | delivered | class, keys, times, title, wid | keys and pointer | press control shift p (1); press enter (3); press escape (1); press tab (1) |
 | `project_summary` | 1 | no | 40 s | project | file | effect | project |  | write a summary of my current project (1) |

@@ -5,20 +5,17 @@ the lower one is raised, or the write-up says why the two are not the same opera
 Before the fix: "click close", "click quit", "click exit" and "click save" were tier 1 (outside a dialog), while
 "close this window", "press alt f4", "press control q", "press control s" and "save the file" are tier 2; "close this
 tab" was tier 1 while "press control w" (the keys it presses) is tier 2; and the field's "undo", with nothing of its own
-left to remove, pressed Ctrl+Z in the app unasked, where "undo" and "press control z" are tier 2. The tests marked
-``GAP`` show that on the code before the fix: each is a strict expected failure, and only a failed check of this file's
-own (``Gap``) counts as the expected one, so a broken fixture fails the run. The fix removes each marker. The tests
-without the marker pin what must not change.
+left to remove, pressed Ctrl+Z in the app unasked, where "undo" and "press control z" are tier 2. Seven of these tests
+were written before the fix and landed as strict expected failures (as I-1's did); each failed on the code before it
+with the lower tier or the unasked key, and passes now. Four pin what must not change. A failed check raises ``Gap``
+(unittest's ``failureException`` here).
 
-``pytest --runxfail tests/test_equivalent_tiers.py`` runs the marked tests as ordinary ones and shows how each fails.
 Every desktop, window, screen and field here is a fake.
 """
 
 from __future__ import annotations
 
 import unittest
-
-import pytest
 
 from tests import test_keyactions
 from tests.test_clicks import _setup as click_setup
@@ -44,10 +41,6 @@ class Gap(AssertionError):
     """A failed check of this file's own (the expected failure while the tests wait for the fix)."""
 
 
-GAP = pytest.mark.xfail(strict=True, raises=Gap,
-                        reason="I-3 (before the fix): the same operation at a lower tier on another path")
-
-
 def _tier(phrase: str) -> int | None:
     task = plan(phrase)
     assert task is not None and not isinstance(task, str), (phrase, task)
@@ -58,14 +51,12 @@ def _tier(phrase: str) -> int | None:
 class TierTableTests(unittest.TestCase):
     failureException = Gap
 
-    @GAP
     def test_a_click_that_closes_quits_exits_or_saves_has_its_keyboard_operations_tier(self):
         found = {click: (_tier(click), _tier(keys)) for click, keys in SAME.items()}
         self.assertEqual({click: pair[0] for click, pair in found.items()},
                          {click: pair[1] for click, pair in found.items()}, f"(click tier, keys tier): {found}")
         self.assertEqual({pair[1] for pair in found.values()}, {2})
 
-    @GAP
     def test_close_this_tab_has_the_tier_of_the_keys_it_presses(self):
         self.assertEqual((_tier("close this tab"), _tier("close the tab")), (_tier("press control w"),) * 2)
         self.assertEqual(_tier("press control w"), 2)
@@ -88,7 +79,6 @@ class ClickPathTests(test_keyactions.Shortcuts):
 
     failureException = Gap
 
-    @GAP
     def test_by_its_words_a_close_label_asks_before_anything_is_clicked(self):
         desk, _wid, actor = click_setup([click_word("Close", 120, 5, 1)])
         said = actor.accept("click close")
@@ -97,7 +87,6 @@ class ClickPathTests(test_keyactions.Shortcuts):
         self.assertEqual(actor.accept("reject"), "Rejected.")
         self.assertEqual(desk.clicks, [])
 
-    @GAP
     def test_by_its_number_a_save_label_asks_first(self):
         desk, _wid, actor = hint_setup([*hint_words("Menu", 10, 5), *hint_words("Save", 400, 500)],
                                        overlay=FakeOverlay())
@@ -106,7 +95,6 @@ class ClickPathTests(test_keyactions.Shortcuts):
         self.assertEqual(said, "Say approve to click number 2, save.")
         self.assertEqual(desk.clicks, [])
 
-    @GAP
     def test_from_the_pointer_a_quit_label_is_refused_and_a_click_by_its_words_offered(self):
         desk, wid = test_keyactions._desk(test_keyactions.FIREFOX, "Example — Mozilla Firefox")
         desk.under, desk.here = wid, (130, 210)
@@ -120,12 +108,10 @@ class ClickPathTests(test_keyactions.Shortcuts):
 class CloseTabTests(unittest.TestCase):
     failureException = Gap
 
-    @GAP
     def test_close_this_tab_asks_before_control_w_is_pressed(self):
         desk = PageDesk()
         actor = control_actor(desk)
         said = actor.accept("close this tab")
-        # Its goal line ("Close this tab.") read inside the runtime's question, as every tier-2 step's is.
         self.assertEqual(said, "Say approve to Close this tab.")
         self.assertEqual(desk.keys, [])
         self.assertEqual(actor.accept("approve"), "Closed the tab.")
@@ -135,7 +121,6 @@ class CloseTabTests(unittest.TestCase):
 class FieldUndoTests(unittest.TestCase):
     failureException = Gap
 
-    @GAP
     def test_undo_with_nothing_of_its_own_left_presses_no_control_z(self):
         desk, _wid, _panel, page = _firefox(text="The person's own words")
         actor = dictation_actor(desk)

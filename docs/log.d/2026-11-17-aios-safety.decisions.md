@@ -71,3 +71,7 @@ then the fix removes the markers. Decisions taken overnight are for Ahmad to con
   recommended: ask, as "undo the change" does); D5 cancelling a schedule (not the same operation as creating one; with
   I-8); D6 "scratch that" (Ctrl+Z bounded by its own phrases, without a read-back).
 - **Tests:** `tests/test_equivalent_tiers.py` (safety category): 7 strict expected failures, 4 pins.
+- **Fix (2026-11-17):** as proposed, with one correction; `docs/gios/phase-c/I3_EQUIVALENT_TIERS.md` §8. The field's
+  undo still presses Ctrl+Z after Voice OS's own "select everything" or "clear this field" (its "Say undo to bring it
+  back" promise); only with nothing of its own left is it refused. Eight existing test files pinned the old tiers and
+  were adapted (listed in §8); none lowers a tier.

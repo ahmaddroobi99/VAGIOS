@@ -80,6 +80,13 @@ def _setup(words: list[Word], cls: str = "mousepad org.xfce.mousepad", title: st
 SAVE_BAR = [_word("File", 10, 5, 1), _word("Save", 60, 5, 1), _word("Close", 120, 5, 1)]
 
 
+def _clicked(actor, words: str) -> str:
+    """``words`` said, then "approve" when they ask: a control that closes, quits or saves is tier 2 since I-3
+    (tests/test_equivalent_tiers.py), so "click save" asks first and clicks after approve."""
+    said = actor.accept(words)
+    return actor.accept("approve") if said.startswith("Say approve to click") else said
+
+
 class MatchTests(unittest.TestCase):
     def test_labels_match_whole_words_in_a_row_top_to_bottom(self):
         words = [_word("Sign", 10, 100, 2), _word("in", 60, 100, 2), _word("Sign", 10, 10, 1), _word("in", 60, 10, 1)]
@@ -90,8 +97,10 @@ class MatchTests(unittest.TestCase):
     def test_risky_labels_are_tier_three(self):
         for label in ("send", "delete everything", "buy now", "install", "submit"):
             self.assertEqual(tier_for_label(label), 3, label)
-        for label in ("save", "next", "sign in", "settings"):
+        for label in ("saved", "next", "sign in", "settings"):
             self.assertEqual(tier_for_label(label), 1, label)
+        # A control that saves is tier 2, as Ctrl+S is (I-3, tests/test_equivalent_tiers.py).
+        self.assertEqual(tier_for_label("save"), 2)
 
     def test_a_hover_colour_is_not_a_change_but_a_new_title_is(self):
         before = Look("A", 1, bytes(1024))
@@ -125,12 +134,12 @@ class ClickTests(unittest.TestCase):
     def test_one_match_is_clicked_at_its_centre_and_proved_by_the_title(self):
         desk, wid, actor = _setup(SAVE_BAR)
         desk.on_click = lambda x, y: desk.windows[wid].update(title="notes.txt - Mousepad (saved)")
-        said = actor.accept("click save")
+        said = _clicked(actor, "click save")
         self.assertEqual(said, "Clicked save in Mousepad.")
         self.assertEqual(desk.clicks, [(80, 15)])
         self.assertEqual(desk.points, [(80, 15)])
         record = actor.runtime.audit.records[-1]
-        self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]), ("click_control", 1, True, "title changed; found by screen words"))
+        self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]), ("click_control", 2, True, "title changed; found by screen words"))
 
     def test_two_matches_ask_which_and_an_ordinal_picks_one(self):
         words = [_word("Next", 10, 10, 1), _word("Next", 10, 300, 2)]
@@ -165,7 +174,7 @@ class ClickTests(unittest.TestCase):
         # Only the hover colour changes, before the "before" picture is taken.
         desk.on_point = lambda x, y: setattr(desk, "picture", bytes([90] * 1024))
         with patch("voice_os.clicks.CHANGE_SECONDS", 0.3):
-            said = actor.accept("click save and scroll down")
+            said = actor.accept("click file and scroll down")
         self.assertIn("nothing visible changed", said)
         self.assertIn("I could not confirm it, so I stopped and will not repeat it", said)
         self.assertEqual(len(desk.clicks), 1)
@@ -191,7 +200,7 @@ class ClickTests(unittest.TestCase):
         desk.open_popups = [menu]
         desk.active = wid
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Save As - Mousepad")
-        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(_clicked(actor, "click save"), "Clicked save in Mousepad.")
         self.assertEqual(desk.clicked_in, [menu])
         # The window itself was not read: the menu answered.
         self.assertEqual(actor.runtime.screen.reads, 1)
@@ -199,7 +208,7 @@ class ClickTests(unittest.TestCase):
     def test_part_of_a_label_that_sends_is_not_clicked(self):
         tight = [_word("Save", 60, 5, 1), _word("and", 105, 5, 1), _word("Send", 140, 5, 1)]
         desk, _wid, actor = _setup(tight)
-        said = actor.accept("click save")
+        said = _clicked(actor, "click save")
         self.assertEqual(said, "That control says save and send. Say click save and send to press it; I will ask for approve submit.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
         # Said whole, it is a send and waits for the echo.
@@ -210,7 +219,7 @@ class ClickTests(unittest.TestCase):
         apart = [_word("Save", 60, 5, 1), _word("Send", 140, 5, 1)]
         desk, wid, actor = _setup(apart)
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
-        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(_clicked(actor, "click save"), "Clicked save in Mousepad.")
         self.assertEqual(desk.clicks, [(80, 15)])
 
     def _with_controls(self, controls, words=()):
@@ -225,7 +234,7 @@ class ClickTests(unittest.TestCase):
         # No words on screen: the button is an icon, named "Save" in the accessibility tree.
         desk, wid, actor = self._with_controls([("push button", "Save", 400, 300, 24, 24)])
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
-        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(_clicked(actor, "click save"), "Clicked save in Mousepad.")
         # Screen pixels, not window pixels: no window is given.
         self.assertEqual((desk.clicks, desk.clicked_in), ([(412, 312)], [None]))
         # The screen is read once, for the words shown on the control (none here: an icon).
@@ -234,19 +243,19 @@ class ClickTests(unittest.TestCase):
 
     def test_two_accessible_controls_ask_which_with_their_roles(self):
         desk, _wid, actor = self._with_controls([("menu item", "Save", 10, 40, 80, 20), ("push button", "Save", 400, 300, 24, 24)])
-        said = actor.accept("click save")
+        said = _clicked(actor, "click save")
         self.assertEqual(said, "I see 2 controls called save: a menu item and a push button. Say click the first save, or the second.")
         self.assertEqual(desk.clicks, [])
 
     def test_an_exact_accessible_name_wins_over_a_longer_one(self):
         desk, wid, actor = self._with_controls([("menu item", "Save As…", 10, 40, 80, 20), ("push button", "Save", 400, 300, 24, 24)])
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
-        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(_clicked(actor, "click save"), "Clicked save in Mousepad.")
         self.assertEqual(desk.clicks, [(412, 312)])
 
     def test_an_accessible_name_that_sends_is_not_pressed_by_part_of_it(self):
         desk, _wid, actor = self._with_controls([("push button", "Save and Send", 400, 300, 90, 24)])
-        said = actor.accept("click save")
+        said = _clicked(actor, "click save")
         self.assertTrue(said.startswith("That control says save and send."), said)
         self.assertEqual(desk.clicks, [])
 
@@ -268,7 +277,7 @@ class ClickTests(unittest.TestCase):
     def test_without_accessible_controls_the_words_on_screen_are_used(self):
         desk, wid, actor = self._with_controls([], SAVE_BAR)
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
-        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(_clicked(actor, "click save"), "Clicked save in Mousepad.")
         self.assertEqual(desk.clicked_in, [wid])
 
     def test_open_menu_match_wins_over_accessible_toolbar_match(self):
@@ -277,7 +286,7 @@ class ClickTests(unittest.TestCase):
         desk.open_popups = [900]
         actor.runtime.screen.popup_words = {900: [_word("Save", 8, 6, 1)]}
         desk.on_click = lambda _x, _y: desk.windows[wid].update(title="Saved - Mousepad")
-        said = actor.accept("click save")
+        said = _clicked(actor, "click save")
         self.assertTrue(said.startswith("Clicked save"), said)
         self.assertEqual(desk.clicked_in, [900])
 
@@ -287,7 +296,7 @@ class ClickTests(unittest.TestCase):
         desk.open_popups = [900]
         actor.runtime.screen.popup_words = {900: [_word("Save", 8, 6, 1)]}
         desk.on_click = lambda _x, _y: desk.windows[wid].update(title="Sent - Mousepad")
-        said = actor.accept("click save")
+        said = _clicked(actor, "click save")
         self.assertEqual(desk.clicks, [])
         self.assertIn("save and send", said.lower())
 
@@ -301,7 +310,7 @@ class ClickTests(unittest.TestCase):
             Control("menu item", "Save and Send", 10, 40, 120, 20),
         ])
         with patch("voice_os.clicks.CHANGE_SECONDS", 0):
-            said = actor.accept("click save")
+            said = _clicked(actor, "click save")
         self.assertEqual(desk.clicks, [])
         self.assertIn("save and send", said.lower())
 
@@ -317,7 +326,7 @@ class ClickTests(unittest.TestCase):
                 desk.on_point = lambda _x, _y, actor=actor, later=later: setattr(
                     actor.runtime.screen, "accessible_controls", lambda _wid: later)
                 with patch("voice_os.clicks.CHANGE_SECONDS", 0):
-                    actor.accept("click save")
+                    _clicked(actor, "click save")
                 self.assertEqual(desk.clicks, [])
 
 
@@ -334,7 +343,7 @@ class ClickTests(unittest.TestCase):
                 desk.on_point = lambda _x, _y, actor=actor, later=later: setattr(
                     actor.runtime.screen, "accessible_controls", lambda _wid: later)
                 with patch("voice_os.clicks.CHANGE_SECONDS", 0):
-                    actor.accept("click save")
+                    _clicked(actor, "click save")
                 self.assertEqual(desk.clicks, [])
                 # One read, of the words shown on the control before pointing; no OCR target is tried instead.
                 self.assertEqual(actor.runtime.screen.reads, 1)
@@ -350,7 +359,7 @@ class ClickTests(unittest.TestCase):
 
         desk.on_point = lambda _x, _y: setattr(actor.runtime.screen, "accessible_controls", recheck)
         with patch("voice_os.clicks.CHANGE_SECONDS", 0):
-            said = actor.accept("click save")
+            said = _clicked(actor, "click save")
         self.assertEqual(said, "Stopped.")
         self.assertEqual(desk.clicks, [])
 
@@ -370,7 +379,7 @@ class ClickTests(unittest.TestCase):
 
     def test_the_terminal_is_never_clicked(self):
         desk, wid, actor = _setup(SAVE_BAR, cls="xfce4-terminal xfce4-terminal", title="Terminal")
-        self.assertEqual(actor.accept("click save"), "I will not click in the terminal.")
+        self.assertEqual(_clicked(actor, "click save"), "I will not click in the terminal.")
         self.assertEqual(desk.clicks, [])
 
     def test_focus_lost_before_the_click_means_no_click(self):
@@ -378,13 +387,13 @@ class ClickTests(unittest.TestCase):
         other = desk.add("mousepad org.xfce.mousepad", "other - Mousepad")
         desk.order.insert(0, desk.order.pop())
         desk.on_point = lambda x, y: setattr(desk, "active", other)
-        self.assertEqual(actor.accept("click save"), "Mousepad lost focus, so I did not click.")
+        self.assertEqual(_clicked(actor, "click save"), "Mousepad lost focus, so I did not click.")
         self.assertEqual(desk.clicks, [])
 
     def test_stop_before_the_click_means_no_click(self):
         desk, wid, actor = _setup(SAVE_BAR)
         desk.on_point = lambda x, y: actor.cancel.cancel()
-        self.assertEqual(actor.accept("click save"), "Stopped.")
+        self.assertEqual(_clicked(actor, "click save"), "Stopped.")
         self.assertEqual(desk.clicks, [])
 
     def test_page_changed_during_ocr_is_not_pointed_at_or_clicked(self):
@@ -395,7 +404,7 @@ class ClickTests(unittest.TestCase):
             return SAVE_BAR
 
         with patch.object(actor.runtime.screen, "control_words", side_effect=read):
-            said = actor.accept("click save")
+            said = _clicked(actor, "click save")
         self.assertEqual((desk.points, desk.clicks), ([], []))
         self.assertIn("changed", said.lower())
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
@@ -404,7 +413,7 @@ class ClickTests(unittest.TestCase):
         desk, wid, actor = _setup(SAVE_BAR)
         desk.on_point = lambda _x, _y: desk.windows[wid].update(title="A different page")
         with patch("voice_os.clicks.CHANGE_SECONDS", 0):
-            said = actor.accept("click save")
+            said = _clicked(actor, "click save")
         self.assertEqual(desk.clicks, [])
         self.assertIn("changed", said.lower())
 
@@ -413,14 +422,14 @@ class ClickTests(unittest.TestCase):
         with patch.object(desk, "geometry", return_value=(0, 0, 800, 600)) as geometry:
             desk.on_point = lambda _x, _y: setattr(geometry, "return_value", (0, 0, 400, 300))
             with patch("voice_os.clicks.CHANGE_SECONDS", 0):
-                actor.accept("click save")
+                _clicked(actor, "click save")
         self.assertEqual(desk.clicks, [])
 
     def test_window_hidden_after_pointing_is_not_clicked(self):
         desk, wid, actor = _setup(SAVE_BAR)
         desk.on_point = lambda _x, _y: desk.windows[wid].update(hidden=True)
         with patch("voice_os.clicks.CHANGE_SECONDS", 0):
-            actor.accept("click save")
+            _clicked(actor, "click save")
         self.assertEqual(desk.clicks, [])
 
     def test_menu_dismissed_after_pointing_is_not_clicked(self):
@@ -430,7 +439,7 @@ class ClickTests(unittest.TestCase):
         actor.runtime.screen.popup_words = {900: [_word("Save", 8, 6, 1)]}
         desk.on_point = lambda _x, _y: desk.open_popups.clear()
         with patch("voice_os.clicks.CHANGE_SECONDS", 0):
-            actor.accept("click save")
+            _clicked(actor, "click save")
         self.assertEqual(desk.clicks, [])
 
     def test_stop_during_ocr_means_no_pointer_movement_or_click(self):
@@ -441,7 +450,7 @@ class ClickTests(unittest.TestCase):
             return SAVE_BAR
 
         with patch.object(actor.runtime.screen, "control_words", side_effect=read):
-            self.assertEqual(actor.accept("click save"), "Stopped.")
+            self.assertEqual(_clicked(actor, "click save"), "Stopped.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
 
     def test_stop_while_the_words_are_read_ends_the_read_at_once(self):
@@ -538,8 +547,11 @@ class DownloadTests(unittest.TestCase):
     def test_download_labels_are_tier_three_and_ordinary_labels_stay_tier_one(self):
         for label in ("download", "download now", "free download", "save file", "install", "install now"):
             self.assertEqual(tier_for_label(label), 3, label)
-        for label in ("downloads", "save", "file", "save as", "file save", "next", "sign in", "settings"):
+        for label in ("downloads", "file", "next", "sign in", "settings"):
             self.assertEqual(tier_for_label(label), 1, label)
+        # A plain save, not a download: tier 2, as Ctrl+S is (I-3).
+        for label in ("save", "save as", "file save"):
+            self.assertEqual(tier_for_label(label), 2, label)
 
     def test_a_download_button_is_clicked_only_after_approve_submit(self):
         desk, wid, actor = _setup([_word("Download", 400, 500, 1)], cls="navigator firefox_firefox",
@@ -564,7 +576,7 @@ class DownloadTests(unittest.TestCase):
         # Firefox's download dialog: "Save File" is one control, so "click save" would download at tier 1.
         tight = [_word("Save", 60, 5, 1), _word("File", 105, 5, 1)]
         desk, _wid, actor = _setup(tight, cls="navigator firefox_firefox", title="Opening notes.zip — Mozilla Firefox")
-        self.assertEqual(actor.accept("click save"),
+        self.assertEqual(_clicked(actor, "click save"),
                          "That control says save file. Say click save file to press it; I will ask for approve submit.")
         self.assertEqual(actor.accept("click save file"), "Say approve submit to click the save file control.")
         self.assertEqual(actor.accept("reject"), "Rejected.")
@@ -629,7 +641,7 @@ class WindowGoneTests(unittest.TestCase):
             desk.active = other
 
         desk.on_click = close
-        said = actor.accept("click save")
+        said = _clicked(actor, "click save")
         self.assertEqual(said, "I clicked save in Mousepad, and then its window was no longer shown, so I cannot "
                                "confirm what the click did. Check it before trying again.")
         self.assertEqual(len(desk.clicks), 1)
@@ -643,7 +655,7 @@ class WindowGoneTests(unittest.TestCase):
         desk, wid, actor = _setup(SAVE_BAR)
         desk.on_click = lambda _x, _y: desk.windows[wid].update(hidden=True)
         with patch("voice_os.clicks.CHANGE_SECONDS", 0.3):
-            said = actor.accept("click save and scroll down")
+            said = actor.accept("click file and scroll down")
         self.assertIn("its window was no longer shown", said)
         self.assertIn("I could not confirm it, so I stopped and will not repeat it", said)
         self.assertEqual(len(desk.clicks), 1)
@@ -651,7 +663,7 @@ class WindowGoneTests(unittest.TestCase):
     def test_a_click_that_changes_the_window_is_still_confirmed(self):
         desk, wid, actor = _setup(SAVE_BAR)
         desk.on_click = lambda _x, _y: setattr(desk, "picture", bytes([200] * 1024))
-        self.assertEqual(actor.accept("click save"), "Clicked save in Mousepad.")
+        self.assertEqual(_clicked(actor, "click save"), "Clicked save in Mousepad.")
         self.assertEqual(actor.runtime.audit.records[-1]["evidence"],
                          "1024 of 1024 thumbnail pixels changed; found by screen words")
 

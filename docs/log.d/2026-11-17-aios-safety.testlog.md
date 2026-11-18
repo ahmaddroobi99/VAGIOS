@@ -102,3 +102,20 @@ itself. Every model, desktop, window and browser in these tests is a fake; the p
   which reads `browser-extension/`, not copied (the copy's own gap); the other 19 pinned the old tiers (a "save" or
   "close" label at tier 1, "close this tab" acting at once) or the field's undo after its own "clear this field", which
   the first version of the fix refused (corrected: Voice OS's own clear or select-all is still undone).
+
+## 2026-11-17 — I-3, the fix
+
+- In the scratch copy (outside the worktree), after the tests that pinned the old tiers were adapted: the I-3-affected
+  files (`test_equivalent_tiers test_clicks test_hints test_click_tiers test_controls test_bridge_protocol test_fuzzy
+  test_perception test_voice_conditions test_dictation test_engine test_schedules test_handsfree test_c0_ratchets
+  test_click_context test_keyactions test_capability_contract test_planned_steps test_perception_paths
+  test_bound_targets test_browse test_target_faults test_voice_regression`): 7 failed, 704 passed; the 7 were two more
+  pins of the old tier (a hint record's tier, the polite "click number two" phrases, and `voice_eval`'s "click save"
+  tier), corrected the same way.
+- In the worktree, the same files: 703 passed, 2970 subtests passed in 84.34 s. PASS.
+- `scripts/capability_catalog.py --check`: "docs/CAPABILITIES.md is up to date" (regenerated: "click save (2)", "close
+  the tab (2)", "close this tab (2)"). PASS.
+- Hands-free probe (above): 406 of 759 phrases act without her name, unchanged. PASS.
+- Whole suite, `pytest tests/` (I-3 fix applied; the run started 23:19:53 on the tree last changed at 23:18:16 and
+  ended 23:26:17): 2814 passed, 1 warning, 7027 subtests passed in 380.06 s. PASS.
+- Live checks of the write-up §5: MANUAL-PENDING (need Ahmad).

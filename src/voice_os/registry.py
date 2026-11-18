@@ -1154,6 +1154,12 @@ for _name in ROUTED:
     CAPABILITIES[_name] = replace(CAPABILITIES[_name], bind=_route_binder(_name), tier_of=route_tier,
                                   bound_arguments=frozenset({"route"}))
 
+# I-3 (Ahmad, 2026-11-16: "Normalize equivalent UI and keyboard operations"; docs/gios/phase-c/I3_EQUIVALENT_TIERS.md):
+# "close this tab" presses Ctrl+W, which is tier 2 said as keys (keyactions._CHANGES), and on the last tab it closes
+# the window (close_window, tier 2), so it is tier 2 too. The other page actions keep tier 1.
+CAPABILITIES[controls.PAGE] = replace(CAPABILITIES[controls.PAGE],
+                                      tier_of=lambda arguments: 2 if arguments.get("action") == "close_tab" else 1)
+
 # I-4 (Ahmad, 2026-11-16: "Bind execution to the exact approved project"; docs/gios/phase-c/I4_PROJECT_BINDING.md): a
 # fix is proposed only for the project its step is bound to, refused before any question when the last test run is
 # another project's (voice_os.fixes.project_problem; the handler checks again when it runs).

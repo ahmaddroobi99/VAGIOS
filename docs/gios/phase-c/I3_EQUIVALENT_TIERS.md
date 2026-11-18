@@ -1,6 +1,7 @@
 # I-3: the same operation at different tiers on different paths
 
-Status: written before the fix (2026-11-17, overnight program, SAFETY workstream, branch `aios/safety`). Finding I-3 of
+Status: implemented (§8), 2026-11-17, overnight program, SAFETY workstream, branch `aios/safety`; §1–§7 are the
+write-up as committed before the fix (`259826e`). Finding I-3 of
 `docs/gios/phase-c/C1_ACTION_REGISTRY.md` §5.3; priority P1, fifth of the critical sequence (§9). Ahmad's
 requirement: "Normalize equivalent UI and keyboard operations." The rule kept here: a tier is never lowered to make two
 paths equal; the lower one is raised, or this write-up says why the two are not the same operation. Line numbers are
@@ -152,6 +153,34 @@ the markers.
 4. In field dictation, "undo" with nothing of Voice OS's to undo tells you to stop dictation first.
 5. A sentence of commands with one of these clicks waits at it for "approve" (the orchestrator's usual question).
 
-## 8. Implementation
+## 8. Implementation (2026-11-17)
 
-Filled in by the fix's commit (below).
+As proposed in §2, with D1–D3 as decided overnight, and one correction found while the markers came off.
+- `clicks.CLOSES` and `clicks.tier_for_label`: 2 for a label with the whole word close, quit, exit or save, unless its
+  words make it 3. The click by words (`registry.tier_for`), by number (`hints._click_tier`), a located control
+  (`perception`) and an item clicked in a list (`choose`) all read it.
+- `keyactions` (the pointer): after the tier-3 refusal, a tier-2 label under "click here" (left button, by its word)
+  is refused with "The pointer is on <words>. Say click <words>; I will ask for approve." (or, with no words read,
+  "The pointer is on a control that closes, quits or saves. Say click and its words; I will ask for approve.").
+- `registry`: `page_control` gains `tier_of`, 2 for `close_tab`, else 1 (after the `ROUTED` loop, so the capability
+  definition itself is untouched). Its question is the runtime's "Say approve to Close this tab." (the goal line).
+- `dictation.FieldDictation.undo`: with no phrase of its own left, the app's undo is pressed only when Voice OS's own
+  select-all or clear was the last thing it did there (`replaced_selection`); otherwise the refusal of §2. The first
+  version refused after "clear this field" too, which broke that command's own "Say undo to bring it back"
+  (`tests/test_dictation.py`, `FormTests`); corrected, and pinned by a new unmarked test.
+- `docs/CAPABILITIES.md` regenerated (`scripts/capability_catalog.py`): its examples "click save (2)", "close the tab
+  (2)", "close this tab (2)".
+- **Existing tests changed** (each pinned the old tier; none lowered): `tests/test_clicks.py` (a helper says
+  "approve" when a click asks; "click save" records tier 2; two sentences click "file" instead of "save", as they test
+  an unconfirmed click, not a question; "save" moved from the ordinary labels to tier 2), `tests/test_hints.py` (the
+  same helper; number 2 of its toolbar is Save, tier 2), `tests/test_click_tiers.py` ("saved" replaces "save" among the
+  ordinary labels), `tests/test_controls.py` (three "close this tab" tests approve first),
+  `tests/test_fuzzy.py` ("yes" to "close this tab" asks, then "approve"), `tests/test_perception.py` and
+  `tests/test_voice_conditions.py` (an ordinary label "print" where "save" stood for one), and
+  `tests/test_bridge_protocol.py` (the forged control is "print", so the test still shows the page's words replace it).
+
+**Verification** (this batch's test log): the marked tests pass and the pins still pass; the hands-free probe (406 of
+759 phrases nameless, unchanged); the suites of clicks, hints, tabs, dictation, fuzzy suggestions and the C0.x
+ratchets; the whole suite; ruff, `mypy --strict` and the gate.
+
+**Live checks:** the four of §5 stay MANUAL-PENDING.
