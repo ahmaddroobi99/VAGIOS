@@ -80,3 +80,25 @@ itself. Every model, desktop, window and browser in these tests is a fake; the p
 - Whole suite, `pytest tests/` (I-9 fix applied; the I-3 files held outside the worktree): 2803 passed, 1 warning,
   7027 subtests passed in 370.39 s. PASS.
 - Live checks of the write-up §5: MANUAL-PENDING (need Ahmad).
+
+## 2026-11-17 — I-3, before the fix (no production code changed)
+
+- Probe of `runtime.plan` and `registry.tier_for` (read only): "click close", "click quit", "click exit", "click
+  save", "click close window", "click exit fullscreen", "click don't save" 1; "close this tab", "close the tab" 1;
+  "close this window", "press alt f4", "press control q", "press control s", "save the file", "press control w",
+  "undo", "press control z" 2; "click cancel", "click ok", "click minimize", "click closed", "click saved", "reopen the
+  tab", "press escape" 1; "click log out", "click close account" 3. From the pointer: "click here" 1, "double click"
+  2, "click anyway" 3.
+- `pytest tests/test_planned_steps.py tests/test_equivalent_tiers.py --runxfail` (the run recorded for I-9 above): I-3's
+  seven marked tests failed with a `Gap` showing the lower tier: "{'click close': 1, 'click close window': 1, 'click
+  quit': …} != {'click close': 2, …}", "(1, 1) != (2, 2)" (close this tab), "'I clicked close in Mousepad, but nothing
+  …' != 'Say approve to click the close control.'", "'I clicked number 2, save, in Mousepad, …' != 'Say approve to
+  click number 2, save.'", "'I clicked quit in Firefox, …' != 'The pointer is on quit. …'", "'Closed the tab.' != 'Say
+  approve to close this tab.'" and "'ctrl+z' unexpectedly found in [...]" (the field's undo). Its three pins passed.
+  The gap reproduced. (The close-tab question was then corrected to the runtime's existing form, "Say approve to Close
+  this tab.": the goal line read inside the question.)
+- A scratch copy of this branch (outside the worktree, the I-9 and I-3 changes applied) ran the whole suite under the
+  lock to find the tests I-3 changes before its own run: 33 failed, 2784 passed. 14 were `tests/test_addon_js.py`,
+  which reads `browser-extension/`, not copied (the copy's own gap); the other 19 pinned the old tiers (a "save" or
+  "close" label at tier 1, "close this tab" acting at once) or the field's undo after its own "clear this field", which
+  the first version of the fix refused (corrected: Voice OS's own clear or select-all is still undone).

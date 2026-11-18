@@ -58,3 +58,16 @@ then the fix removes the markers. Decisions taken overnight are for Ahmad to con
   `Runtime.command` (which runs its held spec through `_begin_step`) and keeps `_note_site`; no other module changes.
   The pin of the write-up's test table was corrected before the fix: a sentence of two identical commands is not
   split into steps, so the pin runs the same two steps through the orchestrator with dictation off.
+
+## 2026-11-17 — I-3: equivalent operations, equal tiers (never lowered)
+
+- **Ahmad's requirement (2026-11-16, Q6):** "Normalize equivalent UI and keyboard operations."
+- **Found:** a click whose label closes, quits, exits or saves was tier 1 (`clicks.tier_for_label`), where the keys
+  that do the same are tier 2 (`keyactions._CHANGES`); "close this tab" (Ctrl+W) tier 1 where "press control w" is
+  2; the field's "undo" with nothing of its own left pressed Ctrl+Z unasked.
+- **Decided overnight, for Ahmad to confirm (write-up §6):** D1 the words close, quit, exit, save (whole words);
+  D2 "close this tab" tier 2; D3 the field's undo refused with nothing of its own, pointing to the asked path.
+- **For Ahmad, not changed:** D4 the writer's undo of a revision (its record says tier 2 with approval not required;
+  recommended: ask, as "undo the change" does); D5 cancelling a schedule (not the same operation as creating one; with
+  I-8); D6 "scratch that" (Ctrl+Z bounded by its own phrases, without a read-back).
+- **Tests:** `tests/test_equivalent_tiers.py` (safety category): 7 strict expected failures, 4 pins.
