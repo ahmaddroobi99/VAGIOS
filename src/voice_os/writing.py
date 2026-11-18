@@ -21,6 +21,11 @@ _DAILY_MARK = "stage-desk/index.html"
 _SENTINEL = "\u2063voice-os\u2063"
 
 
+# The words that resume paused writing (voice_os.ptt), "continue writing" too (review re-check of 0139db7: hands-free
+# admitted it while paused, and the actor did not know it).
+RESUME_WRITING = frozenset({"resume writing", "resume dictation", "resume dictating", "continue writing",
+                            "continue dictation"})
+
 @dataclass(frozen=True)
 class WriteResult:
     said: str

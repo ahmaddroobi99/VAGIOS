@@ -467,12 +467,16 @@ _GUARDED = re.compile(r"\b(?:trust|trusted|security|secure|proxy|ssl|tls|certifi
                       r"allow|allowed|allowlist|denylist|blocklist|execute|execution|exec|run|runs|script|scripts|"
                       r"hook|hooks|terminal|install|download|update|updates|server|host|hosts|port|ports|share|"
                       r"liveshare|deploy|publish|upload|privacy|policy|policies|signing|gpg|ssh|network|internet|"
-                      r"online|account|login|signin|cloud|privileged|admin|root|sudo)\b")
+                      r"online|account|login|signin|cloud|privileged|admin|root|sudo|mcp|agent|agents|agentic|"
+                      r"skill|skills|chat|ai|copilot|assistant|read only|readonly|modify|modifies)\b")
 _RISKY_DESCRIPTION = re.compile(r"\b(?:danger|dangerous|dangerously|security|insecure|unsafe|permission|permissions|"
                                 r"bypass|sandbox|trust|trusted|credential|credentials|token|password|secret|"
-                                r"remote|arbitrary|execute|executes|execution|without (?:asking|confirmation|"
+                                r"remote|arbitrary|execute|executes|execution|mcp|agent|agents|agentic|skill|skills|"
+                                r"read only|readonly|modify|modifies|install|installs|without (?:asking|confirmation|"
                                 r"prompting|approval)|auto(?:matically)? (?:approve|run|execute|accept))\b")
-# Coding agents and AI assistants by extension id and by setting prefix (lower case).
+# Coding agents and AI assistants by the categories their manifest declares, by extension id and by setting prefix
+# (lower case). Review re-check of 0139db7: the Azure MCP server (category "AI") was missed by id and words.
+_AGENT_CATEGORIES = frozenset({"ai", "chat", "machine learning"})
 _AGENT_EXTENSIONS = re.compile(r"^(?:anthropic\.|openai\.|github\.copilot|continue\.|saoudrizwan\.|"
                                r"rooveterinaryinc\.|kilocode\.|codeium\.|tabnine\.|sourcegraph\.|"
                                r"amazonwebservices\.|google\.gemini|googlecloudtools\.|windsurf|zencoder|augment|"
@@ -494,9 +498,10 @@ def guarded(key: str) -> bool:
 
 def guard(setting: Declared) -> str:
     """Why a declared setting is never changed by voice, or "" when it may be (all three layers)."""
-    if _AGENT_EXTENSIONS.match(setting.extension.casefold()) or _AGENT_KEYS.match(setting.key.casefold()):
+    if (_AGENT_EXTENSIONS.match(setting.extension.casefold()) or _AGENT_KEYS.match(setting.key.casefold())
+            or any(category.casefold() in _AGENT_CATEGORIES for category in setting.categories)):
         return AGENT
-    if guarded(setting.key) or _RISKY_DESCRIPTION.search(words(setting.description)):
+    if guarded(setting.key) or _RISKY_DESCRIPTION.search(words(setting.risk or setting.description)):
         return GUARDED
     return ""
 
@@ -695,7 +700,12 @@ def run_set(arguments: dict[str, str], ctx: Any) -> str:
     except Cancelled:
         journal.append(folder, "failed", entry_id, why="stopped before the file was replaced")
         raise
-    except (jsonsettings.Changed, jsonsettings.NotPlain, OSError) as why:
+    except jsonsettings.Changed as why:
+        # Refused before the rename: the editor wrote the file first, and nothing of ours was written (review
+        # re-check of 0139db7: said as "may have changed", it blocked every older undo).
+        journal.append(folder, "failed", entry_id, why=str(why))
+        return f"I changed nothing: {why}."
+    except (jsonsettings.NotPlain, OSError) as why:
         # The rename may have happened before the error (a folder sync after it): the file says what is true.
         outcome, digest = _settled(planned.path, key, value, loaded.digest)
         if outcome == "failed":
@@ -800,7 +810,7 @@ def _undo_plan(arguments: dict[str, str], ctx: Any) -> Undo | str:
     if str(path) != record.get("path"):
         return "The last editor setting change was to another settings file, so I put nothing back."
     if entry.state == "intent":
-        return (f"The last change of {key} may not have finished when Voice OS stopped. Look at it in the settings "
+        return (f"The last change of {key} may not have finished (Voice OS stopped, or could not read the result back). Look at it in the settings "
                 "editor; I put nothing back.")
     try:
         loaded = jsonsettings.load(path)

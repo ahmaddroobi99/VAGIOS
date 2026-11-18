@@ -648,6 +648,26 @@ class GuardTests(unittest.TestCase):
                 self.assertEqual(editorext.guard(self.declared("tool.startMode", "some.tool", description)),
                                  editorext.GUARDED)
 
+    def test_ai_and_chat_extensions_and_their_tool_settings_are_refused(self):
+        # Review re-check of 0139db7: "turn off editor setting read only" switched off the Azure MCP server's read-only
+        # mode: neither its id nor its words were listed. Its manifest says category "AI".
+        mcp = manifests.Declared("azureMcp.readOnly", ("boolean",), (), True, True, "",
+                                 "Restrict the server to operations that do not change resources.", None, None,
+                                 False, "ms-azuretools.vscode-azure-mcp-server", categories=("AI",))
+        self.assertEqual(editorext.guard(mcp), editorext.AGENT)
+        for key, extension in (("gitlens.gitkraken.mcp.autoEnabled", "eamodio.gitlens"),
+                               ("windowsaistudio.enableManagedHarnessAgent", "ms-windows-ai-studio.windows-ai-studio"),
+                               ("jsts-chat-features.skills.enabled", "ms-vscode.js-ts-chat"),
+                               ("gitlens.ai.openInAgent", "eamodio.gitlens")):
+            with self.subTest(key=key):
+                self.assertNotEqual(editorext.guard(self.declared(key, extension)), "")
+
+    def test_a_risky_word_past_the_spoken_description_still_refuses(self):
+        long = "Shows the panel. " * 40 + "Allows the agent to run tools without asking."
+        setting = manifests.Declared("tool.panelMode", ("boolean",), (), True, False, "", long[:400], None, None,
+                                     False, "some.tool", risk=long)
+        self.assertEqual(editorext.guard(setting), editorext.GUARDED)
+
     def test_ordinary_settings_stay_changeable(self):
         for key, extension in (("python.analysis.typeCheckingMode", "ms-python.vscode-pylance"),
                                ("python.analysis.indexing", "ms-python.vscode-pylance"),

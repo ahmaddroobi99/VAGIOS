@@ -41,7 +41,7 @@ from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_t
 from voice_os.layla import Switch, saved_switch, spoken_setting
 from voice_os.text import normalize
 from voice_os.webcatalog import BY_KEY as WEB_SITES
-from voice_os.writing import WriteResult, Writer
+from voice_os.writing import RESUME_WRITING as _RESUME_WRITING, WriteResult, Writer
 from voice_os.longtask import LongTasks
 from voice_os.supervise import Supervisor
 from voice_os.resume import ResumeDraft
@@ -67,7 +67,6 @@ _STOP_WRITING = {
 _PAUSE = {"pause", "pause listening"}
 _RESUME = {"resume", "resume listening"}
 _PAUSE_WRITING = {"pause writing", "pause dictation", "pause dictating"}
-_RESUME_WRITING = {"resume writing", "resume dictation", "resume dictating"}
 _STATUS = {"what are you doing", "status"}
 _REPEAT = {"repeat that", "repeat", "repeat the last result", "repeat the last thing"}
 _APPROVE = {"approve", "approve step"}

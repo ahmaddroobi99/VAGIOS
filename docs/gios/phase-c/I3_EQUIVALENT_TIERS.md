@@ -190,5 +190,6 @@ ratchets; the whole suite; ruff, `mypy --strict` and the gate.
 Found by the independent review, present at `4cb28e9` too; not changed, for Ahmad: during dictation, "clear this
 field" said without her name presses Ctrl+A then BackSpace (`dictation.py`, the clear branch) and deletes text the
 person typed before dictation started, at tier 1, while BackSpace said as a key is tier 2. C1.3's own rule would make
-it tier 2 (a named exception in `tests/test_c1_owners.py` today). Recommendation: raise it to tier 2 ("Say approve to
+it tier 2; `tests/test_c1_owners.py` classes the path (`field-dictation-edit`) at tier 1, which is why no named
+exception lists it. Recommendation: raise it to tier 2 ("Say approve to
 clear this field."), as I-3 did for close and save.

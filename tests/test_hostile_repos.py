@@ -83,6 +83,49 @@ class HostileRepositoryTests(unittest.TestCase):
         source.excerpt("f.py")
         self.assertFalse(self.marker.exists(), "the Theater's git fetched through the repository's ssh command")
 
+    def test_a_repository_that_borrows_an_object_store_outside_home_is_refused(self) -> None:
+        # Review re-check of 0139db7: objects/info/alternates can pull another repository's code into a snapshot.
+        home = self.base / "home"
+        outside = self.base / "outside"
+        for place in (home / "borrower", outside):
+            place.mkdir(parents=True)
+            self.git(place, "init", "-q", "-b", "main")
+        (outside / "secret.py").write_text("class OutsideSecret: ...\n", encoding="utf-8")
+        self.git(outside, "add", "secret.py")
+        self.git(outside, "commit", "-q", "-m", "outside")
+        alternates = home / "borrower" / ".git" / "objects" / "info" / "alternates"
+        alternates.write_text(str(outside / ".git" / "objects") + "\n", encoding="utf-8")
+        self.assertTrue(gitcmd.git_outside(home / "borrower", home))
+        (home / "own").mkdir()
+        self.git(home / "own", "init", "-q", "-b", "main")
+        self.assertFalse(gitcmd.git_outside(home / "own", home))
+
+    def test_a_config_that_reads_stdin_does_not_wait_on_the_terminal(self) -> None:
+        # Review re-check of 0139db7: include.path=/dev/stdin passed the config pre-read and then blocked git.
+        import time
+
+        root = self.base / "stdin"
+        root.mkdir()
+        self.git(root, "init", "-q", "-b", "main")
+        (root / "a.py").write_text("x = 1\n", encoding="utf-8")
+        self.git(root, "add", "a.py")
+        self.git(root, "commit", "-q", "-m", "first")
+        self.git(root, "config", "include.path", "/dev/stdin")
+        reader, writer = os.pipe()  # an open, silent stdin, as a terminal would be
+        saved = os.dup(0)
+        os.dup2(reader, 0)
+        try:
+            started = time.monotonic()
+            try:
+                gitcmd.run(root, "rev-parse", "HEAD", timeout=10)
+            except gitcmd.GitError:
+                pass
+            self.assertLess(time.monotonic() - started, 5)
+        finally:
+            os.dup2(saved, 0)
+            for descriptor in (reader, writer, saved):
+                os.close(descriptor)
+
 
 def _source_for(root: Path, commit: str) -> ProjectSource:
     """A ProjectSource over ``root`` at ``commit``, from the smallest DesignSnapshot the Theater accepts."""

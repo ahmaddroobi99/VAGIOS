@@ -99,6 +99,10 @@ class Declared:
     maximum: float | None
     deprecated: bool
     extension: str
+    # For the editor-setting guard only (voice_os.editorext.guard; review of fb898c3): the categories the extension's
+    # manifest declares ("AI", "Chat"), and the description in full (both forms), not clipped for speech.
+    categories: tuple[str, ...] = ()
+    risk: str = ""
 
 
 @dataclass(frozen=True)
@@ -254,7 +258,10 @@ def _types(spec: dict[str, Any], enum: tuple[Any, ...]) -> tuple[str, ...]:
     return tuple(sorted(kinds))
 
 
-def _declared(raw: Any, labels: _Labels, extension: str) -> list[Declared]:
+RISK_TEXT = 8000
+
+
+def _declared(raw: Any, labels: _Labels, extension: str, categories: tuple[str, ...] = ()) -> list[Declared]:
     groups = raw if isinstance(raw, list) else [raw]
     found: list[Declared] = []
     for group in groups[:200]:
@@ -271,12 +278,14 @@ def _declared(raw: Any, labels: _Labels, extension: str) -> list[Declared]:
             has_default = "default" in spec
             default = spec.get("default")
             described = labels(spec.get("markdownDescription")) or labels(spec.get("description"))
+            risk = " ".join(part for part in (labels(spec.get("markdownDescription"), RISK_TEXT),
+                                              labels(spec.get("description"), RISK_TEXT)) if part)
             found.append(Declared(
                 key=key, types=_types(spec, enum), enum=enum, has_default=has_default,
                 default=default if scalar(default) else None,
                 default_shape="" if scalar(default) else _shape(default), description=described, minimum=_number(spec.get("minimum")), maximum=_number(spec.get("maximum")),
                 deprecated=bool(spec.get("deprecationMessage") or spec.get("markdownDeprecationMessage")),
-                extension=extension,
+                extension=extension, categories=categories, risk=risk,
             ))
     return found
 
@@ -346,15 +355,16 @@ def _extension(data: Any, folder: Path, builtin: bool) -> Extension | None:
     contributes = data.get("contributes")
     parts: dict[str, Any] = contributes if isinstance(contributes, dict) else {}
     identity = f"{publisher}.{name}".casefold()
+    categories = _strings(data.get("categories"), 20, 60)
     return Extension(
         id=identity, name=name, publisher=publisher,
         display_name=labels(data.get("displayName"), 120) or name,
         version=version,
         description=labels(data.get("description")),
-        categories=_strings(data.get("categories"), 20, 60),
+        categories=categories,
         activation=_strings(data.get("activationEvents"), MAX_EVENTS),
         commands=_commands(parts.get("commands"), labels),
-        settings=tuple(_declared(parts.get("configuration"), labels, identity)),
+        settings=tuple(_declared(parts.get("configuration"), labels, identity, categories)),
         keybindings=_count(parts.get("keybindings")),
         languages=_count(parts.get("languages")),
         views=_count(parts.get("views")),

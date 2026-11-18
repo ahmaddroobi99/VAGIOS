@@ -448,7 +448,7 @@ def _undo_planned(arguments: dict[str, str], ctx: Any) -> tuple[journal.Entry, S
     if setting is None or (record.get("place"), record.get("key")) != (setting.place, setting.key):
         return "The last system setting change cannot be read, so I put nothing back."
     if entry.state == "intent":
-        return (f"The last change of {setting.label} may not have finished when Voice OS stopped. Look at it in the "
+        return (f"The last change of {setting.label} may not have finished (Voice OS stopped, or could not read the result back). Look at it in the "
                 "settings yourself; I put nothing back.")
     old = record.get("old")
     if record.get("old_present") and (not isinstance(old, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 ._+-]{0,80}",
@@ -576,6 +576,6 @@ PACK = Pack(
     commands=("list the <appearance|notification|power manager|keyboard|window manager> settings | what is my "
               "<desktop theme|icon theme|system font|keyboard layout|screen brightness|default browser> | is night "
               "light on | are notifications on | set the <icon theme|cursor size|key repeat delay|screen blank time> "
-              "to <value> | turn on <do not disturb|dark mode|key repeat|presentation mode> | turn off <do not "
-              "disturb|dark mode|key repeat|presentation mode> | undo the system setting"),
+              "to <value> | turn on <do not disturb|dark mode|key repeat> | turn off <do not "
+              "disturb|dark mode|key repeat> | undo the system setting"),
 )
