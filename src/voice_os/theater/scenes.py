@@ -211,10 +211,11 @@ class Director:
             self.thoughts += 1
             self.think(front)
             return
-        # Nothing new in this scene's app: glance at other work, as people do, before pausing again.
+        # Nothing new in this scene's app: glance at other work, as people do, before pausing again; with no other
+        # work open yet, the browser (the issue and the design) is the first thing a person reads.
         for other, more in (("editor", self.editor_glance), ("browser", self.browser_more),
                             ("files", self.files_peek)):
-            if other in self.windows and other != app:
+            if other != app and (other in self.windows or (other == "browser" and len(self.windows) <= 1)):
                 self.ensure(other)
                 if more():
                     return
@@ -383,7 +384,7 @@ class Director:
     def browser_more(self) -> bool:
         """Opens a page not opened yet, else reads a block of an open page not read yet."""
         unopened = [page_id for page_id in self.pages if page_id not in self.tabs]
-        if unopened and self.rng.random() < 0.45:
+        if unopened and (not self.tabs or self.rng.random() < 0.45):
             page = self.pages[unopened[0]]
             self.open_tab(page["id"], f"{page['title']} loads")
             self.read("browser", f"Reads the heading: {page['blocks'][0]['s'][:80]}", 5, 10)
