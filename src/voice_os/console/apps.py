@@ -8,7 +8,10 @@ An app is a module named in APPS that defines:
 - ``STATIC: Path`` — a folder with its ``index.html`` and the CSS and JavaScript it loads; served at ``/apps/<NAME>/``;
 - ``ROUTES: Mapping[str, Handler]`` — each served at ``/api/<NAME>/<route>``; a route is one or more segments of
   letters, digits, ``_`` and ``-`` separated by ``/``. A Handler takes the query arguments (the last value of each)
-  and returns ``(status, content type, body)``.
+  and returns ``(status, content type, body)``;
+- optionally ``routes_for(state: Path) -> Mapping[str, Handler]`` — the same routes over another state folder. The
+  console calls it with the folder it was started on (``voice-os console --state DIR``), so an app reads and writes
+  the same state as the console; without it, ``ROUTES`` is used as it is.
 
 A module that cannot be imported, or whose names are missing or of the wrong kind, is listed as unavailable with the
 reason, and the console runs without it. Loading only imports the module: an app does its work when a route is asked.
@@ -65,12 +68,19 @@ def _unavailable(module: str, problem: str) -> App:
     return App(module=module, name=name, title=name.capitalize(), error=problem[:400])
 
 
-def check(module: str, loaded: ModuleType, taken: set[str]) -> App:
-    """The app the imported module defines, or an unavailable one naming the first thing wrong with it."""
+def check(module: str, loaded: ModuleType, taken: set[str], state: Path | None = None) -> App:
+    """The app the imported module defines, or an unavailable one naming the first thing wrong with it. With
+    ``state`` and a callable ``routes_for``, the routes are the ones it builds over that state folder."""
     name = getattr(loaded, "NAME", None)
     title = getattr(loaded, "TITLE", None)
     static = getattr(loaded, "STATIC", None)
     routes = getattr(loaded, "ROUTES", None)
+    factory = getattr(loaded, "routes_for", None)
+    if state is not None and callable(factory):
+        try:
+            routes = factory(state)
+        except Exception as exc:  # noqa: BLE001 - an app that cannot build its routes is unavailable, never raised
+            return _unavailable(module, f"routes_for failed: {type(exc).__name__}: {exc}")
     if not isinstance(name, str) or not NAME.match(name):
         return _unavailable(module, "NAME must be lower-case letters, digits and '-', starting with a letter")
     if name in RESERVED or name in taken:
@@ -90,8 +100,9 @@ def check(module: str, loaded: ModuleType, taken: set[str]) -> App:
                routes=MappingProxyType(dict(routes)))
 
 
-def load_apps(modules: Sequence[str] = APPS) -> tuple[App, ...]:
-    """Each module in ``modules`` imported and checked, in order; a failure is an unavailable app, never raised."""
+def load_apps(modules: Sequence[str] = APPS, state: Path | None = None) -> tuple[App, ...]:
+    """Each module in ``modules`` imported and checked, in order, its routes over ``state`` when it can build them
+    (``routes_for``); a failure is an unavailable app, never raised."""
     apps: list[App] = []
     taken: set[str] = set()
     for module in modules:
@@ -100,7 +111,7 @@ def load_apps(modules: Sequence[str] = APPS) -> tuple[App, ...]:
         except (Exception, SystemExit) as exc:  # noqa: BLE001 - any failure of an app leaves the console running
             apps.append(_unavailable(module, f"{type(exc).__name__}: {exc}"))
             continue
-        app = check(module, loaded, taken)
+        app = check(module, loaded, taken, state)
         if app.available:
             taken.add(app.name)
         apps.append(app)

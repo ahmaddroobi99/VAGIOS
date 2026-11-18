@@ -214,4 +214,9 @@ class Studio:
         return 200, TEXT, text.encode("utf-8")
 
 
-ROUTES: Mapping[str, Handler] = Studio(STATE, Path.home()).routes()
+def routes_for(state: Path) -> Mapping[str, Handler]:
+    """The studio's routes over ``state`` (the console's state folder; voice_os.console.apps)."""
+    return Studio(state, Path.home()).routes()
+
+
+ROUTES: Mapping[str, Handler] = routes_for(STATE)

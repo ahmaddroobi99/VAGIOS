@@ -72,7 +72,7 @@ class ConsoleServer(ThreadingHTTPServer):
     def __init__(self, config: ConsoleConfig, apps: tuple[App, ...] | None = None, token: str | None = None):
         self.config = config
         self.sources = Sources(config.state)
-        self.apps = load_apps(config.apps) if apps is None else apps
+        self.apps = load_apps(config.apps, config.state) if apps is None else apps
         self.token = token or new_token()
         self.stopping = threading.Event()
         self.streams = threading.BoundedSemaphore(MAX_STREAMS)

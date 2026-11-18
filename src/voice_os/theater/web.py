@@ -116,4 +116,9 @@ def routes(state: Path) -> dict[str, Handler]:
             "lifecycle": _guarded(lifecycle), "projects": _guarded(projects)}
 
 
-ROUTES: Mapping[str, Handler] = routes(STATE)
+def routes_for(state: Path) -> Mapping[str, Handler]:
+    """The Theater's routes over ``state`` (the console's state folder; voice_os.console.apps)."""
+    return routes(state)
+
+
+ROUTES: Mapping[str, Handler] = routes_for(STATE)

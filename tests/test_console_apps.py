@@ -116,3 +116,53 @@ def test_an_app_without_a_page_serves_only_routes(apps_folder: Path) -> None:
     module = _write(apps_folder, "consolefake_api", "NAME = 'api-only'\nTITLE = 'API'\nROUTES = {}\n")
     (app,) = load_apps((module,))
     assert app.available and app.static is None and app.describe()["has_page"] is False
+
+
+def test_an_app_builds_its_routes_over_the_consoles_state_folder(apps_folder: Path, tmp_path: Path) -> None:
+    module = _write(apps_folder, "consolefake_stateful", '''
+from pathlib import Path
+
+NAME = "stateful"
+TITLE = "Stateful"
+STATIC = None
+
+
+def routes_for(state):
+    def where(_query):
+        return 200, "text/plain", str(state).encode()
+    return {"where": where}
+
+
+ROUTES = routes_for(Path("/nowhere"))
+''')
+    (default,) = load_apps((module,))
+    assert default.routes["where"]({})[2] == b"/nowhere"
+    (bound,) = load_apps((module,), tmp_path / "state")
+    assert bound.available and bound.routes["where"]({})[2] == str(tmp_path / "state").encode()
+
+
+def test_an_app_whose_routes_for_fails_is_unavailable(apps_folder: Path, tmp_path: Path) -> None:
+    module = _write(apps_folder, "consolefake_broken_state", '''
+NAME = "brokenstate"
+TITLE = "Broken"
+ROUTES = {}
+
+
+def routes_for(state):
+    raise RuntimeError("no state")
+''')
+    (app,) = load_apps((module,), tmp_path)
+    assert not app.available and "routes_for failed: RuntimeError: no state" in app.error
+
+
+def test_the_real_apps_read_the_consoles_state_folder(tmp_path: Path) -> None:
+    from voice_os.console.apps import APPS
+
+    apps = load_apps(APPS, tmp_path)
+    assert all(app.available for app in apps), [app.error for app in apps]
+    theater = find(apps, "theater")
+    assert theater is not None
+    status, _kind, body = theater.routes["memories"]({})
+    assert status == 200 and b"memories" in body
+    studio = find(apps, "studio")
+    assert studio is not None and studio.routes["projects"]({})[0] == 200
