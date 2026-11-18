@@ -52,3 +52,7 @@ the lock itself.
 | H1 | `pytest tests/test_authgate.py` + the reached suites (m2 task_approvals form_submit form_fill_target revision cancel_safety step_tokens approvals autonomy schedules controls prepared_specs target_binding c0_ratchets c1_owners handsfree longtask effect_events) | PASS, 484 passed, 669 subtests |
 | H1, against `b804423` | the new `StopTests` copied into an export of `b804423` | FAIL as meant: 6 of 6 (the step ran, the button was pressed, the fill typed, a grant survived Stop, an allow was issued during Stop, a stopped grant read `forged`) |
 | H1 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| M1, M2 | `pytest tests/test_authgate.py` | PASS, 54 passed |
+| M2, mutation | the reviewer's bypass appended to `forms.py` in a scratch copy (`_issue` minted grant, `Broker.grant(...)`, press under it) | FAIL as meant: `test_no_module_but_authgate_touches_the_gateway_s_private_names`, `test_t1_…` (2 failed, 89 passed); with `tier_source="registry"` in it, `test_only_the_runtime_asks_for_a_registry_tier…` fails too. The reviewer saw 81 passed with the same bypass at `b804423` |
+| M1, against `b804423` | `test_a_registry_tier_is_the_runtime_s_alone_and_never_below_the_registry` | FAIL as meant (forms got an auto grant at tier 0) |
+| M1, M2 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

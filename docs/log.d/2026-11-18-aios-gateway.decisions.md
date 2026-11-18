@@ -135,3 +135,14 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     the `with`) is met by the `stopped=` predicate, which `executing` calls inside, after the record, immediately
     before the body: a `Cancelled` raised by the body itself would be recorded as a cancel part way, which it would not
     be. The token check before `executing` stays, so a step stopped earlier spends nothing and writes nothing.
+15. **M1, M2: a registry tier is the runtime's alone; the static tests see the bypass.** `tier_source="registry"` is
+    accepted only from owner `runtime` (another owner: `BLOCK source`, a new reason) and is raised to the
+    capability's registered tier (`tier_for` never gives less, so no verdict changes today); an AST test pins that
+    only `runtime.py` passes it, always as a literal. T1 now also counts `Broker.<method>(` and calls through a name or
+    attribute bound to `Broker(...)` or annotated `Broker`; a new test finds every use outside `authgate.py` of the
+    gateway's private names (the review's seven, the ones added since, and any new private name of the module). A name
+    that another module also defines for its own object (`_asked`, `_live`, `_safe` …) counts only on something that
+    is a gateway (named `gateway`/`Gateway`, or bound to `Gateway(...)`/annotated `Gateway`). The reviewer's injection
+    (inject `tier=3 - 3` and mint a grant through `_issue`) is held as a source string the tests must flag.
+    The reviewer's alternative "inject `tier_for` and let the gateway compute the tier" is not taken: the runtime binds
+    and prepares a step's arguments before `tier_for`, so the gateway would compute it on other arguments.

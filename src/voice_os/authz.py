@@ -202,11 +202,12 @@ EVENT_STATES: Mapping[str, str] = MappingProxyType({
 # unrecorded (the effect log cannot be written), error (the decision itself raised). A question's or grant's end:
 # approvals' gone, expired, phrase, changed; rejected; dropped (Stop, or a newer question); forged (not a grant the
 # gateway issued); used (no use left); stopped (Stop came first: the grant was removed, or the effect had not started
-# when it came). A run's: raised, cancelled, not_verified. A recovery's: no_end.
+# when it came); source (a registry tier asked by an owner other than the runtime). A run's: raised, cancelled,
+# not_verified. A recovery's: no_end.
 REASONS: frozenset[str] = frozenset({
     "ok", "lease", "spoken", "tier4", "unknown", "owner_tier", "seconds", "revoked", "read_only", "dry_run",
     "unrecorded", "error", "gone", "expired", "phrase", "changed", "rejected", "dropped", "forged", "used", "raised",
-    "cancelled", "not_verified", "no_end", "stopped",
+    "cancelled", "not_verified", "no_end", "stopped", "source",
 })
 AUTHORIZATION: frozenset[str] = frozenset({"", "granted", "refused"})
 # ``not_started``: ``attempted`` was written, then Stop came before the effect began (Gateway.executing), so it did not
@@ -378,7 +379,8 @@ OWNER_CONTRACTS: Mapping[tuple[Owner, str], tuple[frozenset[EffectKind], str, Re
 @dataclass(frozen=True)
 class AuthorisationRequest:
     """What a caller asks the gateway (RFC-01 §4.2). ``tier`` comes from voice_os.registry.tier_for (``tier_source``
-    "registry") or from OWNER_TIERS ("code"); ``arguments`` are digested (voice_os.approvals.digest), never kept or
+    "registry", the runtime's steps only, never below the capability's registered tier) or from OWNER_TIERS ("code",
+    never below the table's tier); ``arguments`` are digested (voice_os.approvals.digest), never kept or
     written; ``summary`` is what the person hears, never kept or written. ``effects``, ``category``, ``reversible``,
     ``rollback``: the capability's contract (a code request's come from OWNER_CONTRACTS); ``undoes``: the capabilities
     that declare this one as their rollback. ``ask_now`` False: the caller prepares what the question covers after the

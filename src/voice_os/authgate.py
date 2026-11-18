@@ -519,7 +519,17 @@ class Gateway:
             registered = self.registry_tier(request.capability)
             if registered is not None:
                 tier = max(tier, registered)
-        elif request.tier_source != "registry" or self.registry_tier(request.capability) is None:
+        elif request.tier_source == "registry":
+            # Only the runtime's steps are tiered by the registry (registry.tier_for), and a step's tier never falls
+            # below its capability's registered one (tier_for only raises it), so the gateway holds it to that floor:
+            # a caller cannot choose a lower tier by saying "registry" (the auth review's M1).
+            registered = self.registry_tier(request.capability)
+            if registered is None:
+                return Decision(Verdict.BLOCK, tier, "unknown", decision_id, asked=request)
+            if request.owner != "runtime":
+                return Decision(Verdict.BLOCK, tier, "source", decision_id, asked=request)
+            tier = max(tier, registered)
+        else:
             return Decision(Verdict.BLOCK, tier, "unknown", decision_id, asked=request)
         if request.seconds not in ALLOWED_SECONDS:
             return Decision(Verdict.BLOCK, tier, "seconds", decision_id, asked=request)

@@ -121,6 +121,16 @@ class DenyByDefaultTests(unittest.TestCase):
                 self.assertEqual(_events(gateway)[0]["correlation_id"], _events(gateway)[1]["correlation_id"])
                 self.assertEqual(gateway.broker.history[-1]["event"], "blocked")
 
+    def test_a_registry_tier_is_the_runtime_s_alone_and_never_below_the_registry(self):
+        # M1 (auth review): another owner cannot choose a lower tier by saying "registry".
+        gateway = _gateway()
+        forms = gateway.authorise(_request(owner="forms", capability="submit_form", tier=0, effects=frozenset()))
+        self.assertEqual((forms.verdict, forms.reason, forms.grant), (Verdict.BLOCK, "source", None))
+        lowered = gateway.authorise(_request(capability="send_message", tier=0, effects=frozenset()))
+        self.assertEqual((lowered.verdict, lowered.tier), (Verdict.ASK_NAMED, 3))
+        self.assertIsNone(lowered.grant)
+        self.assertEqual(gateway.authorise(_request(capability="open_app", tier=1)).verdict, Verdict.ALLOW)
+
     def test_a_revoked_scope_is_blocked_until_stop(self):
         gateway = _gateway()
         gateway.revoke(capability="open_app")
@@ -881,11 +891,190 @@ def _task(name: str, tier: int):
                                                           recovery="Stop.", on_cancel="Stop.")])
 
 
-def _direct_broker_calls(module: str, scope: str, node: ast.AST) -> list[str]:
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in BROKER_CHANGES:
-        if _is("broker", BROKER, node.func.value, module, scope):
-            return [node.func.attr]
-    return []
+def _names_broker(annotation: ast.AST | None) -> bool:
+    return annotation is not None and "Broker" in ast.unparse(annotation).replace("|", " ").split()
+
+
+def _is_broker_made(value: ast.AST | None) -> bool:
+    return isinstance(value, ast.Call) and (
+        (isinstance(value.func, ast.Name) and value.func.id == "Broker")
+        or (isinstance(value.func, ast.Attribute) and value.func.attr == "Broker"))
+
+
+def direct_broker_calls(module: str, tree: ast.Module) -> Counter[str]:
+    """T1's count of the calls that change a broker directly, keyed "module:Class.function:method": through a receiver
+    named approvals or broker (C0's rule), the class itself (``Broker.grant(…)``), a name bound to ``Broker(...)`` or
+    annotated ``Broker`` in the same function, or an attribute that is ever set to ``Broker(...)`` or annotated
+    ``Broker`` in the module (the auth review's M2)."""
+    attributes: set[str] = set()
+    names: dict[str, set[str]] = {}
+    nodes = list(_scoped_nodes(tree))
+    for scope, node in nodes:
+        local = names.setdefault(scope, set())
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            inner = ".".join(part for part in (scope if scope != "<module>" else "", node.name) if part)
+            for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs):
+                if _names_broker(argument.annotation):
+                    names.setdefault(inner, set()).add(argument.arg)
+        targets: list[ast.AST] = []
+        if isinstance(node, ast.Assign) and _is_broker_made(node.value):
+            targets = list(node.targets)
+        elif isinstance(node, ast.AnnAssign) and (_is_broker_made(node.value) or _names_broker(node.annotation)):
+            targets = [node.target]
+        for target in targets:
+            if isinstance(target, ast.Name):
+                local.add(target.id)
+            elif isinstance(target, ast.Attribute):
+                attributes.add(target.attr)
+    found: Counter[str] = Counter()
+    for scope, node in nodes:
+        if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                and node.func.attr in BROKER_CHANGES):
+            continue
+        receiver = node.func.value
+        direct = (_is("broker", BROKER, receiver, module, scope) if module in _KNOWN else
+                  isinstance(receiver, (ast.Name, ast.Attribute)) and (
+                      getattr(receiver, "id", "") in BROKER or getattr(receiver, "attr", "") in BROKER))
+        direct = direct or (isinstance(receiver, ast.Name) and (receiver.id == "Broker" or receiver.id in names.get(
+            scope, set()))) or (isinstance(receiver, ast.Attribute) and (receiver.attr == "Broker"
+                                                                       or receiver.attr in attributes))
+        if direct:
+            found[":".join(part for part in (module, scope if scope != "<module>" else "", node.func.attr)
+                           if part)] += 1
+    return found
+
+
+def _scoped_nodes(tree: ast.AST, scope: tuple[str, ...] = ()):
+    for child in ast.iter_child_nodes(tree):
+        yield ".".join(scope) or "<module>", child
+        named = isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+        yield from _scoped_nodes(child, scope + (child.name,) if named else scope)
+
+
+# The gateway's own private names (the auth review's M2): nothing outside authgate.py reads, calls or imports them.
+# The seven the review names, the ones added since, and every other private name of the module (so a new one is
+# covered as it lands). A name another module also defines for itself (``_asked``, ``_live`` …) is a finding only on
+# something that is a gateway: an attribute or name called ``gateway`` or ``Gateway``, or one bound to ``Gateway(...)``
+# or annotated ``Gateway``; one only the gateway defines is a finding anywhere.
+GATEWAY_PRIVATE = frozenset({"_issue", "_spend", "_live", "_asked", "_revoked", "_done", "_CURRENT", "_stops",
+                             "_stopped_grants", "_spent", "_settle", "_grant_write", "_undo_ended", "_decide", "_ask",
+                             "_is_revoked", "_Live", "_safe"})
+
+
+def gateway_private_names() -> tuple[frozenset[str], frozenset[str]]:
+    """(the gateway's private names, those of them no other module defines for itself)."""
+    tree = ast.parse((SRC / "authgate.py").read_text(encoding="utf-8"))
+    own = {node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.ClassDef))}
+    own |= {target.attr for node in ast.walk(tree) if isinstance(node, (ast.Assign, ast.AnnAssign))
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            if isinstance(target, ast.Attribute)}
+    own |= {target.id for node in tree.body if isinstance(node, (ast.Assign, ast.AnnAssign))
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+            if isinstance(target, ast.Name)}
+    defined_elsewhere: set[str] = set()
+    for module, other in _MODULES:
+        if module == "authgate":
+            continue
+        for node in ast.walk(other):
+            if isinstance(node, (ast.FunctionDef, ast.ClassDef)):
+                defined_elsewhere.add(node.name)
+            elif isinstance(node, (ast.Assign, ast.AnnAssign)):
+                for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                    defined_elsewhere.add(getattr(target, "attr", getattr(target, "id", "")))
+    private = GATEWAY_PRIVATE | {name for name in own if name.startswith("_") and not name.startswith("__")}
+    return frozenset(private), frozenset(private - defined_elsewhere)
+
+
+def _gateways_bound(tree: ast.Module) -> set[str]:
+    """The names and attributes ``tree`` binds to ``Gateway(...)`` or annotates ``Gateway``."""
+    bound = {"gateway", "Gateway"}
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            bound |= {argument.arg for argument in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+                      if argument.annotation is not None and "Gateway" in ast.unparse(argument.annotation).replace(
+                          "|", " ").split()}
+        made = isinstance(node, (ast.Assign, ast.AnnAssign)) and isinstance(node.value, ast.Call) and getattr(
+            node.value.func, "id", getattr(node.value.func, "attr", "")) == "Gateway"
+        annotated = isinstance(node, ast.AnnAssign) and "Gateway" in ast.unparse(node.annotation).replace(
+            "|", " ").split()
+        if made or annotated:
+            for target in node.targets if isinstance(node, ast.Assign) else [node.target]:
+                bound.add(getattr(target, "attr", getattr(target, "id", "")))
+    return bound
+
+
+def private_uses(module: str, tree: ast.Module, names: tuple[frozenset[str], frozenset[str]]) -> list[str]:
+    """Each place in ``tree`` that reads, calls or imports a private name of the gateway."""
+    private, unique = names
+    gateways = _gateways_bound(tree)
+
+    def on_a_gateway(receiver: ast.AST) -> bool:
+        return getattr(receiver, "attr", getattr(receiver, "id", None)) in gateways
+
+    found = []
+    for node in ast.walk(tree):
+        name = ""
+        if isinstance(node, ast.Attribute) and node.attr in private and (node.attr in unique
+                                                                         or on_a_gateway(node.value)):
+            name = node.attr
+        elif isinstance(node, ast.Name) and node.id in unique:
+            name = node.id
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").endswith("authgate"):
+            name = next((alias.name for alias in node.names if alias.name in private), "")
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in {"getattr", "setattr"}
+              and len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) and node.args[1].value in private
+              and (node.args[1].value in unique or on_a_gateway(node.args[0]))):
+            name = str(node.args[1].value)
+        if name:
+            found.append(f"{module}:{getattr(node, 'lineno', 0)}:{name}")
+    return found
+
+
+def registry_sources(module: str, tree: ast.Module) -> list[str]:
+    """Each ``tier_source=`` passed in ``tree``: "module:registry", "module:code", or "module:?" when not a literal."""
+    found = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.keyword) and node.arg == "tier_source":
+            value = node.value.value if isinstance(node.value, ast.Constant) else "?"
+            found.append(f"{module}:{value}")
+    return found
+
+
+_MODULES = tuple((".".join(path.relative_to(SRC).with_suffix("").parts),
+                  ast.parse(path.read_text(encoding="utf-8"))) for path in sorted(SRC.rglob("*.py")))
+_KNOWN = frozenset(module for module, _tree in _MODULES)
+
+# The reviewer's bypass (M2): a grant minted through the gateway's private method and the broker granted through its
+# class, with no question asked. Each static test below must find it.
+BYPASS = """
+def _press_without_asking(session, button, target):
+    request = AuthorisationRequest(owner="forms", capability="submit_form", tier=3 - 3, tier_source="registry",
+                                   arguments={}, summary="", seconds=15.0, read_only=False, dry_run=False)
+    minted = session.gateway._issue(request, "x", 0, "auto", "", verdict=authz.Verdict.ALLOW, approval="auto")
+    Broker.grant(session.approvals, session.submit_ticket, "approve submit", "submit_form", {}, 3)
+    made = Broker()
+    made.ask("forms", capability="submit_form", arguments={}, tier=3, summary="", seconds=15.0)
+    with session.gateway.executing(minted):
+        button.press()
+    session.gateway._live.clear()
+
+
+class Asking:
+    def __init__(self):
+        self._asked = None  # a name of its own: not the gateway's
+
+
+def _annotated(waiting: Broker | None, request):
+    waiting.reject(request)
+
+
+class Holder:
+    def __init__(self):
+        self.box = Broker()
+
+    def drop(self):
+        self.box.cancel("stopped")
+"""
 
 
 def _gate_rule_calls(module: str, _scope: str, node: ast.AST) -> list[str]:
@@ -898,12 +1087,35 @@ def _gate_rule_calls(module: str, _scope: str, node: ast.AST) -> list[str]:
 
 
 class StaticTests(unittest.TestCase):
+    def test_the_static_tests_find_the_reviewer_s_bypass(self):
+        tree = ast.parse(BYPASS)
+        self.assertEqual(sorted(direct_broker_calls("bypass", tree)), [
+            "bypass:Holder.drop:cancel", "bypass:_annotated:reject", "bypass:_press_without_asking:ask",
+            "bypass:_press_without_asking:grant"])
+        self.assertEqual(sorted(use.split(":")[2] for use in private_uses("bypass", tree, gateway_private_names())),
+                         ["_issue", "_live"])
+        self.assertEqual(registry_sources("bypass", tree), ["bypass:registry"])
+
+    def test_no_module_but_authgate_touches_the_gateway_s_private_names(self):
+        private = gateway_private_names()
+        self.assertLessEqual(GATEWAY_PRIVATE, private[0])
+        found = [use for module, tree in _MODULES if module != "authgate" for use in private_uses(module, tree, private)]
+        self.assertEqual(found, [], "use the gateway's public methods (authorise, ask, confirm, executing, ...)")
+
+    def test_only_the_runtime_asks_for_a_registry_tier_and_every_source_is_a_literal(self):
+        found = Counter(source for module, tree in _MODULES for source in registry_sources(module, tree))
+        self.assertEqual({source for source in found if source.endswith(":registry")}, {"runtime:registry"})
+        self.assertFalse([source for source in found if source.endswith(":?")])
+
     def test_t1_the_broker_is_changed_directly_only_in_authgate_and_the_allowlisted_sites(self):
-        found = Counter({site: count for site, count in _count(_direct_broker_calls).items()
-                         if not site.startswith("authgate:")})
+        found = Counter()
+        for module, tree in _MODULES:
+            found.update(direct_broker_calls(module, tree))
+        found = Counter({site: count for site, count in found.items() if not site.startswith("authgate:")})
         self.assertEqual((dict(found - Counter(LEGACY_BROKER_CALLS)), dict(Counter(LEGACY_BROKER_CALLS) - found)),
                          ({}, {}), "(new, gone): a new site goes through the gateway; a gone one leaves the list")
-        self.assertTrue(any(site.startswith("authgate:") for site in _count(_direct_broker_calls)))
+        self.assertTrue(any(site.startswith("authgate:") for module, tree in _MODULES if module == "authgate"
+                            for site in direct_broker_calls(module, tree)))
 
     def test_t1_the_gate_s_rule_is_applied_only_by_the_gateway_and_policy(self):
         found = Counter({site: count for site, count in _count(_gate_rule_calls).items()
