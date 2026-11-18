@@ -82,3 +82,9 @@ the lock itself.
 | mediums | `pytest tests/test_authgate.py tests/test_effect_events.py` m2 task_approvals readonly_strict approvals autofix cancel_safety controls form_submit revision | PASS, 308 passed, 214 subtests (the writer test now heals only on a synced write) |
 | mediums, against `b804423` | `MediumFindingTests` copied into the export | FAIL as meant: 4 of 4 (tier 1 allowed and tier 2 asked after a failed fsync; `authorization` written `[redacted]`; the folder never synced; the digest of the arguments in the file) |
 | mediums | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| C2 lows, first run | `pytest tests/test_authgate.py tests/test_effect_events.py` | FAIL as found: 1 — the private-name test found `authgate._line` also a local name in `browse`; renamed `_event_line` |
+| C2 lows | same | PASS, 118 passed, 97 subtests (with the real child-process tests: Stop, time limit, outside SIGKILL) |
+| C2 lows | `pytest` the T6 suites + c0_ratchets c1_owners c1_contracts readonly_strict form_submit form_fill_target revision lifecycle_states engine voice_os | PASS, 525 passed, 1764 subtests |
+| C2 lows, against `b804423` | `LowRecordTests`, `ChildProcessTests` copied into the export | `LowRecordTests` FAIL as meant, 4 of 4 (the start hung on a FIFO, a sentence kept as words, an attempt lost in two rotations, recovery reported an event it had not written); `ChildProcessTests` pass there too (the coverage C2-13 asked for) |
+| C2 lows | `scripts/gate.py` (the full default gate, before the last commit) | PASS (exit 0, every check) |
+| C2 lows | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

@@ -17,41 +17,50 @@ lifecycle_states.State are documented there, with the reader ``authz.outcomes``)
   command line share it (the lock below). A log made with no file fails every durable write, so an effect then does
   not start (C2-2: a forgotten file fails closed); only ``EffectLog.memory()``, the parts' test-only defaults, keeps
   its events in memory (``EffectLog.events``) and lets effects run. Created mode 600 in folders made 700
-  (voice_os.paths.private_dir), opened with O_APPEND and O_NOFOLLOW, one JSON object per line, never rewritten or
-  truncated. Read-only and dry-run sessions write it too: it is an audit sink (policy.AUDIT_SINKS).
+  (voice_os.paths.private_dir); opened with O_APPEND, O_NOFOLLOW and O_NONBLOCK, and written only when it is a
+  regular file of this user (a wider mode is made 600), read only so too, so a link, a FIFO or a device put in its
+  place is refused and never waited on (C2-11); one JSON object per line, never rewritten or truncated. Read-only and
+  dry-run sessions write it too: it is an audit sink (policy.AUDIT_SINKS).
 - **Persistence failure.** ``attempted`` is written and fsync'd before its effect starts; when it cannot be, the effect
-  does not start and the step fails closed, saying ``UNRECORDED``. A failed write of any other event marks the log
+  does not start, the step fails closed saying ``UNRECORDED``, and the attempt gets a ``failed`` end (not started)
+  as best it can, since its line may still reach the disk (C2-14). A failed write of any other event marks the log
   unhealthy (the effect, if any, has happened: a failed acknowledgement never means it did not), and the gateway then
-  refuses every authorisation of tier 1 or more, or of tier 0 with declared effects, with the same sentence, until a
-  write succeeds again (each refused request's own ``requested`` and ``denied`` writes are such writes); a tier-0 read
-  with no declared effect is allowed and recorded as best it can be. ``write`` never raises.
-- **Durability.** Only ``attempted`` is fsync'd; the other events are appended without one, so a power cut can lose
-  the last of them, never the ``attempted`` of an effect that started. Such an action then reads as "attempted", and
-  as "unknown" after the next start (below).
+  refuses every authorisation of tier 1 or more, or of tier 0 with declared effects, with the same sentence, before
+  anything is asked, until a synced write succeeds again: an un-synced append that succeeds proves nothing (C2-6), so
+  while the log is unhealthy each request's own ``requested`` is written synced, and is that write. A tier-0 read with
+  no declared effect is allowed and recorded as best it can be. ``write`` never raises.
+- **Durability.** Only ``attempted`` is fsync'd, and the folder after the file is made and after a rotation's rename
+  (C2-8); the other events are appended without one, so a power cut can lose the last of them, never the
+  ``attempted`` of an effect that started. Such an action then reads as "attempted", and as "unknown" after the next
+  start (below). Half a line left by a short write never swallows the next event: the next write starts on a line of
+  its own, and the reader takes every whole event out of a line that holds a fragment (C2-4).
 - **Concurrency.** Every write is one ``os.write`` of one whole line, through O_APPEND, under the log's own lock (its
   threads: a step's worker and the request's thread) and an inter-process lock, ``fcntl.flock`` on
   ``effects.jsonl.lock`` beside the file (mode 600), held across the size check, the rotation and the append (C2-9),
   so two processes never interleave lines or lose each other's rotation. ``seq`` is given under the log's lock, so it
   follows the file's order for one log.
-- **Ordering.** ``seq`` counts up by one per event in a process (from 1 at its start) and ``pid`` names the process:
-  (pid, seq) orders one process's events exactly; ``ts`` (UTC, milliseconds) orders processes. A reader must not
-  rely on line order across a rotation.
+- **Ordering.** ``seq`` counts up by one per event of a log (from 1) and ``pid`` and ``run`` name its writer: (pid,
+  run, seq) orders one writer's events exactly; ``ts`` (UTC, milliseconds) orders writers. A reader must not rely on
+  line order across a rotation (an attempt carried forward appears again, below).
 - **Duplicates.** Every event has its own ``event_id`` (a random UUID); a reader collapses a repeated ``event_id``
-  (a copied line). A second end for one ``correlation_id`` is never written over: the writer only appends, and
-  ``authz.outcomes`` lists it as a conflict.
+  (a copied or carried line). A second end of one try (``correlation_id`` and ``attempt``) is never written over: the
+  writer only appends, and ``authz.outcomes`` lists it as a conflict; ends of two tries are none (C2-3).
 - **Crash recovery.** A gateway whose log has a file reads it when it starts (``EffectLog.recover``). An ``attempted``
-  with no end (completed, failed, cancelled, or an earlier ``recovered_unknown``) whose writer is gone (its ``pid`` no
-  longer runs the process ``run`` names: another start time or boot, or, in this process, a log that was closed)
-  belonged to a process that died or was killed while its effect may have been happening: one ``recovered_unknown``
-  event is appended for it, with that action's ids and contract, so its outcome reads "unknown" and the next start
-  does not report it again. An attempt whose writer still runs (the window, while ``voice-os run`` starts) is left
-  alone (C2-9). Nothing is retried or undone.
+  with no end of its try (completed, failed, cancelled, or an earlier ``recovered_unknown``) whose writer is gone
+  (its ``pid`` no longer runs the process ``run`` names: another start time or boot, or, in this process, a log that
+  was closed) belonged to a process that died or was killed while its effect may have been happening: one
+  ``recovered_unknown`` event is appended for it, with that action's ids and contract, so its outcome reads "unknown"
+  and the next start does not report it again. An attempt whose writer still runs (the window, while ``voice-os run``
+  starts) is left alone (C2-9). ``recover`` reports only the events it wrote. Nothing is retried or undone.
 - **Retention.** When a write would take the file past ``EFFECTS_LIMIT`` (2,000,000 bytes, about 4,000 events) it is
   renamed to ``effects.jsonl.1``, replacing the one before, and a new file begins: at most about 4 MB on disk, the
-  newest events kept. Recovery reads both files.
-- **Redaction.** Every field is a name, an id, a number or a member of a closed set (``authz.effect_event``); the
-  composition roots also pass voice_os.audit.redact, the audit log's secret predicate, which every event goes through
-  before it is written (``redact``), as a second net.
+  newest events kept. The attempts with no end that only the replaced file held start the new one, so a long
+  action keeps its ``attempted`` through any number of rotations (C2-14). Recovery reads both files.
+- **Redaction.** Every field is a name or an id of its own shape, a number or a member of a closed set
+  (``authz.effect_event``; a value of another shape is left out whole, C2-12), and no event holds a digest of the
+  arguments (C2-10). The composition roots also pass voice_os.audit.redact, the audit log's secret predicate, applied
+  to every value (never to the keys) before an event is written; an event whose closed fields it would change is not
+  written (C2-7).
 """
 
 from __future__ import annotations
@@ -60,6 +69,7 @@ import contextlib
 import fcntl
 import json
 import os
+import stat
 import threading
 import time
 import uuid
@@ -188,12 +198,7 @@ class EffectLog:
         for path in (self.rotated, self.path):
             if path is None:
                 continue
-            try:
-                lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-            except OSError:
-                continue
-            for line in lines:
-                found.extend(_events_in(line))
+            found.extend(_events_of(path))
         return found
 
     def recover(self) -> list[dict[str, object]]:
@@ -219,8 +224,14 @@ class EffectLog:
                     if self._lock_file is not None:
                         os.close(self._lock_file[1])
                     private_dir(lock_path.parent)
-                    self._lock_file = (lock_path, os.open(
-                        lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600))
+                    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                                         0o600)
+                    try:
+                        _own_regular(descriptor)
+                    except OSError:
+                        os.close(descriptor)
+                        raise
+                    self._lock_file = (lock_path, descriptor)
                 fcntl.flock(self._lock_file[1], fcntl.LOCK_EX)
             self._held += 1
             try:
@@ -238,10 +249,18 @@ class EffectLog:
         except FileNotFoundError:
             size, new = 0, True
         if size and size + len(line) > self.limit and self.rotated is not None:
+            # The attempts with no end that only the file this rotation overwrites holds start the new file (the same
+            # events, read once): a long action keeps its attempted however many rotations it outlasts (C2-14).
+            older, newer = _events_of(self.rotated), _events_of(path)
+            kept_there = {id(event) for event in older}
+            carried = [event for event in unfinished([*older, *newer]) if id(event) in kept_there]
+            line = b"".join(_event_line(event) for event in carried) + line
             os.replace(path, self.rotated)
             new = True
-        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+        descriptor = os.open(path, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC,
+                             0o600)
         try:
+            _own_regular(descriptor)
             # A file that does not end in a newline holds half a line (a short write before, C2-4): this line starts
             # on a line of its own, so the half line can never swallow it.
             end = os.fstat(descriptor).st_size
@@ -260,6 +279,46 @@ class EffectLog:
         if new:
             # A new file, or a rename at rotation, is kept only once its folder is synced (C2-8).
             sync_folder(path.parent)
+
+
+def _event_line(event: Mapping[str, object]) -> bytes:
+    return (json.dumps(event, ensure_ascii=True, separators=(",", ":")) + "\n").encode("ascii")
+
+
+def _events_of(path: Path | None) -> list[dict[str, object]]:
+    """Every event of the file at ``path`` (none when it is missing, or not a regular file of ours)."""
+    text = _read_regular(path) if path is not None else None
+    return [event for line in (text or "").splitlines() for event in _events_in(line)]
+
+
+def _read_regular(path: Path) -> str | None:
+    """The text of ``path`` when it is a regular file this user owns; never through a link, and never waiting on a FIFO
+    or a device put in its place (C2-11). None otherwise."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except OSError:
+        return None
+    try:
+        status = os.fstat(descriptor)
+        if not stat.S_ISREG(status.st_mode) or status.st_uid != os.getuid():
+            return None
+        chunks = []
+        while chunk := os.read(descriptor, 1 << 16):
+            chunks.append(chunk)
+        return b"".join(chunks).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+
+
+def _own_regular(descriptor: int) -> None:
+    """Refuse to write into anything but a regular file this user owns; one made wider than 600 is made 600 (C2-11)."""
+    status = os.fstat(descriptor)
+    if not stat.S_ISREG(status.st_mode) or status.st_uid != os.getuid():
+        raise OSError("the effect log is not a regular file of this user")
+    if status.st_mode & 0o077:
+        os.fchmod(descriptor, 0o600)
 
 
 def _events_in(line: str) -> list[dict[str, object]]:
@@ -697,6 +756,8 @@ class Gateway:
         attempt = record.attempts  # this try's number (C2-3): every event of the try carries it
         attempted = self._grant_write("attempted", grant, "ok", execution="started", durable=True, attempt=attempt)
         if not attempted and _needs_record(record.tier, record.effects):
+            # Its line may still reach the disk from the page cache: an end says it never began (C2-14), as best it can.
+            self._grant_write("failed", grant, "unrecorded", execution="not_started", attempt=attempt)
             raise Unrecorded()
         with self._lock:
             moved = self._stops != stops or self._is_revoked(grant.scope.capability, grant.owner)

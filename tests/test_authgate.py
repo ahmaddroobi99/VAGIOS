@@ -29,6 +29,7 @@ import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -851,6 +852,148 @@ class MediumFindingTests(unittest.TestCase):
         self.assertNotIn(approvals.digest(arguments), written)
         self.assertNotIn("digest", authz.EVENT_FIELDS)
         self.assertEqual(json.loads((folder / "approvals.jsonl").read_text().splitlines()[-1])["digest"], "")
+
+
+class LowRecordTests(unittest.TestCase):
+    """The C2 review's lows: C2-11 (what the log opens), C2-12 (names), C2-14 (record gaps)."""
+
+    def test_c2_11_a_fifo_in_the_log_s_place_does_not_hang_the_start_and_a_wider_file_is_tightened(self):
+        folder = _folder(self)
+        os.mkfifo(folder / "effects.jsonl.1")
+        started: list[authgate.Gateway] = []
+        opener = threading.Thread(target=lambda: started.append(_gateway(trail=folder / "approvals.jsonl")),
+                                  daemon=True)
+        opener.start()
+        opener.join(5)
+        self.assertEqual(len(started), 1, "the gateway's start hung on a FIFO")
+        path = folder / authgate.EFFECTS_FILE
+        path.write_text("")
+        path.chmod(0o644)
+        self.assertTrue(started[0].effects.write(authz.effect_event("requested")))
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        (folder / "effects.jsonl.1").unlink()
+        os.mkfifo(path.with_name("elsewhere"))
+        path.unlink()
+        path.symlink_to(path.with_name("elsewhere"))
+        self.assertFalse(started[0].effects.write(authz.effect_event("requested")))
+
+    def test_c2_12_a_name_or_id_that_is_not_one_is_left_out_whole(self):
+        event = authz.effect_event("requested", capability="open the door, then type my password hunter2",
+                                   task_id="a b\nc", step_id="x" * 500, correlation_id="c1; rm -rf",
+                                   owner="Runtime!", approval="auto")
+        self.assertEqual((event["capability"], event["task_id"], event["step_id"], event["correlation_id"],
+                          event["owner"], event["approval"]), ("", "", "", "", "", "auto"))
+        for word in ("door", "password", "hunter2", "rm"):
+            self.assertNotIn(word, json.dumps(event))
+        kept = authz.effect_event("requested", capability="open_app", task_id="a1b2c3-1", step_id="open_app-1",
+                                  correlation_id="0f" * 8, ts="2026-11-18T09:00:00.000Z")
+        self.assertEqual((kept["capability"], kept["task_id"], kept["step_id"], kept["correlation_id"], kept["ts"]),
+                         ("open_app", "a1b2c3-1", "open_app-1", "0f" * 8, "2026-11-18T09:00:00.000Z"))
+
+    def test_c2_14_an_open_attempt_outlasts_two_rotations(self):
+        path = _folder(self) / authgate.EFFECTS_FILE
+        log = authgate.EffectLog(path, limit=2_500)
+        attempted = authz.effect_event("attempted", ts=authgate.now(), event_id="a" * 32, correlation_id="long",
+                                       capability="run_tests", tier=2, attempt=1)
+        self.assertTrue(log.write(attempted, durable=True))
+        for number in range(30):
+            log.write(authz.effect_event("requested", ts=authgate.now(), event_id=f"{number:032d}",
+                                         correlation_id=f"c{number}"))
+        self.assertTrue(path.with_name("effects.jsonl.1").exists())
+        self.assertIn("a" * 32, [event["event_id"] for event in log.read()])
+        log.close()
+        self.assertEqual([event["correlation_id"] for event in authgate.EffectLog(path).recover()], ["long"])
+
+    def test_c2_14_recovery_reports_only_what_it_wrote_and_a_failed_attempt_gets_an_end(self):
+        path = _folder(self) / authgate.EFFECTS_FILE
+        dead = authgate.EffectLog(path)
+        dead.write(authz.effect_event("attempted", ts=authgate.now(), event_id="b" * 32, correlation_id="gone",
+                                      attempt=1), durable=True)
+        dead.close()
+        failing = authgate.EffectLog(path)
+        failing._append = mock.Mock(side_effect=OSError("disk full"))  # type: ignore[method-assign]
+        self.assertEqual(failing.recover(), [])
+        gateway = _gateway(effects=authgate.EffectLog(path, sync=mock.Mock(side_effect=OSError("eio"))))
+        grant = gateway.authorise(_request()).grant
+        with self.assertRaises(authgate.Unrecorded), gateway.executing(grant):
+            self.fail("ran")
+        end = _events(gateway)[-1]
+        self.assertEqual((end["event"], end["execution"], end["reason"]), ("failed", "not_started", "unrecorded"))
+
+
+SPAWNING = """A capability whose run starts its own helper (sleep), tracked by its step's token, and waits for it."""
+
+
+class ChildProcessTests(unittest.TestCase):
+    """C2-13 (C2 review), edge case 7 (a): a step's own child process killed by Stop, by its time limit and by an
+    external SIGKILL: the step's run ends cancelled or failed, never completed or verified; its grant is spent; the
+    child is reaped. (b), the Voice OS-like process killed inside executing, is
+    DurableLogTests.test_another_process_s_attempt_is_left_while_it_runs_and_recovered_once_it_is_killed."""
+
+    def _runtime(self, timeout: float = 5.0):
+        from tests.test_m1 import Desk
+        from voice_os.runtime import Runtime
+
+        children: list[int] = []
+
+        def run(_arguments, ctx):
+            helper = subprocess.Popen(["sleep", "30"], start_new_session=True)
+            ctx.cancel.track(helper)
+            children.append(helper.pid)
+            code = helper.wait()
+            ctx.cancel.check()
+            if code < 0:
+                raise RuntimeError(f"its helper was killed by signal {-code}")
+            return "Done."
+
+        capability = Capability("spawn_it", 1, timeout, 0, False, frozenset(), run,
+                                lambda _a, _c, said: (said == "Done.", "seen"), verify_level="effect", method="read",
+                                target_kind="none", expects="done", effects=frozenset({"spawn"}),
+                                category="agent-orchestration", rollback="", reversible="no")
+        return Runtime(Desk(), CancelToken(), capabilities={"spawn_it": capability}), children
+
+    def _wait_for(self, condition, seconds: float = 10.0) -> None:
+        deadline = time.monotonic() + seconds
+        while not condition() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        self.assertTrue(condition())
+
+    def _ended(self, runtime, children: list[int], expected: set[str]) -> None:
+        self._wait_for(lambda: _events(runtime.gateway)[-1]["event"] in expected)
+        names = [event["event"] for event in _events(runtime.gateway)]
+        self.assertNotIn("completed", names)
+        self.assertNotIn("verified", names)
+        self.assertEqual(runtime.gateway._live, {})
+        with self.assertRaises(ChildProcessError):
+            os.waitpid(children[0], os.WNOHANG)  # reaped: no zombie left
+        self.assertFalse(Path(f"/proc/{children[0]}").exists())
+
+    def test_stop_kills_the_child_and_the_run_ends_cancelled(self):
+        runtime, children = self._runtime()
+        said: list[str] = []
+        worker = threading.Thread(target=lambda: said.append(runtime.execute(_task("spawn_it", 1))))
+        worker.start()
+        self._wait_for(lambda: bool(children))
+        runtime.cancel.cancel()
+        worker.join(15)
+        self.assertEqual(said, ["Stopped."])
+        self._ended(runtime, children, {"cancelled"})
+
+    def test_the_time_limit_kills_the_child_and_the_run_ends_cancelled(self):
+        runtime, children = self._runtime(timeout=0.5)
+        self.assertEqual(runtime.execute(_task("spawn_it", 1)), "That timed out.")
+        self._ended(runtime, children, {"cancelled"})
+
+    def test_an_external_sigkill_of_the_child_ends_the_run_failed(self):
+        runtime, children = self._runtime()
+        said: list[str] = []
+        worker = threading.Thread(target=lambda: said.append(runtime.execute(_task("spawn_it", 1))))
+        worker.start()
+        self._wait_for(lambda: bool(children))
+        os.kill(children[0], signal.SIGKILL)
+        worker.join(15)
+        self.assertEqual(said, ["That did not finish."])
+        self._ended(runtime, children, {"failed"})
 
 
 class TrailTests(unittest.TestCase):

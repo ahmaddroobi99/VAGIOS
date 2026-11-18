@@ -213,3 +213,21 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     lets a guessed search, file name or typed text be confirmed offline. The gateway's own lines in the approvals
     trail (`blocked`, `previewed`, `granted_auto`) keep their `digest` key, empty; the broker's existing digests of the
     questions it asks are as before (pre-existing, outside C2, for Ahmad if he wants them keyed too).
+23. **The C2 lows.** C2-11: the log's files are opened `O_NOFOLLOW|O_NONBLOCK`, read and written only when a regular
+    file of this user (a wider mode is made 600; the lock file too), so a FIFO or a link in their place is refused and
+    never waited on. C2-12: a name or id is kept only when it has its field's shape (a capability's name
+    `[a-z][a-z0-9_]*`, an id `[0-9a-z]+`, a task or step id, a UTC time) and length, and is otherwise left out whole:
+    a sentence is never kept as words joined by underscores. C2-13: the "synced before the body" test asserts the
+    order; the redaction test covers `authorization`; edge case 7 is tested both ways with real signals: (a) a step's
+    own helper killed by Stop, by its time limit and by an outside SIGKILL (`ChildProcessTests`: cancelled, cancelled,
+    failed; never completed or verified; the grant spent; the helper reaped), and (b) a Voice OS-like process
+    SIGKILLed inside `executing` and recovered as unknown at the next start (`DurableLogTests`). The (a) tests pass at
+    `b804423` too: coverage the review asked for, not a regression. C2-14: a rotation carries forward the attempts with
+    no end that only the file it overwrites holds (the same events, read once), so an action keeps its `attempted`
+    through any number of rotations; an attempt whose synced record failed gets a `failed` end, not started, as best
+    it can; abandoned grants end with `denied` (`release`, entry 17); `recover` reports only what it wrote, and
+    writers are named by `run` (entry 19).
+24. **Records.** `authgate`'s module docstring and `docs/aios/GATEWAY_INVENTORY.md`'s C2 section state the final
+    policies (file, persistence failure, durability, concurrency, ordering, duplicates, crash recovery, retention,
+    redaction). Two helpers were renamed as the private-name test found collisions with other modules' own names
+    (`_line` in `browse`): a new private name in `authgate` must not be one another module uses.

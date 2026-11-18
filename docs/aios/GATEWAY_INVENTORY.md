@@ -203,9 +203,12 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
   appends one `recovered_unknown` carrying that action's ids and contract. An attempt whose writer still runs (the
   window, while `voice-os run` starts) is left alone. Nothing is retried or undone.
 - **Retention.** Past 2,000,000 bytes the file is renamed to `effects.jsonl.1` (replacing an older one): at most
-  about 4 MB, the newest kept; recovery reads both. Mode 600, folders 700, O_NOFOLLOW; with its lock file, an audit
-  sink a restricted session may write (`policy.AUDIT_SINKS`).
-- **Redaction.** Every field is a name, an id, a number or a closed-set value; the composition roots also pass
+  about 4 MB, the newest kept; the attempts with no end that only the replaced file held start the new one, so a long
+  action keeps its `attempted` through any number of rotations; recovery reads both. Mode 600 (a wider one is made
+  600), folders 700; written and read only when a regular file of this user, never through a link and never waiting
+  on a FIFO put in its place; with its lock file, an audit sink a restricted session may write (`policy.AUDIT_SINKS`).
+- **Redaction.** Every field is a name or an id of its own shape (a value of another shape, a sentence say, is left
+  out whole, never kept as words), a number or a closed-set value; the composition roots also pass
   `voice_os.audit.redact` (the audit log's secret predicate), applied to every value (never to the keys, one of which,
   `authorization`, is a secret's name to it) before the event is written, and an event whose closed fields it would
   change is not written.

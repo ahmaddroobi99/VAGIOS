@@ -75,6 +75,7 @@ answers (``Decision``, ``Grant``, ``Refusal``), with the owner actions' contract
 from __future__ import annotations
 
 import time
+import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -257,9 +258,10 @@ def event_state(event: Mapping[str, object]) -> str:
 
 
 def effect_event(event: str, **fields: object) -> dict[str, object]:
-    """One event with every field of EVENT_FIELDS but the writer's ``seq``, ``pid`` and ``run``. The closed sets are checked
-    (ValueError on a value outside them, which only a change to the code can produce); names and ids are cut to the
-    characters a name has (letters, digits, _ . : + -), so no sentence, page text or argument reaches the file."""
+    """One event with every field of EVENT_FIELDS but the writer's ``seq``, ``pid`` and ``run``. The closed sets are
+    checked (ValueError on a value outside them, which only a change to the code can produce); a name or an id is kept
+    only when it has the shape of one (``_SHAPES``: a capability's name, a hex id, a task or step id, a time), else it
+    is "", so no sentence, page text or argument reaches the file, not even as words joined by underscores (C2-12)."""
     if event not in EFFECT_EVENTS:
         raise ValueError(f"not an effect event: {event!r}")
     unknown = set(fields) - set(EVENT_FIELDS) - {"seq", "pid", "run"}
@@ -268,30 +270,30 @@ def effect_event(event: str, **fields: object) -> dict[str, object]:
     tier = fields.get("tier")
     return {
         "schema": EFFECT_EVENT_SCHEMA,
-        "ts": _name(fields.get("ts"), 40),
+        "ts": _name(fields.get("ts"), 40, "ts"),
         "event": event,
-        "event_id": _name(fields.get("event_id"), 32),
-        "correlation_id": _name(fields.get("correlation_id"), 32),
+        "event_id": _name(fields.get("event_id"), 32, "event_id"),
+        "correlation_id": _name(fields.get("correlation_id"), 32, "correlation_id"),
         "attempt": attempt if type(attempt := fields.get("attempt")) is int and attempt >= 0 else 0,
-        "task_id": _name(fields.get("task_id"), 80),
-        "step_id": _name(fields.get("step_id"), 80),
-        "action_id": _name(fields.get("action_id"), 80),
-        "owner": _name(fields.get("owner"), 16),
-        "capability": _name(fields.get("capability"), 64),
+        "task_id": _name(fields.get("task_id"), 80, "task_id"),
+        "step_id": _name(fields.get("step_id"), 80, "step_id"),
+        "action_id": _name(fields.get("action_id"), 80, "action_id"),
+        "owner": _name(fields.get("owner"), 16, "owner"),
+        "capability": _name(fields.get("capability"), 64, "capability"),
         "tier": tier if type(tier) is int and 0 <= tier <= NEVER else None,
         "effects": sorted({_closed(kind, EFFECT_KINDS, "effect") for kind in _kinds(fields.get("effects"))}),
         "category": _closed(fields.get("category", ""), {"", *CATEGORIES, *OWNER_CATEGORIES}, "category"),
         "reversible": _closed(fields.get("reversible", ""), {"", *REVERSIBLE}, "reversible"),
-        "rollback": _name(fields.get("rollback"), 64),
+        "rollback": _name(fields.get("rollback"), 64, "rollback"),
         "verdict": _closed(fields.get("verdict", ""), {"", *(verdict.value for verdict in Verdict)}, "verdict"),
         "authorization": _closed(fields.get("authorization", ""), AUTHORIZATION, "authorization"),
-        "approval": _name(fields.get("approval"), 32),
+        "approval": _name(fields.get("approval"), 32, "approval"),
         "reason": _closed(fields.get("reason", "ok"), REASONS, "reason"),
         "execution": _closed(fields.get("execution", ""), EXECUTION, "execution"),
         "verification": _closed(fields.get("verification", ""), VERIFICATION, "verification"),
-        "verify_level": _name(fields.get("verify_level"), 32),
-        "grant_id": _name(fields.get("grant_id"), 32),
-        "recovers": _name(fields.get("recovers"), 32),
+        "verify_level": _name(fields.get("verify_level"), 32, "verify_level"),
+        "grant_id": _name(fields.get("grant_id"), 32, "grant_id"),
+        "recovers": _name(fields.get("recovers"), 32, "recovers"),
     }
 
 
@@ -404,14 +406,28 @@ def _kinds(value: object) -> tuple[str, ...]:
     raise ValueError(f"effects {value!r} is not a set of kinds")
 
 
-_NAME_CHARACTERS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:+-")
+# The shape each name or id field must have to be kept (C2-12): a capability's name (as the registry's 160 are), an
+# owner, a verify level, an id (uuid4 hex, or a part of one: lower-case letters and digits only), a request or lease
+# id or "auto", a task, step or action id (an id, a capability's name, "<id>-<n>" or "<id>:<n>"), and a UTC time.
+_SHAPES: Mapping[str, re.Pattern[str]] = MappingProxyType({
+    "capability": re.compile(r"[a-z][a-z0-9_]*"), "rollback": re.compile(r"[a-z][a-z0-9_]*"),
+    "owner": re.compile(r"[a-z]+"), "verify_level": re.compile(r"[a-z_]+"),
+    "event_id": re.compile(r"[0-9a-z]+"), "correlation_id": re.compile(r"[0-9a-z]+"),
+    "grant_id": re.compile(r"[0-9a-z]+"), "recovers": re.compile(r"[0-9a-z]+"),
+    "approval": re.compile(r"[0-9a-z]+"),
+    "task_id": re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]*"), "step_id": re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]*"),
+    "action_id": re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]*"),
+    "ts": re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z"),
+})
 
 
-def _name(value: object, most: int) -> str:
-    """``value`` as a name: only letters, digits and _ . : + -, at most ``most`` characters ("" for None)."""
+def _name(value: object, most: int, field: str) -> str:
+    """``value`` when it has its field's shape (``_SHAPES``) and at most ``most`` characters; "" otherwise (and for
+    None): never a part of a sentence."""
     if value is None:
         return ""
-    return "".join(character if character in _NAME_CHARACTERS else "_" for character in str(value)[:most])
+    text = str(value)
+    return text if len(text) <= most and _SHAPES[field].fullmatch(text) else ""
 
 
 # ------------------------------------------------------------------ RFC-01 A2: what the gateway is asked and gives
