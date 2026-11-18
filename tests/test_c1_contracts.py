@@ -63,7 +63,7 @@ DECIDING = frozenset({"memory", "signal", "cloud_send"})
 # ------------------------------------------------------------------------------------------------ pinned at 0733483
 
 KINDS = frozenset({"keys", "pointer", "type", "clipboard", "spawn", "signal", "file_write", "cloud_send", "memory",
-                   "network"})
+                   "network", "schedule"})
 SCHEMA = 2
 CATEGORY_NAMES = frozenset({"desktop-app-control", "browser-navigation", "browser-interaction", "filesystem",
                             "clipboard", "email-communication", "search-information", "persistent-memory",
@@ -315,9 +315,13 @@ class LeafTests(unittest.TestCase):
         self.assertEqual(authz.CONTRACT_SCHEMA, SCHEMA)
 
     def test_every_kind_has_a_capability_that_produces_it(self):
-        # ADR-0001: a member nothing produces is not added (settings and schedule wait for one: RFC-01 §11).
+        # ADR-0001: a member nothing produces is not added (settings waits for one: RFC-01 §11). ``schedule`` joined
+        # with RFC-01 A6: the actor's schedule questions produce it (authz.OWNER_CONTRACTS), no capability does.
         produced = frozenset().union(*(capability.effects for capability in _table().values()))
-        self.assertEqual(produced, KINDS)
+        self.assertEqual(produced, KINDS - {"schedule"})
+        owned = frozenset().union(*(effects for effects, _category, _reversible in authz.OWNER_CONTRACTS.values()))
+        self.assertEqual(produced | owned, KINDS)
+        self.assertIn("schedule", owned)
 
 
 class ContractTests(unittest.TestCase):

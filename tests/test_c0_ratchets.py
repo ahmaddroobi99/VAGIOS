@@ -35,7 +35,8 @@ POLICY_API = frozenset({"gate", "question_refusal", "persists", "keeps"})
 BROKER_CHANGES = frozenset({"ask", "grant", "reject", "cancel", "open_lease", "use_lease", "end_lease", "heard"})
 # RFC-01 A2: the gateway's methods that change what waits (voice_os.authgate.Gateway, which calls the broker's), counted
 # as broker changes where they are called, so a site keeps its place in these tables when it moves to the gateway.
-GATEWAY_CHANGES = frozenset({"authorise", "ask", "confirm", "reject", "heard", "stop", "stop_now", "revoke"})
+GATEWAY_CHANGES = frozenset({"authorise", "ask", "confirm", "reject", "heard", "stop", "stop_now", "revoke",
+                             "open_lease", "end_lease"})
 # Capabilities whose tier registry.tier_for computes from the arguments before it looks at tier_of.
 RAISED_BY_TIER_FOR = frozenset({CLICK, RUN_COMMAND})
 # Classes that make a broker of their own unless they are handed the actor's (approvals=, or since RFC-01 A2 its
@@ -60,7 +61,9 @@ BROKER_CALLS = {
     "authgate:Gateway._ask:use_lease": 1,
     "authgate:Gateway.confirm:grant": 1,
     "authgate:Gateway.confirm:reject": 1,
+    "authgate:Gateway.end_lease:end_lease": 1,
     "authgate:Gateway.heard:heard": 1,
+    "authgate:Gateway.open_lease:open_lease": 1,
     "authgate:Gateway.reject:reject": 1,
     "authgate:Gateway.revoke:end_lease": 1,
     "authgate:Gateway.revoke:reject": 1,
@@ -74,13 +77,13 @@ BROKER_CALLS = {
     "forms:FormSession.confirm_submit:confirm": 1,
     "forms:FormSession.confirm_submit:reject": 1,
     "panel:Panel._speak:heard": 1,
-    "ptt:Actor._answer_confirm:grant": 1,
-    "ptt:Actor._answer_confirm:reject": 2,
-    "ptt:Actor._ask_confirm:ask": 1,
     "ptt:Actor._offer_fix_loop.job:end_lease": 1,
     "ptt:Actor._offer_fix_loop.job:open_lease": 1,
     "ptt:Actor._refuse:reject": 2,
     "ptt:Actor.halt:stop_now": 1,
+    "questions:answer:confirm": 1,
+    "questions:answer:reject": 2,
+    "questions:ask:authorise": 1,
     "runtime:Runtime._begin_step:ask": 1,
     "runtime:Runtime._begin_step:authorise": 1,
     "runtime:Runtime.approve:confirm": 1,
@@ -607,8 +610,10 @@ class RatchetTests(unittest.TestCase):
 
     def test_the_approval_broker_is_changed_only_where_it_is_today(self):
         # 26 at d57e031; RFC-01 A2 added the gateway's nine calls of the broker (the boundary itself); A5 asks the
-        # writer's question in two steps (authorise before Mousepad is touched, ask once the revision is known).
-        self.assertEqual(sum(BROKER_CALLS.values()), 36)
+        # writer's question in two steps (authorise before Mousepad is touched, ask once the revision is known); A6
+        # moved the actor's question to voice_os.questions (the same four calls, on the gateway) and the lease behind
+        # the gateway (its two calls of the broker, open_lease and end_lease).
+        self.assertEqual(sum(BROKER_CALLS.values()), 38)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 

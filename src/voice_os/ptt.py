@@ -9,9 +9,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from voice_os import fuzzy
+from voice_os import fuzzy, questions
 from voice_os.agent import split_steps
-from voice_os.approvals import EXPIRED, PHRASES, Broker, Request
+from voice_os.approvals import PHRASES, Broker, Request
 from voice_os.audit import AuditLog, redact
 from voice_os.authgate import EffectLog, Gateway
 from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
@@ -29,7 +29,7 @@ from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
 from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, offer, rewrite_model, rewriter, unavailable
 from voice_os.taskstore import TaskStore
-from voice_os.policy import owner_tier, persists, question_refusal
+from voice_os.policy import persists
 from voice_os.restricted import SessionOnlyPilot, quiet
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
@@ -114,8 +114,6 @@ _QUESTION = re.compile(r"^(?:what|why|how|who|when|where|which|is|are|can|could|
 _FIX_LOOP = {"fix the failing tests", "fix the tests", "fix my tests", "make the tests pass"}
 # Opens and searches whose page or app takes no follow-up words (voice_os.webplace, appcatalog, webcatalog).
 _NO_FOLLOW_UPS = frozenset({"open_web_place", "open_installed_app", "search_web_site"})
-# How long a question of the actor's own (resume, a model's plan, forget) waits for approve or reject.
-CONFIRM_SECONDS = 30.0
 _NEXT_FIELD = {"next field", "next box", "next text field"}
 _PREVIOUS_FIELD = {"previous field", "last field"}
 _FIELD_COMMANDS = (
@@ -248,8 +246,8 @@ class Actor:
         self.last = ""
         self.heard = ""
         self.phase = "idle"
-        # One gateway for every approval (voice_os.authgate, RFC-01 I-A4), given to the runtime, the forms and the writer;
-        # its broker (``approvals``, read by hands-free and the window) also holds the actor's own questions until A6.
+        # One gateway for every approval (voice_os.authgate, RFC-01 I-A4), given to the runtime, the forms and the writer,
+        # and deciding the actor's own questions (A6); its broker (``approvals``) is read by hands-free and the window.
         self.approvals = Broker(trail=approvals_log)
         self.gateway = Gateway(self.approvals, registry_tier=lambda name: self.runtime.registry_tier(name),
                                effects=effects or EffectLog.memory(redact=redact))
@@ -359,8 +357,8 @@ class Actor:
         self.confirm_wait: tuple[str, float, Any] | None = None
         # Its request in the broker, with the capability and arguments the grant must match.
         self.confirm_ticket: tuple[Request, str, dict[str, Any]] | None = None
-        # The request "approve" granted just now, for an action that opens a lease from it.
-        self.last_granted: Request | None = None
+        # The grant "approve" gave just now, for an action that opens a lease from it (Gateway.open_lease).
+        self.last_granted: Any = None
         # "Did you mean …?" for misheard words (voice_os.fuzzy): the phrase offered, until when yes runs it, and
         # the words heard when "no" runs them as heard ("" when they named nothing).
         self.suggested: tuple[str, float, str] | None = None
@@ -1181,15 +1179,13 @@ class Actor:
         return self._say(more if more.startswith(said) else f"{said} {more}".strip())
 
     def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any]) -> str:
-        """A question of the actor's own at its tier in the owner table (authz.OWNER_TIERS): its words run ``action``."""
-        if refused := question_refusal(capability, read_only=self.runtime.read_only, dry_run=self.dry_run):
-            return refused  # a restricted mode, or a question the owner table does not list (voice_os.policy)
-        ticket = self.approvals.ask(
-            "actor", capability=capability, arguments=arguments, tier=owner_tier("actor", capability),
-            summary=question, seconds=CONFIRM_SECONDS, clock=time.monotonic, on_drop=self._confirm_dropped,
-        )
-        self.confirm_wait = (question, ticket.deadline, action)
-        self.confirm_ticket = (ticket, capability, arguments)
+        """A question of the actor's own at its owner-table tier, decided and asked by the gateway (voice_os.questions,
+        RFC-01 A6): its words run ``action`` under the grant they give."""
+        decision = questions.ask(self, question, capability, arguments)
+        if decision.request is None:
+            return questions.refusal(self, decision, capability)
+        self.confirm_wait = (question, decision.request.deadline, action)
+        self.confirm_ticket = (decision.request, capability, arguments)
         return question
 
     def _confirm_dropped(self) -> None:
@@ -1202,23 +1198,7 @@ class Actor:
         self._confirm_dropped()
         if held is None:
             return "There is nothing to approve."
-        ticket, capability, arguments = held
-        if ticket.expired():
-            self.approvals.reject(ticket)
-            return "That question expired. Ask again."
-        if said in _REJECT:
-            self.approvals.reject(ticket)
-            return "Rejected. Nothing ran."
-        problem = self.approvals.grant(ticket, said, capability, arguments, ticket.tier)
-        if problem == EXPIRED:
-            return "That question expired. Ask again."
-        if problem:
-            return "That approval is no longer valid. Nothing ran."
-        self.last_granted = ticket
-        try:
-            return str(action())
-        finally:
-            self.last_granted = None
+        return questions.answer(self, held, said, action, said in _REJECT)
 
     def _task_command(self, text: str) -> str | None:
         """Supervision (voice_os.supervise), task history, resume, cancel and forget; None for other words, and for
@@ -1274,10 +1254,10 @@ class Actor:
         elif request is self.forms.fill_ticket or request is self.forms.submit_ticket:
             self.forms.clear()
         elif self.confirm_ticket is not None and request is self.confirm_ticket[0]:
-            self.approvals.reject(request)
+            self.gateway.reject(request)
             self._confirm_dropped()
         else:
-            self.approvals.reject(request)
+            self.gateway.reject(request)
 
     def _offer_fix_loop(self) -> str:
         """Ask once for the whole bounded job; on approve it runs under a lease for this project only."""
@@ -1295,12 +1275,12 @@ class Actor:
             granted = self.last_granted
             if granted is None:
                 return "That approval is no longer valid. Nothing ran."
-            self.approvals.open_lease(granted, project=name, capabilities=autofix.LEASED, uses=autofix.LEASE_USES,
-                                      seconds=autofix.MAX_SECONDS)
+            self.gateway.open_lease(granted, project=name, capabilities=autofix.LEASED, uses=autofix.LEASE_USES,
+                                    seconds=autofix.MAX_SECONDS)
             try:
                 return autofix.FixLoop(self._run_one, self.runtime.notes, lambda: self.cancel.cancelled).go(name)
             finally:
-                self.approvals.end_lease("done")
+                self.gateway.end_lease("done")
 
         return self._ask_confirm(autofix.question(name), job, "lease", {"job": "fix the failing tests", "project": name})
 

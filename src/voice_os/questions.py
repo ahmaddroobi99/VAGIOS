@@ -1,0 +1,82 @@
+"""The actor's own questions through the authorisation gateway (RFC-01 unit A6, §4.4).
+
+A question of the actor's own (``Actor._ask_confirm``: run a model's plan, resume a task or a plan, forget the task
+history, keep or cancel a schedule, the fix job's lease, a cloud rewrite) is decided by the gateway
+(voice_os.authgate.Gateway): its pair and tier from the owner table (voice_os.authz.OWNER_TIERS), the session's mode,
+the effect log's health, a revoked scope and Stop, every decision recorded (C2, state/effects.jsonl). When the gateway
+asks, its question waits in the broker as before; the person's words are checked by ``Gateway.confirm`` (the tier
+recomputed from the table, the arguments the question was bound to) and the question's action runs only inside
+``Gateway.executing`` with the grant they gave, so Stop, a revocation or an unwritable record stops it before it starts.
+
+The words are the ones the actor said before the gateway: F1's for a restricted mode (voice_os.policy.question_refusal,
+RFC-01 BC-1 and BC-2, which Ahmad approved on 2026-11-14), "I cannot do that." for a pair the table does not list,
+and the replies of the approve, the reject and an expiry. Only refusals that could not happen before add a line, and
+it is an existing one: C2's when no record of the action can be kept, Stop's when Stop came first.
+
+Moved out of voice_os.ptt (Actor._ask_confirm, _answer_confirm), which must not grow (tests/test_size_budget.py).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from voice_os.approvals import EXPIRED, Request
+from voice_os.authgate import UNRECORDED, Refused, Stopped, Unrecorded
+from voice_os.authz import AuthorisationRequest, Decision, Refusal, owner_tier
+from voice_os.policy import UNLISTED, question_refusal
+
+# How long a question of the actor's own waits for approve or reject (as dictation.CONFIRM_SECONDS).
+SECONDS = 30.0
+NO_LONGER = "That approval is no longer valid. Nothing ran."
+EXPIRED_LINE = "That question expired. Ask again."
+
+
+def ask(actor: Any, question: str, capability: str, arguments: dict[str, Any]) -> Decision:
+    """The gateway's decision on the actor's question for ``capability``, bound to ``arguments`` and asked now when
+    it asks (the broker's request is the decision's ``request``); its owner forgets it when it is dropped."""
+    decision: Decision = actor.gateway.authorise(AuthorisationRequest(
+        owner="actor", capability=capability, tier=owner_tier("actor", capability), tier_source="code",
+        arguments=arguments, summary=question, seconds=SECONDS, read_only=actor.runtime.read_only,
+        dry_run=actor.dry_run, on_drop=actor._confirm_dropped))
+    return decision
+
+
+def refusal(actor: Any, decision: Decision, capability: str) -> str:
+    """What the actor says when the gateway did not ask: the mode's words first (policy.question_refusal, as before
+    the gateway), else C2's when no record can be kept, Stop's when Stop came first, and UNLISTED otherwise. An allow,
+    which no question of the actor's has, is given up unused."""
+    actor.gateway.release(decision.grant)
+    said = question_refusal(capability, read_only=actor.runtime.read_only, dry_run=actor.dry_run)
+    if said:
+        return said
+    if decision.reason == "unrecorded":
+        return UNRECORDED
+    return "Stopped." if decision.reason == "stopped" else UNLISTED
+
+
+def answer(actor: Any, held: tuple[Request, str, dict[str, Any]], said: str, action: Any, rejected: bool) -> str:
+    """The person's words ``said`` for the question ``held`` (its request, capability and arguments): ``rejected``
+    ends it; otherwise the gateway's grant for exactly that action, and ``action`` run inside the grant's block, which
+    the actor's cancel token (Stop) also ends before it starts. A refusal before the action began is said; anything
+    the action itself raises goes on up, as before."""
+    gateway = actor.gateway
+    ticket, capability, arguments = held
+    if ticket.expired():
+        gateway.reject(ticket)
+        return EXPIRED_LINE
+    if rejected:
+        gateway.reject(ticket)
+        return "Rejected. Nothing ran."
+    grant = gateway.confirm(ticket, said, arguments, owner_tier("actor", capability), capability)
+    if isinstance(grant, Refusal):
+        return EXPIRED_LINE if grant.why == EXPIRED else NO_LONGER
+    actor.last_granted = grant
+    try:
+        with gateway.executing(grant, stopped=lambda: actor.cancel.cancelled):
+            return str(action())
+    except Refused as error:
+        if error.part_way:
+            raise
+        return UNRECORDED if isinstance(error, Unrecorded) else "Stopped." if isinstance(error, Stopped) else NO_LONGER
+    finally:
+        actor.last_granted = None

@@ -208,7 +208,7 @@ class ActorSchedules:
         said = actor._say(f"Scheduled: {schedule.what}. {said}".strip())
         actor.notify(said)
         # A question it asked is timed from when it has been said, as a reply's is (approvals.Broker.heard).
-        actor.approvals.heard(asked)
+        actor.gateway.heard(asked)
 
     def waiting_line(self) -> str:
         """Said to other words while a schedule's question waits: which one (it came unasked), "" when none does."""

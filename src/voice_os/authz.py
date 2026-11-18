@@ -38,6 +38,9 @@ The kinds:
   a package index, a git remote.
 - ``memory``: the action's purpose is to change what Voice OS keeps about the person (a memory forgotten or
   corrected). Read-only mode blocks it even at tier 0 (voice_os.policy.gate).
+- ``schedule``: a schedule of Voice OS's own kept or cancelled (state/schedules.json). No registered capability has it;
+  the actor's schedule questions do (``OWNER_CONTRACTS``), which is why it joined with RFC-01 A6 (§11: "``EffectKind``
+  in ``src/`` gains them only when something there produces them"). ``settings`` still waits for one.
 
 An action whose effects depend on its arguments declares the union.
 
@@ -83,7 +86,7 @@ from types import MappingProxyType
 from typing import Any, Literal, get_args
 
 EffectKind = Literal["keys", "pointer", "type", "clipboard", "spawn", "signal", "file_write", "cloud_send", "memory",
-                     "network"]
+                     "network", "schedule"]
 EFFECT_KINDS: frozenset[str] = frozenset(get_args(EffectKind))
 
 Category = Literal["desktop-app-control", "browser-navigation", "browser-interaction", "filesystem", "clipboard",
@@ -245,7 +248,7 @@ EXECUTION: frozenset[str] = frozenset({"", "started", "returned", "raised", "can
 VERIFICATION: frozenset[str] = frozenset({"", "proved", "not_proved"})
 VIA: frozenset[str] = frozenset({"auto", "spoken", "lease"})
 # The owner actions' categories that no registered capability has (C1 §3.3), as OWNER_CONTRACTS declares them.
-OWNER_CATEGORIES: frozenset[str] = frozenset({"text-entry-dictation"})
+OWNER_CATEGORIES: frozenset[str] = frozenset({"text-entry-dictation", "task-scheduling"})
 # The events that end an attempt, and what a reader makes of an action (``outcomes``).
 ENDS: frozenset[str] = frozenset({"completed", "failed", "cancelled", "recovered_unknown"})
 OUTCOMES = ("not_attempted", "attempted", "unknown", "completed", "failed", "cancelled", "verification_failed",
@@ -454,11 +457,26 @@ MAX_USES = 8
 # What an owner action does, for the effect events (C2): its effects, its category and whether it can be undone, as
 # tests/test_c1_owners.py's table of the paths declares the path that acts with its pair. A pair gains its entry with
 # its gateway unit (the forms A4, the writer A5; the actor's with A6).
+# The actor's (A6) are what its question's approve does itself: deleting stored tasks, keeping a schedule, moving a
+# stopped task's record on, a draft sent to cloud models; a lease changes only what may be approved; run_plan only hands
+# steps to the runtime, each with its own decision (``DELEGATED_PAIRS``).
 OWNER_CONTRACTS: Mapping[tuple[Owner, str], tuple[frozenset[EffectKind], str, Reversible]] = MappingProxyType({
     ("forms", "fill_form"): (frozenset({"type"}), "browser-interaction", "partial"),
     ("forms", "submit_form"): (frozenset({"network", "pointer"}), "browser-interaction", "no"),
     ("writer", "replace_text"): (frozenset({"clipboard", "keys", "pointer", "type"}), "text-entry-dictation", "yes"),
+    ("actor", "forget_tasks"): (frozenset({"memory"}), "persistent-memory", "no"),
+    ("actor", "create_schedule"): (frozenset({"schedule"}), "task-scheduling", "yes"),
+    ("actor", "lease"): (frozenset(), "approval-cancellation", "yes"),
+    ("actor", "resume_task"): (frozenset({"memory"}), "agent-orchestration", "partial"),
+    ("actor", "run_plan"): (frozenset(), "agent-orchestration", "partial"),
+    ("actor", "resume_plan"): (frozenset({"memory"}), "agent-orchestration", "partial"),
+    ("actor", "rewrite_draft"): (frozenset({"cloud_send"}), "text-entry-dictation", "partial"),
 })
+# Owner actions whose approve only hands steps to the runtime, which decides each of them in the session's own mode
+# (voice_os.policy.ACTOR_QUESTIONS' DELEGATED class): the gateway asks them in every mode, read-only and dry-run
+# included, as they were asked before it (RFC-01 §9, BC-1: "Resume / run-plan questions are still asked in read-only
+# mode, because their steps are each gated"). Reviewed like OWNER_TIERS (I-A5): a pair here is never one that acts.
+DELEGATED_PAIRS: frozenset[tuple[str, str]] = frozenset({("actor", "run_plan"), ("actor", "resume_plan")})
 
 
 @dataclass(frozen=True)

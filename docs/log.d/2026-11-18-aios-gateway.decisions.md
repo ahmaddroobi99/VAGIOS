@@ -419,3 +419,50 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       the write loop raises as the stream did, to `_append`, its caller, which handled the stream's raise the same way;
       the safer reading, since a trail that raised to `Broker.ask` or to Stop would fail an approval or a Stop on a
       full disk. For Ahmad to confirm.
+34. **A6: the actor's own questions and the fix job's lease through the gateway** (RFC-01 §4.4's rows for
+    `Actor._ask_confirm`, `_answer_confirm` and the lease; inventory rows 21, 24, 26, 35, 38, 39, 41, 43, 56, 57).
+    - **Where.** A new module, `voice_os.questions` (`ask`, `refusal`, `answer`), holds the plumbing, so `ptt.py` shrinks
+      (1,877 → 1,857 lines; the budget is lowered to 1,857, as `tests/test_size_budget.py` asks). `_ask_confirm`'s
+      signature is unchanged, so its eight call sites do not change (C0's `QUESTION_SITES` is as it was).
+    - **The decision.** Every actor question is `Gateway.authorise(owner="actor", capability=<its pair>,
+      tier=owner_tier(...), tier_source="code", seconds=30.0, ask_now=True, on_drop=…)`: recorded (C2), refused for an
+      unlisted pair, a revoked scope, an unhealthy log or a Stop that came first, and asked through the broker as
+      before otherwise. `_answer_confirm` hands the words to `Gateway.confirm` (the tier recomputed from the owner
+      table, where it passed the asked tier before; the arguments the question was bound to), and the question's action
+      runs inside `Gateway.executing(grant, stopped=<the actor's cancel token>)`; `_refuse` and the window's and the
+      schedules' `heard` are the gateway's. T1 keeps one direct broker call outside the gateway, the listen path's
+      Stop (Q2). C0's ratchet counts `open_lease` and `end_lease` as gateway changes now (`GATEWAY_CHANGES`), and its
+      broker-change total is 38 (the gateway's own two lease calls). The owner-table readers are
+      `questions:ask` and `questions:answer` in place of `ptt:Actor._ask_confirm` (`READERS`, named here).
+    - **Words (BC-1, BC-2).** A restricted mode keeps F1's words (`policy.question_refusal`), which Ahmad approved: the
+      gateway blocks (read-only) or previews (dry run) the question, and the actor says the mode's words, the mode
+      first as before. An unlisted pair keeps "I cannot do that.". Three refusals that could not happen before are
+      said with existing sentences: C2's "I cannot keep a record of actions right now, so I will not act." when no
+      record can be kept (C2's approved rule for every decision of tier 1 or more), "Stopped." when Stop came while
+      the question was decided, and "I cannot do that." for a revoked scope (no spoken phrase revokes, Q5).
+    - **Delegated questions are asked in every mode** (`authz.DELEGATED_PAIRS`: run_plan, resume_plan), as RFC-01 BC-1
+      says ("their steps are each gated"); the gateway applies the gate to them as in no restricted mode
+      (`authgate._gated`), and a test pins the set to `policy.ACTOR_QUESTIONS`' DELEGATED class. Decided overnight, for
+      Ahmad to confirm: a table in the leaf, reviewed like `OWNER_TIERS`; the alternative, the actor passing no mode
+      for those two, would let a caller choose its own mode.
+    - **The actor's contracts** (`authz.OWNER_CONTRACTS`, for the events and the grant's effect kinds) are what each
+      approve does itself: forget_tasks {memory}, persistent-memory, no; create_schedule {schedule}, task-scheduling,
+      yes; lease {} (it changes only what may be approved), approval-cancellation, yes; resume_task {memory},
+      agent-orchestration, partial; run_plan {} (it hands steps to the runtime), agent-orchestration, partial;
+      resume_plan {memory}, agent-orchestration, partial; rewrite_draft {cloud_send}, text-entry-dictation, partial. A
+      new pin checks each against the paths that ask with its pair (category equal, effects within theirs). `schedule`
+      joins `authz.EffectKind` (RFC-01 §11: the schedule questions produce it) and `task-scheduling` joins
+      `OWNER_CATEGORIES`; `CONTRACT_SCHEMA` stays 2 (no field changed). Decided overnight, for Ahmad to confirm: run_plan
+      declares no effect of its own (the inventory row lists the plan request's cloud send, which step 4 decides
+      separately).
+    - **The lease.** `Gateway.open_lease(grant, …)` opens the broker's lease only from the lease question's own spoken
+      grant, while that grant's block runs (the job runs inside it), and refuses anything else (`Unauthorised`);
+      `Gateway.end_lease` ends it. Stop ends it as before (`Broker.cancel`). The broker's own checks are unchanged.
+    - **The callers' own mode checks stay** (`LongTasks.offer_forget`, `ActorSchedules._offer`, `_offer_fix_loop`),
+      with their words, before the question: decided overnight, for Ahmad to confirm. Moving them into the gateway's
+      decision would need the mode read again anyway (their read-only words come before the dry-run words when both
+      are set, while the gate previews first). The gateway refuses the same questions if one of them reaches it in a
+      restricted mode (E4's second test).
+    - **E4.** Written first: at `34b7061` "forget my tasks" then "approve submit" in read-only mode already deletes
+      nothing (F1's own check, as GATE-1 foresaw); the test that the gateway itself refuses and records the question
+      there fails at `34b7061` and passes now. T6's sentinel covers the actor's suites now (seven more files).

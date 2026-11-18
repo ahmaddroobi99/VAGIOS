@@ -54,15 +54,8 @@ from voice_os.contracts import Capability
 # unit takes its own off (A6 the actor's, A10 the rest: the window's and the schedules' heard, the listen path's Stop);
 # a new one fails.
 LEGACY_BROKER_CALLS = {
-    "actorschedules:ActorSchedules._fire:heard": 1,
+    # A6 took the actor's eight (its question, answer, refusal and lease) and the window's and the schedules' heard.
     "engine:Engine._dispatch:cancel": 1,
-    "panel:Panel._speak:heard": 1,
-    "ptt:Actor._answer_confirm:grant": 1,
-    "ptt:Actor._answer_confirm:reject": 2,
-    "ptt:Actor._ask_confirm:ask": 1,
-    "ptt:Actor._offer_fix_loop.job:end_lease": 1,
-    "ptt:Actor._offer_fix_loop.job:open_lease": 1,
-    "ptt:Actor._refuse:reject": 2,
 }
 # Where the gate's rule is applied: the gateway, and policy.gate itself (which returns verdict_for); nowhere else
 # since A3 (the runtime's call of policy.gate was the last).

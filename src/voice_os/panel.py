@@ -1072,7 +1072,7 @@ class Panel:
         finally:
             self.speaking = False
             self._quiet_until = time.monotonic() + ECHO_SECONDS
-            self.actor.approvals.heard(asked)
+            self.actor.gateway.heard(asked)
 
     def _confirm(self, text: str) -> None:
         from gi.repository import GLib

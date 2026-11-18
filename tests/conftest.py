@@ -83,6 +83,9 @@ def _own(path: str) -> None:
 T6_SUITES = frozenset({
     "test_m2", "test_task_approvals", "test_prepared_specs", "test_target_binding", "test_autonomy", "test_schedules",
     "test_approvals", "test_cancel_safety", "test_step_tokens", "test_controls",
+    # RFC-01 A6: the actor's suites, whose questions' approves run steps through the runtime.
+    "test_longtask", "test_supervise", "test_handsfree", "test_autofix", "test_orchestrator",
+    "test_readonly_confirm_gap", "test_actor_gateway",
 })
 
 

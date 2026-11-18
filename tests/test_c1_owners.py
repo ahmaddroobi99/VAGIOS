@@ -50,7 +50,9 @@ HELD_PAIRS = {("field", "dictate_text"): 1}
 READERS = frozenset({
     # RFC-01 A2: the gateway checks a code tier against the table (authgate.Gateway._decide).
     "authgate:Gateway._decide",
-    "policy:question_refusal", "ptt:Actor._ask_confirm", "forms:FormSession._ask_fill", "forms:FormSession.approve_fill",
+    # RFC-01 A6: the actor's question reads its tier where the gateway is asked and confirms it (voice_os.questions).
+    "policy:question_refusal", "questions:ask", "questions:answer", "forms:FormSession._ask_fill",
+    "forms:FormSession.approve_fill",
     "forms:FormSession._arm_submit", "forms:FormSession.confirm_submit", "writing:Writer.propose_revision",
     "writing:Writer.approve_revision",
     # RFC-01 A4: FormSession._propose and _change no longer read the table themselves; the gateway refuses an unlisted
@@ -70,8 +72,9 @@ def _p(module: str, category: str, tier: int, effects: str, approval: str, audit
 
 LOGGED, FORM_LOG, NONE, TRAIL, STEPS = "ptt:Actor._logged", "forms:FormSession._log", "none", "approvals trail", \
     "runtime:Runtime._log"
-# The actor's question and its answer, shared by every path that asks with an actor pair.
-ASKED = ("ptt:Actor._ask_confirm", "ptt:Actor._answer_confirm")
+# The actor's question and its answer, shared by every path that asks with an actor pair (through the gateway since
+# RFC-01 A6, voice_os.questions).
+ASKED = ("questions:ask", "questions:answer")
 TYPED = "clipboard keys type"
 PATHS: dict[str, OwnerPath] = {
     # desktop input
@@ -306,7 +309,7 @@ class OwnerTableTests(unittest.TestCase):
                     if not isinstance(getattr(node, "ctx", None), ast.Load):
                         continue
                     readers.add(f"{module}:{scope}")
-                if module in {"forms", "writing", "ptt", "longtask", "actorschedules", "rewrite"} and isinstance(
+                if module in {"forms", "writing", "ptt", "longtask", "actorschedules", "rewrite", "questions"} and isinstance(
                         node, ast.Call) and isinstance(node.func, (ast.Attribute, ast.Name)):
                     called = node.func.attr if isinstance(node.func, ast.Attribute) else node.func.id
                     tier = next((k.value for k in node.keywords if k.arg == "tier"), None)
@@ -436,6 +439,19 @@ class OwnerPathTableTests(unittest.TestCase):
                     self.assertEqual(path.tier, table, f"{name} asks {path.asks} at tier {table}")
                     asked[path.asks] = name
         self.assertEqual(set(asked), set(OWNER_TABLE) | set(HELD_PAIRS), "every owner pair is asked by a path")
+
+    def test_each_owner_pair_s_contract_is_its_asking_paths_own(self):
+        # RFC-01 A6 (and A4, A5): the gateway's events carry the owner action's contract (authz.OWNER_CONTRACTS); it
+        # is the one the paths that ask with the pair declare: their category, effects within theirs, and one of
+        # their reversibilities.
+        self.assertEqual(set(authz.OWNER_CONTRACTS), set(authz.OWNER_TIERS))
+        for pair, (effects, category, reversible) in authz.OWNER_CONTRACTS.items():
+            with self.subTest(pair=pair):
+                asking = [path for path in PATHS.values() if path.asks == pair]
+                self.assertTrue(asking, pair)
+                self.assertEqual({path.category for path in asking}, {category})
+                self.assertLessEqual(effects, frozenset().union(*(path.effects for path in asking)))
+                self.assertIn(reversible, {path.reversible for path in asking})
 
     def test_a_path_of_tier_2_or_more_that_asks_nothing_is_a_named_exception(self):
         found = {name for name, path in PATHS.items() if path.tier >= 2 and path.approval == "none"}

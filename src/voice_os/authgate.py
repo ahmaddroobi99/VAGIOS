@@ -840,6 +840,9 @@ class Gateway:
         # Actions that completed and declare a rollback: correlation id -> (capability, its rollback), newest last, for
         # an undo that names one (rolled_back, the C2 review's C2-1).
         self._completed: dict[str, tuple[str, str]] = {}
+        # The broker's request behind each spoken grant, newest last: a lease is opened from the lease question's own
+        # granted request (open_lease).
+        self._granted: dict[str, Request] = {}
         self.effects.recover_once()
 
     # -- reading what waits (the window, hands-free, the actor)
@@ -946,6 +949,9 @@ class Gateway:
             return Refusal("stopped")
         with self._lock:
             self._asked.pop(request.request_id, None)
+            self._granted[grant.grant_id] = request
+            while len(self._granted) > 64:
+                self._granted.pop(next(iter(self._granted)))
         return grant
 
     def reject(self, waiting: Decision | Request | None) -> bool:
@@ -986,6 +992,28 @@ class Gateway:
             self.broker.end_lease("revoked")
         self.broker.note("revoked", owner=owner or "", capability=capability or "", tier=0)
         return removed
+
+    # -- the lease (RFC-01 §4.4: the actor's fix loop)
+
+    def open_lease(self, grant: Grant | None, *, project: str, capabilities: frozenset[str], uses: int,
+                   seconds: float) -> None:
+        """The task-scoped lease of a bounded job, opened only by the spoken grant of its own question (the actor's
+        ``lease``) while that grant's block runs (``executing``): the job it covers runs inside that block. The broker's
+        checks are kept unchanged (approvals.Broker.open_lease: tier 2, LEASABLE only, one project, bounded uses and
+        time). Anything else is Unauthorised, and no lease opens."""
+        held = _CURRENT.get()
+        with self._lock:
+            request = self._granted.get(grant.grant_id) if isinstance(grant, Grant) else None
+        if (not isinstance(grant, Grant) or held is None or held.grant is not grant or not held.live()
+                or grant.via != "spoken" or grant.owner != "actor" or grant.scope.capability != "lease"
+                or request is None):
+            raise Unauthorised("a lease opens only inside its own question's grant")
+        self.broker.open_lease(request, project=project, capabilities=capabilities, uses=uses, seconds=seconds,
+                               clock=self.clock)
+
+    def end_lease(self, reason: str = "ended") -> None:
+        """End the lease, if one is open (its job is done, or it is given up)."""
+        self.broker.end_lease(reason)
 
     def release(self, grant: Grant | None, reason: str = "released") -> None:
         """Give up a grant its caller will not use (it returned before acting: a target gone or changed, a form not in
@@ -1168,8 +1196,8 @@ class Gateway:
             return Decision(Verdict.BLOCK, tier, "seconds", decision_id, asked=request)
         if self._is_revoked(request.capability, request.owner):
             return Decision(Verdict.BLOCK, tier, "revoked", decision_id, asked=request)
-        verdict = verdict_for(tier, read_only=request.read_only, dry_run=request.dry_run,
-                              stores="memory" in request.effects)
+        gated = _gated(request)
+        verdict = verdict_for(tier, read_only=gated.read_only, dry_run=gated.dry_run, stores="memory" in request.effects)
         if verdict is Verdict.PREVIEW:
             return Decision(verdict, tier, "dry_run", decision_id, asked=request)
         if verdict is Verdict.BLOCK:
@@ -1404,8 +1432,18 @@ def _cancelled(error: BaseException) -> bool:
     return any(kind.__name__ == "Cancelled" for kind in type(error).__mro__)
 
 
+def _gated(request: AuthorisationRequest) -> AuthorisationRequest:
+    """``request`` as the gate sees it: a question whose approve only hands steps to the runtime (authz.DELEGATED_PAIRS)
+    in no restricted mode, since the runtime decides each step it hands on in the session's own mode (RFC-01 BC-1: still
+    asked in read-only and dry-run mode); any other unchanged."""
+    if request.tier_source == "code" and (request.owner, request.capability) in authz.DELEGATED_PAIRS:
+        return replace(request, read_only=False, dry_run=False)
+    return request
+
+
 def _verdict_of(request: AuthorisationRequest) -> str:
     """The verdict ``requested`` names: what the gate would say of its tier and mode (block for a tier not one)."""
+    request = _gated(request)
     tier = request.tier
     if type(tier) is not int or not 0 <= tier <= NEVER:
         return Verdict.BLOCK.value
