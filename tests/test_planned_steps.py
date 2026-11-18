@@ -5,12 +5,10 @@ goes through the existing runtime gate; docs/gios/phase-c/I9_PLANNED_STEPS.md).
 Before the fix, the steps of a task (a sentence of several commands, a long task, a model's plan, a resumed task) and
 of the fix job ran as speech: ``Actor._run_one`` called ``Actor.accept`` with the step's words, so a branch of the actor
 that comes before the runtime (dictation into a field, Mousepad or a page, a task command, a waiting question's
-answer) could take them, and the record it wrote by hand counted as the step's result. The tests marked ``GAP`` show
-that on the code before the fix: each is a strict expected failure, and only a failed check of this file's own
-(``Gap``) counts as the expected one, so a broken fixture fails the run. The fix removes each marker. The tests
-without the marker pin what must not change.
-
-``pytest --runxfail tests/test_planned_steps.py`` runs the marked tests as ordinary ones and shows how each fails.
+answer) could take them, and the record it wrote by hand counted as the step's result. Three of these tests were
+written before the fix and landed as strict expected failures (as I-1's did); each failed on the code before it with
+the step's words typed into a field, and passes now. One pins what must not change. A failed check raises ``Gap``
+(unittest's ``failureException`` here).
 Every model, desktop, window and field here is a fake; the fix job's project is a scratch folder whose tests run with
 this repository's Python (as in tests/test_fixes.py).
 """
@@ -21,8 +19,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import pytest
-
 import tests.test_fixes as fix_tests
 from tests.test_dictation import Box, _actor, _firefox
 
@@ -31,10 +27,6 @@ STEPS = ["what windows are open", "what windows are open"]
 
 class Gap(AssertionError):
     """A failed check of this file's own (the expected failure while the tests wait for the fix)."""
-
-
-GAP = pytest.mark.xfail(strict=True, raises=Gap,
-                        reason="I-9 (before the fix): a planned step is taken by the actor outside the gate")
 
 
 def _capabilities(actor: object) -> list[str]:
@@ -55,7 +47,6 @@ class FixJobDuringDictationTests(unittest.TestCase):
         self.desk.order = [wid for wid in self.desk.order if wid not in {firefox, own}] + [firefox, own]
         self.dictating = self.actor.accept("start dictation")
 
-    @GAP
     def test_the_job_steps_run_through_the_runtime_and_nothing_is_typed(self):
         self.assertTrue(self.asked.startswith("I will work on calc by myself"), self.asked)
         self.assertEqual(self.dictating, "Dictation on in Firefox. I check every phrase and never press Enter.")
@@ -80,7 +71,6 @@ class StepsDuringDictationTests(unittest.TestCase):
         self.assertEqual(self.actor.accept("start dictation"),
                          "Dictation on in Firefox. I check every phrase and never press Enter.")
 
-    @GAP
     def test_a_step_is_never_typed_and_its_record_is_the_runtimes(self):
         said = self.actor._run_steps(list(STEPS))
         self.assertEqual(self.page.text, "", f"a step's words were typed into the field; said {said!r}")
@@ -92,7 +82,6 @@ class StepsDuringDictationTests(unittest.TestCase):
         spec = task.specs[0]
         self.assertEqual(stepped[0]["capability"], spec.capability if spec is not None else None)
 
-    @GAP
     def test_a_step_waits_on_no_actor_branch_and_the_task_says_dictation_stopped_the_rest(self):
         said = self.actor._run_steps(list(STEPS))
         # The first step ran as itself; dictation being on still stops the task before the next (unchanged).

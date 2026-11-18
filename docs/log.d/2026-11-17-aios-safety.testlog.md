@@ -69,3 +69,14 @@ itself. Every model, desktop, window and browser in these tests is a fake; the p
   with dictation off and expects "Done, 2 steps.".
 - Hands-free probe, read only, over `parse.command_phrases()`: 759 fixed phrases, 406 act without her name
   (`handsfree.direct`), both on this branch's I-5 commit and in a scratch copy with the I-9 and I-3 changes applied.
+
+## 2026-11-17 — I-9, the fix
+
+- `pytest tests/test_planned_steps.py tests/test_orchestrator.py tests/test_autofix.py tests/test_longtask.py
+  tests/test_task_approvals.py tests/test_supervise.py tests/test_autonomy.py tests/test_phase7_flow.py
+  tests/test_engine.py tests/test_dictation_commands.py tests/test_project_binding.py`: 245 passed, 161 subtests passed
+  in 23.09 s. PASS.
+- `wc -l src/voice_os/ptt.py`: 1882, within its budget (the `_run_one` body shrank by the lines its docstring grew).
+- Whole suite, `pytest tests/` (I-9 fix applied; the I-3 files held outside the worktree): 2803 passed, 1 warning,
+  7027 subtests passed in 370.39 s. PASS.
+- Live checks of the write-up §5: MANUAL-PENDING (need Ahmad).

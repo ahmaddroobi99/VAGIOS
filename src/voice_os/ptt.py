@@ -1314,15 +1314,15 @@ class Actor:
         return self.long.offer_resume()
 
     def _run_one(self, step: str) -> tuple[str, list[dict[str, Any]]]:
-        """One step of a task through the normal path, and the audit records it wrote."""
+        """One step of a task, and the audit records it wrote. I-9 (Ahmad: "Enforce the authorization gate on every
+        execution path"; docs/gios/phase-c/I9_PLANNED_STEPS.md): the runtime runs it, from its stored spec, through its
+        gate (Runtime.command, run_spec), never the actor's own branches (dictation, task commands, a question), which
+        would take its words. An allowlisted command keeps its exact words. What it opened is noted, as when said."""
         if step in self.agent_steps:
             self.agent_at = self.agent_steps.index(step)
         before = self.runtime.audit.mark()
-        if step.startswith("run command "):
-            # An allowlisted developer command keeps its exact words: flags and paths are not speech.
-            said = self._say(self.runtime.command(step))
-        else:
-            said = self.accept(step)
+        said = self._say(self.runtime.command(step))
+        self._note_site(said, step)
         return said, self.runtime.audit.since(before)
 
     def _screen_note(self) -> str:

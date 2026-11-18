@@ -54,3 +54,7 @@ then the fix removes the markers. Decisions taken overnight are for Ahmad to con
     runtime command (add-on wait, model plan for uncaught words, fuzzy suggestion) are not done for a step.
   - D3: a step that opens a coding agent opens it without starting dictation into its box.
 - **Tests:** `tests/test_planned_steps.py` (safety category): 3 strict expected failures, 1 pin.
+- **Fix (2026-11-17):** as proposed; `docs/gios/phase-c/I9_PLANNED_STEPS.md` §8. `Actor._run_one` sends every step to
+  `Runtime.command` (which runs its held spec through `_begin_step`) and keeps `_note_site`; no other module changes.
+  The pin of the write-up's test table was corrected before the fix: a sentence of two identical commands is not
+  split into steps, so the pin runs the same two steps through the orchestrator with dictation off.

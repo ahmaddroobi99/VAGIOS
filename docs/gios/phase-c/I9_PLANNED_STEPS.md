@@ -1,6 +1,7 @@
 # I-9: a planned step taken by the actor outside the gate
 
-Status: written before the fix (2026-11-17, overnight program, SAFETY workstream, branch `aios/safety`). Finding I-9 of
+Status: implemented (§8), 2026-11-17, overnight program, SAFETY workstream, branch `aios/safety`; §1–§7 are the
+write-up as committed before the fix (`430c6fc`). Finding I-9 of
 `docs/gios/phase-c/C1_ACTION_REGISTRY.md` §5.3; priority P0, fourth of the five critical fixes (§9). Ahmad's
 requirement: "Enforce the authorization gate on every execution path." **Scope, decided by Ahmad on 2026-11-16:**
 every planned step goes through the existing runtime gate; no universal gateway (RFC-01's gateway is not approved).
@@ -107,6 +108,16 @@ The suites that exercise steps (`test_orchestrator`, `test_autopilot`, `test_lon
 3. A step that would have become a page follow-up through the actor (for example words typed into a chat page after
    "open chatgpt") runs as the command it was planned as.
 
-## 8. Implementation
+## 8. Implementation (2026-11-17)
 
-Filled in by the fix's commit (below).
+As proposed in §2, with D1–D3 as decided overnight.
+- `Actor._run_one` (`ptt.py`) calls `Runtime.command` with the step's words for every step, the "run command" ones as
+  before, and notes the site it opened (`_note_site`). `Runtime.command` runs the held spec when the words are the
+  step's (`run_spec`), else plans the words (the fix job's phrases), and both go through `_begin_step`: the registry
+  check, the target binding, `policy.gate`, the approval, the run, the verification and the audit record.
+- Nothing else changes: the orchestrator, the runtime and the fix job are as they were.
+
+**Verification** (this batch's test log): the marked tests pass and the pin still passes; the suites that run steps;
+the whole suite; ruff, `mypy --strict` and the gate.
+
+**Live checks:** the three of §5 stay MANUAL-PENDING.
