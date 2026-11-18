@@ -1,0 +1,21 @@
+# Decisions: overnight SAFETY workstream (branch aios/safety, 2026-11-17)
+
+Per-batch entry file (instead of editing docs/DECISIONS.md). Each fix is written down before its code
+(`docs/gios/phase-c/I<n>_*.md`), its failing tests land as strict expected failures (as I-1's did, Ahmad's D8 there),
+then the fix removes the markers. Decisions taken overnight are for Ahmad to confirm.
+
+## 2026-11-17 — I-4: a fix is proposed only for the project its step is bound to
+
+- **Ahmad's requirement (2026-11-16, Q6):** "Bind execution to the exact approved project."
+- **Found:** `run_propose_fix` ignored its `project` argument and used the last test run's project
+  (`fixes.py:155-160` at `0733483`), while the step's target and its question were for the project in view.
+- **Decided overnight, for Ahmad to confirm (write-up §6):**
+  - D1: one check (`fixes.project_problem`), run by `propose_fix`'s binder (refused before any question) and again
+    by the handler (the run). Alternatives: the handler only (asks a question that "approve" then refuses); binding
+    "this" to the run's project (changes what "this" means, and the goal line would need the project's name, which Q3
+    keeps unchanged).
+  - D2: the refusal "The last test run was of A, not B, so I proposed nothing. Run the tests of B first, then say
+    propose a fix." (a refusal, no approval sentence changes).
+  - D3: the fix job fails closed when another project comes into view during it, rather than a new grammar phrase.
+- **Tests:** `tests/test_project_binding.py` (safety category): 4 strict expected failures, 3 pins of what must not
+  change.
