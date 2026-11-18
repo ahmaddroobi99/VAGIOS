@@ -64,6 +64,8 @@ ACTOR_QUESTIONS: dict[str, str] = {
     "forget_tasks": EFFECT,
     # actorschedules: a schedule written to its file.
     "create_schedule": EFFECT,
+    # actorschedules: every schedule removed from its file (GATE-2's E8, BC-10).
+    "cancel_schedules": EFFECT,
     # The fix job runs under a lease of its own (autofix.LEASED), outside the step gate.
     "lease": EFFECT,
     # LongTasks.go_on marks the left-out step and moves the stored task on before its steps run.

@@ -51,6 +51,8 @@ OWNER_TABLE = {
     # GATE-2 step 4 (E2–E6): the model requests, tier 2, authorised by the configured consent (authz.CONSENT_PAIRS).
     ("actor", "answer_question"): 2, ("actor", "compose_text"): 2, ("actor", "write_text"): 2,
     ("actor", "plan_request"): 2, ("actor", "autopilot_round"): 2,
+    # GATE-2's E7 (the writer's undo, derived, never asked) and E8 (cancel all asks; one named schedule does not).
+    ("writer", "restore_text"): 2, ("actor", "cancel_schedules"): 2, ("actor", "cancel_schedule"): 1,
 }
 # Pairs that wait for their reader: none since A7 gave ("field", "dictate_text") one (voice_os.phrases).
 HELD_PAIRS: dict[tuple[str, str], int] = {}
@@ -65,6 +67,8 @@ READERS = frozenset({
     "phrases:Phrases.run",
     # GATE-2 step 4: each model request reads its consent pair's tier where it asks (voice_os.consent).
     "consent:Gated.ask",
+    # GATE-2's E7 and E8: the undo and the one-schedule cancel read their pairs' tiers where they ask.
+    "writing:Writer.undo_revision", "actorschedules:ActorSchedules._decided",
     "forms:FormSession._arm_submit", "forms:FormSession.confirm_submit", "writing:Writer.propose_revision",
     "writing:Writer.approve_revision",
     # RFC-01 A4: FormSession._propose and _change no longer read the table themselves; the gateway refuses an unlisted
@@ -120,7 +124,8 @@ PATHS: dict[str, OwnerPath] = {
                                 ("writing:Writer.approve_revision", "writing:Writer._replace_revision"),
                                 ("writer", "replace_text")),
     "writer-revision-undo": _p("writing", "text-entry-dictation", 2, TYPED + " pointer", "none", LOGGED, "",
-                               "partial", ("writing:Writer._replace_revision",)),
+                               "partial", ("writing:Writer._replace_revision", "writing:Writer.undo_revision"),
+                               decides=("writer", "restore_text")),
     "writer-scratch-ctrl-z": _p("writing", "text-entry-dictation", 1, "keys pointer", "none", LOGGED, "", "yes",
                                 ("writing:Writer.scratch",), ("writer", "undo_typing")),
     "writer-type-mousepad": _p("writing", "text-entry-dictation", 1, TYPED + " pointer", "none", LOGGED,
@@ -178,8 +183,11 @@ PATHS: dict[str, OwnerPath] = {
     "task-resume-or-retry": _p("longtask", "agent-orchestration", 2, "memory", "question", STEPS, "", "partial",
                                ("longtask:LongTasks.ask_go_on", *ASKED), ("actor", "resume_task")),
     # schedules
-    "schedule-cancel": _p("actorschedules", "task-scheduling", 2, "schedule", "none",
-                          "actorschedules:ActorSchedules._drop", "", "no", ("actorschedules:ActorSchedules._cancel",)),
+    "schedule-cancel": _p("actorschedules", "task-scheduling", 2, "schedule", "question",
+                          "actorschedules:ActorSchedules._drop", "", "no",
+                          ("actorschedules:ActorSchedules._cancel", "actorschedules:ActorSchedules._ask_all",
+                           "actorschedules:ActorSchedules._decided", *ASKED),
+                          ("actor", "cancel_schedules"), ("actor", "cancel_schedule")),
     "schedule-create": _p("actorschedules", "task-scheduling", 2, "schedule", "question",
                           "actorschedules:ActorSchedules._keep", "schedule-cancel", "yes",
                           ("actorschedules:ActorSchedules._offer", *ASKED), ("actor", "create_schedule")),
@@ -224,8 +232,9 @@ PATHS: dict[str, OwnerPath] = {
 
 # Paths of tier 2 or more that ask nothing, each with its reason (C1 §3.3); each stays until its fix lands.
 EXCEPTIONS = {
-    "writer-revision-undo": "I-3 (C1 §5.3): the undo of an approved revision replaces the whole draft unasked",
-    "schedule-cancel": "I-3 (C1 §5.3): cancelling a schedule asks nothing; creating one asks",
+    # GATE-2's E7: unasked only under a single-use grant derived from the approved revision's decision, the same
+    # editor holding exactly the revision and the original held; otherwise refused with today's words (BC-9).
+    "writer-revision-undo": "I-3 (C1 §5.3): the undo needs no question only as derived from the approved revision",
     # GATE-2 step 4: no question, but each request is a gateway decision on the person's configured consent (its route
     # and the content it sends, config/agent.txt; voice_os.consent); asking every time instead is Ahmad's open I-2.
     "autopilot-goal": "I-2 (C1 §5.3): under 'autonomy auto' each round's request is sent on the configured consent",
@@ -314,7 +323,7 @@ class OwnerTableTests(unittest.TestCase):
     def test_the_actor_s_pairs_are_its_classed_questions(self):
         # Besides its questions, the actor's model requests (GATE-2 step 4), which no question asks.
         actor = {action for owner, action in authz.OWNER_TIERS if owner == "actor"
-                 and (owner, action) not in authz.CONSENT_PAIRS}
+                 and (owner, action) not in authz.CONSENT_PAIRS and action != "cancel_schedule"}
         self.assertEqual(actor, set(policy.ACTOR_QUESTIONS))
         self.assertEqual(policy.UNLISTED, "I cannot do that.")
 

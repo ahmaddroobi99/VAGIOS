@@ -119,6 +119,12 @@ OWNER_TIERS: Mapping[tuple[Owner, str], int] = MappingProxyType({
     # route_tier); authorised by the person's configured consent (CONSENT_PAIRS), never asked.
     ("actor", "answer_question"): 2, ("actor", "compose_text"): 2, ("actor", "write_text"): 2,
     ("actor", "plan_request"): 2, ("actor", "autopilot_round"): 2,
+    # GATE-2's E7 (BC-9): the writer's undo of an approved revision, at the revision's tier (I-3's rule of equal tiers),
+    # granted only as derived from that revision's approved decision (DERIVED_PAIRS), never asked.
+    ("writer", "restore_text"): 2,
+    # GATE-2's E8 (BC-10): cancelling every schedule asks first, at the tier of create_schedule; cancelling one named
+    # schedule stays unasked, a tier-1 decision of its own.
+    ("actor", "cancel_schedules"): 2, ("actor", "cancel_schedule"): 1,
 })
 # The tier nothing is ever allowed at (voice_os.policy.gate blocks it; voice_os.approvals never asks it).
 NEVER = 4
@@ -249,14 +255,14 @@ REASONS: frozenset[str] = frozenset({
     "ok", "lease", "spoken", "tier4", "unknown", "owner_tier", "seconds", "revoked", "read_only", "dry_run",
     "unrecorded", "error", "gone", "expired", "phrase", "changed", "rejected", "dropped", "forged", "used", "raised",
     "cancelled", "not_verified", "no_end", "stopped", "source", "scope", "interrupted", "released", "after_limit",
-    "timed_out", "consent", "no_consent",
+    "timed_out", "consent", "no_consent", "undo",
 })
 AUTHORIZATION: frozenset[str] = frozenset({"", "granted", "refused"})
 # ``not_started``: ``attempted`` was written, then Stop came before the effect began (Gateway.executing), so it did not
 # run.
 EXECUTION: frozenset[str] = frozenset({"", "started", "returned", "raised", "cancelled", "unknown", "not_started"})
 VERIFICATION: frozenset[str] = frozenset({"", "proved", "not_proved"})
-VIA: frozenset[str] = frozenset({"auto", "spoken", "lease", "consent"})
+VIA: frozenset[str] = frozenset({"auto", "spoken", "lease", "consent", "undo"})
 # The owner actions' categories that no registered capability has (C1 §3.3), as OWNER_CONTRACTS declares them.
 OWNER_CATEGORIES: frozenset[str] = frozenset({"text-entry-dictation", "task-scheduling"})
 # The events that end an attempt, and what a reader makes of an action (``outcomes``).
@@ -456,7 +462,7 @@ def _name(value: object, most: int, field: str) -> str:
 # valid only by identity in its table: a copy is not the grant.
 
 TierSource = Literal["registry", "code"]
-Via = Literal["auto", "spoken", "lease", "consent"]
+Via = Literal["auto", "spoken", "lease", "consent", "undo"]
 OWNERS: frozenset[str] = frozenset(get_args(Owner))
 # How long a question may wait, in seconds: the runtime's, the forms' and the writer's 15, the actor's 30
 # (dictation.CONFIRM_SECONDS). A request with another value is refused, so the expiries stay constants of the code.
@@ -494,7 +500,14 @@ OWNER_CONTRACTS: Mapping[tuple[Owner, str], tuple[frozenset[EffectKind], str, Re
     ("actor", "write_text"): (frozenset({"cloud_send"}), "text-entry-dictation", "partial"),
     ("actor", "plan_request"): (frozenset({"cloud_send"}), "agent-orchestration", "partial"),
     ("actor", "autopilot_round"): (frozenset({"cloud_send"}), "agent-orchestration", "partial"),
+    ("writer", "restore_text"): (frozenset({"clipboard", "keys", "pointer", "type"}), "text-entry-dictation", "partial"),
+    ("actor", "cancel_schedules"): (frozenset({"schedule"}), "task-scheduling", "no"),
+    ("actor", "cancel_schedule"): (frozenset({"schedule"}), "task-scheduling", "no"),
 })
+# Owner actions authorised only by a single-use grant derived from the approved action they undo (GATE-2's E7): the
+# request names it (``undoes_action``), and the gateway grants one only when that action completed on it and declared
+# this action as its rollback, once; otherwise it is refused, never asked.
+DERIVED_PAIRS: frozenset[tuple[str, str]] = frozenset({("writer", "restore_text")})
 # The model requests whose authorisation is the person's configured consent (GATE-2 step 4, Ahmad 2026-11-18): the
 # gateway grants one only for a Consent of the policy (voice_os.consent.decide) that names the request's route and
 # every kind of content it sends, and refuses nothing; asked in no mode, since the configuration decides in every mode

@@ -45,6 +45,8 @@ OWNER_TABLE = {
     # GATE-2 step 4 (E2–E6): the model requests, tier 2, authorised by the configured consent (authz.CONSENT_PAIRS).
     ("actor", "answer_question"): 2, ("actor", "compose_text"): 2, ("actor", "write_text"): 2,
     ("actor", "plan_request"): 2, ("actor", "autopilot_round"): 2,
+    # GATE-2's E7 (the writer's undo, derived, never asked) and E8 (cancel all asks; one named schedule does not).
+    ("writer", "restore_text"): 2, ("actor", "cancel_schedules"): 2, ("actor", "cancel_schedule"): 1,
 }
 
 

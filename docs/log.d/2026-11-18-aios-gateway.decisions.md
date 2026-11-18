@@ -565,3 +565,44 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       switches (E6). Decided overnight, for Ahmad to confirm: the five pair names and their tier 2; the consent as the
       authorisation of a tier-2 send without a question (the brief's "a scoped standing consent the person
       configured"); the content kinds and their switches; refusing a stopped task's later requests by task id.
+38. **Step 5, E7: the writer's undo (BC-9, conditionally approved).** "Undo that" after an approved revision needs no
+    question only when all four hold:
+    1. **identified:** the approved `replace_text` decision is named (the writer keeps its decision id with the
+       recovery; the replace's request declares `rollback="restore_text"`, so the gateway records it as completed with
+       that rollback), and the undo's C2 `rolled_back` / `rollback_failed` names it in `recovers`;
+    2. **target valid:** the same editor window holds exactly the approved revision (read before anything is
+       replaced, as before);
+    3. **reliable:** the exact original is held, put back and read back exactly; a replacement that fails part way
+       keeps the original, puts it on the clipboard and says so, and the undo is recorded `rollback_failed`;
+    4. **authorised:** a single-use grant the gateway derives from that decision (`authz.DERIVED_PAIRS`:
+       `("writer", "restore_text")`, a new pair at tier 2, the revision's tier, never asked; `via` "undo", `approval`
+       the approved decision's id), inside `executing`; one per approved action.
+    If 1 or 4 fails (no such approved action, its undo granted once already, a revoked owner) nothing is replaced and
+    today's line is said: "That approval is no longer valid. The draft is unchanged." (C2's sentence when no record
+    can be kept, "Stopped." after a Stop); if 2 fails, today's "The draft changed. Ask for a new preview; nothing was
+    replaced."; with no original held, today's "There is no safe undo." / "There is no revision to undo.". Decided
+    overnight, for Ahmad to confirm: refuse safely rather than ask, so no new question exists (the brief allows
+    either). **BC-9's new words** (the failure part way only): "The undo did not finish, so the draft may be partly
+    changed. The original draft is on the clipboard: paste it into Mousepad." and, when the clipboard cannot be set,
+    "The undo did not finish, so the draft may be partly changed, and I could not put the original on the clipboard.
+    Check Mousepad before retrying." (the person's earlier clipboard is replaced then, the price of keeping the
+    original reachable; for Ahmad to confirm). The inventory's exception row is rewritten to say this.
+39. **Step 5, E8: cancel all schedules (BC-10, Ahmad: "Require confirmation").**
+    - `("actor", "cancel_schedules")`, a new pair at the tier of `create_schedule` (2), an actor question classed
+      EFFECT in `policy.ACTOR_QUESTIONS`: "cancel all reminders" (or any words that cancel them all) asks first.
+      **BC-10's question:** "That cancels <n> schedule(s): schedule <id>, <its spoken name and next time>; … (the first
+      three); and <m> more. Say approve to cancel them, or reject." (one schedule: "… Say approve to cancel it, or
+      reject."). Read-only and dry-run keep `_cancel`'s own words, before anything ("Read only mode will not cancel
+      schedules.", "This is a dry run, so I cancelled no schedule."), and the gateway refuses the question there too
+      (F1's words, BC-1/BC-2) if it is reached.
+    - After "approve", inside the question's grant: the schedules asked about that are still kept are removed in one
+      write of the file, which is atomic (`paths.write_private`: a temporary file, fsync, rename, folder sync; the
+      in-memory list is put back on failure), so the store is never half-written; a failed write changes nothing and
+      says today's "I could not change the schedules: <why>." Each schedule gets its own audit row (`cancel_schedule`,
+      `{"schedule": <id>, "decision": <the question's correlation id>}`, approval "spoken"). A schedule gone since the
+      question is said, never counted: "Cancelled 3 of 4 schedules; I could not cancel schedule 2: it was no longer
+      kept." (BC-10's report words). The in-memory timers go with them only after approve.
+    - **One named schedule stays unasked but is a gateway decision of its own:** `("actor", "cancel_schedule")`, a
+      new pair at tier 1 (the audit's own `cancel_schedule` tier), recorded, the cancel inside its grant; its replies
+      are unchanged. The coordinator's reading of Ahmad's "bulk" rule, for him to confirm. The schedule-cancel
+      exception row goes (it asks now).

@@ -56,6 +56,7 @@ GATE_CALLERS: dict[str, int] = {}
 # waits before any record is written: the C2 re-check's N1). tests/test_authgate.py's T1 counts the direct calls
 # outside the gateway alone.
 BROKER_CALLS = {
+    "actorschedules:ActorSchedules._decided:authorise": 1,
     "actorschedules:ActorSchedules._fire:heard": 1,
     "authgate:Gateway._ask:ask": 1,
     "consent:Gated.ask:authorise": 1,
@@ -94,6 +95,7 @@ BROKER_CALLS = {
     "writing:Writer.propose_revision:ask": 1,
     "writing:Writer.propose_revision:authorise": 1,
     "writing:Writer.reject_revision:reject": 1,
+    "writing:Writer.undo_revision:authorise": 1,
 }
 
 # Where a Broker is made: the actor's shared one, and the defaults of the parts it hands it to.
@@ -113,6 +115,7 @@ PRIVATE_BROKERS: dict[str, int] = {}
 # The actor's own questions: every place Actor._ask_confirm is called, with the question it asks (the third argument),
 # or handed on to ask later ("passed on": ptt hands it to rewrite.offer, which asks "rewrite_draft").
 QUESTION_SITES = {
+    "actorschedules:ActorSchedules._ask_all:cancel_schedules": 1,
     "actorschedules:ActorSchedules._offer:sched.CREATE.name": 1,
     "longtask:LongTasks.offer_forget:forget_tasks": 1,
     "longtask:LongTasks.ask_go_on:resume_task": 1,
@@ -232,7 +235,8 @@ NOT_EFFECT_VERIFIED = {
 
 # Actions that are asked about but are not capabilities of the runtime's table (the actor's own questions).
 OUTSIDE_REGISTRY = frozenset(
-    {"create_schedule", "forget_tasks", "lease", "resume_plan", "resume_task", "rewrite_draft", "run_plan"}
+    {"create_schedule", "forget_tasks", "lease", "resume_plan", "resume_task", "rewrite_draft", "run_plan",
+     "cancel_schedules"}
 )
 
 # ------------------------------------------------------------------------------------------------- the AST counts
@@ -553,6 +557,7 @@ class PolicyTableTests(unittest.TestCase):
     def test_the_actor_questions_and_their_classes_are_as_at_the_baseline(self):
         self.assertEqual(policy.ACTOR_QUESTIONS, {
             "forget_tasks": policy.EFFECT, "create_schedule": policy.EFFECT, "lease": policy.EFFECT,
+            "cancel_schedules": policy.EFFECT,
             "resume_task": policy.EFFECT, "run_plan": policy.DELEGATED, "resume_plan": policy.DELEGATED,
             "rewrite_draft": policy.EFFECT,
         })
@@ -615,8 +620,9 @@ class RatchetTests(unittest.TestCase):
         # writer's question in two steps (authorise before Mousepad is touched, ask once the revision is known); A6
         # moved the actor's question to voice_os.questions (the same four calls, on the gateway) and the lease behind
         # the gateway (its two calls of the broker, open_lease and end_lease); A7 decides each typing phrase
-        # (voice_os.phrases); GATE-2 step 4 each model request (voice_os.consent).
-        self.assertEqual(sum(BROKER_CALLS.values()), 40)
+        # (voice_os.phrases); GATE-2 step 4 each model request (voice_os.consent); step 5 the writer's undo and the
+        # one-schedule cancel.
+        self.assertEqual(sum(BROKER_CALLS.values()), 42)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 

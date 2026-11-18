@@ -847,6 +847,8 @@ class Gateway:
         # task's later request is refused (GATE-2 step 4: the autopilot's next round after Stop).
         self._consented_tasks: set[str] = set()
         self._stopped_tasks: deque[str] = deque(maxlen=256)
+        # The approved actions an undo's grant was derived from (each once, GATE-2's E7).
+        self._derived_from: deque[str] = deque(maxlen=256)
         self.effects.recover_once()
 
     # -- reading what waits (the window, hands-free, the actor)
@@ -1204,6 +1206,8 @@ class Gateway:
             return Decision(Verdict.BLOCK, tier, "revoked", decision_id, asked=request)
         if request.tier_source == "code" and (request.owner, request.capability) in authz.CONSENT_PAIRS:
             return self._consented(request, decision_id, tier, stops)
+        if request.tier_source == "code" and (request.owner, request.capability) in authz.DERIVED_PAIRS:
+            return self._derived(request, decision_id, tier, stops)
         gated = _gated(request)
         verdict = verdict_for(tier, read_only=gated.read_only, dry_run=gated.dry_run, stores="memory" in request.effects)
         if verdict is Verdict.PREVIEW:
@@ -1247,6 +1251,34 @@ class Gateway:
             with self._lock:
                 self._consented_tasks.add(request.task_id)
         return Decision(Verdict.ALLOW, tier, "consent", decision_id, grant=grant, asked=request)
+
+    def _derived(self, request: AuthorisationRequest, decision_id: str, tier: int, stops: int) -> Decision:
+        """An undo authorised by the approved action it undoes (authz.DERIVED_PAIRS, GATE-2's E7): one single-use grant,
+        only when the action the request names (``undoes_action``) completed on this gateway and declared this action
+        as its rollback, and none was derived from it before; the mode's gate still applies. Otherwise refused
+        ("changed": no such approved action; "used": its undo was granted already), never asked."""
+        target = request.undoes_action
+        with self._lock:
+            original = self._completed.get(target) if target else None
+            used = target in self._derived_from
+        if original is None or original[1] != request.capability:
+            return Decision(Verdict.BLOCK, tier, "changed", decision_id, asked=request)
+        if used:
+            return Decision(Verdict.BLOCK, tier, "used", decision_id, asked=request)
+        verdict = verdict_for(tier, read_only=request.read_only, dry_run=request.dry_run)
+        if verdict is Verdict.PREVIEW:
+            return Decision(verdict, tier, "dry_run", decision_id, asked=request)
+        if verdict is Verdict.BLOCK:
+            return Decision(verdict, tier, "tier4" if tier >= NEVER else "read_only", decision_id, asked=request)
+        if not self.effects.healthy and _needs_record(tier, request.effects):
+            return Decision(Verdict.BLOCK, tier, "unrecorded", decision_id, asked=request)
+        grant = self._issue(request, decision_id, tier, "undo", _digest(request.arguments), verdict=Verdict.ALLOW,
+                            approval=target, stops=stops)
+        if grant is None:
+            return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
+        with self._lock:
+            self._derived_from.append(target)
+        return Decision(Verdict.ALLOW, tier, "undo", decision_id, grant=grant, asked=request)
 
     def _ask(self, request: AuthorisationRequest, decision: Decision, stops: int) -> Decision:
         tier = decision.tier
@@ -1309,7 +1341,7 @@ class Gateway:
             # Grants nobody used before they ran out (L2): ended, so the table does not grow for the session.
             if live.attempts == 0:
                 self._grant_write("denied", live.grant, "expired", authorization="refused")
-        self._grant_write("authorized", grant, via if via in {"lease", "spoken", "consent"} else "ok")
+        self._grant_write("authorized", grant, via if via in {"lease", "spoken", "consent", "undo"} else "ok")
         return grant
 
     def _spend(self, grant: Grant | None, scope: frozenset[str] | None = None) -> tuple[str, _Live | None]:

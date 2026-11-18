@@ -393,11 +393,14 @@ class ListAndCancelTests(unittest.TestCase):
                          "Cancelled schedule 1: remind you: call home, tomorrow at 9:00 AM.")
         self.assertEqual(box.say("cancel the reminder at seven"), "No schedule matches that. Say what is scheduled to "
                                                                   "hear them.")
-        self.assertEqual(box.say("cancel all reminders"), "Cancelled 1 schedule.")
+        # GATE-2's E8 (BC-10): cancelling them all asks first, naming them.
+        self.assertEqual(box.say("cancel all reminders"), "That cancels 1 schedule: schedule 3, remind you: stretch, "
+                                                          "today at 2:52 PM. Say approve to cancel it, or reject.")
+        self.assertEqual(box.say("approve"), "Cancelled 1 schedule.")
         self.assertEqual(_book(box.folder), [])
         record = box.actor.runtime.audit.records[-1]
-        self.assertEqual((record["capability"], record["tier"], record["arguments"]),
-                         ("cancel_schedule", 1, {"schedules": "3"}))
+        self.assertEqual((record["capability"], record["tier"], record["arguments"]["schedule"]),
+                         ("cancel_schedule", 1, "3"))
         box.wall.move(minutes=30)
         self.assertEqual(box.tick(), [])
 
@@ -764,7 +767,7 @@ class BookTests(unittest.TestCase):
                                                          "3:02 PM.")
         self.assertEqual(box.say("remind me in forty minutes to call home", "approve"),
                          "Scheduled. Schedule 3: remind you: call home, today at 3:12 PM.")
-        box.say("cancel all reminders")
+        box.say("cancel all reminders", "approve")
         later = Scheduled(box.folder)
         self.assertEqual(later.say("remind me in ten minutes to stand up", "approve"),
                          "Scheduled. Schedule 4: remind you: stand up, today at 2:42 PM.")
