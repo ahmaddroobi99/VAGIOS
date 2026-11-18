@@ -15,7 +15,7 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-145 capabilities, 70 of them from capability packs.
+146 capabilities, 71 of them from capability packs.
 
 | Capability | Base tier | Repeat-safe | Timeout | Target | Method | Verification | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|---|---|---|
@@ -106,6 +106,7 @@ or the model planner, not through a phrase in the recorded set. The planner may 
 | `open_again` | 1 | no | 25 s | site | subprocess | effect | what | remembered context | open it again (1); open the file again (1); open the page again (1) |
 | `open_best` | 1 | no | 90 s | window | atspi | self_reported | want | choose in apps | open the one about robots (1); play the one about robots (1) |
 | `open_coding_agent` | 1 | no | 20 s | app | subprocess | effect | agent |  | open claude code (1); open copilot chat (1) |
+| `open_console` | 1 | no | 15 s | none | subprocess | effect | none | console | no recorded phrase |
 | `open_desktop_folder` | 1 | no | 15 s | folder | subprocess | effect | name | desktop folders | open the lab projects folder on my desktop (1) |
 | `open_file` | 1 | no | 40 s | project | subprocess | effect | file, line, project |  | open the file read me dot md (1) |
 | `open_file_here` | 1 | yes | 20 s | project | subprocess | self_reported | none | files by meaning | no recorded phrase |

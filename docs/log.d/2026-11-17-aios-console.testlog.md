@@ -34,6 +34,26 @@ Per-batch entry file. Worktree `.claude/worktrees/aios-console`, base `0733483`;
 - `scripts/gate.py --targeted` (tests importing a changed module: the five console files and the tests that import
   `voice_os.__main__` or `scripts/test_report.py`): every check passed, targeted PASS (base advisory only). PASS.
 
+## 2026-11-17 — the C0.x ratchets, "open the console", the whole suite
+
+- With the pack in place, `pytest tests/test_console_pack.py tests/test_packs.py tests/test_capability_contract.py
+  tests/test_c0_ratchets.py tests/test_voice_regression.py tests/test_handsfree.py tests/test_parse_golden.py`:
+  **2 failed**, 91 passed: `test_c0_ratchets` "the audit file is named only where it is today"
+  (`console.sources:Sources.audit:'audit.jsonl'`) and "the mode is read outside the policy only where it is today"
+  (`console.dashboard:tasks_summary`, the context manager named `read_only`). Both were in the committed `97102f8`:
+  the targeted gate had not run that file. FAIL, then fixed (decisions file).
+- After the fix, the same files plus the five console test files: **185 passed**, 872 subtests passed in 18.16 s. The
+  vocabulary test ran with the small model (`models` linked in the worktree): every word of the four new phrases is
+  in it. PASS.
+- **Whole suite** on the working tree (the fix and the pack), under the lock, `--junitxml`: **2877 passed, 0 failed**,
+  0 skipped, 7037 subtests passed in 379.21 s; 135 test files; exit 0; one warning (PyGIDeprecationWarning from
+  `gi`, in `test_approvals`, not this batch's). `scripts/test_report.py`: unit 702, integration 404, speech 247,
+  browser 298, memory 114, safety 875, agents 237. PASS. Output:
+  `state/backups/program/aios-2026-11-17/console-suite-8035015+pack.txt` and `.xml` (the tree of `8035015` plus the
+  pack's files, committed next).
+- `scripts/capability_catalog.py`: "146 capabilities in docs/CAPABILITIES.md" (the registry's table: 75 + 71 packs;
+  147 with the add-on install). PASS.
+
 ## MANUAL-PENDING (Ahmad)
 
 1. `./voice-os console` in a terminal: the browser opens on the Live page; the top bar says Live (green dot).
@@ -42,3 +62,6 @@ Per-batch entry file. Worktree `.claude/worktrees/aios-console`, base `0733483`;
 3. Press Pause, run another command: the page says "1 new steps while paused · Resume"; Resume shows it.
 4. Dashboard: the numbers match what you expect from your week; Capabilities: the table reads well.
 5. Ctrl+C in the terminal: "The console stopped."; the page's top bar turns to Connecting / Offline.
+6. After restarting Voice OS on this branch: say "open the console". The browser opens the Live page; Voice OS says
+   "The console is open in your browser, at port N on this computer. It only reads."; the step is tier 1, verified,
+   with the evidence "console answering on 127.0.0.1:N; page handed to the browser". Say it again: the same port.

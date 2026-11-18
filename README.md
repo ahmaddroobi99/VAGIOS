@@ -588,6 +588,27 @@ A model never chooses actions here. `explain the project architecture` uses an o
 
 For both, files that look like secrets are never read, every line that looks like it holds a key or password is replaced, and the request says how many lines were replaced and what was left out. Claude gets no tools: its answer is only spoken and shown, and cannot act on the computer. The log keeps the answer's length and the token counts, not the answer. A refusal, a missing key, a rate limit or a network problem is said plainly. Requests opt into Anthropic's server-side fallback, which re-runs a declined request on the model Anthropic picks for that kind of refusal.
 
+## The console: dashboard and live log
+
+`./voice-os console` starts a local, read-only web page and opens it in your browser: what Voice OS did, as it does
+it. Ctrl+C in the terminal stops it; nothing starts at login and nothing keeps running afterwards. `--no-open` only
+prints the address, `--port N` picks the port (default: any free one), `--state DIR` reads another state folder (a
+copy, say). Saying `open the console` (or `show the console`) does the same inside the running Voice OS, on a thread
+that ends with it; the reply names the port.
+
+- **Live**: every step as it is written to `state/audit.jsonl`: the words, the capability and its arguments, the tier,
+  the approval, the outcome, whether it was verified and the evidence (and, once capabilities declare them, their
+  effects, category, reversibility and undo), newest first, with the window's own log lines between them. Filters by
+  words, capability, tier and outcome; Pause holds new steps until Resume. A private step shows only the lengths the
+  log keeps.
+- **Dashboard**: steps per day and per hour, the verified rate, outcomes, tiers, approvals asked and granted, top
+  capabilities, recent failures, tasks from the task store, Voice OS memory over the last day, and model calls.
+- **Capabilities**: every capability with its tier, how it acts and how it checks itself.
+
+The console only reads: it cannot run a capability, approve, type or click. It listens on 127.0.0.1 only; the address
+it prints carries a token for that run, and every request without it, from another site, or naming another host is
+refused. Its page loads nothing from the network. Studio and Theater appear in its navigation when they are installed.
+
 ## Memory, restarts, and acceptance
 
 The window writes one line a minute to `state/logs/memory.log`: Voice OS, the processes it started (the Piper voice, OCR), and the memory and swap left on the machine. `./voice-os memory` summarizes it, and lists any other Voice OS copy and other assistant runtimes it finds, such as a local `llama-server` or another project's `runtime.launch`, with their memory; it never stops them. When less than 400 MiB is available, the window's hint starts with “Memory is low”. Voice OS kills nothing and changes no system setting. On 2026-10-30, earlyoom ended the whole desktop session by killing its D-Bus daemon. Voice OS was not a target, but it closed with the session.

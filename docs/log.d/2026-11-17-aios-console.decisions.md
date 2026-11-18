@@ -54,3 +54,31 @@ dashboard and real-time voice → action → effect log, and the interface STUDI
   style (the CSP forbids them), styles set through CSSOM only.
 - **CLI:** `voice-os console [--port N] [--no-open] [--state DIR]`. `--state` (not in §3) reads another state folder,
   so the console can be run against a copy; SIGTERM and SIGHUP stop it like Ctrl+C. The `__main__` diff is 5 lines.
+
+## 2026-11-17 — the C0.x ratchets, and "open the console" by voice
+
+- **Two C0.x ratchet findings on `97102f8`, fixed in the next commit.** The targeted gate did not run
+  `tests/test_c0_ratchets.py` (it imports no console module); the run of the pack's neighbours did.
+  - "Names the audit file": `Sources.audit` wrote the literal `"audit.jsonl"`. It now takes the runtime's own name
+    (`voice_os.paths.AUDIT.name`, under the state folder it is given), and `AUDIT_FILE_NAMED` gains one entry,
+    `console.sources:<module>:paths.AUDIT`, with the reason in the pin: the console reads the file and never writes
+    it. Alternatives: `policy.AUDIT_SINKS[0]` (rejected: that tuple means "files a restricted session may write", and
+    reusing it to dodge the pin would hide a new reader); spelling the name so the scanner misses it (rejected: evasion).
+  - "Reads the mode outside the policy": a false positive, the context manager was named `read_only`; renamed
+    `readonly_connection`. The console reads no mode.
+- **`open_console`, a pack capability (`voice_os.console.pack`, the last of `packs.MODULES`).** Phrases "open the
+  console", "show the console", "open the voice console", "show the voice console" (every word in the small model;
+  none meant anything before: `plan()` gave None for each). Tier 1 (§2: opening a local page), `idempotent` false (each
+  time another tab), `retry_limit` 0, `method` subprocess, `target_kind` none, `verify_level` effect, timeout 15 s, no
+  planner command (the model planner's list is unchanged).
+  - Run: starts the console on a daemon thread of the running Voice OS (`voice_os.console.embed`, one per process,
+    reused), over `state/`, and hands the address with its token to xdg-open (Firefox when xdg-open is missing). The
+    reply names the port, never the token (the reply is kept in the audit log).
+  - Verify (reads the effect back): the console answers `/api/health` with its token on 127.0.0.1, and the opener
+    started; else not verified, with the reason as evidence.
+  - **C1 effect kinds: `{spawn}`** (the opener process). No `network`: the server listens on 127.0.0.1 only and
+    nothing leaves the computer; no `file_write`, no `memory`, no `keys`/`pointer`/`type`/`clipboard`, no `signal`,
+    no `cloud_send`. Category for C1.2 (proposed): the one EFFECTS gives "open a local app or page"; `reversible`
+    "yes" (close the tab; the server ends with Voice OS), `rollback` "" (no undo capability).
+  - Pins changed with it: `tests/test_capability_contract.py` 146 → 147 ("the packs' 71"); `docs/CAPABILITIES.md`
+    regenerated (`scripts/capability_catalog.py`).
