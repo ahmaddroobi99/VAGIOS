@@ -16,7 +16,7 @@ import json
 import os
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -81,9 +81,12 @@ class Memories:
     def _own(self, path: Path) -> bool:
         return path.parent == self.folder and not path.is_symlink() and path.is_file()
 
-    def _write_index(self, entries: list[dict[str, Any]]) -> None:
-        write_private(self.folder / "index.json", json.dumps({"schema": INDEX_SCHEMA, "memories": entries},
-                                                             ensure_ascii=False, indent=1) + "\n")
+    def _write_index(self, entries: list[dict[str, Any]], skipped: Iterable[str] = ()) -> None:
+        # "skipped": memory files a rebuild could not read, so a listing does not rebuild for them every time
+        # (review re-check of 0139db7).
+        write_private(self.folder / "index.json", json.dumps(
+            {"schema": INDEX_SCHEMA, "memories": entries, "skipped": sorted(skipped)}, ensure_ascii=False,
+            indent=1) + "\n")
 
     def _read_index(self) -> list[dict[str, Any]] | None:
         path = self.folder / "index.json"
@@ -98,8 +101,22 @@ class Memories:
             return None
         return [entry for entry in data["memories"] if isinstance(entry, dict) and valid_id(str(entry.get("id")))]
 
+    def _skipped(self) -> set[str]:
+        """The ids the last rebuild could not read, as the index records them."""
+        try:
+            data = json.loads((self.folder / "index.json").read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+            return set()
+        listed = data.get("skipped") if isinstance(data, dict) else None
+        return {item for item in listed if isinstance(item, str) and valid_id(item)} if isinstance(listed, list) else set()
+
     def _rebuild(self) -> list[dict[str, Any]]:
+        return self._rebuilt()[0]
+
+    def _rebuilt(self) -> tuple[list[dict[str, Any]], set[str]]:
+        """The entries of every readable memory file, and the ids of those that could not be read."""
         entries = []
+        skipped: set[str] = set()
         if self.folder.is_dir():
             for path in sorted(self.folder.glob("ep-*.json")):
                 if not valid_id(path.stem) or not self._own(path):
@@ -107,21 +124,25 @@ class Memories:
                 try:
                     episode = self._load_path(path)
                 except StoreError:
+                    skipped.add(path.stem)
                     continue
                 created = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
                 entries.append(entry_of(episode, created))
-        return entries
+        return entries, skipped
 
     def list(self) -> builtins.list[dict[str, Any]]:  # builtins: the method's own name hides list
         """The memories, newest first."""
+        if not self.folder.is_dir():
+            return []  # a listing creates nothing
         with self._locked():
             entries = self._read_index()
             on_disk = {path.stem for path in self.folder.glob("ep-*.json") if valid_id(path.stem)}
-            if entries is None or not on_disk <= {str(entry["id"]) for entry in entries}:
+            known = {str(entry["id"]) for entry in entries or ()} | self._skipped()
+            if entries is None or not on_disk <= known:
                 # No index, or a memory the index misses (written by another process at the same moment): rebuilt.
-                entries = self._rebuild()
-                if entries:
-                    self._write_index(entries)
+                entries, skipped = self._rebuilt()
+                if entries or skipped:
+                    self._write_index(entries, skipped)
         return sorted(entries, key=lambda entry: (str(entry.get("created", "")), str(entry["id"])), reverse=True)
 
     def keep(self, episode: dict[str, Any], created: datetime | None = None) -> dict[str, Any]:
@@ -133,7 +154,7 @@ class Memories:
             entries = [entry for entry in (self._read_index() or self._rebuild()) if entry["id"] != episode["id"]]
             entry = entry_of(episode, moment)
             entries.append(entry)
-            self._write_index(entries)
+            self._write_index(entries, self._skipped())
         return entry
 
     def _load_path(self, path: Path) -> dict[str, Any]:
@@ -162,5 +183,5 @@ class Memories:
                 path.unlink()
             entries = self._read_index()
             if entries is not None and any(entry["id"] == memory_id for entry in entries):
-                self._write_index([entry for entry in entries if entry["id"] != memory_id])
+                self._write_index([entry for entry in entries if entry["id"] != memory_id], self._skipped())
         return existed

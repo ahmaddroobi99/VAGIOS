@@ -74,3 +74,28 @@ def test_a_studio_version_plays_in_the_theater_with_its_own_files(tmp_path: Path
     assert "NEW-VERSION" not in shown
     listed = _call(theater, "memories")
     assert [entry["id"] for entry in listed["memories"]] == [episode["id"]]  # type: ignore[index]
+
+
+def test_a_project_in_a_repository_subfolder_shows_its_real_files(tmp_path: Path) -> None:
+    # Review of fb898c3 (M2) and its re-check: the Theater read <commit>:<path> from the repository's top while the
+    # listing was relative to the sub-folder, so every excerpt was synthesised.
+    home, state = tmp_path / "home", tmp_path / "state"
+    repo = home / "monorepo"
+    project = repo / "services" / "gripper"
+    (project / "grip").mkdir(parents=True)
+    _git(repo, home, "init", "-q", "-b", "main", when="1700000000 +0000")
+    (project / "grip" / "__init__.py").write_text('"""Gripper."""\n', encoding="utf-8")
+    (project / "grip" / "force.py").write_text("def force() -> float:\n    return 3.0  # SUBFOLDER-TEXT\n",
+                                               encoding="utf-8")
+    (repo / "README.md").write_text("monorepo\n", encoding="utf-8")
+    _git(repo, home, "add", "-A", when="1700000000 +0000")
+    _git(repo, home, "commit", "-q", "-m", "gripper", when="1700000000 +0000")
+
+    index = _call(studio_web.Studio(state, home).routes(), "analyze", path=str(project), history="1")
+    slug = str(index["project"]["slug"])  # type: ignore[index]
+    commit = str(index["versions"][-1]["commit"])  # type: ignore[index]
+    episode = _call(theater_web.routes_for(state), "generate", project=slug, version=commit, persona="coding",
+                    seed="5")["episode"]
+    assert isinstance(episode, dict) and episode["source"] == "git"
+    shown = "\n".join(line for event in episode["events"] for line in event.get("lines", []))  # type: ignore[union-attr]
+    assert "SUBFOLDER-TEXT" in shown

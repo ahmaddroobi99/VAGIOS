@@ -131,3 +131,28 @@ def test_a_memory_another_process_wrote_is_listed(tmp_path: Path, episode: dict[
     index = json.loads((memories.folder / "index.json").read_text(encoding="utf-8"))
     assert {entry["id"] for entry in index["memories"]} == listed
     assert (memories.folder / ".lock").exists() and stat.S_IMODE((memories.folder / ".lock").stat().st_mode) == 0o600
+
+
+def test_an_unreadable_memory_is_rebuilt_for_once_not_on_every_listing(tmp_path: Path, episode: dict[str, object],
+                                                                      monkeypatch: pytest.MonkeyPatch) -> None:
+    # Review re-check of 0139db7: one unreadable memory file made every listing a full rebuild.
+    memories = Memories(tmp_path)
+    memories.keep(episode)
+    (memories.folder / "ep-00000000dead.json").write_text("{not json", encoding="utf-8")
+    assert [entry["id"] for entry in memories.list()] == [episode["id"]]
+    rebuilds: list[int] = []
+    real = Memories._rebuilt
+
+    def counted(self: Memories) -> tuple[list[dict[str, object]], set[str]]:
+        rebuilds.append(1)
+        return real(self)
+
+    monkeypatch.setattr(Memories, "_rebuilt", counted)
+    for _ in range(3):
+        assert [entry["id"] for entry in memories.list()] == [episode["id"]]
+    assert rebuilds == []
+
+
+def test_listing_a_fresh_state_creates_nothing(tmp_path: Path) -> None:
+    assert Memories(tmp_path).list() == []
+    assert not (tmp_path / "theater").exists()
