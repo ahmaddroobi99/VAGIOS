@@ -25,7 +25,7 @@ from typing import Any
 
 from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
-from voice_os.authgate import UNRECORDED, Gateway, Refused, Unrecorded
+from voice_os.authgate import UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal
 from voice_os.policy import UNLISTED
 from voice_os.cancel import CancelToken
@@ -334,6 +334,8 @@ class FormSession:
         problem, grant = _granted(granted)
         if problem == EXPIRED:
             return "That approval expired."
+        if problem == "stopped":
+            return "Stopped."  # Stop came while the words were granted: nothing is filled (RFC-01 §4.5)
         if problem:
             self._log("fill_form", 2, "The form was not changed.", False, f"approval {problem}", 0, "", "rejected")
             return "That approval is no longer valid. The form was not changed."
@@ -354,8 +356,9 @@ class FormSession:
         filled: list[str] = []
         failed: list[str] = []
         try:
-            # The fill's key presses, holding its grant (RFC-01 A4; attempted recorded first, C2).
-            with self.gateway.executing(grant, _FILL_EFFECTS):
+            # The fill's key presses, holding its grant (RFC-01 A4; attempted recorded first, C2); a Stop that came
+            # while that record was written means nothing is typed.
+            with self.gateway.executing(grant, _FILL_EFFECTS, stopped=self._stopped):
                 for label, value in proposal.changes.items():
                     match = _find(current, label)
                     if match is None or match.kind == "password" or not callable(match.set_text):
@@ -368,6 +371,9 @@ class FormSession:
                         failed.append(label)
                         continue
                     filled.append(label)
+        except Stopped:
+            self._log("fill_form", 2, "Stopped.", False, "cancelled", 0, "", "spoken")
+            return "Stopped."
         except Refused as refused:
             self._log("fill_form", 2, "The form was not changed.", False, refused.evidence, 0, "", "rejected")
             return UNRECORDED if isinstance(refused, Unrecorded) else "That approval is no longer valid. The form was not changed."
@@ -399,6 +405,9 @@ class FormSession:
         granted = self.gateway.confirm(ticket, "approve submit", asdict(target),
                                        authz.owner_tier("forms", "submit_form"), "submit_form")
         problem, grant = _granted(granted)
+        if problem == "stopped":
+            self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
+            return "Stopped. I have not submitted the form."
         if problem:
             self._log("submit_form", 3, "The form was not submitted.", False, f"approval {problem}", 0, "", "rejected")
             return "That approval is no longer valid. I have not submitted the form."
@@ -425,10 +434,14 @@ class FormSession:
             # Stop came while the form was read for the press: nothing is pressed, as dictation's Enter is not.
             self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
             return "Stopped. I have not submitted the form."
-        # Pressed once, holding its grant; whatever is seen afterwards, never again for this approval.
+        # Pressed once, holding its grant; whatever is seen afterwards, never again for this approval. Stop is looked
+        # at once more after the attempt is recorded, the last moment before the press (RFC-01 §4.5).
         try:
-            with self.gateway.executing(grant, _SUBMIT_EFFECTS):
+            with self.gateway.executing(grant, _SUBMIT_EFFECTS, stopped=self._stopped):
                 pressed = button.press()
+        except Stopped:
+            self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
+            return "Stopped. I have not submitted the form."
         except Refused as refused:
             self._log("submit_form", 3, "The form was not submitted.", False, refused.evidence, 0, "", "rejected")
             return UNRECORDED if isinstance(refused, Unrecorded) else (
@@ -1078,7 +1091,10 @@ def _granted(granted: Grant | Refusal) -> tuple[str, Grant | None]:
 
 def _refusal(decision: Decision) -> str:
     """What is said when the gateway refused a form's question in ordinary mode: the effect log's sentence when no
-    record could be kept (C2), else the runtime's words for what it cannot do (C1.3's UNLISTED)."""
+    record could be kept (C2), Stop's when Stop came while it was decided, else the runtime's words for what it
+    cannot do (C1.3's UNLISTED)."""
+    if decision.reason == "stopped":
+        return "Stopped."
     return UNRECORDED if decision.reason == "unrecorded" else UNLISTED
 
 

@@ -9,7 +9,7 @@ from typing import Any
 
 from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
-from voice_os.authgate import ASKS, UNRECORDED, Gateway, Refused, Unrecorded
+from voice_os.authgate import ASKS, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Refusal
 from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
@@ -215,6 +215,8 @@ class Writer:
                                "read-only preview", "preview_revision", log=False)
         if decision.verdict not in ASKS:
             # Not in the owner table (C1.3), or no record possible: Mousepad is not touched and nothing is asked.
+            if decision.reason == "stopped":
+                return WriteResult("Stopped.", False, "cancelled", "preview_revision", log=False)
             if decision.reason == "unrecorded":
                 return WriteResult(UNRECORDED, False, Unrecorded.evidence, "preview_revision", log=False)
             return WriteResult(UNLISTED, False, "unlisted owner action", "preview_revision", log=False)
@@ -264,13 +266,19 @@ class Writer:
         problem = granted.why if isinstance(granted, Refusal) else ""
         if problem == EXPIRED:
             return WriteResult("Revision approval expired. Ask for a new preview.", False, "expired", "replace_text")
+        if problem == "stopped":
+            return WriteResult("Stopped.", False, "cancelled", "replace_text", tier=2)
         if problem or isinstance(granted, Refusal):
             return WriteResult("That approval is no longer valid. The draft is unchanged.", False, f"approval {problem}",
                                "replace_text")
         try:
-            # The replacement, holding its grant (RFC-01 A5; attempted recorded first, C2).
-            with self.gateway.executing(granted, _REPLACE_EFFECTS):
+            # The replacement, holding its grant (RFC-01 A5; attempted recorded first, C2); a Stop that came while
+            # that record was written means the draft is not touched.
+            with self.gateway.executing(granted, _REPLACE_EFFECTS,
+                                        stopped=lambda: self.cancel is not None and self.cancel.cancelled):
                 result = self._replace_revision(revision, undo=False)
+        except Stopped:
+            return WriteResult("Stopped.", False, "cancelled", "replace_text", tier=2)
         except Refused as refused:
             return WriteResult(UNRECORDED if isinstance(refused, Unrecorded) else
                                "That approval is no longer valid. The draft is unchanged.", False, refused.evidence,

@@ -481,7 +481,7 @@ class OneGatewayTests(unittest.TestCase):
         grant = actor.gateway.authorise(_request(capability="launch_application", tier=1)).grant
         self.assertIsInstance(grant, Grant)
         actor.halt()
-        with self.assertRaises(authgate.Unauthorised), actor.gateway.executing(grant):
+        with self.assertRaises(authgate.Stopped), actor.gateway.executing(grant):
             pass
 
 
@@ -602,6 +602,128 @@ class RuntimeTests(unittest.TestCase):
             outside.run({}, runtime)
             self.assertEqual(sentinel.violations, ["note_it: run with no grant"])
         self.assertFalse(getattr(outside.run, "_t6", False))
+
+
+def _slow_sync(entered: threading.Event, release: threading.Event):
+    """An fsync that waits: Stop can come while ``attempted`` is being written (the auth review's H1)."""
+    def sync(_fd: int) -> None:
+        entered.set()
+        release.wait(5)
+
+    return sync
+
+
+def _stop_during_the_sync(gateway: authgate.Gateway, cancel: CancelToken) -> threading.Thread:
+    """Another thread presses Stop while the effect's ``attempted`` is synced, as Actor.halt does: the gateway's
+    Stop, then the cancel token."""
+    folder = Path(tempfile.mkdtemp())
+    gateway.effects.path = folder / authgate.EFFECTS_FILE
+    entered, release = threading.Event(), threading.Event()
+    gateway.effects._sync = _slow_sync(entered, release)
+
+    def press_stop() -> None:
+        entered.wait(5)
+        gateway.stop("stopped")
+        cancel.cancel()
+        release.set()
+
+    stopper = threading.Thread(target=press_stop)
+    stopper.start()
+    return stopper
+
+
+class StopTests(unittest.TestCase):
+    """H1 (auth review): Stop wins over an effect that has not started, however late it comes before the effect: while
+    ``attempted`` is synced, between a grant's issue and its use, or while a decision is made."""
+
+    def test_a_stop_during_the_attempted_fsync_keeps_a_runtime_step_from_running(self):
+        from tests.test_m1 import Desk
+        from voice_os.runtime import Runtime
+
+        ran: list[str] = []
+        capability = _capability("note_it", 1, lambda _a, _c: ran.append("ran") or "Noted.")
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        stopper = _stop_during_the_sync(runtime.gateway, runtime.cancel)
+        said = runtime.execute(_task("note_it", 1))
+        stopper.join()
+        self.assertEqual((said, ran), ("Stopped.", []))
+        names = [(event["event"], event["reason"], event["execution"]) for event in runtime.gateway.effects.events]
+        self.assertEqual(names[-2:], [("attempted", "ok", "started"), ("cancelled", "stopped", "not_started")])
+        self.assertNotIn("completed", [name for name, _reason, _execution in names])
+        self.assertEqual(runtime.audit.records[-1]["approval"], "cancelled")
+
+    def test_a_stop_during_the_attempted_fsync_keeps_a_form_submit_from_pressing(self):
+        from tests.test_form_fill_target import _session
+
+        session, current, _writes, audit = _session()
+        session.cancel = CancelToken()
+        session.sleep = lambda _seconds: None
+        pressed: list[str] = []
+        current[0].buttons[0].press = lambda: pressed.append("pressed") or True
+        self.assertEqual(session.handle("submit"), "Say approve submit to submit the form. I have not submitted it.")
+        stopper = _stop_during_the_sync(session.gateway, session.cancel)
+        said = session.confirm_submit()
+        stopper.join()
+        self.assertEqual((said, pressed), ("Stopped. I have not submitted the form.", []))
+        self.assertEqual((audit.records[-1]["evidence"], audit.records[-1]["verified"]), ("cancelled", False))
+
+    def test_a_stop_during_the_attempted_fsync_keeps_a_fill_and_a_revision_from_acting(self):
+        from tests.test_form_fill_target import FILL, _session
+        from tests.test_revision import setup
+
+        session, _current, writes, _audit = _session()
+        session.cancel = CancelToken()
+        session.handle(FILL)
+        stopper = _stop_during_the_sync(session.gateway, session.cancel)
+        self.assertEqual(session.approve_fill(), "Stopped.")
+        stopper.join()
+        self.assertEqual(writes, [])
+        desk, wid, actor = setup()
+        original = desk.body[wid]
+        actor.accept("proofread that")
+        stopper = _stop_during_the_sync(actor.gateway, actor.cancel)
+        result = actor.writer.approve_revision()
+        stopper.join()
+        self.assertEqual((result.said, result.evidence), ("Stopped.", "cancelled"))
+        self.assertEqual(desk.body[wid], original)
+
+    def test_a_grant_issued_while_stop_runs_does_not_survive_it(self):
+        gateway = _gateway()
+        decision = gateway.authorise(_request(capability="save_file", tier=2))
+        real_grant = gateway.broker.grant
+
+        def grant_then_stop(*args, **kwargs):
+            problem = real_grant(*args, **kwargs)
+            gateway.stop()  # the Stop button on another thread, between the broker's grant and the gateway's issue
+            return problem
+
+        gateway.broker.grant = grant_then_stop  # type: ignore[method-assign]
+        refused = gateway.confirm(decision, "approve", {"app": "firefox"}, 2, "save_file")
+        self.assertEqual(refused, authz.Refusal("stopped"))
+        self.assertEqual(gateway._live, {})
+        self.assertEqual(_events(gateway)[-1]["reason"], "stopped")
+
+    def test_an_allow_decided_while_stop_runs_issues_no_grant(self):
+        gateway = _gateway()
+
+        def tier_then_stop(name: str) -> int | None:
+            gateway.stop()  # Stop while the decision is made
+            return TIERS.get(name)
+
+        gateway.registry_tier = tier_then_stop
+        decision = gateway.authorise(_request())
+        self.assertEqual((decision.verdict, decision.reason, decision.grant), (Verdict.BLOCK, "stopped", None))
+        self.assertEqual(gateway._live, {})
+
+    def test_a_grant_stop_removed_is_refused_as_stopped_and_its_effect_does_not_start(self):
+        gateway = _gateway()
+        grant = gateway.authorise(_request()).grant
+        gateway.stop()
+        ran: list[str] = []
+        with self.assertRaises(authgate.Stopped), gateway.executing(grant):
+            ran.append("ran")
+        self.assertEqual(ran, [])
+        self.assertEqual((_events(gateway)[-1]["event"], _events(gateway)[-1]["reason"]), ("denied", "stopped"))
 
 
 class FormsTests(unittest.TestCase):

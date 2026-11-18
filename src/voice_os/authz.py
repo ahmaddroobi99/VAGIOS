@@ -201,14 +201,17 @@ EVENT_STATES: Mapping[str, str] = MappingProxyType({
 # int from 0 to 4), owner_tier (a code tier its pair does not list, or below it), seconds, revoked, read_only, dry_run,
 # unrecorded (the effect log cannot be written), error (the decision itself raised). A question's or grant's end:
 # approvals' gone, expired, phrase, changed; rejected; dropped (Stop, or a newer question); forged (not a grant the
-# gateway issued); used (no use left). A run's: raised, cancelled, not_verified. A recovery's: no_end.
+# gateway issued); used (no use left); stopped (Stop came first: the grant was removed, or the effect had not started
+# when it came). A run's: raised, cancelled, not_verified. A recovery's: no_end.
 REASONS: frozenset[str] = frozenset({
     "ok", "lease", "spoken", "tier4", "unknown", "owner_tier", "seconds", "revoked", "read_only", "dry_run",
     "unrecorded", "error", "gone", "expired", "phrase", "changed", "rejected", "dropped", "forged", "used", "raised",
-    "cancelled", "not_verified", "no_end",
+    "cancelled", "not_verified", "no_end", "stopped",
 })
 AUTHORIZATION: frozenset[str] = frozenset({"", "granted", "refused"})
-EXECUTION: frozenset[str] = frozenset({"", "started", "returned", "raised", "cancelled", "unknown"})
+# ``not_started``: ``attempted`` was written, then Stop came before the effect began (Gateway.executing), so it did not
+# run.
+EXECUTION: frozenset[str] = frozenset({"", "started", "returned", "raised", "cancelled", "unknown", "not_started"})
 VERIFICATION: frozenset[str] = frozenset({"", "proved", "not_proved"})
 VIA: frozenset[str] = frozenset({"auto", "spoken", "lease"})
 # The owner actions' categories that no registered capability has (C1 §3.3), as OWNER_CONTRACTS declares them.

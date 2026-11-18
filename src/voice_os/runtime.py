@@ -16,7 +16,7 @@ from voice_os import controls, packs
 from voice_os.apps import resolve_app
 from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog, redact
-from voice_os.authgate import ASKS, UNRECORDED, Gateway, Refused, Unrecorded
+from voice_os.authgate import ASKS, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
@@ -519,6 +519,10 @@ class Runtime:
             return "That approval expired."
         if problem == PHRASE:
             return f"Say {self.pending_echo}." if self.pending_mode == "echo" else "Say approve or reject."
+        if problem == "stopped":
+            # Stop came while the words were granted: nothing of it runs (RFC-01 §4.5), as for Stop itself.
+            self._clear_pending()
+            return self._stopped(task, Cancelled())
         if problem:
             self._clear_pending()
             task.status = "blocked"
@@ -688,7 +692,10 @@ class Runtime:
 
     def _refused(self, task: Task, step: Step, decision: Decision) -> str:
         """A step the gateway refused: read-only mode's words for its block, as before; the effect log's sentence when
-        no record of it could be kept (C2); else the runtime's words for what it cannot do."""
+        no record of it could be kept (C2); a Stop that came while it was decided is Stop's; else the runtime's words for
+        what it cannot do."""
+        if decision.reason == "stopped":
+            raise Cancelled()
         task.status = "blocked"
         if decision.reason == "read_only":
             said, evidence = _blocked(task, step), "read only" if self.read_only else "blocked"
@@ -836,9 +843,13 @@ class Runtime:
                     return
                 token.check()
                 # The only place a capability acts, holding its grant (RFC-01 I-A3): the gateway records
-                # attempted (synced first: no record, no effect), then completed, failed or cancelled (C2).
-                with self.gateway.executing(grant, frozenset(capability.effects)):
+                # attempted (synced first: no record, no effect), then completed, failed or cancelled (C2). Its
+                # token is looked at again after that record, the last moment before the run: a Stop that came while
+                # it was written means the step does not run (Stopped).
+                with self.gateway.executing(grant, frozenset(capability.effects), stopped=lambda: token.cancelled):
                     box["said"] = capability.run(step.arguments, self)
+            except Stopped:
+                box["cancelled"] = True
             except Refused as refused:
                 box["refused"] = refused
             except Cancelled as stop:

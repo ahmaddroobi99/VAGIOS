@@ -243,6 +243,16 @@ class Unrecorded(Refused):
         super().__init__(UNRECORDED)
 
 
+class Stopped(Refused):
+    """Stop came before the effect started (its grant was removed by Stop, or Stop came while ``attempted`` was being
+    written), so it did not run. Its caller says what it says for Stop."""
+
+    evidence = "stopped"
+
+    def __init__(self) -> None:
+        super().__init__("Stopped.")
+
+
 def current() -> tuple[Grant, frozenset[str]] | None:
     """The grant the running effect holds, with the effect kinds it permits; None outside Gateway.executing."""
     return _CURRENT.get()
@@ -300,6 +310,10 @@ class Gateway:
         self._lock = threading.RLock()
         self._live: dict[str, _Live] = {}
         self._spent: deque[Grant] = deque(maxlen=256)
+        # How many times Stop has come (RFC-01 §4.5): an authorisation, a confirm or an effect that began before the
+        # last Stop issues nothing and starts nothing; and the grants Stop removed, so they are refused as stopped.
+        self._stops = 0
+        self._stopped_grants: deque[Grant] = deque(maxlen=256)
         self._revoked: set[tuple[str | None, str | None]] = set()
         # The decision behind each question that waits, by its request id (for confirm's and reject's events).
         self._asked: dict[str, Decision] = {}
@@ -328,11 +342,12 @@ class Gateway:
         (``request.ask_now``) or by ``ask`` once its caller has prepared what the question covers. An exception inside
         is a block ("error"). Every decision is recorded: ``requested``, then ``authorized`` or ``denied``."""
         decision_id = uuid.uuid4().hex[:16]
+        stops = self._stops
         request = _contracted(request)
         self._write("requested", request, decision_id, tier=request.tier, verdict=_verdict_of(request),
                     digest=_digest(request.arguments))
         try:
-            decision = self._decide(request, decision_id)
+            decision = self._decide(request, decision_id, stops)
         except Exception:
             decision = Decision(Verdict.BLOCK, NEVER, "error", decision_id, asked=request)
         if decision.grant is None and decision.request is None and decision.verdict not in ASKS:
@@ -349,7 +364,7 @@ class Gateway:
             return decision
         request = replace(asked, arguments=arguments, summary=summary, on_drop=on_drop, project=project)
         try:
-            later = self._ask(request, decision)
+            later = self._ask(request, decision, self._stops)
         except Exception:
             later = replace(decision, verdict=Verdict.BLOCK, reason="error", asked=request)
         if later.grant is None and later.request is None:
@@ -361,6 +376,7 @@ class Gateway:
         """The person's words for the question that waits: Broker.grant with what the caller prepared again now, the
         arguments and the tier (RFC-01 §4.3; the capability too, when given); its refusal unchanged, or "revoked"; on
         success a spoken grant. A question the gateway did not ask is gone (deny by default)."""
+        stops = self._stops
         request = waiting.request if isinstance(waiting, Decision) else waiting
         decision = self._asked.get(request.request_id) if request is not None else None
         if request is None or decision is None or decision.asked is None:
@@ -376,8 +392,13 @@ class Gateway:
                 self._settle(request, problem)
             return Refusal(problem)
         self._asked.pop(request.request_id, None)
-        return self._issue(decision.asked, decision.decision_id, request.tier, "spoken", _digest(arguments_now),
-                           verdict=decision.verdict, approval=request.request_id)
+        grant = self._issue(decision.asked, decision.decision_id, request.tier, "spoken", _digest(arguments_now),
+                            verdict=decision.verdict, approval=request.request_id, stops=stops)
+        if grant is None:
+            # Stop came while the words were granted: nothing is issued after it (RFC-01 §4.5).
+            self._settle(request, "stopped")
+            return Refusal("stopped")
+        return grant
 
     def reject(self, waiting: Decision | Request | None) -> bool:
         """End the question that waits as rejected (expired, when its time ran out), as Broker.reject."""
@@ -421,6 +442,8 @@ class Gateway:
         """Stop: what waits is dropped and its owner forgets it, the lease ends (Broker.cancel), every live grant is
         removed, and the revoked scopes return to today's defaults (RFC-01 §4.5)."""
         with self._lock:
+            self._stops += 1
+            self._stopped_grants.extend(live.grant for live in self._live.values())
             self._live.clear()
             self._revoked.clear()
         self.broker.cancel(reason)
@@ -428,21 +451,33 @@ class Gateway:
     # -- acting
 
     @contextmanager
-    def executing(self, grant: Grant | None, effect_scope: frozenset[str] = frozenset()) -> Iterator[None]:
+    def executing(self, grant: Grant | None, effect_scope: frozenset[str] = frozenset(), *,
+                  stopped: Callable[[], bool] | None = None) -> Iterator[None]:
         """The only way to act (RFC-01 §4.3). The grant must be one this gateway issued and still live (not revoked,
-        not expired, a use left), else Unauthorised and a ``denied``; one use is spent; ``attempted`` is written and
-        fsync'd before the body runs, and when it cannot be the body does not run (Unrecorded, C2); the grant is held
-        with ``effect_scope`` for the effect guard while the body runs; then ``completed``, ``failed`` or
+        not expired, a use left), else Unauthorised (Stopped, when Stop removed it) and a ``denied``; one use is spent;
+        ``attempted`` is written and fsync'd before the body runs, and when it cannot be the body does not run
+        (Unrecorded, C2). Then, at the last moment before the body, Stop is looked for again: one that came while
+        ``attempted`` was written (the gateway's own Stop, a revocation of its scope, or the caller's ``stopped``, its
+        cancel token) means the body does not run: ``cancelled`` with execution ``not_started``, and Stopped. The grant
+        is held with ``effect_scope`` for the effect guard while the body runs; then ``completed``, ``failed`` or
         ``cancelled``."""
         with self._lock:
             reason = self._spend(grant)
+            stops = self._stops
         if reason:
             self._grant_write("denied", grant, reason, authorization="refused")
+            if reason == "stopped":
+                raise Stopped()
             raise Unauthorised(f"grant {reason}")
         assert isinstance(grant, Grant)
         attempted = self._grant_write("attempted", grant, "ok", execution="started", durable=True)
         if not attempted and _needs_record(grant.tier, grant.effects):
             raise Unrecorded()
+        with self._lock:
+            moved = self._stops != stops or self._is_revoked(grant.scope.capability, grant.owner)
+        if moved or (stopped is not None and stopped()):
+            self._grant_write("cancelled", grant, "stopped", execution="not_started")
+            raise Stopped()
         token = _CURRENT.set((grant, frozenset(effect_scope)))
         try:
             yield
@@ -471,7 +506,7 @@ class Gateway:
 
     # -- inside
 
-    def _decide(self, request: AuthorisationRequest, decision_id: str) -> Decision:
+    def _decide(self, request: AuthorisationRequest, decision_id: str, stops: int) -> Decision:
         tier = request.tier
         if type(tier) is not int or not 0 <= tier <= NEVER or request.owner not in OWNERS:
             return Decision(Verdict.BLOCK, NEVER, "unknown", decision_id, asked=request)
@@ -500,12 +535,14 @@ class Gateway:
             return Decision(Verdict.BLOCK, tier, "unrecorded", decision_id, asked=request)
         if verdict is Verdict.ALLOW:
             grant = self._issue(request, decision_id, tier, "auto", _digest(request.arguments), verdict=verdict,
-                                approval="auto")
+                                approval="auto", stops=stops)
+            if grant is None:
+                return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
             return Decision(verdict, tier, "ok", decision_id, grant=grant, asked=request)
         decision = Decision(verdict, tier, "ok", decision_id, asked=request)
-        return self._ask(request, decision) if request.ask_now else decision
+        return self._ask(request, decision, stops) if request.ask_now else decision
 
-    def _ask(self, request: AuthorisationRequest, decision: Decision) -> Decision:
+    def _ask(self, request: AuthorisationRequest, decision: Decision, stops: int) -> Decision:
         tier = decision.tier
         if self._is_revoked(request.capability, request.owner):
             return replace(decision, verdict=Verdict.BLOCK, reason="revoked", asked=request)
@@ -517,7 +554,9 @@ class Gateway:
             if leased:
                 digest = _digest(request.arguments)
                 grant = self._issue(request, decision.decision_id, tier, "lease", digest, verdict=decision.verdict,
-                                    approval=leased)
+                                    approval=leased, stops=stops)
+                if grant is None:
+                    return replace(decision, verdict=Verdict.BLOCK, reason="stopped", asked=request)
                 self.broker.note("granted_auto", owner=request.owner, capability=request.capability, tier=tier,
                                  digest=digest, task=request.task_id, step=request.step_id, request=leased)
                 return replace(decision, verdict=Verdict.ALLOW, reason="lease", grant=grant, lease=leased,
@@ -541,7 +580,8 @@ class Gateway:
         return waits
 
     def _issue(self, request: AuthorisationRequest, decision_id: str, tier: int, via: Via, digest: str, *,
-               verdict: Verdict, approval: str) -> Grant:
+               verdict: Verdict, approval: str, stops: int) -> Grant | None:
+        """A new live grant; None when Stop came since its authorisation or confirm began (``stops``)."""
         uses = max(1, min(request.uses, MAX_USES)) if via == "auto" else 1
         grant = Grant(uuid.uuid4().hex[:16], request.owner,
                       Scope(request.capability, digest, request.target, request.project), tier, via,
@@ -551,6 +591,8 @@ class Gateway:
                       undoes=frozenset(request.undoes), task_id=request.task_id, step_id=request.step_id,
                       action_id=request.action_id)
         with self._lock:
+            if self._stops != stops:
+                return None
             self._live[grant.grant_id] = _Live(grant, uses)
         self._grant_write("authorized", grant, "lease" if via == "lease" else "spoken" if via == "spoken" else "ok")
         return grant
@@ -560,6 +602,8 @@ class Gateway:
         lock."""
         live = self._live.get(grant.grant_id) if isinstance(grant, Grant) else None
         if live is None or live.grant is not grant:
+            if any(removed is grant for removed in self._stopped_grants):
+                return "stopped"
             return "used" if any(spent is grant for spent in self._spent) else "forged"
         assert grant is not None
         if self.clock() > grant.expires_at:

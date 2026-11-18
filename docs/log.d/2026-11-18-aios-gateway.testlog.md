@@ -44,3 +44,11 @@ the lock itself.
 | **whole suite at c807252 (A5, the head)** | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **PASS: 3202 passed, 0 failed, 9176 subtests, 422.6 s** (base 3133 + the 69 new tests); peak RSS 1,093,456 KiB, wall 7:09; output `state/backups/program/aios-2026-11-18-phase3/suite-c807252.txt` |
 | live checks | microphone, the real window, Mousepad, Firefox forms, a real disk failure | MANUAL-PENDING: none of these units changes a spoken line, but the gateway sits under every approval; Ahmad's live run of an approve, an approve submit, a form fill and a proofread after merge |
 | records | `scripts/gate.py` (every check) | PASS (exit 0) |
+
+## Review round (2026-11-18)
+
+| When | Command | Result |
+|---|---|---|
+| H1 | `pytest tests/test_authgate.py` + the reached suites (m2 task_approvals form_submit form_fill_target revision cancel_safety step_tokens approvals autonomy schedules controls prepared_specs target_binding c0_ratchets c1_owners handsfree longtask effect_events) | PASS, 484 passed, 669 subtests |
+| H1, against `b804423` | the new `StopTests` copied into an export of `b804423` | FAIL as meant: 6 of 6 (the step ran, the button was pressed, the fill typed, a grant survived Stop, an allow was issued during Stop, a stopped grant read `forged`) |
+| H1 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

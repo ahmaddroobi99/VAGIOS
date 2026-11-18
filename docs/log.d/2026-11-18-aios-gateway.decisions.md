@@ -120,3 +120,18 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     inside `Gateway.executing`, recording the exact read-back as the verify. Words unchanged. The revision's undo
     (`undo_revision`, I-3's named exception) asks nothing and is not migrated: no unit of RFC-01 names it; A8's observe
     mode will show it. BC-3 and A5's "read-only revision refused before the ask" held already at the base.
+
+## Review round (2026-11-18): the authorisation review (approve with fixes) and the C2 review (request changes)
+
+14. **H1: Stop wins over an effect that has not started.** The gateway counts Stops; a grant is issued only when no
+    Stop came since its authorisation or confirm began (`_issue` refuses: `BLOCK stopped`, `Refusal("stopped")`);
+    the grants Stop removes are kept (bounded) so a later use is refused as `stopped`, not `forged`; and after the
+    durable `attempted`, at the last moment before the body, `executing` looks again: a Stop of the gateway, a
+    revocation of the grant's scope, or the caller's own cancel token (`stopped=`) means the body does not run:
+    `cancelled` with `reason=stopped`, `execution=not_started`, and `authgate.Stopped`. The callers say their existing
+    Stop words: the runtime "Stopped." (it raises `Cancelled`), the submit "Stopped. I have not submitted the form.",
+    the writer "Stopped."; the fill, which had no Stop sentence, says the runtime's "Stopped." (a path that did not
+    exist: at `3651fb2` a fill never looked at Stop). The reviewer's step 3 (move `token.check()` and `_stopped()` inside
+    the `with`) is met by the `stopped=` predicate, which `executing` calls inside, after the record, immediately
+    before the body: a `Cancelled` raised by the body itself would be recorded as a cancel part way, which it would not
+    be. The token check before `executing` stays, so a step stopped earlier spends nothing and writes nothing.
