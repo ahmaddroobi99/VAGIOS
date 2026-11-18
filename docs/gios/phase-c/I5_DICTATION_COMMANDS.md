@@ -1,6 +1,7 @@
 # I-5: task commands act during dictation
 
-Status: written before the fix (2026-11-17, overnight program, SAFETY workstream, branch `aios/safety`). Finding I-5 of
+Status: implemented (§8), 2026-11-17, overnight program, SAFETY workstream, branch `aios/safety`; §1–§7 are the
+write-up as committed before the fix (`88010fc`). Finding I-5 of
 `docs/gios/phase-c/C1_ACTION_REGISTRY.md` §5.3; priority P0, third of the five critical fixes (§9). Ahmad's
 requirement: "Ensure dictated content cannot unexpectedly execute commands." Line numbers are those of `0733483`
 (`src/` = `main` `4cb28e9`). Decisions taken overnight are marked **decided overnight, for Ahmad to confirm**.
@@ -119,6 +120,20 @@ evidence of live microphone behavior").
 2. A long task can no longer be started while dictating, so its steps cannot be typed (the I-9 case of §1).
 3. Nothing changes outside dictation.
 
-## 8. Implementation
+## 8. Implementation (2026-11-17)
 
-Filled in by the fix's commit (below).
+As proposed in §2, with D1 and D2 as decided overnight.
+- `Actor._task_command` returns None while the field, the writer or the page is drafting, before any task phrase is
+  looked at, so the words go on to the field, Mousepad or the page as dictated words do (`ptt.py`).
+- To stay within `ptt.py`'s line budget, "cancel the task" moved unchanged to `longtask.LongTasks.cancel_task`, with
+  its set of the actor's task questions (`longtask.TASK_QUESTIONS`). `ptt.py` went from 1,943 lines to 1,882, and its
+  budget in `tests/test_size_budget.py` is lowered to that, as the budget's rule says.
+- `tests/test_dictation_commands.py`: the markers are removed. One check of the test's own helper was corrected while
+  the markers came off: a phrase typed after another is joined to it uncapitalised by the field ("Drop the task cancel
+  my task"), so the helper compares without case.
+
+**Verification** (this batch's test log): the ten marked tests pass and the two pins still pass; the suites of
+dictation, hands-free, supervision, long tasks, task approvals, the orchestrator, autonomy, the C0.x ratchets and the
+size budget; the whole suite; ruff, `mypy --strict` and the gate.
+
+**Live checks:** the three of §5 stay MANUAL-PENDING.

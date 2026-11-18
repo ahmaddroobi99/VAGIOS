@@ -49,6 +49,8 @@ MAX_LONG_STEPS = 30
 MAX_LONG_SECONDS = 8 * 3600
 DEFAULT_SECONDS = 30 * 60
 PROGRESS = frozenset(PROGRESS_PHRASES)
+# The actor's own questions that run or resume a task or a plan: "cancel the task" refuses them with it.
+TASK_QUESTIONS = frozenset({"resume_task", "resume_plan", "run_plan"})
 _START = re.compile(r"^(?:please )?(?:start |run |begin |do )?(?:a |this as a |as a )?long task\b ?(?P<rest>.*)$")
 _CONNECT = frozenset({"for", "within", "in", "up", "to", "at", "most", "of", "with", "and", "a", "budget", "then",
                       "taking", "no", "more", "than", "over", "under", "that", "do", "max", "maximum"})
@@ -354,6 +356,72 @@ class LongTasks:
             return f"I would delete {kept}. This is a dry run, so nothing was deleted."
         return str(actor._ask_confirm(forget_question(len(ids)), lambda: f"Deleted {actor.tasks.forget(ids)} stored tasks. "
                                       "The audit log is kept.", "forget_tasks", {"tasks": ids}, tier=3))
+
+    def cancel_task(self) -> str:
+        """"cancel the task": the task in hand ends, never an older stored one while one is in hand.
+
+        In hand, in this order: a task or plan one of the actor's own questions offers to run or resume, a task whose
+        step waits for its approve (and the plan that round belongs to), a plan Pause holds or a step of it waits on.
+        The request that waits for it is refused, so a later "approve" runs nothing of it; a plan is dropped with its
+        file (state/autopilot.json) and its last round; the stored task ends cancelled. With nothing in hand, the
+        newest task that stopped part way (the one "resume the task" offers) is cancelled. Moved out of
+        voice_os.ptt (Actor._cancel_task), which must not grow (tests/test_size_budget.py).
+        """
+        actor = self.actor
+        held = actor.confirm_ticket
+        question, arguments = (held[1], held[2]) if held is not None else ("", {})
+        waiting = actor.orchestrator.waiting_task
+        last = actor.autopilot.last
+        task: Any = None
+        plan: Any = None
+        goal = ""
+        if question == "resume_task":
+            task = actor.tasks.get(str(arguments.get("task", "")))
+        elif question == "run_plan" and "goal" in arguments:
+            # The local model's plan, not stored before its approve.
+            goal = str(arguments["goal"])
+        elif question in {"run_plan", "resume_plan"}:
+            plan = last if last is not None and last.state not in {"completed", "failed", "cancelled"} else None
+        elif waiting is not None:
+            task = waiting
+            paused = actor.autopilot.paused
+            plan = paused if paused is not None and waiting.task_id.startswith(f"{paused.task_id}-") else None
+        else:
+            plan = actor.autopilot.paused or actor.autopilot.held
+            if plan is None and actor._plan_to_resume():
+                # A plan kept on disk over a restart: the task "resume the task" would go on with.
+                plan = actor.autopilot.restore()
+        if task is None and plan is None and not goal:
+            task = actor.tasks.resumable()
+            if task is None:
+                return "There is no unfinished task to cancel."
+            actor.tasks.move(task, "cancelled")
+            return f"Cancelled the task {task.goal}. Nothing more of it will run."
+        ours = waiting is not None and ((task is not None and waiting.task_id == task.task_id)
+                                        or (plan is not None and waiting.task_id.startswith(f"{plan.task_id}-")))
+        asked = actor.approvals.current
+        if asked is not None and ((held is not None and asked is held[0] and question in TASK_QUESTIONS)
+                                  or (ours and asked is actor.orchestrator.waiting_request)):
+            # A later "approve" runs nothing of the task: its step's request, or the question that offers it, is gone.
+            actor._refuse(asked)
+        if ours:
+            actor.orchestrator.stop_waiting()
+        if plan is not None:
+            goal = plan.goal
+            latest = actor.tasks.get(f"{plan.task_id}-{plan.runs}") if plan.runs else None
+            actor.autopilot.drop()
+            if plan.state not in {"completed", "failed"}:
+                plan.state = "cancelled"
+            # The plan's last round is not offered on its own by "resume the task" afterwards.
+            if latest is not None and latest.status not in {"completed", "cancelled"}:
+                actor.tasks.move(latest, "cancelled", actor._screen_note())
+        if task is not None:
+            goal = goal or task.goal
+            stored = actor.tasks.get(task.task_id)
+            if stored is not None and stored.status not in {"completed", "cancelled"}:
+                actor.tasks.move(stored, "cancelled", actor._screen_note())
+        return f"Cancelled the task {goal}. Nothing more of it will run."
+
 
     def ask_go_on(self, task: StoredTask, plan: Resumption, question: str) -> str:
         """Ask ``question`` (Actor._ask_confirm, tier 2); its approve goes on with ``task`` as ``plan`` says (go_on).

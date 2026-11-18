@@ -5,11 +5,9 @@ Before the fix, the actor tried its task commands (Actor._task_command) before t
 or the page being written: said while dictating, by anyone near a hands-free microphone (the gate admits every word
 while dictation is on, handsfree.Gate.admit), "cancel the task" cancelled the task in hand, "forget my tasks" and
 "resume the task" asked, "long task …" started a task, and "task history" was answered; none was typed. Only the
-supervision phrases stood aside (voice_os.supervise). The tests marked ``GAP`` show that on the code before the fix:
-each is a strict expected failure, and only a failed check of this file's own (``Gap``) counts as the expected one,
-so a broken fixture fails the run. The fix removes each marker. The tests without the marker pin what must not change.
-
-``pytest --runxfail tests/test_dictation_commands.py`` runs the marked tests as ordinary ones and shows how each fails.
+supervision phrases stood aside (voice_os.supervise). Ten of these tests were written before the fix and landed as
+strict expected failures (as I-1's did); each failed on the code before it with what was said instead of typing, and
+passes now. Two pin what must not change. A failed check raises ``Gap`` (unittest's ``failureException`` here).
 Every desktop, window and field here is a fake.
 """
 
@@ -19,8 +17,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import pytest
-
 from tests.test_dictation import _actor, _firefox
 from voice_os.handsfree import Gate
 
@@ -29,10 +25,6 @@ GOAL = "what windows are open then minimize this window"
 
 class Gap(AssertionError):
     """A failed check of this file's own (the expected failure while the tests wait for the fix)."""
-
-
-GAP = pytest.mark.xfail(strict=True, raises=Gap,
-                        reason="I-5 (before the fix): task commands act during dictation")
 
 
 class DictatedTaskWordsTests(unittest.TestCase):
@@ -55,49 +47,41 @@ class DictatedTaskWordsTests(unittest.TestCase):
         was stored, and no question waits."""
         said = self.actor.accept(words)
         self.assertEqual(said, "Wrote that.", f"{words!r} was not typed: said {said!r}")
-        self.assertIn(words[:1].upper() + words[1:], self.page.text)
+        # A phrase after another is joined to it, not capitalised ("Drop the task cancel my task").
+        self.assertIn(words.casefold(), self.page.text.casefold())
         stored = self.actor.tasks.get("t1")
         self.assertEqual(stored.status if stored is not None else None, "interrupted")
         self.assertEqual([task.task_id for task in self.actor.tasks.recent(5)], ["t1"])
         self.assertIsNone(self.actor.approvals.waiting())
         self.assertIsNone(self.actor.confirm_wait)
 
-    @GAP
     def test_cancel_the_task_is_typed_and_the_task_is_kept(self):
         self._typed("cancel the task")
 
-    @GAP
     def test_the_other_cancel_words_are_typed_too(self):
         self._typed("drop the task")
         self._typed("cancel my task")
 
-    @GAP
     def test_forget_my_tasks_is_typed_and_asks_nothing(self):
         self._typed("forget my tasks")
 
-    @GAP
     def test_resume_the_task_is_typed_and_asks_nothing(self):
         self._typed("resume the task")
 
-    @GAP
     def test_continue_the_plan_is_typed(self):
         self._typed("continue the plan")
 
-    @GAP
     def test_a_long_task_said_while_dictating_starts_nothing(self):
         # Before the fix it started, and its first step's words were typed and counted as done (I-9).
         self._typed(f"long task {GOAL}")
 
-    @GAP
     def test_fix_the_failing_tests_is_typed_and_asks_nothing(self):
         self._typed("fix the failing tests")
 
-    @GAP
     def test_task_history_and_progress_are_typed_not_answered(self):
         self._typed("task history")
         self._typed("how far along are you")
 
-    @GAP
     def test_hands_free_the_words_are_admitted_as_dictation_and_typed(self):
         # The gate admits every word while dictation is on (unchanged); the actor now types them.
         gate = Gate(clock=lambda: 1000.0)
@@ -123,7 +107,6 @@ class OtherDictationTests(unittest.TestCase):
 
     failureException = Gap
 
-    @GAP
     def test_writer_and_page_dictation_do_not_cancel_the_task(self):
         desk, _wid, _panel, _page = _firefox()
         actor = _actor(desk, tasks=Path(tempfile.mkdtemp()) / "tasks.sqlite3")

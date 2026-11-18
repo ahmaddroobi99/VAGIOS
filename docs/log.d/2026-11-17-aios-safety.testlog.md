@@ -38,3 +38,17 @@ itself. Every model, desktop, window and browser in these tests is a fake; the p
   was said instead of typing ("'Cancelled the task what windows are open …' != 'Wrote that.'", "'There is no paused
   plan.' != 'Wrote that.'", "Writer: said 'Cancelled the task …'"). The gap reproduced.
 - `pytest tests/test_dictation_commands.py`: 2 passed, 10 xfailed in 0.31 s. PASS.
+
+## 2026-11-17 — I-5, the fix
+
+- `pytest tests/test_dictation_commands.py` after the markers came off: 2 failed on the test's own helper (it
+  expected each phrase capitalised, and the field joins a later phrase uncapitalised: "'Cancel my task' not found in
+  'Drop the task cancel my task'"); the helper now compares without case. Then:
+  `pytest tests/test_dictation_commands.py tests/test_task_approvals.py tests/test_supervise.py tests/test_longtask.py
+  tests/test_dictation.py tests/test_handsfree.py tests/test_size_budget.py tests/test_c0_ratchets.py
+  tests/test_autonomy.py tests/test_orchestrator.py`: 277 passed, 350 subtests passed in 23.92 s. PASS.
+- `wc -l src/voice_os/ptt.py`: 1882 (was 1943; "cancel the task" moved to `longtask.LongTasks.cancel_task`); the
+  budget in `tests/test_size_budget.py` lowered to 1882. PASS.
+- Whole suite, `pytest tests/` (I-5 fix applied; the I-9 files held outside the worktree): 2799 passed, 1 warning,
+  7027 subtests passed in 372.91 s. PASS.
+- Live checks of the write-up §5: MANUAL-PENDING (need Ahmad).

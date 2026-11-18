@@ -34,3 +34,6 @@ then the fix removes the markers. Decisions taken overnight are for Ahmad to con
   - D2: the task commands only; the other command branches before the writer and the page (resume draft, forms,
     agent names, "new email", spoken settings, brainstorm) are listed in the write-up §3 for a decision.
 - **Tests:** `tests/test_dictation_commands.py` (safety category): 10 strict expected failures, 2 pins.
+- **Fix (2026-11-17):** as proposed; `docs/gios/phase-c/I5_DICTATION_COMMANDS.md` §8. "cancel the task" moved,
+  unchanged, from `ptt.Actor._cancel_task` to `longtask.LongTasks.cancel_task` to keep `ptt.py` within its budget
+  (1,943 → 1,882 lines; the budget lowered to 1,882, as its rule says).
