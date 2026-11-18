@@ -813,7 +813,8 @@ class Runtime:
                         f"second{'s' if seconds != 1 else ''}."), False, "still running"
         box: dict[str, Any] = {}
         # The step's own token: Stop cancels it with the utterance's; its time limit cancels it alone (voice_os.cancel).
-        token = self.cancel.child()
+        utterance = self.cancel
+        token = utterance.child()
         # Whether the worker ended, and whether the step was reported timed out first, decided under one lock.
         ending = threading.Lock()
 
@@ -857,8 +858,9 @@ class Runtime:
                 # The only place a capability acts, holding its grant (RFC-01 I-A3): the gateway records
                 # attempted (synced first: no record, no effect), then completed, failed or cancelled (C2). Its
                 # token is looked at again after that record, the last moment before the run: a Stop that came while
-                # it was written means the step does not run (Stopped).
-                with self.gateway.executing(grant, frozenset(capability.effects), stopped=lambda: token.cancelled):
+                # it was written means the step does not run (Stopped), and so does its own time limit, recorded as such.
+                with self.gateway.executing(grant, frozenset(capability.effects), stopped=lambda: token.cancelled and (
+                        "stopped" if utterance.cancelled else "timed_out")):
                     box["said"] = capability.run(step.arguments, self)
             except Stopped:
                 box["cancelled"] = True

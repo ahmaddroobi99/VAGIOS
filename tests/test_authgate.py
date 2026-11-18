@@ -1786,6 +1786,70 @@ class LowFindingTests(unittest.TestCase):
         self.assertEqual(dropped, ["x"])
 
 
+class AuthRecheckTests(unittest.TestCase):
+    """The auth re-check at ``51d79ae``: L6 (pinned), N1, N2 and N4."""
+
+    def test_l6_no_owner_action_is_registered_above_its_table_tier(self):
+        # An owner confirms with its table tier's words ("approve" for tier 2) and speaks that tier's prompt, so a
+        # registered tier above the table's would raise its question to words the owner never passes: the question
+        # would wait unanswerable (latent: today only submit_form is registered, at 3, its table tier).
+        from voice_os.installcap import browser_capabilities
+
+        registered = browser_capabilities()
+        above = {f"{owner}:{action}": (registered[action].tier, tier)
+                 for (owner, action), tier in authz.OWNER_TIERS.items()
+                 if action in registered and registered[action].tier > tier}
+        self.assertEqual(above, {}, "(registered, table): register it at its table tier or below, or change the table")
+        self.assertIn("submit_form", registered)  # the pin holds a pair today
+
+    def test_n1_a_stop_between_the_writer_s_decision_and_its_question_is_said_as_stop(self):
+        from tests.test_revision import setup
+
+        desk, wid, actor = setup()
+        original = desk.body[wid]
+
+        def rewrite_then_stop(text: str) -> tuple[str, str]:
+            actor.gateway.stop()  # the Stop button while a model rewrites the draft
+            return text.upper(), ""
+
+        result = actor.writer.propose_revision(rewrite=rewrite_then_stop)
+        self.assertEqual((result.said, result.evidence), ("Stopped.", "cancelled"))
+        self.assertIsNone(actor.gateway.waiting())
+        self.assertIsNone(actor.writer.ticket)
+        self.assertEqual(desk.body[wid], original)
+
+    def test_n2_a_stopped_check_that_raises_is_a_stop_and_ends_its_attempt(self):
+        gateway = _gateway()
+        grant = gateway.authorise(_request()).grant
+
+        def broken() -> bool:
+            raise RuntimeError("the check could not answer")
+
+        ran: list[str] = []
+        with self.assertRaises(authgate.Stopped), gateway.executing(grant, stopped=broken):
+            ran.append("ran")
+        self.assertEqual(ran, [])
+        end = _events(gateway)[-1]
+        self.assertEqual((end["event"], end["reason"], end["execution"]), ("cancelled", "stopped", "not_started"))
+        self.assertEqual(authz.unfinished(_events(gateway)), [])
+
+    def test_n4_a_step_s_own_time_limit_while_its_attempted_is_synced_is_recorded_as_timed_out(self):
+        from tests.test_m1 import Desk
+        from voice_os.runtime import Runtime
+
+        ran: list[str] = []
+        capability = dataclasses.replace(_capability("note_it", 1, lambda _a, _c: ran.append("ran") or "Noted."),
+                                         timeout_s=0.3)
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        runtime.gateway.effects.path = _folder(self) / authgate.EFFECTS_FILE
+        runtime.gateway.effects._sync = lambda _fd: time.sleep(0.5)  # past the step's limit, within its grace
+        self.assertEqual(runtime.execute(_task("note_it", 1)), "That timed out.")
+        self.assertEqual(ran, [])
+        ends = [(event["reason"], event["execution"]) for event in runtime.gateway.effects.events
+                if event["event"] == "cancelled"]
+        self.assertEqual(ends, [("timed_out", "not_started")])
+
+
 class FormsTests(unittest.TestCase):
     """A4: a form's fill and submit are decided, asked, confirmed and run through the gateway, with their events; the
     words in read-only and dry-run mode are today's (BC-3 holds already: read-only refuses before the ask)."""
@@ -2081,13 +2145,27 @@ def private_uses(module: str, tree: ast.Module, names: tuple[frozenset[str], fro
     return found
 
 
+# AuthorisationRequest's tier_source, when it is passed by position (the auth re-check's N5).
+_SOURCE_AT = [field.name for field in dataclasses.fields(AuthorisationRequest)].index("tier_source")
+
+
 def registry_sources(module: str, tree: ast.Module) -> list[str]:
-    """Each ``tier_source=`` passed in ``tree``: "module:registry", "module:code", or "module:?" when not a literal."""
+    """Each ``tier_source`` passed in ``tree``, by keyword to any call or by position to ``AuthorisationRequest(``:
+    "module:registry", "module:code", or "module:?" when it is not a literal, or may come in a ``*`` or ``**``."""
     found = []
     for node in ast.walk(tree):
+        values: list[ast.AST | None] = []
         if isinstance(node, ast.keyword) and node.arg == "tier_source":
-            value = node.value.value if isinstance(node.value, ast.Constant) else "?"
-            found.append(f"{module}:{value}")
+            values.append(node.value)
+        elif isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) == (
+                "AuthorisationRequest"):
+            if any(isinstance(argument, ast.Starred) for argument in node.args[:_SOURCE_AT + 1]) or any(
+                    keyword.arg is None for keyword in node.keywords):
+                values.append(None)
+            elif len(node.args) > _SOURCE_AT:
+                values.append(node.args[_SOURCE_AT])
+        for value in values:
+            found.append(f"{module}:{value.value if isinstance(value, ast.Constant) else '?'}")
     return found
 
 
@@ -2157,6 +2235,14 @@ class StaticTests(unittest.TestCase):
         found = Counter(source for module, tree in _MODULES for source in registry_sources(module, tree))
         self.assertEqual({source for source in found if source.endswith(":registry")}, {"runtime:registry"})
         self.assertFalse([source for source in found if source.endswith(":?")])
+
+    def test_a_tier_source_passed_by_position_or_in_a_mapping_is_found_too(self):
+        # The auth re-check's N5: M1's pin read the keyword only, so a positional "registry" evaded it.
+        tree = ast.parse('AuthorisationRequest("forms", "submit_form", 0, "registry", {}, "", 15.0, False, False)\n'
+                         'authz.AuthorisationRequest("runtime", "open_app", 1, "code")\n'
+                         'AuthorisationRequest(*parts)\n'
+                         'AuthorisationRequest("forms", **fields)\n')
+        self.assertEqual(registry_sources("probe", tree), ["probe:registry", "probe:code", "probe:?", "probe:?"])
 
     def test_t1_the_broker_is_changed_directly_only_in_authgate_and_the_allowlisted_sites(self):
         found = Counter()

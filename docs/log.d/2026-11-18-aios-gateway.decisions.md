@@ -266,3 +266,25 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
       the gateway's Stop); nothing spoken changes. `ptt.py` is a line shorter, so its budget is 1,877
       (`tests/test_size_budget.py`). The C0 ratchet names the broker's cancel at `Gateway.stop_now` and the actor's
       Stop at `Actor.halt:stop_now` (`stop_now` joins `GATEWAY_CHANGES`); the count stays 36.
+26. **Review round 2, the auth items** (the auth re-check at `51d79ae`).
+    - **L6, pinned** (blocking there; latent, fails closed). The owners confirm with their table tier's words ("Say
+      approve to fill.", `confirm(…, "approve", …)`), so a registered tier above the table's would raise the question
+      to words the owner never passes and it would wait unanswerable. Taken as the reviewer's first option, a pin
+      (`AuthRecheckTests.test_l6_no_owner_action_is_registered_above_its_table_tier`): every `OWNER_TIERS` action the
+      registry also has (`installcap.browser_capabilities()`, the 160) is registered at its table tier or below;
+      today only `submit_form`, at 3, its table tier. Raising one now fails that test before it can ship.
+    - **M1's pin reads a positional `tier_source` too** (the auth re-check's N5 residual). `registry_sources` now
+      reads `tier_source` by keyword to any call, and by position (`AuthorisationRequest`'s fourth field, from
+      `dataclasses.fields`) to `AuthorisationRequest(`; a `*` or `**` argument that may carry it reads "?", which the
+      pin refuses ("every source is a literal"). No call in `src` passes it so.
+    - **N1, the writer's second stage.** A Stop between the writer's decision and its question (a model's rewrite
+      takes seconds) is now said **"Stopped."** (evidence `cancelled`, not logged, as the first stage's Stop) instead
+      of "I cannot do that."; nothing is asked or touched, as before. **Reply change:** this one case, Stop's existing
+      word, the runtime's for the same race.
+    - **N2, a `stopped=` check that raises is Stop.** `Gateway.executing` asks it through `_asked_to_stop`: an
+      exception is Stop, so the attempt ends `cancelled`, `not_started`, and `Stopped` is raised; before, the
+      exception left the attempt with no end ("attempted", then "unknown" at the next start) for an effect that never
+      began. No predicate in `src` can raise today (attribute reads).
+    - **N4, a step's own time limit during its `attempted` is recorded `timed_out`.** The runtime's predicate answers
+      "timed_out" when the step's own token was cancelled and the utterance's was not (its time limit, not Stop), and
+      the gateway writes that reason (new in `authz.REASONS`); what is said ("That timed out.") is unchanged.

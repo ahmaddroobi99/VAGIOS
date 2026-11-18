@@ -847,13 +847,15 @@ class Gateway:
 
     @contextmanager
     def executing(self, grant: Grant | None, effect_scope: frozenset[str] | None = None, *,
-                  stopped: Callable[[], bool] | None = None) -> Iterator[None]:
+                  stopped: Callable[[], bool | str] | None = None) -> Iterator[None]:
         """The only way to act (RFC-01 §4.3). The grant must be one this gateway issued and still live (not revoked,
         not expired, a use left), else Unauthorised (Stopped, when Stop removed it) and a ``denied``; one use is spent;
         ``attempted`` is written and fsync'd before the body runs, and when it cannot be the body does not run
         (Unrecorded, C2). Then, at the last moment before the body, Stop is looked for again: one that came while
         ``attempted`` was written (the gateway's own Stop, a revocation of its scope, or the caller's ``stopped``, its
-        cancel token) means the body does not run: ``cancelled`` with execution ``not_started``, and Stopped. The grant
+        cancel token) means the body does not run: ``cancelled`` with execution ``not_started``, and Stopped; its reason
+        is ``timed_out`` when ``stopped`` answers so (the step's own time limit), and a ``stopped`` that raises is a
+        Stop (a check that cannot answer lets nothing start). The grant
         is held for the effect guard while the body runs, with ``effect_scope`` (the grant's declared effects when
         None; a wider scope is refused, ``scope``) and a check that it is still live; then ``completed``, ``failed``
         or ``cancelled``. A Refused raised inside the body (the guard refused a later effect) is marked ``part_way``
@@ -876,8 +878,9 @@ class Gateway:
             raise Unrecorded()
         with self._lock:
             moved = self._stops != stops or self._is_revoked(grant.scope.capability, grant.owner)
-        if moved or (stopped is not None and stopped()):
-            self._grant_write("cancelled", grant, "stopped", execution="not_started", attempt=attempt)
+        why = "stopped" if moved else _asked_to_stop(stopped)
+        if why:
+            self._grant_write("cancelled", grant, why, execution="not_started", attempt=attempt)
             raise Stopped()
         active = [True]
         capability, owner = grant.scope.capability, grant.owner
@@ -1181,6 +1184,20 @@ _NO_TIER = -1
 def _needs_record(tier: int, effects: frozenset[str]) -> bool:
     """Whether an action may not run unrecorded: tier 1 or more, or any declared effect (C2)."""
     return tier >= 1 or bool(effects)
+
+
+def _asked_to_stop(stopped: Callable[[], bool | str] | None) -> str:
+    """What the caller's ``stopped`` answers now: "" to go on; "timed_out" when it says so (its step's own time limit,
+    the auth re-check's N4); "stopped" for any other true answer, and when it raises (the auth re-check's N2)."""
+    if stopped is None:
+        return ""
+    try:
+        answer = stopped()
+    except Exception:
+        return "stopped"
+    if not answer:
+        return ""
+    return "timed_out" if answer == "timed_out" else "stopped"
 
 
 def _cancelled(error: BaseException) -> bool:

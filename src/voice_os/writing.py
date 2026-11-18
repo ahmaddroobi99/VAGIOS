@@ -249,6 +249,9 @@ class Writer:
             return WriteResult("The proposed draft is too long for a complete preview.", False, "preview limit", "preview_revision")
         decision = self.gateway.ask(decision, arguments=_revision_arguments(wid, original, proposed),
                                     summary="replace the draft in Mousepad", on_drop=self._dropped)
+        if decision.request is None and decision.reason == "stopped":
+            # Stop came while the revision was prepared (a model's rewrite takes seconds): said as Stop, as before it.
+            return WriteResult("Stopped.", False, "cancelled", "preview_revision", log=False)
         if decision.request is None:
             return WriteResult(UNRECORDED if decision.reason == "unrecorded" else UNLISTED, False,
                                f"gateway {decision.reason}", "preview_revision")
