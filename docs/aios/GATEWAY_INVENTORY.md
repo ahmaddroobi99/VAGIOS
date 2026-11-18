@@ -20,9 +20,9 @@ covers what they write):
 |---:|---|---|---|
 | 61 | console-open-browser | `console/cli.py:open_in_browser`, `launch_file` | starts `xdg-open` or Firefox (spawn) on a private launch file it writes and removes after a timer (file_write) |
 | 62 | studio-cli-analyse | `studio/cli.py:run` | read-only git (spawn), writes snapshots and `report.html` (file_write) |
-| 63 | studio-console-analyse | `studio/web.py:StudioApp.analyze` (console `GET /apps/studio/api/analyze`) | same writes as 62, from the console |
+| 63 | studio-console-analyse | `studio/web.py:Studio.analyze` (console `GET /apps/studio/api/analyze`) | same writes as 62, from the console |
 | 64 | theater-cli-generate | `theater/cli.py:run` (`memories.keep`, `write_export`) | writes an episode memory and an exported player (file_write) |
-| 65 | theater-cli-delete | `theater/cli.py:run --delete` → `theater/store.py:MemoryStore.delete` | removes a memory file (file_write, not reversible) |
+| 65 | theater-cli-delete | `theater/cli.py:run --delete` → `theater/store.py:Memories.delete` | removes a memory file (file_write, not reversible) |
 | 66 | theater-console-generate | `theater/web.py:routes.make` (console `GET /apps/theater/api/generate`) | writes an episode memory (file_write) |
 
 **Finding F-1 (not fixed here):** the console is described as read-only ("It only reads", `__main__.py:47`;
@@ -47,33 +47,33 @@ reversibility are the table's (`PATHS`), unchanged. Tiers: the table's, the tier
 
 | # | Path | Entry point | Category | Tier | Effects | Authorisation today | Approval | Reversible | Audit today | Verification | Unit |
 |---:|---|---|---|---:|---|---|---|---|---|---|---|
-| 1 | draft-insert-button | `panel.py:Panel._insert_draft` | text-entry-dictation | 1 | clipboard keys pointer type | own mode check | none | partial | `Actor._logged` | writer read-back | A7+ (a typing pair; RFC A7 names the field only) |
-| 2 | field-dictation-edit | `dictation.py:FieldDictation.clear_field` and the edit words | text-entry-dictation | 1 | clipboard keys type | own mode check (`field.read_only`) | none | partial | `Actor._logged` | field read-back | A7 |
-| 3 | field-dictation-start | `dictation.py:FieldDictation.start` | text-entry-dictation | 1 | clipboard keys pointer type | own mode check | none | yes | `Actor._logged` | focus check | A7 |
-| 4 | field-dictation-type | `dictation.py:FieldDictation.insert` | text-entry-dictation | 1 | clipboard keys type | own mode check | none | partial | `Actor._logged` | field read-back | **A7** (`("field","dictate_text")`: 1) |
+| 1 | draft-insert-button | `panel.py:Panel._insert_draft` | text-entry-dictation | 1 | clipboard keys pointer type | own mode check | none | partial | `Actor._logged` | writer read-back | A7+ (GATE-2): types through the writer's `("writer", "type_text")`, one decision per phrase |
+| 2 | field-dictation-edit | `dictation.py:FieldDictation.clear_field` and the edit words | text-entry-dictation | 1 | clipboard keys type | own mode check (`field.read_only`) | none | partial | `Actor._logged` | field read-back | A7 (GATE-2): `("field", "dictate_text")`, one decision per phrase |
+| 3 | field-dictation-start | `dictation.py:FieldDictation.start` | text-entry-dictation | 1 | clipboard keys pointer type | own mode check | none | yes | `Actor._logged` | focus check | A7 (GATE-2), as 2 |
+| 4 | field-dictation-type | `dictation.py:FieldDictation.insert` | text-entry-dictation | 1 | clipboard keys type | own mode check | none | partial | `Actor._logged` | field read-back | **A7** (GATE-2): `("field", "dictate_text")`: 1, typed only under its grant |
 | 5 | field-read | `dictation.py:FieldDictation.read_field` | text-entry-dictation | 0 | clipboard keys | none (tier 0) | none | yes | `Actor._logged` | clipboard sentinel | exempt: tier 0 read (SPEC §9); its keys are a copy, A8 measures them |
-| 6 | prototype-dictator | `dictate.py:Dictator.write`, `stop`, `_refusal` | text-entry-dictation | 1 | keys pointer type | own mode check | none | partial | none | none | Q2 (listen path, second agent) |
+| 6 | prototype-dictator | `dictate.py:Dictator.write`, `stop`, `_refusal` | text-entry-dictation | 1 | keys pointer type | own mode check | none | partial | none | none | Q2 (GATE-2, BC-5): `("engine", "dictate_text")` on the listen path's one gateway |
 | 7 | second-launch-raise | `lifecycle.py:raise_window` | desktop-app-control | 1 | pointer | none | none | yes | none | none | exempt: brings Voice OS's own window forward on its own second launch; no voice reaches it |
-| 8 | terminal-agent-dictation | `dictation.py:FieldDictation._start_terminal`, `_insert_terminal` | text-entry-dictation | 1 | clipboard keys pointer type | own mode check | none | partial | `Actor._logged` | terminal screen text | A7 |
-| 9 | vscode-agent-dictation | `dictation.py:FieldDictation.start_agent` (from `ptt.py:Actor._accept`) | text-entry-dictation | 1 | clipboard keys pointer type | own mode check | none | partial | `Actor._logged` | page address / focus | A7 |
+| 8 | terminal-agent-dictation | `dictation.py:FieldDictation._start_terminal`, `_insert_terminal` | text-entry-dictation | 1 | clipboard keys pointer type | own mode check | none | partial | `Actor._logged` | terminal screen text | A7 (GATE-2), as 2 |
+| 9 | vscode-agent-dictation | `dictation.py:FieldDictation.start_agent` (from `ptt.py:Actor._accept`) | text-entry-dictation | 1 | clipboard keys pointer type | own mode check | none | partial | `Actor._logged` | page address / focus | A7 (GATE-2), as 2 |
 | 10 | writer-read-back | `writing.py:Writer.read_back` | text-entry-dictation | 0 | clipboard keys pointer | own mode check (dry run) | none | yes | `Actor._logged` | accessibility or clipboard read | exempt: tier 0 read |
 | 11 | writer-revision-apply | `writing.py:Writer.approve_revision` → `_replace_revision` | text-entry-dictation | 2 | clipboard keys pointer type | owner table, own mode checks | question | yes | `Actor._logged` | exact editor read-back | **A5** |
-| 12 | writer-revision-undo | `writing.py:Writer.undo_revision` → `_replace_revision` | text-entry-dictation | 2 | clipboard keys pointer type | own mode check | none (I-3) | partial | `Actor._logged` | exact editor read-back | A8 measures; an owner pair when I-3 is fixed (named exception) |
-| 13 | writer-scratch-ctrl-z | `writing.py:Writer.scratch` | text-entry-dictation | 1 | keys pointer | own mode checks | none | yes | `Actor._logged` | none (Ctrl+Z sent) | A7+ |
-| 14 | writer-type-mousepad | `writing.py:Writer.insert` | text-entry-dictation | 1 | clipboard keys pointer type | own mode checks | none | yes | `Actor._logged` | editor read-back | A7+ |
-| 15 | brainstorm-apply-notes | `ptt.py:Actor._apply_notes` | text-entry-dictation | 1 | clipboard keys type | own mode checks | none | partial | `Actor._logged` | writer read-back | A7+ |
+| 12 | writer-revision-undo | `writing.py:Writer.undo_revision` → `_replace_revision` | text-entry-dictation | 2 | clipboard keys pointer type | own mode check | none (I-3) | partial | `Actor._logged` | exact editor read-back | E7 (GATE-2, BC-9): unasked only under a grant derived from the approved revision; else refused |
+| 13 | writer-scratch-ctrl-z | `writing.py:Writer.scratch` | text-entry-dictation | 1 | keys pointer | own mode checks | none | yes | `Actor._logged` | none (Ctrl+Z sent) | A7+ (GATE-2): `("writer", "undo_typing")` |
+| 14 | writer-type-mousepad | `writing.py:Writer.insert` | text-entry-dictation | 1 | clipboard keys pointer type | own mode checks | none | yes | `Actor._logged` | editor read-back | A7+ (GATE-2): `("writer", "type_text")` |
+| 15 | brainstorm-apply-notes | `ptt.py:Actor._apply_notes` | text-entry-dictation | 1 | clipboard keys type | own mode checks | none | partial | `Actor._logged` | writer read-back | A7+ (GATE-2): through the writer's or the page's typing pair |
 | 16 | form-fill-apply | `forms.py:FormSession.approve_fill` | browser-interaction | 2 | type | owner table, own mode checks | question | partial | `FormSession._log` | field values read again | **A4** |
 | 17 | form-submit-forms-path | `forms.py:FormSession._arm_submit`, `confirm_submit` | browser-interaction | 3 | network pointer | owner table, own mode checks | question | no | `FormSession._log` | form read again after the press | **A4** |
-| 18 | page-aim-click | `sites.py:PageDraft._aim` | browser-interaction | 1 | keys pointer | none of its own (kept out of restricted modes by `ptt.py` before it) | none | yes | `Actor._logged` | none | A7+ |
-| 19 | page-type | `sites.py:PageDraft.insert` | text-entry-dictation | 1 | clipboard keys type | as 18 | none | partial | `Actor._logged` | none | A7+ |
-| 20 | addon-lookup-at-plan | `amo.py:search` (from `installcap.py` planning) | search-information | 1 | network | none | none | partial | none | none | not covered: `network` has no guard primitive (RFC-01 §11); C1 §5.2 gap |
-| 21 | autopilot-goal | `autopilot.py` planning; `ptt.py:Actor._plan_confirm` | agent-orchestration | 2 | cloud_send | owner table (`run_plan`), `question_refusal` | none under `autonomy auto` (I-2) | partial | none | none | A6 (question); the send: A8 records `cloud_send` at `CloudModel.ask` |
-| 22 | compose-into-mousepad | `ptt.py:Actor._compose` | text-entry-dictation | 2 | clipboard cloud_send keys pointer type | none | none (I-2) | partial | `Actor._logged` | writer read-back | I-2 fix; typing A7+; send A8 |
-| 23 | free-question-answer | `ptt.py:Actor._answer` | search-information | 2 | cloud_send | none | none (I-2) | partial | `Actor._answer` row | none | I-2 fix; send A8 |
-| 24 | model-plan-local | `ptt.py:Actor._model_plan` | agent-orchestration | 2 | cloud_send | owner table (`run_plan`) | question (after the model request) | partial | `Runtime._log` (its steps) | each step's verify | A6 |
-| 25 | write-into-field-model | `ptt.py:Actor._write_into` | text-entry-dictation | 2 | clipboard cloud_send keys type | none | none (I-2) | partial | `Actor._logged` | field read-back | I-2 fix; typing A7 |
-| 26 | writer-rewrite-model | `rewrite.py:offer` (from `ptt.py:Actor._accept`) | text-entry-dictation | 2 | cloud_send | owner table (`rewrite_draft`), `question_refusal` | question | partial | `Actor._logged` | none | A6 |
-| 27 | bridge-start-listener-token | `bridge.py:ensure_token`, `start` | system-configuration | 1 | file_write | none | none | yes | none | none | exempt: app plumbing at window start (policy.py's named writes) |
+| 18 | page-aim-click | `sites.py:PageDraft._aim` | browser-interaction | 1 | keys pointer | none of its own (kept out of restricted modes by `ptt.py` before it) | none | yes | `Actor._logged` | none | A7+ (GATE-2): `("page", "aim_field")` |
+| 19 | page-type | `sites.py:PageDraft.insert` | text-entry-dictation | 1 | clipboard keys type | as 18 | none | partial | `Actor._logged` | none | A7+ (GATE-2): `("page", "type_text")` (F-2: refused in restricted modes now) |
+| 20 | addon-lookup-at-plan | `amo.py:search` (from `installcap.py` planning) | search-information | 1 | network | none | none | partial | none | none | E1 (GATE-2, BC-8): `("runtime", "addon_lookup")`: 1, a decision before any network request |
+| 21 | autopilot-goal | `autopilot.py` planning; `ptt.py:Actor._plan_confirm` | agent-orchestration | 2 | cloud_send | owner table (`run_plan`), `question_refusal` | none under `autonomy auto` (I-2) | partial | none | none | A6 (question) and step 4 (GATE-2): each round's request on the configured consent, `autopilot_round` |
+| 22 | compose-into-mousepad | `ptt.py:Actor._compose` | text-entry-dictation | 2 | clipboard cloud_send keys pointer type | none | none (I-2) | partial | `Actor._logged` | writer read-back | step 4 (GATE-2): `compose_text` on the configured consent; typing A7+ (writer) |
+| 23 | free-question-answer | `ptt.py:Actor._answer` | search-information | 2 | cloud_send | none | none (I-2) | partial | `Actor._answer` row | none | step 4 (GATE-2): `answer_question` on the configured consent |
+| 24 | model-plan-local | `ptt.py:Actor._model_plan` | agent-orchestration | 2 | cloud_send | owner table (`run_plan`) | question (after the model request) | partial | `Runtime._log` (its steps) | each step's verify | A6 (question) and step 4 (GATE-2): the plan request, `plan_request`, on the configured consent |
+| 25 | write-into-field-model | `ptt.py:Actor._write_into` | text-entry-dictation | 2 | clipboard cloud_send keys type | none | none (I-2) | partial | `Actor._logged` | field read-back | step 4 (GATE-2): `write_text` on the configured consent; typing A7 (field) |
+| 26 | writer-rewrite-model | `rewrite.py:offer` (from `ptt.py:Actor._accept`) | text-entry-dictation | 2 | cloud_send | owner table (`rewrite_draft`), `question_refusal` | question | partial | `Actor._logged` | none | A6 (GATE-2): `rewrite_draft` through the gateway |
+| 27 | bridge-start-listener-token | `bridge.py:ensure_token`, `start` (and its listener on 127.0.0.1:47863, opened by the person's `voice-os bridge on`) | system-configuration | 1 | file_write | none | none | yes | none | none | exempt: app plumbing at window start (policy.py's named writes) |
 | 28 | cli-install-autostart | `lifecycle.py:set_autostart`, `set_launcher` (from `__main__`) | system-configuration | 2 | file_write | none | none | yes | none | file written | exempt: the person's typed command (named exception) |
 | 29 | fileops-bind-plan-and-recovery | `fileops.py:_offer` (from `bind_organize`, `bind_move`, `bind_rename`) | filesystem | 2 | file_write | runtime gate after the bind | runtime | partial | none | none | A8 measures the plan list written before approval; the step itself: A3 |
 | 30 | gui-autostart-launcher | `panel.py:Panel._answer_autostart`, `_toggle_autostart` | system-configuration | 2 | file_write settings | none | none | yes | none | file written | exempt: the person's click in the window (named exception) |
@@ -81,15 +81,15 @@ reversibility are the table's (`PATHS`), unchanged. Tiers: the table's, the tier
 | 32 | resume-draft-save | `resume.py:ResumeDraft.save` (from `ptt.py:Actor._accept`) | filesystem | 1 | file_write | own mode check (`persist`) | none | yes | `Actor._accept` row | path returned | A8 measures (`file_write`); an owner pair later |
 | 33 | window-start-lock-and-log | `lifecycle.py` lock, `quiet_output` | system-configuration | 1 | file_write | none | none | yes | none | none | exempt: app plumbing (policy.py's named writes) |
 | 34 | context-expiry-after-steps | `contextstore.py:ContextStore.after` (in `Runtime._run`'s `finally`) | persistent-memory | 0 | memory | `persists` (session-only in restricted modes) | none | no | none | none | exempt: retention after each step, no action of its own (C1 §2.2) |
-| 35 | autopilot-continue-plan | `autopilot.py:continue_plan` (`ptt.py:Actor.__init__` hook) | agent-orchestration | 2 | memory | owner table (`resume_plan`) | question | partial | `Runtime._log` (its steps) | each step's verify | A6 |
+| 35 | autopilot-continue-plan | `autopilot.py:Autopilot.continue_plan` (`ptt.py:Actor.__init__` hook) | agent-orchestration | 2 | memory | owner table (`resume_plan`) | question | partial | `Runtime._log` (its steps) | each step's verify | A6 (GATE-2): `resume_plan` through the gateway |
 | 36 | multi-step-orchestration | `orchestrator.py:Orchestrator.start` | agent-orchestration | 1 | memory | runtime gate per step | runtime | partial | `Runtime._log` | each step's verify | A3 (its steps); the task store: exempt (Voice OS's own record) |
 | 37 | startup-store-maintenance | `taskstore.py:TaskStore.interrupt_open` (from `Actor.__init__`) | persistent-memory | 1 | file_write memory | `persists` | none | partial | none | none | exempt: start-up maintenance of Voice OS's own store |
-| 38 | task-cancel | `longtask.py:LongTasks.cancel_task` → `ptt.py:Actor._refuse` | approval-cancellation | 1 | memory | none (narrows only) | none | no | none | none | A6 (its refusal of a waiting request goes through the gateway) |
-| 39 | task-forget | `longtask.py:LongTasks.offer_forget` | persistent-memory | 3 | memory | owner table (`forget_tasks`), `question_refusal` | question | no | approvals trail | none | **A6** (E4 test first) |
+| 38 | task-cancel | `longtask.py:LongTasks.cancel_task` → `ptt.py:Actor._refuse` | approval-cancellation | 1 | memory | none (narrows only) | none | no | none | none | A6 (GATE-2): its refusal through `Gateway.reject` |
+| 39 | task-forget | `longtask.py:LongTasks.offer_forget` | persistent-memory | 3 | memory | owner table (`forget_tasks`), `question_refusal` | question | no | approvals trail | none | **A6** (GATE-2): `forget_tasks`; E4 tested |
 | 40 | task-pause | `supervise.py:Supervisor.pause` | approval-cancellation | 1 | memory | none (narrows only) | none | yes | none | none | exempt: narrows (holds a task); never widens |
-| 41 | task-resume-or-retry | `longtask.py:LongTasks.ask_go_on` | agent-orchestration | 2 | memory | owner table (`resume_task`) | question | partial | `Runtime._log` (its steps) | each step's verify | A6 |
-| 42 | schedule-cancel | `actorschedules.py:ActorSchedules._cancel` | task-scheduling | 2 | schedule | own mode checks | none (I-3) | no | schedule row | none | A6 (named exception until I-3) |
-| 43 | schedule-create | `actorschedules.py:ActorSchedules._offer` | task-scheduling | 2 | schedule | owner table (`create_schedule`), own mode checks | question | yes | schedule row | file written | A6 |
+| 41 | task-resume-or-retry | `longtask.py:LongTasks.ask_go_on` | agent-orchestration | 2 | memory | owner table (`resume_task`) | question | partial | `Runtime._log` (its steps) | each step's verify | A6 (GATE-2): `resume_task` through the gateway |
+| 42 | schedule-cancel | `actorschedules.py:ActorSchedules._cancel` | task-scheduling | 2 | schedule | own mode checks | none (I-3) | no | schedule row | none | E8 (GATE-2, BC-10): cancel all asks (`cancel_schedules`); one named schedule `cancel_schedule`: 1, unasked |
+| 43 | schedule-create | `actorschedules.py:ActorSchedules._offer` | task-scheduling | 2 | schedule | owner table (`create_schedule`), own mode checks | question | yes | schedule row | file written | A6 (GATE-2): `create_schedule` through the gateway |
 | 44 | schedule-fire | `actorschedules.py:ActorSchedules._fire` | task-scheduling | 1 | schedule | runtime gate (unattended: never a lease) | runtime | partial | schedule row, `Runtime._log` | the step's verify | A3 (its step) |
 | 45 | timers-in-memory | `everyday.py:_thread_timer` | task-scheduling | 1 | schedule | none | none | yes | none | none | exempt: in memory only, said aloud |
 | 46 | cli-bridge-settings-pair | `__main__.py:main` (`bridge`) | system-configuration | 1 | file_write settings | none | none | yes | none | none | exempt: the person's typed command |
@@ -102,16 +102,16 @@ reversibility are the table's (`PATHS`), unchanged. Tiers: the table's, the tier
 | 53 | agent-pipeline-later-steps | `agentpipes.py` (steps 2..n on a background thread) | agent-orchestration | 3 | cloud_send spawn | the pipeline's one tier-3 approval | runtime (first step) | partial | none | none | A8 measures (BC-7: a thread without `copy_context`) |
 | 54 | quit-ends-agent-jobs | `panel.py:Panel._quit` → `ptt.py:Actor.quit` | approval-cancellation | 1 | signal | none | none | no | none | none | exempt: Quit (RFC-01 §4.6) |
 | 55 | stop-halt | `ptt.py:Actor.halt`, `forms.py:FormSession.clear` | approval-cancellation | 1 | memory signal | none (never refused) | none | no | none | none | **A2** (`gateway.stop`); Stop is never refused |
-| 56 | approval-deadline-heard | `panel.py:Panel._speak`, `actorschedules.py:ActorSchedules._fire` (`Broker.heard`) | approval-cancellation | 0 | (none) | none | none | yes | approvals trail | none | A6 (pass-through `Gateway.heard`) |
-| 57 | fix-loop-lease | `ptt.py:Actor._offer_fix_loop` (`job`) | approval-cancellation | 2 | (none) | owner table (`lease`), own mode check | question | yes | approvals trail | none | A6 |
+| 56 | approval-deadline-heard | `panel.py:Panel._speak`, `actorschedules.py:ActorSchedules._fire` (`Broker.heard`) | approval-cancellation | 0 | (none) | none | none | yes | approvals trail | none | A6 (GATE-2): `Gateway.heard` (pass-through) |
+| 57 | fix-loop-lease | `ptt.py:Actor._offer_fix_loop` (`job`) | approval-cancellation | 2 | (none) | owner table (`lease`), own mode check | question | yes | approvals trail | none | A6 (GATE-2): `Gateway.open_lease` only inside the lease question's grant |
 | 58 | form-fill-preview | `forms.py:FormSession._propose`, `_change`, `_ask_fill`, `_drop_expired` | browser-interaction | 2 | (none) | owner table, own mode checks | question | yes | `FormSession._log` | none | **A4** |
-| 59 | prototype-private-runtime | `engine.py:Engine.__init__`, `_dispatch` | desktop-app-control | 1 | pointer spawn | runtime gate with a private broker | runtime | partial | `Runtime._log` (in memory) | each step's verify | Q2 (listen path, second agent; BC-5) |
+| 59 | prototype-private-runtime | `engine.py:Engine.__init__`, `_dispatch` | desktop-app-control | 1 | pointer spawn | runtime gate with a private broker | runtime | partial | `Runtime._log` (in memory) | each step's verify | Q2 (GATE-2, BC-5): its runtimes on the engine's one gateway, Stop through it |
 | 60 | writer-revision-preview | `writing.py:Writer.propose_revision`, `reject_revision` | text-entry-dictation | 2 | clipboard keys pointer | owner table, own mode checks | question | yes | `Actor._logged` | none | **A5** |
 | 61 | console-open-browser | `console/cli.py:open_in_browser` | system-configuration | 1 | spawn file_write | none | none | yes | none | process started | exempt: the person's typed command (`voice-os console`) |
 | 62 | studio-cli-analyse | `studio/cli.py:run` | filesystem | 1 | spawn file_write | none | none | yes | none | none | exempt: typed command; writes Voice OS's own analysis files, read-only git |
-| 63 | studio-console-analyse | `studio/web.py:StudioApp.analyze` | filesystem | 1 | spawn file_write | the console's token | none | yes | none | none | exempt as 62; F-1 |
+| 63 | studio-console-analyse | `studio/web.py:Studio.analyze` | filesystem | 1 | spawn file_write | the console's token | none | yes | none | none | exempt as 62; F-1 |
 | 64 | theater-cli-generate | `theater/cli.py:run` | filesystem | 1 | file_write | none | none | yes | none | none | exempt: typed command, Voice OS's own files |
-| 65 | theater-cli-delete | `theater/store.py:MemoryStore.delete` (from `theater/cli.py:run`) | filesystem | 1 | file_write | none | none | no | none | returns whether it existed | exempt: typed command, Voice OS's own file |
+| 65 | theater-cli-delete | `theater/store.py:Memories.delete` (from `theater/cli.py:run`) | filesystem | 1 | file_write | none | none | no | none | returns whether it existed | exempt: typed command, Voice OS's own file |
 | 66 | theater-console-generate | `theater/web.py:routes.make` | filesystem | 1 | file_write | the console's token | none | yes | none | none | exempt as 64; F-1 |
 
 "A7+" marks a typing path RFC-01 does not name: A7 makes field dictation `("field", "dictate_text")`; the others type
@@ -221,3 +221,12 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
   `voice_os.audit.redact` (the audit log's secret predicate), applied to every value (never to the keys, one of which,
   `authorization`, is a secret's name to it) before the event is written, and an event whose closed fields it would
   change is not written.
+
+## 5. What GATE-2 migrated (2026-11-18)
+
+Every row above whose unit names GATE-2 is gateway-protected: a `Gateway.authorise` decision made and recorded in C2,
+its effect only inside `Gateway.executing` with that decision's grant, and Stop and revoke refusing what comes next.
+The actor's questions and the lease (A6, `voice_os.questions`), the typing parts (A7, A7+, `voice_os.phrases`), the
+listen path (Q2), the model requests on the configured consent (step 4, `voice_os.consent`), the writer's undo and the
+schedule cancels (E7, E8), and the add-on lookup (E1). The dormant E9 and E10 are removed. Corrected here: rows 35, 63
+and 65 name `Autopilot.continue_plan`, `Studio.analyze` and `Memories.delete`; row 27 names the bridge listener.

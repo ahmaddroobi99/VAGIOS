@@ -194,3 +194,4 @@ the lock itself.
 | A10 | core suites (authgate c0_ratchets c1_owners m1 m2 form_submit form_fill_target revision controls voice_os effect_events) after the rewrite | PASS, 331 passed, 399 subtests |
 | A10 | `scripts/gate.py --targeted` | FAIL, targeted only: 2 failed, 3251 passed, 9222 subtests (437 s): `test_benchmark`'s own stand-in class named `Actor` had been given `effects=` by the rewrite (undone), and the step-tokens timing test |
 | A10 | `pytest tests/test_benchmark.py tests/test_step_tokens.py`; `scripts/gate.py --checks base,mypy,ruff,catalog,contracts,size,append_only,categories,secrets,commits,mic,revert,logs` | PASS, 36 passed, 44 subtests; gate exit 0 |
+| step 11 | `scripts/gate.py --checks base,mypy,ruff,catalog,contracts,size,append_only,categories,secrets,commits,mic,revert,logs` (documents only) | PASS (exit 0) |

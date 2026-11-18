@@ -663,3 +663,7 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     `PRIVATE_BROKERS` were already empty (A6, Q2); C0's `BROKERS_MADE` is now the two composition roots that make the
     one broker (the actor, the engine). `READERS` is unchanged by A10 (no part reads the owner table where a
     fallback was). The composition-root pin's keywords: `Runtime` needs `gateway` only now.
+45. **Step 11, the inventory.** `docs/aios/GATEWAY_INVENTORY.md`: rows 35, 63 and 65 name `Autopilot.continue_plan`,
+    `Studio.analyze` and `Memories.delete` (63 and 65 in both of their tables); row 27 names the bridge listener on
+    127.0.0.1:47863 (the person's `voice-os bridge on`); each row GATE-2 migrated says in its unit column what it is
+    now; a closing section says what GATE-2 migrated. Each row's disposition is in the report (`gate2.md` §4).
