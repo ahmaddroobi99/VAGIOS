@@ -32,3 +32,25 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
    `CENTRAL_RULE = {("authz", "verdict_for")}` is not counted. Alternative: count it and raise the pin to 50 (it would
    read as two new hand-written checks, which they are not). `verdict_for` keeps `gate`'s `stores` keyword (F1 added it
    after the RFC was written).
+8. **C2: the effect-event model** (`voice_os.authz` the contract and reader, `voice_os.authgate.EffectLog` the
+   writer; schema `aios.effect-event/1`), designed before the gateway that writes it, with Ahmad's extension of
+   2026-11-18 (relayed by the coordinator: `verification_failed`, `rollback_failed`, a correlation id, sequence and
+   pid, approval and recovery references, the outcomes a reader tells apart, and the duplicate, concurrency,
+   crash-recovery, ordering, retention and redaction policies). Choices of mine, for Ahmad to confirm:
+   - the correlation id is the gateway's decision id (one per `authorise`), so `requested` already carries it;
+   - crash recovery appends `recovered_unknown` events at gateway start (not a separate report), so the log describes
+     itself and the next start does not report the same action again; nothing is retried or undone;
+   - `rolled_back` / `rollback_failed` are events of the undo's own chain naming the original in `recovers`, written
+     only when this process completed an action the undo is declared for (the newest such): `rollback` is declared per
+     capability, not per use (`page_control` undoes 19 capabilities and also scrolls), so with no known original
+     nothing is claimed;
+   - "verification_failed" is an outcome of its own (it is not a failed run: the run returned);
+   - only `attempted` is fsync'd (the rule asked for); the rest is appended without one (latency of every step);
+   - an action needs its record when it is tier 1 or more or declares any effect; a tier-0 read with no effect is
+     never refused for an unhealthy log;
+   - rotation at 2,000,000 bytes to `effects.jsonl.1`, one generation;
+   - `effects.jsonl` and `effects.jsonl.1` join `policy.AUDIT_SINKS` (both restricted modes write them, as they write
+     the other two trails), pinned in `tests/test_c0_ratchets.py` and `tests/test_readonly_strict.py`: a sink the
+     owner named on 2026-11-14 for the two trails; this one follows from his C2 approval, **for him to confirm**;
+   - redaction: `authgate` may not import `audit` (T7), so the composition roots pass `audit.redact` in; every field
+     is also cut to name characters, so a sentence cannot reach the file through a name.

@@ -152,16 +152,41 @@ A6 11, A7 5, A7+ 6 (1, 13, 14, 15, 18, 19), A8 4 (12, 29, 32, 53), I-2 3 (22, 23
   written for every decision the gateway makes and every effect it runs. Rows not yet migrated write none; their
   existing records (the audit row, the approvals trail) are unchanged.
 
-### The effect log: durability, retention, failure
+### The effect log (C2): events, outcomes and policies
 
-- **File:** `state/effects.jsonl` beside `state/approvals.jsonl` (a broker without a trail, as in the tests, keeps
-  the events in memory only). Mode 600, folder 700, appended one JSON object per line, never rewritten.
-- **Durability:** `attempted` is written and `fsync`'d before the effect; the other events are appended without
-  `fsync` (the page cache; a power cut can lose the last ones, never an `attempted` of an effect that ran).
-- **Retention:** past 2,000,000 bytes the file is renamed to `effects.jsonl.1` (replacing an older one) and a new file
-  starts: at most about 4 MB on disk. Both files are audit sinks a restricted session may write (`policy.AUDIT_SINKS`).
-- **Write failure:** an `attempted` that cannot be written stops the effect: the step fails closed with "I cannot
-  keep a record of actions right now, so I will not act." Any other failed write marks the log unhealthy, and the
-  gateway refuses every later authorisation of tier 1 or more, or of tier 0 with declared effects, with the same
-  sentence, until a write succeeds again (the refusal's own `denied` event is that write). Tier 0 reads with no
-  declared effect are allowed.
+Schema `aios.effect-event/1`; the contract and its reader are `voice_os.authz` (`effect_event`, `outcomes`,
+`unfinished`), the writer `voice_os.authgate.EffectLog`; both module docstrings hold the full text.
+
+- **One action, one `correlation_id`** (the gateway's decision id), the same on every event of it. The lifecycle is
+  conditional: `requested` → `authorized` | `denied` → `attempted` → `completed` | `failed` | `cancelled` →
+  `verified` | `verification_failed` → `rolled_back` | `rollback_failed` (the last two on the undo's own chain, naming
+  the original in `recovers`); `recovered_unknown` is written by the next start for an `attempted` that has no end.
+- **Fields** (every event has all of them, "" where they do not apply): `schema`, `ts` (UTC, ms), `seq` and `pid`,
+  `event`, `event_id`, `correlation_id`, `task_id`, `step_id`, `action_id`, `owner`, `capability`, `tier`, `effects`,
+  `category`, `reversible`, `rollback`, `verdict`, `authorization` (granted, refused), `approval` (the approvals
+  request id, the lease id, or "auto"), `reason` (a closed set), `execution` (started, returned, raised, cancelled,
+  unknown), `verification` (proved, not proved), `verify_level`, `digest` (the approvals digest of the arguments),
+  `grant_id`, `recovers`. Never arguments, summaries, dictated or page text, tokens, or a verify's evidence string.
+- **Outcomes a reader tells apart** (`authz.outcomes`): not attempted, attempted, unknown, completed, failed,
+  cancelled, verification failed, verified, rolled back. "Attempted" is an effect that started with no end recorded
+  (still running, or its end was not written: it may have happened); "unknown" is the same after a later start
+  recorded it. A failed acknowledgement is never read as "the effect did not happen".
+- **Persistence failure.** `attempted` is written and fsync'd before the effect; if it cannot be, the effect does not
+  start and the step fails closed with "I cannot keep a record of actions right now, so I will not act." Any other
+  failed write marks the log unhealthy, and the gateway refuses every authorisation of tier 1 or more, or of tier 0
+  with declared effects, with the same sentence, until a write succeeds again (the refused request's own events are
+  such writes). Tier-0 reads with no declared effect are allowed.
+- **Durability.** Only `attempted` is fsync'd; a power cut can lose later events, never the `attempted` of an effect
+  that started.
+- **Concurrency.** One whole line per `os.write`, under the log's lock, through O_APPEND: lines never interleave;
+  `seq` is given under the same lock, so it follows the file.
+- **Ordering.** (pid, seq) orders one process's events exactly; `ts` orders processes.
+- **Duplicates.** Each event has a random `event_id`; a reader reads a repeated one once. A second end for one action
+  is never written over (append only) and is listed by the reader as a conflict.
+- **Crash recovery.** A gateway with a file reads it at start; for each `attempted` with no end it appends one
+  `recovered_unknown` carrying that action's ids and contract. Nothing is retried or undone.
+- **Retention.** Past 2,000,000 bytes the file is renamed to `effects.jsonl.1` (replacing an older one): at most
+  about 4 MB, the newest kept; recovery reads both. Mode 600, folders 700, O_NOFOLLOW; an audit sink a restricted
+  session may write (`policy.AUDIT_SINKS`).
+- **Redaction.** Every field is a name, an id, a number or a closed-set value; the composition roots also pass
+  `voice_os.audit.redact` (the audit log's secret predicate), applied to every event before it is written.
