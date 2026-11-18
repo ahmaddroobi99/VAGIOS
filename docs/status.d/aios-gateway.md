@@ -27,5 +27,13 @@ Branch `feat/aios-gateway` (worktree `.claude/worktrees/aios-gateway`), base `36
   `ptt.py` 1,877 lines (budget 1,877). Whole suite at `749bd61`: 3270 passed, 0 failed, 9189 subtests, 426 s, runner
   peak RSS 1.26 GB. Residuals: decisions entry 29. GATE-2 not started.
 
+- [x] Review round 3 (2026-11-18): both re-checks at `d24bb36` passed; six hardening items done in two commits
+  `25d6f7d`, `24f5627`, each gated: Stop's first part writes no file (the approvals-trail lines wait for its second
+  part, and the trail is written only into a regular file of this user, never waited on); halt's token, jobs and keys
+  survive a raising hook; kept events written at close and at exit; a rotation that carries an open attempt syncs the
+  new file; drops past the 256 kept are counted (`lost`, a writer field, schema unchanged); a recovery that met the
+  lock is tried again. No spoken word changed. Whole suite at `24f5627`: 3277 passed, 0 failed, 9191 subtests, 426 s,
+  runner peak RSS 1.25 GB. GATE-2 not started.
+
 Next (second agent): A6 actor (E4 test first; BC-1/BC-2 are F1's words), A7 field, Q2 listen path (BC-5), A8 observe,
 A9 enforce (BC-6, Ahmad's word), A10 fallbacks. Live checks MANUAL-PENDING (testlog). Merge on Ahmad's word only.
