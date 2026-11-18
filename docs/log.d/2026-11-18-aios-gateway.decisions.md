@@ -637,3 +637,16 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     planned from spoken words by a bare runtime (`Runtime.spec_for`); set_os_setting binds there, the file binders
     found no plan for those words in the temporary home, and the bare runtime refuses the agent-job phrases, so
     those binders are covered by reading (the sink inventory §3) and by GATE-3's A8 measurement, not by this test.
+43. **Step 9, C2 for the migrated paths, child processes and concurrency.** Each kind of path GATE-2 migrated has at
+    least the three tests the brief asks (an allowed run whose events share one `correlation_id`; a read-only or
+    revoked refusal recorded with no effect; an `attempted` that cannot be written, so nothing starts): the actor
+    question and the lease (`test_actor_gateway`), the field phrase and the typing pairs (`test_typing_gateway`), the
+    listen path (`test_listen_gateway`), the consented model request (`test_cloud_consent`), the undo and the
+    schedule cancels (`test_undo_cancel_gateway`), the add-on lookup (`test_addon_lookup_gateway`). Child processes:
+    none of these paths starts one of its own (the fix job's leased steps are runtime steps, whose children GATE-1's
+    `ChildProcessTests` cover: Stop, the time limit and SIGKILL end `cancelled` or `failed`, the grant is not used
+    again, the child is reaped). Concurrency (`test_gateway_concurrency`): six threads running runtime steps, field
+    phrases and autopilot rounds at once on one gateway and one file log never cross a `correlation_id`, `seq` rises
+    by one per line and no line is lost; an autopilot round on a thread started with `contextvars.copy_context` carries
+    its plan's task and holds its grant only while it asks; two processes appending 300 events each to one
+    `effects.jsonl` leave 600 whole lines, and the reader reads both, each writer's `seq` 1..300.
