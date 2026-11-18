@@ -97,11 +97,29 @@ def test_a_taken_port_is_said_and_nothing_serves(tmp_path: Path, capsys: pytest.
     assert cli.run(argparse.Namespace(port=70000, no_open=True, state=tmp_path)) == 2
 
 
-def test_the_opener_uses_xdg_open_then_firefox(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_opener_uses_xdg_open_then_firefox(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     started: list[list[str]] = []
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
     monkeypatch.setattr(cli.shutil, "which", lambda name: f"/usr/bin/{name}" if name == "firefox" else None)
     monkeypatch.setattr(cli.subprocess, "Popen", lambda command, **_kw: started.append(command))
-    assert cli.open_in_browser("http://127.0.0.1:1/?t=x") is True
-    assert started == [["/usr/bin/firefox", "http://127.0.0.1:1/?t=x"]]
+    assert cli.open_in_browser("http://127.0.0.1:1/?t=secret-token") is True
+    assert len(started) == 1 and started[0][0] == "/usr/bin/firefox"
+    # Review of fb898c3: the browser gets a private launch file, never the address with the token.
+    assert all("secret-token" not in part for part in started[0])
+    launch = Path(started[0][1].removeprefix("file://"))
+    assert launch.parent == tmp_path and launch.stat().st_mode & 0o777 == 0o600
+    assert "http://127.0.0.1:1/?t=secret-token" in launch.read_text(encoding="utf-8")
     monkeypatch.setattr(cli.shutil, "which", lambda _name: None)
     assert cli.open_in_browser("http://127.0.0.1:1/") is False
+
+
+def test_a_launch_file_escapes_the_address_and_goes_away(tmp_path: Path) -> None:
+    import time
+
+    path = cli.launch_file('http://127.0.0.1:1/?t=a"><script>x</script>', tmp_path, seconds=0.05)
+    text = path.read_text(encoding="utf-8")
+    assert "<script>x" not in text and "&quot;&gt;&lt;script&gt;" in text
+    deadline = time.monotonic() + 5
+    while path.exists() and time.monotonic() < deadline:
+        time.sleep(0.02)
+    assert not path.exists()

@@ -1,17 +1,21 @@
 """``voice-os console [--port N] [--no-open] [--state DIR]``: serve the console until Ctrl+C.
 
 It prints the address (with the run's token), opens it with ``xdg-open`` (Firefox when that is missing or fails)
-unless ``--no-open`` is given, and serves until Ctrl+C or SIGTERM. Nothing starts at login and nothing keeps running
+unless ``--no-open`` is given — through a private launch file, so the token never appears in another process's
+arguments — and serves until Ctrl+C or SIGTERM. Nothing starts at login and nothing keeps running
 afterwards.
 """
 
 from __future__ import annotations
 
 import argparse
+import html
+import os
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -36,14 +40,49 @@ def parser() -> argparse.ArgumentParser:
     return made
 
 
+LAUNCH_SECONDS = 60.0
+
+
+def launch_folder() -> Path:
+    """Where launch files go: the session's private runtime folder (mode 700) when there is one, else the temp folder
+    (the file itself is mode 600 either way)."""
+    runtime = os.environ.get("XDG_RUNTIME_DIR", "")
+    if runtime and Path(runtime).is_dir():
+        return Path(runtime)
+    return Path(tempfile.gettempdir())
+
+
+def launch_file(url: str, folder: Path | None = None, seconds: float = LAUNCH_SECONDS) -> Path:
+    """A private HTML file (mode 600) that sends the browser on to ``url``, removed after ``seconds``. Review of
+    fb898c3: the address with the token, given to xdg-open or Firefox as an argument, was readable by any local
+    process; the browser is now given only this file's path (as Jupyter does)."""
+    descriptor, name = tempfile.mkstemp(prefix="voice-os-console-", suffix=".html", dir=folder or launch_folder())
+    escaped = html.escape(url, quote=True)
+    page = (f'<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">'
+            f'<meta http-equiv="refresh" content="0;url={escaped}"><title>Voice OS console</title>'
+            f'<p><a href="{escaped}">Open the Voice OS console</a></p>\n')
+    with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+        handle.write(page)
+    path = Path(name)
+    timer = threading.Timer(seconds, lambda: path.unlink(missing_ok=True))
+    timer.daemon = True
+    timer.start()
+    return path
+
+
 def open_in_browser(url: str) -> bool:
-    """Open ``url`` with xdg-open, or Firefox when xdg-open is missing or fails to start. True when one started."""
+    """Open ``url`` with xdg-open, or Firefox when xdg-open is missing or fails to start, through a launch file: the
+    token is never an argument of another process. True when one started."""
+    try:
+        target = launch_file(url).as_uri()
+    except OSError:
+        return False
     for program in ("xdg-open", "firefox"):
         path = shutil.which(program)
         if path is None:
             continue
         try:
-            subprocess.Popen([path, url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            subprocess.Popen([path, target], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                              stderr=subprocess.DEVNULL, start_new_session=True)
         except OSError:
             continue

@@ -43,6 +43,9 @@ from voice_os.console.sources import Sources
 STATIC = Path(__file__).resolve().parent / "static"
 HOST = "127.0.0.1"
 MAX_STREAMS = 8
+# Connections served at once; one more is closed at once, never given a thread (review of fb898c3: 3000 slow
+# connections without the token held 2995 threads, inside Voice OS when the console is embedded).
+MAX_CONNECTIONS = 32
 MAX_QUERY_FIELDS = 40
 
 
@@ -76,6 +79,7 @@ class ConsoleServer(ThreadingHTTPServer):
         self.token = token or new_token()
         self.stopping = threading.Event()
         self.streams = threading.BoundedSemaphore(MAX_STREAMS)
+        self.connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
         self.started = datetime.now(UTC)
         self._thread: threading.Thread | None = None
         super().__init__((HOST, config.port), ConsoleHandler)
@@ -83,6 +87,28 @@ class ConsoleServer(ThreadingHTTPServer):
     @property
     def port(self) -> int:
         return int(self.server_address[1])
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        """A thread for the connection while fewer than MAX_CONNECTIONS are served; else it is closed at once."""
+        if not self.connections.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.connections.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
+
+    def handle_error(self, request: Any, client_address: Any) -> None:
+        """One quiet line, no traceback: a client that drops or stalls is not the console's error."""
+        kind = sys.exc_info()[0]
+        print(f"console: a connection ended early ({kind.__name__ if kind else 'unknown'})", file=sys.stderr)
 
     @property
     def url(self) -> str:

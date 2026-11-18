@@ -274,3 +274,29 @@ def test_info_names_the_state_folder_and_reads_nothing_else(tmp_path: Path) -> N
         get_json(server, "/api/dashboard")
         get_json(server, "/api/live/recent")
     assert sorted(os.listdir(tmp_path)) == before
+
+
+def test_connections_beyond_the_cap_are_closed_without_a_thread(tmp_path: Path) -> None:
+    # Review of fb898c3: slow connections without the token each held a thread, without limit.
+    import socket
+    import time
+
+    from voice_os.console import server as server_module
+    from voice_os.console.server import ConsoleConfig, ConsoleServer
+
+    console = ConsoleServer(ConsoleConfig(state=tmp_path, apps=()))
+    console.start()
+    held: list[socket.socket] = []
+    try:
+        for _ in range(server_module.MAX_CONNECTIONS + 10):
+            connection = socket.create_connection(("127.0.0.1", console.port), timeout=5)
+            connection.sendall(b"G")
+            held.append(connection)
+        time.sleep(0.5)
+        handlers = [thread for thread in threading.enumerate() if "process_request_thread" in thread.name
+                    and thread.is_alive()]
+        assert len(handlers) <= server_module.MAX_CONNECTIONS
+    finally:
+        for connection in held:
+            connection.close()
+        console.stop()

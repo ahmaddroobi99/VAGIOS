@@ -4,15 +4,20 @@ The store only ever names its own files: an id must match ``ep-`` and twelve hex
 becomes a path, a file is read or removed only when it is a regular file directly inside the memories folder (no
 symlink), and the index is rebuilt from those files when it is missing or unreadable. Writes go through
 :func:`voice_os.paths.write_private` (mode 600, atomic rename). A lock keeps the console's threads from interleaving
-index updates.
+index updates, and a file lock other processes (review of fb898c3); a memory on disk that the index misses is listed
+after a rebuild.
 """
 
 from __future__ import annotations
 
 import builtins
+import fcntl
 import json
+import os
 import re
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -59,6 +64,20 @@ class Memories:
             raise StoreError("not a memory id (ep- and twelve hexadecimal digits)")
         return self.folder / f"{memory_id}.json"
 
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """This process's threads and every other process (the command line, the console) one at a time on the
+        index (review of fb898c3: two writers at once lost an entry)."""
+        with _LOCK:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            descriptor = os.open(self.folder / ".lock", os.O_CREAT | os.O_RDWR, 0o600)
+            try:
+                fcntl.flock(descriptor, fcntl.LOCK_EX)
+                yield
+            finally:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+                os.close(descriptor)
+
     def _own(self, path: Path) -> bool:
         return path.parent == self.folder and not path.is_symlink() and path.is_file()
 
@@ -95,9 +114,11 @@ class Memories:
 
     def list(self) -> builtins.list[dict[str, Any]]:  # builtins: the method's own name hides list
         """The memories, newest first."""
-        with _LOCK:
+        with self._locked():
             entries = self._read_index()
-            if entries is None:
+            on_disk = {path.stem for path in self.folder.glob("ep-*.json") if valid_id(path.stem)}
+            if entries is None or not on_disk <= {str(entry["id"]) for entry in entries}:
+                # No index, or a memory the index misses (written by another process at the same moment): rebuilt.
                 entries = self._rebuild()
                 if entries:
                     self._write_index(entries)
@@ -107,7 +128,7 @@ class Memories:
         """Write ``episode`` as a memory (replacing one with the same id) and return its index entry."""
         path = self.path_of(str(episode.get("id", "")))
         moment = (created or datetime.now(timezone.utc)).isoformat(timespec="seconds")
-        with _LOCK:
+        with self._locked():
             write_private(path, json.dumps(episode, ensure_ascii=False, separators=(",", ":")) + "\n")
             entries = [entry for entry in (self._read_index() or self._rebuild()) if entry["id"] != episode["id"]]
             entry = entry_of(episode, moment)
@@ -135,7 +156,7 @@ class Memories:
     def delete(self, memory_id: str) -> bool:
         """Remove memory ``memory_id`` (its file and its index entry); False when there was none."""
         path = self.path_of(memory_id)
-        with _LOCK:
+        with self._locked():
             existed = self._own(path)
             if existed:
                 path.unlink()

@@ -118,3 +118,16 @@ def test_routes_refuse_bad_arguments_without_a_traceback(tmp_path: Path) -> None
         assert status == expected, (route, query, status, body)
         assert "error" in body and "Traceback" not in str(body["error"])
     assert _json(routes["memories"]({}))[1] == {"memories": []}
+
+
+def test_a_memory_another_process_wrote_is_listed(tmp_path: Path, episode: dict[str, object]) -> None:
+    # Review of fb898c3: the command line and the console writing at once could leave a memory the index misses.
+    memories = Memories(tmp_path)
+    memories.keep(episode)
+    other = dict(episode, id="ep-0123456789ab")
+    (memories.folder / "ep-0123456789ab.json").write_text(json.dumps(other), encoding="utf-8")
+    listed = {entry["id"] for entry in memories.list()}
+    assert listed == {episode["id"], "ep-0123456789ab"}
+    index = json.loads((memories.folder / "index.json").read_text(encoding="utf-8"))
+    assert {entry["id"] for entry in index["memories"]} == listed
+    assert (memories.folder / ".lock").exists() and stat.S_IMODE((memories.folder / ".lock").stat().st_mode) == 0o600
