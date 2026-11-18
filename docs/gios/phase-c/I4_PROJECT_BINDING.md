@@ -1,6 +1,7 @@
 # I-4: a fix proposed from one project's failures for another project
 
-Status: written before the fix (2026-11-17, overnight program, SAFETY workstream, branch `aios/safety`). Finding I-4 of
+Status: implemented (§8), 2026-11-17, overnight program, SAFETY workstream, branch `aios/safety`; §1–§7 are the
+write-up as committed before the fix (`5da6e1c`). Finding I-4 of
 `docs/gios/phase-c/C1_ACTION_REGISTRY.md` §5.3; priority P0, second of the five critical fixes (§9). Ahmad's
 requirement: "Bind execution to the exact approved project." Line numbers are those of `0733483`, whose `src/` is
 `main`'s (`4cb28e9`, I-1 merged). The fix lands after this write-up and its failing tests, in the same branch; §8 says
@@ -123,6 +124,22 @@ VS Code window, A with a failing test:
 2. The fix job ends if another approved project comes into view in VS Code while it works.
 3. Nothing else changes: sentences, tiers, routes, the audit's fields.
 
-## 8. Implementation
+## 8. Implementation (2026-11-17)
 
-Filled in by the fix's commit (below).
+As proposed in §2, with D1–D3 as decided overnight.
+- `fixes.project_problem(arguments, ctx)`: "" with no test run, or a run whose project is no longer approved, or a
+  project that cannot be resolved (the handler and the target binding refuse those in their own words); else the
+  refusal of §2 when the run is not of the bound project (same name and same folder, `fixes._tested`).
+- `fixes.fix_binder(route)`: `propose_fix`'s binder is its route binder, then `project_problem`
+  (`registry.py`, after the `ROUTED` loop). `Runtime._bind` returns its refusal before the gate; `Runtime.spec_for`
+  still binds the route ahead and ignores the text a binder returns, so a plan made before its test run is not
+  refused for that.
+- `run_propose_fix` resolves its own `project` argument (`projects.resolve`, as its target is) and refuses unless the
+  last run is of that project; it reads and keeps the change set for that bound project only. Its order of replies
+  is unchanged before the check: no run, then a run that passed, then a run of a project no longer approved.
+
+**Verification** (this batch's test log): the four marked tests pass and the three pins still pass; two mutations
+(the binder's check removed; the handler using the run's project again) are each caught; the suites of the fix and
+the fix job; the whole suite; ruff, `mypy --strict` and the gate.
+
+**Live checks:** the two of §5 stay MANUAL-PENDING.

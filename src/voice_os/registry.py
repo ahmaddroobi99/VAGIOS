@@ -1154,6 +1154,14 @@ for _name in ROUTED:
     CAPABILITIES[_name] = replace(CAPABILITIES[_name], bind=_route_binder(_name), tier_of=route_tier,
                                   bound_arguments=frozenset({"route"}))
 
+# I-4 (Ahmad, 2026-11-16: "Bind execution to the exact approved project"; docs/gios/phase-c/I4_PROJECT_BINDING.md): a
+# fix is proposed only for the project its step is bound to, refused before any question when the last test run is
+# another project's (voice_os.fixes.project_problem; the handler checks again when it runs).
+from voice_os.fixes import fix_binder  # noqa: E402
+
+CAPABILITIES[controls.PROPOSE_FIX] = replace(CAPABILITIES[controls.PROPOSE_FIX],
+                                             bind=fix_binder(_route_binder(controls.PROPOSE_FIX)))
+
 
 # I-1 (Ahmad, 2026-11-16: "Ask every time"; docs/gios/phase-c/I1_CLOUD_DISCLOSURE.md): the person's words and a page's
 # text go to a cloud model only after a question that names the models and says what is sent (voice_os.cloudsend).

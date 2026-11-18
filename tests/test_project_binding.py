@@ -4,11 +4,9 @@ other (Ahmad, 2026-11-16: "Bind execution to the exact approved project"; docs/g
 Before the fix, ``run_propose_fix`` took the project of the last test run (``ctx.notes["tests"]``) and ignored its own
 ``project`` argument, which target binding resolves to the project in view: after the tests of one approved project
 failed, with another approved project in view, the step was bound (and on a cloud route approved) for the one in view
-while the files of the one tested were read and sent. The tests marked ``GAP`` show that on the code before the fix:
-each is a strict expected failure, and only a failed check of this file's own (``Gap``) counts as the expected one, so
-a broken fixture fails the run. The fix removes each marker. The tests without the marker pin what must not change.
-
-``pytest --runxfail tests/test_project_binding.py`` runs the marked tests as ordinary ones and shows how each fails.
+while the files of the one tested were read and sent. Four of these tests were written before the fix and landed as
+strict expected failures (as I-1's did); each failed on the code before it with the request it sent, and passes now.
+Three pin what must not change. A failed check raises ``Gap`` (unittest's ``failureException`` here).
 Every model here is a fake: nothing reaches a network or a paid model. The projects are scratch folders; their tests
 run with this repository's Python (as in tests/test_fixes.py).
 """
@@ -16,8 +14,6 @@ run with this repository's Python (as in tests/test_fixes.py).
 from __future__ import annotations
 
 import unittest
-
-import pytest
 
 import tests.test_fixes as fix_tests
 from tests.test_assistant import FakeAssistant
@@ -42,10 +38,6 @@ PLAN_LOG = (
 
 class Gap(AssertionError):
     """A failed check of this file's own (the expected failure while the tests wait for the fix)."""
-
-
-GAP = pytest.mark.xfail(strict=True, raises=Gap,
-                        reason="I-4 (before the fix): propose_fix reads and sends the last test run's project")
 
 
 class Cloud(FakeAssistant):
@@ -107,7 +99,6 @@ class ProjectBindingTests(unittest.TestCase):
         return devtools.TestRun(project="notes", command="pytest", exit_code=1, seconds=1.0, counts="1 failed",
                        failed=["tests/test_plan.py::test_steps"], log=str(log))
 
-    @GAP
     def test_no_fix_is_proposed_for_one_project_from_the_failures_of_another(self):
         self._calc_failed()
         self._in_view(self.notes_window)
@@ -118,7 +109,6 @@ class ProjectBindingTests(unittest.TestCase):
         self.assertIsNone(self.actor.runtime.notes.get("patch"))
         self.assertEqual(fix_tests.OPS, (self.root / "calc" / "ops.py").read_text(encoding="utf-8"))
 
-    @GAP
     def test_on_a_cloud_route_the_refusal_comes_before_any_question_and_nothing_is_sent(self):
         cloud = Cloud(answer=Answer(text=fix_tests.FIX, model="deepseek", stop_reason="end_turn"))
         actor = self._cloud_actor(cloud)
@@ -130,14 +120,12 @@ class ProjectBindingTests(unittest.TestCase):
         self.assertEqual(cloud.prompts, [], _sent(cloud))
         self.assertIn("The last test run was of calc, not notes", asked)
 
-    @GAP
     def test_the_handler_works_only_on_the_project_it_was_given(self):
         self._calc_failed()
         said = run_propose_fix({"project": "notes"}, self.actor.runtime)
         self.assertEqual(self.model.prompts, [], f"said {said!r}; {_sent(self.model)}")
         self.assertTrue(said.startswith("The last test run was of calc, not notes"), said)
 
-    @GAP
     def test_a_test_run_of_another_project_after_the_question_sends_nothing_on_approve(self):
         cloud = Cloud(answer=Answer(text=fix_tests.FIX, model="deepseek", stop_reason="end_turn"))
         actor = self._cloud_actor(cloud)

@@ -19,3 +19,5 @@ then the fix removes the markers. Decisions taken overnight are for Ahmad to con
   - D3: the fix job fails closed when another project comes into view during it, rather than a new grammar phrase.
 - **Tests:** `tests/test_project_binding.py` (safety category): 4 strict expected failures, 3 pins of what must not
   change.
+- **Fix (2026-11-17):** as proposed; `docs/gios/phase-c/I4_PROJECT_BINDING.md` §8. The change set is kept under the
+  bound project's name (equal to the run's by the check).
