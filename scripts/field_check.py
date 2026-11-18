@@ -746,7 +746,7 @@ def check_menu(desk: Desktop) -> list[bool]:
                 results.append(step("menu window", "did not appear", False))
                 return
             desk.activate(wid)
-            runtime = Runtime(desk, CancelToken(), effects=EFFECTS, audit=AuditLog(Path(tempfile.mkdtemp()) / "audit.jsonl"),
+            runtime = Runtime(desk, CancelToken(), gateway=Gateway(Broker(), effects=EFFECTS), audit=AuditLog(Path(tempfile.mkdtemp()) / "audit.jsonl"),
                               screen=Screen(desk))
             for phrase, expect in (("click document", "Clicked document"), ("click export copy", "Clicked export copy")):
                 started = time.monotonic()

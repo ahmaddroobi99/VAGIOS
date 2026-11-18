@@ -9,6 +9,7 @@ from __future__ import annotations
 import tempfile
 import time
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from tests.faults import Faults, ended, running
@@ -86,7 +87,7 @@ class ProcessTests(unittest.TestCase):
 class HangingStepTests(unittest.TestCase):
     def test_a_hanging_step_times_out_and_its_helper_is_ended(self):
         faults = Faults(self)
-        runtime = Runtime(KeyDesk(), CancelToken(), capabilities={"inspect_active_window": faults.hanging()})
+        runtime = Runtime(KeyDesk(), CancelToken(), capabilities={"inspect_active_window": faults.hanging()}, gateway=memory_gateway())
         said = runtime.execute(Task("t", "Read the active window.", 0, [step("inspect_active_window", {})]))
         self.assertEqual(said, "That timed out.")
         self.assertEqual(runtime.audit.records[-1]["evidence"], "timeout")

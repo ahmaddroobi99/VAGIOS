@@ -105,7 +105,8 @@ def _dictation() -> int:
 def _extension() -> int:
     _prepare_profile()
     spoken: list[str] = []
-    engine = Engine(spoken.append, profile=str(PROFILE))
+    engine = Engine(spoken.append, profile=str(PROFILE),
+                    effects=EffectLog(ROOT / "state" / EFFECTS_FILE, redact=redact))  # the durable log (A10)
     try:
         outcome = engine.handle("download extension ublock origin", follow=True)
         print("INSTALL:", outcome.say, flush=True)

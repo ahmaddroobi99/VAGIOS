@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from voice_os.text import apply_punctuation
 from voice_os import stt
 
@@ -108,9 +109,9 @@ class DraftVersionTests(unittest.TestCase):
         from voice_os.forms import FormSession
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'drafts.jsonl'
-            first = FormSession(AuditLog(), drafts=path)
+            first = FormSession(AuditLog(), drafts=path, gateway=memory_gateway())
             first._save('preview', 'Form', {'Name': 'Ada'}, [])
-            second = FormSession(AuditLog(), drafts=path)
+            second = FormSession(AuditLog(), drafts=path, gateway=memory_gateway())
             second._save('preview', 'Form', {'Name': 'Ada'}, [])
             records = [json.loads(line) for line in path.read_text().splitlines()]
             self.assertEqual([record['version'] for record in records], [1, 2])
@@ -138,7 +139,7 @@ class RecognitionSafetyTests(unittest.TestCase):
         from voice_os.ptt import Actor
         desk = Desk()
         launched = []
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: launched.append(argv))
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: launched.append(argv), effects=memory_log())
         self.assertEqual(actor.accept('open [unk] terminal'), 'I did not catch that.')
         self.assertEqual(launched, [])
 

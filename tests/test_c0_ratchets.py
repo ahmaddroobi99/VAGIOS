@@ -101,12 +101,10 @@ BROKER_CALLS = {
 
 # Where a Broker is made: the actor's shared one, and the defaults of the parts it hands it to.
 BROKERS_MADE = {
-    # RFC-01 Q2: the listen path's one gateway's broker, with the approvals trail (BC-5).
+    # The two composition roots that make the one broker of their gateway: the actor's, and (RFC-01 Q2) the listen
+    # path's, with the approvals trail (BC-5). A10 took the parts' private fallbacks away (runtime, forms, writer).
     "engine:Engine.__init__": 1,
-    "forms:FormSession.__init__": 1,
     "ptt:Actor.__init__": 1,
-    "runtime:Runtime.__init__": 1,
-    "writing:Writer.__init__": 1,
 }
 
 # Parts built without the actor's broker, so with one of their own: none since RFC-01 Q2 gave the prototype listen

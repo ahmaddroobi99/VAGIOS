@@ -650,3 +650,16 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     by one per line and no line is lost; an autopilot round on a thread started with `contextvars.copy_context` carries
     its plan's task and holds its grant only while it asks; two processes appending 300 events each to one
     `effects.jsonl` leave 600 whole lines, and the reader reads both, each writer's `seq` 1..300.
+44. **Step 10, A10: no part makes a private broker or a memory log of its own.** `Runtime`, `FormSession` and `Writer`
+    take the composition root's gateway as a required keyword (their `approvals=` and the runtime's `effects=` are
+    gone with the fallbacks that used them); `Actor` and `Engine` take the effect log as a required keyword (the
+    actor's and the engine's `EffectLog.memory()` defaults are gone). Every production root already passed them (the
+    window, `voice-os run`, `voice-os listen`, the real-desktop scripts); the scripts on fakes (`perf_probe`,
+    `voice_conditions`, `slice_demo`) pass a memory log now. The tests build their gateways in one place,
+    `tests/gateways.py` (`memory_gateway()`, `memory_log()`), the tests' own composition root; every construction in
+    the tests was rewritten by an AST script to pass one (a `Runtime` or `FormSession` given `effects=`/`approvals=`
+    gets them inside its `memory_gateway(...)`). A gateway made with no registry table (only the tests') takes that of
+    the runtime it is given to (`Gateway.registry_given`); every production root gives one. T1's legacy list and C0's
+    `PRIVATE_BROKERS` were already empty (A6, Q2); C0's `BROKERS_MADE` is now the two composition roots that make the
+    one broker (the actor, the engine). `READERS` is unchanged by A10 (no part reads the owner table where a
+    fallback was). The composition-root pin's keywords: `Runtime` needs `gateway` only now.

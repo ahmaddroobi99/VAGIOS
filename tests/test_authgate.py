@@ -36,6 +36,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -536,8 +537,9 @@ class DurableLogTests(unittest.TestCase):
                   if isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "memory"
                   and getattr(getattr(node.func, "value", None), "id", "") == "EffectLog"}
         self.assertEqual(missing, [], "pass the composition root's EffectLog(state/effects.jsonl) or its gateway")
-        # The test-only defaults, each the constructor of a part a test builds alone (pinned: no other caller).
-        self.assertEqual(memory, {"engine", "forms", "ptt", "runtime", "writing"})
+        # RFC-01 A10: no part has a memory default any more; the one memory log left in src is build_actor's for a
+        # desktop its caller gives (a test's), chosen at that root, never for the real desktop.
+        self.assertEqual(memory, {"__main__"})
         probe = ast.parse("Actor(Desktop(), token, effects=None)\nRuntime(desk, token, gateway=None, effects=None)\n"
                           "Engine(say)\nActor(desk, token, effects=log)\nRuntime(desk, token, **parts)\n")
         self.assertEqual([site.split(":")[2] for site in roots_without_a_log("probe", probe)],
@@ -659,8 +661,7 @@ class AttemptTests(unittest.TestCase):
         from voice_os.runtime import Runtime
 
         effects = authgate.EffectLog(path) if path is not None else None
-        return Runtime(Desk(), CancelToken(), capabilities={"launch_application": self._launcher(runs)},
-                       effects=effects)
+        return Runtime(Desk(), CancelToken(), capabilities={"launch_application": self._launcher(runs)}, gateway=memory_gateway(effects=effects))
 
     def test_a_retried_step_is_two_attempts_and_no_conflict(self):
         runs: list[str] = []
@@ -765,7 +766,7 @@ class AfterTheLimitTests(unittest.TestCase):
         slow = Capability("slow_it", 1, 0.2, 0, False, frozenset(), run, lambda _a, _c, said: (bool(said), "seen"),
                           verify_level="effect", method="read", target_kind="none", expects="done",
                           effects=frozenset({"file_write"}), category="filesystem", rollback="", reversible="no")
-        runtime = Runtime(Desk(), CancelToken(), capabilities={"slow_it": slow}, clock=lambda: 0.0)
+        runtime = Runtime(Desk(), CancelToken(), capabilities={"slow_it": slow}, clock=lambda: 0.0, gateway=memory_gateway())
         said = runtime.execute(_task("slow_it", 1))
         self.assertIn("may have finished", said)
         end = _events(runtime.gateway)[-1]
@@ -1085,7 +1086,7 @@ class ChildProcessTests(unittest.TestCase):
                                 lambda _a, _c, said: (said == "Done.", "seen"), verify_level="effect", method="read",
                                 target_kind="none", expects="done", effects=frozenset({"spawn"}),
                                 category="agent-orchestration", rollback="", reversible="no")
-        return Runtime(Desk(), CancelToken(), capabilities={"spawn_it": capability}), children
+        return Runtime(Desk(), CancelToken(), capabilities={"spawn_it": capability}, gateway=memory_gateway()), children
 
     def _wait_for(self, condition, seconds: float = 10.0) -> None:
         deadline = time.monotonic() + seconds
@@ -1176,6 +1177,8 @@ class RuntimeTests(unittest.TestCase):
         from voice_os.runtime import Runtime
 
         now = {"t": 0.0}
+        made = {key: kw.pop(key) for key in ("effects", "approvals") if key in kw}
+        kw.setdefault("gateway", memory_gateway(**made))
         runtime = Runtime(Desk(), CancelToken(), capabilities={c.name: c for c in capabilities},
                           clock=lambda: now["t"], **kw)  # type: ignore[arg-type]
         return runtime, now
@@ -1333,7 +1336,7 @@ class StopTests(unittest.TestCase):
 
         ran: list[str] = []
         capability = _capability("note_it", 1, lambda _a, _c: ran.append("ran") or "Noted.")
-        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability}, gateway=memory_gateway())
         stopper = _stop_during_the_sync(runtime.gateway, runtime.cancel)
         said = runtime.execute(_task("note_it", 1))
         stopper.join()
@@ -1643,7 +1646,7 @@ class StopNeverWaitsTests(unittest.TestCase):
                     def forgotten(actor=actor) -> bool:
                         return actor.writer.revision is None and actor.writer.ticket is None
                 elif case == "runtime":
-                    runtime = Runtime(Desk(), token, effects=log)
+                    runtime = Runtime(Desk(), token, gateway=memory_gateway(effects=log))
                     a_step_waits(runtime)
                     clear, broker = runtime.reject, runtime.gateway.broker
 
@@ -2048,7 +2051,7 @@ class GuardTests(unittest.TestCase):
             raise authgate.Unauthorised("desktop.Desktop.key: keys without a live grant")
 
         capability = _capability("note_it", 1, run)
-        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability}, gateway=memory_gateway())
         said = runtime.execute(_task("note_it", 1))
         self.assertEqual((partial, said), (["half the effect"], authgate.PART_WAY))
         self.assertNotIn("did not run", said)
@@ -2097,7 +2100,7 @@ class LowFindingTests(unittest.TestCase):
         capability = _capability("show_it", 1, lambda _a, _c: "Shown.")
         object.__setattr__(capability, "target_kind", "window")
         object.__setattr__(capability, "locate", lambda _a, _c: "There is no such window.")
-        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability}, gateway=memory_gateway())
         self.assertEqual(runtime.execute(_task("show_it", 1)), "There is no such window.")
         self.assertEqual(runtime.gateway._live, {})
         self.assertEqual((_events(runtime.gateway)[-1]["event"], _events(runtime.gateway)[-1]["reason"]),
@@ -2110,7 +2113,7 @@ class LowFindingTests(unittest.TestCase):
 
         ran: list[str] = []
         capability = _capability("note_it", 1, lambda _a, _c: ran.append("ran") or "Noted.")
-        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability}, gateway=memory_gateway())
         runtime.gateway.effects.path = _folder(self) / authgate.EFFECTS_FILE
 
         def broken(_fd: int) -> None:
@@ -2254,7 +2257,7 @@ class AuthRecheckTests(unittest.TestCase):
         ran: list[str] = []
         capability = dataclasses.replace(_capability("note_it", 1, lambda _a, _c: ran.append("ran") or "Noted."),
                                          timeout_s=0.3)
-        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability}, gateway=memory_gateway())
         runtime.gateway.effects.path = _folder(self) / authgate.EFFECTS_FILE
         runtime.gateway.effects._sync = lambda _fd: time.sleep(0.5)  # past the step's limit, within its grace
         self.assertEqual(runtime.execute(_task("note_it", 1)), "That timed out.")
@@ -2590,7 +2593,7 @@ _SCRIPTS = tuple((path.stem, ast.parse(path.read_text(encoding="utf-8")))
                  for path in sorted((SRC.parents[1] / "scripts").glob("*.py")))
 # What each part needs from the root that builds it, or it falls back to the tests' memory log: its effect log, or a
 # gateway that has one.
-_LOG_KEYWORDS = {"Actor": {"effects"}, "Engine": {"effects"}, "Runtime": {"gateway", "effects"},
+_LOG_KEYWORDS = {"Actor": {"effects"}, "Engine": {"effects"}, "Runtime": {"gateway"},
                  "FormSession": {"gateway"}, "Writer": {"gateway"}, "FieldDictation": {"gateway"},
                  "PageDraft": {"gateway"}}
 

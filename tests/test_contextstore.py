@@ -15,6 +15,7 @@ import tempfile
 import time
 import contextlib
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Iterator
@@ -632,7 +633,7 @@ class DamageTests(Base):
         self._damaged_rows(("session:legacy", "page", "[1, 2]", 1.0, 1.0, 5.0, 0),
                            ("session:legacy", "made", "{}", 1.0, 1.0, "soon", 0))
         actor = Actor(Desk(), CancelToken(), spawn=lambda _argv: None, audit=AuditLog(self.state / "audit.jsonl"),
-                      tasks=self.state / "tasks.sqlite3", context=self.path)
+                      tasks=self.state / "tasks.sqlite3", context=self.path, effects=memory_log())
         self.assertEqual(actor.runtime.notes.get(OPENED_FILE), "/home/a/Documents/notes.txt")
         self.assertIn("the file notes.txt you opened", actor.accept("what do you remember"))
 
@@ -858,7 +859,7 @@ class ActorTests(unittest.TestCase):
             desk.add("code", f"{Path(argv[-1]).name} - Visual Studio Code")
 
         actor = Actor(desk, CancelToken(), spawn=spawn, audit=AuditLog(self.state / "audit.jsonl"),
-                      tasks=self.state / "tasks.sqlite3", context=self.state / "context.sqlite3")
+                      tasks=self.state / "tasks.sqlite3", context=self.state / "context.sqlite3", effects=memory_log())
         actor.runtime.home = self.home
         return actor
 
@@ -940,7 +941,7 @@ class RestoredSearchTests(unittest.TestCase):
 
         actor = Actor(desk, CancelToken(), screen=BrowserScreen(desk, {}), spawn=spawn,
                       audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
-                      context=self.state / "context.sqlite3")
+                      context=self.state / "context.sqlite3", effects=memory_log())
         actor.runtime.fetch = fetch
         return actor
 

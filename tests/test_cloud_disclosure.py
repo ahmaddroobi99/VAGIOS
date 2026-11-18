@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -93,7 +94,7 @@ def _folders(model: object, *, read_only: bool = False) -> tuple[Actor, list[tup
         spawned.append(tuple(argv))
         desk.add("thunar", f"{argv[-1].rsplit('/', 1)[-1]} - Thunar")
 
-    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model, read_only=read_only)
+    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model, read_only=read_only, effects=memory_log())
     actor.runtime.home = _home()
     return actor, spawned
 

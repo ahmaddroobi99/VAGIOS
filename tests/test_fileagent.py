@@ -8,6 +8,7 @@ import os
 import tempfile
 import time
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from tests.test_autonomy import Scripted
@@ -57,7 +58,7 @@ def _actor(model=None):
         desk.add("code" if argv[0] == "code" else "evince", f"{Path(argv[-1]).name} - viewer")
         return None
 
-    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model)
+    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model, effects=memory_log())
     home = _home()
     actor.runtime.home = home
     return actor, spawned, home

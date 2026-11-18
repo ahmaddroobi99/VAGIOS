@@ -9,6 +9,7 @@ replacement received anything.
 from __future__ import annotations
 
 import json
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from dataclasses import replace
 from pathlib import Path
 
@@ -34,7 +35,7 @@ def _session():
     current = [Snapshot("Application", 50, fields, [Button("Submit", lambda: True)], window="Original form",
                         window_id="0x101")]
     audit = AuditLog()
-    session = FormSession(audit, inspect=lambda: current[0], command_line=lambda _pid: "form-app")
+    session = FormSession(audit, inspect=lambda: current[0], command_line=lambda _pid: "form-app", gateway=memory_gateway())
     return session, current, writes, audit
 
 

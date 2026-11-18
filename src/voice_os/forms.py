@@ -24,8 +24,8 @@ from pathlib import Path
 from typing import Any
 
 from voice_os import authz
-from voice_os.approvals import EXPIRED, Broker, Request
-from voice_os.authgate import PART_WAY, UNRECORDED, EffectLog, Gateway, Refused, Stopped, Unrecorded
+from voice_os.approvals import EXPIRED, Request
+from voice_os.authgate import PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal
 from voice_os.policy import UNLISTED
 from voice_os.cancel import CancelToken
@@ -251,10 +251,9 @@ class FormSession:
         drafts: Path | None = None,
         profile: Path | None = None,
         desktop: Any = None,
-        approvals: Broker | None = None,
         cancel: CancelToken | None = None,
         sleep: Callable[[float], None] = time.sleep,
-        gateway: Gateway | None = None,
+        gateway: Gateway,
     ) -> None:
         self.audit = audit
         self.clock = clock
@@ -264,13 +263,7 @@ class FormSession:
         self.sleep = sleep
         # Fill (tier 2) and submit (tier 3) are decided by the actor's gateway (voice_os.authgate) and wait in its
         # broker (voice_os.approvals).
-        # Built alone (the tests), with the tests' memory log and the audit log's secret predicate (imported here:
-        # voice_os.audit's own imports reach this module).
-        if gateway is None:
-            from voice_os.audit import redact
-
-            gateway = Gateway(approvals if approvals is not None else Broker(), redact=redact,
-                              effects=EffectLog.memory(redact=redact))
+        # The composition root's gateway, always (RFC-01 A10: no private broker, no memory log of its own).
         self.gateway = gateway
         self.approvals = self.gateway.broker
         self.fill_ticket: Request | None = None

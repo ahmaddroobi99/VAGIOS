@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import sys
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,7 +21,7 @@ def _session():
     current = [Snapshot("Application", 50, [Field("Email", "text", True, "ada@example.com")],
                         [Button("Submit", lambda: presses.append(True) or True)])]
     audit = AuditLog()
-    session = FormSession(audit, inspect=lambda: current[0], command_line=lambda _pid: "form-app")
+    session = FormSession(audit, inspect=lambda: current[0], command_line=lambda _pid: "form-app", gateway=memory_gateway())
     # The waits between the reads of the form after a press (voice_os.forms) take no time here.
     session.sleep = lambda _seconds: None
     return session, current, presses, audit
@@ -230,7 +231,7 @@ def bus_session(monkeypatch, *windows, front=FORM):
     firefox = _Node("application", "Firefox", (), windows, pid=50)
     monkeypatch.setitem(sys.modules, "pyatspi", _bus(firefox))
     desktop = SimpleNamespace(active_window=lambda: SimpleNamespace(id="0x3a00007", title=front), pid=lambda _wid: 50)
-    session = FormSession(AuditLog(), command_line=lambda _pid: "firefox", desktop=desktop)
+    session = FormSession(AuditLog(), command_line=lambda _pid: "firefox", desktop=desktop, gateway=memory_gateway())
     session.sleep = lambda _seconds: None
     return session
 

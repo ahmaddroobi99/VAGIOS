@@ -8,8 +8,8 @@ from pathlib import Path
 from typing import Any
 
 from voice_os import authz
-from voice_os.approvals import EXPIRED, Broker, Request
-from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, EffectLog, Gateway, Refused, Stopped, Unrecorded
+from voice_os.approvals import EXPIRED, Request
+from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Refusal, Verdict
 from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
@@ -52,18 +52,11 @@ class Writer:
     """Type only when the active window id is a real Mousepad window."""
 
     def __init__(self, desktop: Any, *, dry_run: bool = False, read_only: bool = False, command_line: Any = None,
-                 reader: Any = None, clock: Any = None, cancel: Any = None, approvals: Broker | None = None,
-                 gateway: Gateway | None = None):
+                 reader: Any = None, clock: Any = None, cancel: Any = None, gateway: Gateway):
         self.clock = clock or time.monotonic
         self.cancel = cancel
-        # Replacing the draft (tier 2) is decided by the actor's gateway (voice_os.authgate) and waits in its broker.
-        # Built alone (the tests), with the tests' memory log and the audit log's secret predicate (imported here:
-        # voice_os.audit's own imports reach this module).
-        if gateway is None:
-            from voice_os.audit import redact
-
-            gateway = Gateway(approvals if approvals is not None else Broker(), redact=redact,
-                              effects=EffectLog.memory(redact=redact))
+        # Replacing the draft (tier 2) is decided by the actor's gateway (voice_os.authgate) and waits in its broker;
+        # the composition root's, always (RFC-01 A10: no private broker, no memory log of its own).
         self.gateway = gateway
         self.approvals = self.gateway.broker
         # Its Mousepad typing and Ctrl+Z ask the same gateway once per phrase (GATE-2's A7+, voice_os.phrases).

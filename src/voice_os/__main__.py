@@ -302,7 +302,7 @@ def build_actor(
         local_model=files_model(brain) if brain is not None else None,
         agent_model=brain,
         # On the real desktop its effects are recorded in state/effects.jsonl first, the file the window shares (C2-2).
-        effects=EffectLog(STATE / EFFECTS_FILE, redact=redact) if real else None,
+        effects=EffectLog(STATE / EFFECTS_FILE, redact=redact) if real else EffectLog.memory(redact=redact),
     )
     actor.runtime.addon_stash = planner.stash
     if real:

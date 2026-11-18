@@ -806,11 +806,14 @@ class Gateway:
     log the composition root gives (state/effects.jsonl; with none, no effect can start); when it has a file, the
     gateway records the actions a crash left unknown as it starts (``EffectLog.recover``)."""
 
-    def __init__(self, broker: Broker, *, registry_tier: Callable[[str], int | None] = lambda _name: None,
+    def __init__(self, broker: Broker, *, registry_tier: Callable[[str], int | None] | None = None,
                  effects: EffectLog | None = None, redact: Callable[[Any], Any] | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self.broker = broker
-        self.registry_tier = registry_tier
+        # A registered capability's base tier; a gateway made with none (the tests') knows no capability until the
+        # runtime it is given to sets its own (``registry_given``, voice_os.runtime).
+        self.registry_tier: Callable[[str], int | None] = registry_tier or (lambda _name: None)
+        self.registry_given = registry_tier is not None
         # The effect log the composition root gives; none given: a log with no file, which lets no effect start.
         self.effects = effects if effects is not None else EffectLog(None, redact=redact)
         self.clock = clock

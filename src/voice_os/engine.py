@@ -68,13 +68,12 @@ class Engine:
         installer: Any = None,
         a11y: Any = None,
         screen: Screen | None = None,
-        effects: EffectLog | None = None,
+        effects: EffectLog,
         approvals_log: Path | None = None,
     ) -> None:
         self.speaker = speaker
-        # The listen path's effect log (C2-2): state/effects.jsonl from ``voice-os listen``; the tests' memory log when
-        # none is given.
-        self.effects = effects if effects is not None else EffectLog.memory(redact=redact)
+        # The listen path's effect log (C2-2): state/effects.jsonl from ``voice-os listen``, always given (A10).
+        self.effects = effects
         # One gateway for the listen path (RFC-01 Q2, BC-5): every runtime it makes and its dictator ask it, its
         # questions wait in one broker whose trail is ``approvals_log`` (state/approvals.jsonl from ``voice-os
         # listen``), and its Stop goes through it. A registered capability's tier is the browser table's.

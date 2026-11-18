@@ -17,6 +17,7 @@ import io
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -210,7 +211,7 @@ class TierTests(unittest.TestCase):
                 return f"{item.name} is installed."
 
         planner = browser_planner(chooser=lambda _query: listed())
-        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner)
+        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner, effects=memory_log())
         actor.runtime.addon_stash = planner.stash
         actor.runtime.installer = Installer()
         return actor, calls
@@ -245,7 +246,7 @@ class TierTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder, patch("voice_os.engine.choose", lambda _query: listed()):
             engine = Engine(lambda _text: None, desktop=FakeDesktop(), installer=Installer(), a11y=NoA11y(),
-                            session=Session.load(Path(folder) / "session.json"), screen=None)
+                            session=Session.load(Path(folder) / "session.json"), screen=None, effects=memory_log())
             engine.handle("computer download extension you block origin")
             self.assertEqual(engine.handle("make it all set", follow=True).say, "Say approve submit or reject.")
         self.assertEqual(installed, [])
@@ -333,7 +334,7 @@ class SafeProfileTests(unittest.TestCase):
         looked: list[str] = []
         planner = browser_planner(profile=str(Path.home() / ".config/mozilla/firefox/abc.default-release"),
                                   chooser=lambda query: looked.append(query) or listed())
-        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner)
+        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner, effects=memory_log())
         self.assertEqual(actor.accept("download extension ublock origin"),
                          "I will not install into the daily Firefox profile.")
         self.assertEqual(looked, [])
@@ -498,7 +499,7 @@ class ProfileRootTests(unittest.TestCase):
     def test_a_profile_outside_is_refused_with_its_true_reason(self):
         looked: list[str] = []
         planner = browser_planner(profile="/tmp/voice-os-elsewhere", chooser=lambda query: looked.append(query) or listed())
-        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner)
+        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner, effects=memory_log())
         self.assertEqual(actor.accept("download extension ublock origin"),
                          "I will only install into a throwaway Firefox profile: a folder named firefox- something "
                          "in the state folder.")

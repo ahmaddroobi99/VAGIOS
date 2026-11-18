@@ -11,6 +11,7 @@ from __future__ import annotations
 import tempfile
 import time
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -75,7 +76,7 @@ class MemoryTestCase(unittest.TestCase):
 
         actor = Actor(desk, CancelToken(), spawn=spawn, screen=screen, agent_model=model,
                       audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
-                      context=self.state / "context.sqlite3", **mode)
+                      context=self.state / "context.sqlite3", **{"effects": memory_log(), **mode})
         actor.runtime.home = self.home
         # File plans and their batch journal stay in this test's state folder, not the checkout's state/fileops.
         actor.runtime.fileops_dir = self.state / "fileops"
@@ -535,7 +536,7 @@ class ProjectScopeTests(MemoryTestCase):
         tests = replace(CAPABILITIES["run_tests"], run=lambda arguments, ctx: ran.append(ctx.notes.get("project")) or
                         "Ran.")
         runtime = Runtime(ClickDesk(), CancelToken(), files=load_library(roots), memory=memory,
-                          capabilities={**CAPABILITIES, "run_tests": tests})
+                          capabilities={**CAPABILITIES, "run_tests": tests}, gateway=memory_gateway())
         runtime.home = self.home
         runtime.notes["project"] = "one"
         runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
@@ -580,7 +581,7 @@ class ProjectScopeTests(MemoryTestCase):
                         "recall_context": replace(CAPABILITIES["recall_context"], run=slow, timeout_s=0.2),
                         "clear_task_context": replace(CAPABILITIES["clear_task_context"], run=switch,
                                                       verify=lambda arguments, ctx, said: (True, "switched"))}
-        runtime = Runtime(ClickDesk(), CancelToken(), memory=memory, capabilities=capabilities)
+        runtime = Runtime(ClickDesk(), CancelToken(), memory=memory, capabilities=capabilities, gateway=memory_gateway())
         runtime.home = self.home
         runtime.notes["project"] = "one"
         self.assertEqual(runtime.command("what do you remember"), "That timed out.")
@@ -739,7 +740,7 @@ class HonestForgetTests(MemoryTestCase):
         window = self.actor()
         window.accept("find the latest version of my resume")
         cli = Actor(ClickDesk(), CancelToken(), audit=AuditLog(self.state / "audit.jsonl"),
-                    tasks=self.state / "tasks.sqlite3")
+                    tasks=self.state / "tasks.sqlite3", effects=memory_log())
         cli.runtime.home = self.home
         cli.accept("find the latest version of my resume")
         self.assertIn("I keep it for this run only, not in the memory file.", cli.accept("what do you remember"))

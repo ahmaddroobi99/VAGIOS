@@ -6,6 +6,7 @@ import ast
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from voice_os.cancel import CancelToken
@@ -64,6 +65,7 @@ def _goes_to(snapshot, title="Thank you — Mozilla Firefox"):
 
 
 def _actor(snapshot, **kwargs):
+    kwargs.setdefault("effects", memory_log())
     return Actor(object(), CancelToken(), inspect=lambda: snapshot, **kwargs)
 
 
@@ -245,7 +247,7 @@ class SafetyTests(unittest.TestCase):
         def explode():
             raise AssertionError("inspected")
 
-        actor = Actor(object(), CancelToken(), inspect=explode)
+        actor = Actor(object(), CancelToken(), inspect=explode, effects=memory_log())
         self.assertEqual(actor.accept("make me a sandwich"), "I did not catch that.")
         self.assertEqual(actor.accept(""), "I did not catch that.")
 

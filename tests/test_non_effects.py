@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from unittest import mock
 
@@ -145,7 +146,7 @@ class BindTests(unittest.TestCase):
                 mock.patch("builtins.open", side_effect=recorder.opened), \
                 mock.patch.object(Path, "write_text", recorder.wrote("write_text")), \
                 mock.patch.object(Path, "write_bytes", recorder.wrote("write_bytes")):
-            runtime = Runtime(Desk(), CancelToken(), dry_run=True)
+            runtime = Runtime(Desk(), CancelToken(), dry_run=True, gateway=memory_gateway())
             for name, phrase in phrases.items():
                 try:
                     spec = runtime.spec_for(phrase)

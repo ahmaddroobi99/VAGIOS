@@ -10,6 +10,7 @@ import itertools
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from voice_os import keyactions
@@ -200,6 +201,7 @@ def _word(text, left, top, width=60, height=20, line=(1, 1, 1)):
 
 def _actor(desk, **kwargs):
     folder = tempfile.mkdtemp()
+    kwargs.setdefault("effects", memory_log())
     return Actor(desk, CancelToken(), audit=AuditLog(Path(folder) / "audit.jsonl"), **kwargs)
 
 

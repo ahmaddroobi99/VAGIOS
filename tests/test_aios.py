@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from tests.test_m1 import Desk
@@ -21,7 +22,7 @@ from voice_os.writing import WriteResult
 
 def _actor(desk=None, **kwargs):
     folder = tempfile.mkdtemp()
-    return Actor(desk or Desk(), CancelToken(), audit=AuditLog(Path(folder) / "audit.jsonl"), **kwargs)
+    return Actor(desk or Desk(), CancelToken(), audit=AuditLog(Path(folder) / "audit.jsonl"), **{"effects": memory_log(), **kwargs})
 
 
 class NameTests(unittest.TestCase):

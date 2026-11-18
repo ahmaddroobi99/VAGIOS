@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from tests.test_m1 import Desk
@@ -106,7 +107,7 @@ def _player(**kwargs):
 
 def _actor(desk=None, **kwargs):
     folder = tempfile.mkdtemp()
-    return Actor(desk or Desk(), CancelToken(), audit=AuditLog(Path(folder) / "audit.jsonl"), **kwargs)
+    return Actor(desk or Desk(), CancelToken(), audit=AuditLog(Path(folder) / "audit.jsonl"), **{"effects": memory_log(), **kwargs})
 
 
 class ParseTests(unittest.TestCase):

@@ -11,6 +11,7 @@ import json
 import os
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from unittest import mock
 
@@ -191,6 +192,7 @@ def _actor(desk, **kwargs):
     clock = kwargs.pop("clock", None)
     # A fake desktop must never inspect the host accessibility bus after dictation ends.
     kwargs.setdefault("inspect", lambda: Snapshot("No form", 999999))
+    kwargs.setdefault("effects", memory_log())
     return Actor(
         desk,
         CancelToken(),

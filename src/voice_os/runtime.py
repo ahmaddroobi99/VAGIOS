@@ -14,9 +14,9 @@ from typing import Any
 
 from voice_os import controls, packs
 from voice_os.apps import resolve_app
-from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
-from voice_os.audit import AuditLog, redact
-from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, EffectLog, Gateway, Refused, Stopped, Unrecorded
+from voice_os.approvals import EXPIRED, GONE, PHRASE, Request
+from voice_os.audit import AuditLog
+from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict, owner_tier
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
@@ -142,10 +142,8 @@ class Runtime:
         volume: Any = None,
         screen: Any = None,
         system: Any = None,
-        approvals: Broker | None = None,
         memory: ContextStore | None = None,
-        gateway: Gateway | None = None,
-        effects: EffectLog | None = None,
+        gateway: Gateway,
     ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
@@ -218,9 +216,10 @@ class Runtime:
         # Every approval goes through one gateway (voice_os.authgate) and its broker (voice_os.approvals); the actor
         # shares its own. One made here takes this runtime's registered tiers, the audit log's secret predicate and
         # ``effects``, the effect log its maker gives (the listen path's); with none, the tests' memory log.
-        self.gateway = gateway if gateway is not None else Gateway(
-            approvals if approvals is not None else Broker(), registry_tier=self.registry_tier, redact=redact,
-            effects=effects if effects is not None else EffectLog.memory(redact=redact))
+        self.gateway = gateway
+        if not gateway.registry_given:
+            # A gateway made with no registry table (the tests' own, tests/gateways.py) takes this runtime's.
+            gateway.registry_tier, gateway.registry_given = self.registry_tier, True
         self.approvals = self.gateway.broker
         self.ticket: Request | None = None
         # The gateway's decision for the step whose question waits (its request is ``ticket``).

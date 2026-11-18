@@ -6,6 +6,7 @@ import json
 import tempfile
 import threading
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -154,7 +155,7 @@ def _note_capability(calls: list[str], tier: int = 2) -> Capability:
 class RuntimeBindingTests(unittest.TestCase):
     def setUp(self):
         self.calls: list[str] = []
-        self.runtime = Runtime(Desk(), CancelToken(), capabilities={**CAPABILITIES, "save_note": _note_capability(self.calls)})
+        self.runtime = Runtime(Desk(), CancelToken(), capabilities={**CAPABILITIES, "save_note": _note_capability(self.calls)}, gateway=memory_gateway())
 
     def test_a_step_changed_after_the_question_does_not_run_on_the_old_approve(self):
         task = Task("note", "save the note", 2, [step("save_note", {"text": "hello"})])

@@ -33,6 +33,7 @@ import hashlib
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -506,7 +507,7 @@ class AuditKeyTests(unittest.TestCase):
     """C1 §7.9: the contract keys of each record of a registered capability's step, and the readers of older files."""
 
     def runtime(self, ran: list[str], effects: frozenset[authz.EffectKind]) -> Runtime:
-        return Runtime(Desk(), CancelToken(), capabilities={**_table(), "c1_fake": _fake(effects, ran)})
+        return Runtime(Desk(), CancelToken(), capabilities={**_table(), "c1_fake": _fake(effects, ran)}, gateway=memory_gateway())
 
     def test_a_registered_step_s_record_carries_its_effects_and_the_schema(self):
         ran: list[str] = []
@@ -527,7 +528,7 @@ class AuditKeyTests(unittest.TestCase):
     def test_every_record_of_a_registered_step_carries_the_keys_a_blocked_and_a_previewed_one_too(self):
         for read_only, dry_run in ((True, False), (False, True)):
             with self.subTest(read_only=read_only, dry_run=dry_run):
-                runtime = Runtime(Desk(), CancelToken(), read_only=read_only, dry_run=dry_run)
+                runtime = Runtime(Desk(), CancelToken(), read_only=read_only, dry_run=dry_run, gateway=memory_gateway())
                 runtime.execute(Task("t1", "Forget that.", 0, [_step("forget_last")]))
                 record = runtime.audit.records[-1]
                 self.assertEqual(record["approval"], "rejected" if read_only else "not_required")
@@ -540,16 +541,16 @@ class AuditKeyTests(unittest.TestCase):
 
         from voice_os.contracts import ActionSpec
 
-        runtime = Runtime(Desk(), CancelToken(), dry_run=True)
+        runtime = Runtime(Desk(), CancelToken(), dry_run=True, gateway=memory_gateway())
         keys = {"keys": "ctrl+s", "times": "1", "wid": "-", "class": "-", "title": "-"}
         runtime.execute(Task("t1", "Press control s.", 0, [_step("press_keys", keys)]))
         record = runtime.audit.records[-1]
         # The task said tier 0; the step's tier is the one registry.tier_for computed from the keys.
         self.assertEqual((record["evidence"], record["step_tier"], record["tier"]), ("dry run", 2, 2))
-        spec = Runtime(Desk(), CancelToken()).spec_for("what windows are open")
+        spec = Runtime(Desk(), CancelToken(), gateway=memory_gateway()).spec_for("what windows are open")
         assert isinstance(spec, ActionSpec)
         raised = dataclasses.replace(_table()["list_windows"], tier=2)
-        stale = Runtime(Desk(), CancelToken(), capabilities={**_table(), "list_windows": raised})
+        stale = Runtime(Desk(), CancelToken(), capabilities={**_table(), "list_windows": raised}, gateway=memory_gateway())
         self.assertIn("is tier 2 now", stale.run_spec(spec))
         record = stale.audit.records[-1]
         self.assertEqual((record["capability"], record["effects"]), ("list_windows", []))

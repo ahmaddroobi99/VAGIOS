@@ -12,7 +12,7 @@ from typing import Any
 from voice_os import consent, fuzzy, questions
 from voice_os.agent import split_steps
 from voice_os.approvals import PHRASES, Broker, Request
-from voice_os.audit import AuditLog, redact
+from voice_os.audit import AuditLog
 from voice_os.authgate import EffectLog, Gateway
 from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
 from voice_os.report import load_settings as agent_settings
@@ -219,7 +219,7 @@ class Actor:
         agent_model: Any = None,
         tasks: Path | None = None,
         approvals_log: Path | None = None,
-        effects: EffectLog | None = None,
+        effects: EffectLog,
         context: Path | None = None,
         schedules: Path | None = None,
         schedule_clock: ScheduleClock | None = None,
@@ -249,7 +249,7 @@ class Actor:
         # and deciding the actor's own questions (A6); its broker (``approvals``) is read by hands-free and the window.
         self.approvals = Broker(trail=approvals_log)
         self.gateway = Gateway(self.approvals, registry_tier=lambda name: self.runtime.registry_tier(name),
-                               effects=effects or EffectLog.memory(redact=redact))
+                               effects=effects)
         self.page = PageDraft(desktop, screen, gateway=self.gateway, read_only=read_only, dry_run=dry_run)
         self.writer = Writer(desktop, dry_run=dry_run, read_only=read_only, command_line=command_line, reader=reader,
                              clock=clock, cancel=cancel, gateway=self.gateway)
