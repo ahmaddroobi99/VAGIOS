@@ -630,3 +630,10 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       imports no network module and that neither removed function comes back (`tests/test_readiness.py` asserts the
       refusal).
 42. **Step 8, the non-effect proofs.** M7: an AST test that no module of the package imports `devgate`, `devgit` or
+    `devlogs` (product entry points included); only the developer's `scripts/gate.py` reaches them. M1: binding a step
+    (`start_agent_job`, `start_agent_pipeline`, move, organise, rename, set and undo a desktop setting) with the
+    process and file primitives patched, in a temporary home with the state folder pointed there: no file written
+    outside the state folder, and every process started a read-only probe. Partial, decided overnight: the steps are
+    planned from spoken words by a bare runtime (`Runtime.spec_for`); set_os_setting binds there, the file binders
+    found no plan for those words in the temporary home, and the bare runtime refuses the agent-job phrases, so
+    those binders are covered by reading (the sink inventory §3) and by GATE-3's A8 measurement, not by this test.
