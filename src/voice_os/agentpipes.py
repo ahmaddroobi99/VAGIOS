@@ -876,6 +876,7 @@ def _pack() -> Pack:
                 expects="The pipeline's first read-only agent job runs.",
                 retry_limit=0,
                 effects=frozenset({"cloud_send", "spawn"}),
+                category="agent-orchestration", rollback="cancel_agent_pipeline", reversible="partial",
             ),
             PackCapability(
                 name=CANCEL,
@@ -893,6 +894,7 @@ def _pack() -> Pack:
                 expects="The running pipeline's jobs and their processes have ended.",
                 retry_limit=0,
                 effects=frozenset({"signal"}),
+                category="approval-cancellation", rollback="", reversible="no",
             ),
             PackCapability(
                 name=BOARD,
@@ -910,6 +912,7 @@ def _pack() -> Pack:
                 expects="What each coding-agent job is doing is said.",
                 retry_limit=0,
                 effects=frozenset(),
+                category="agent-orchestration", rollback="", reversible="yes",
             ),
             PackCapability(
                 name=FOUND,
@@ -928,6 +931,7 @@ def _pack() -> Pack:
                 expects="What the latest pipeline found is said.",
                 retry_limit=0,
                 effects=frozenset(),
+                category="agent-orchestration", rollback="", reversible="yes",
             ),
             PackCapability(
                 name=COMPARE,
@@ -946,6 +950,7 @@ def _pack() -> Pack:
                 expects="The agents' answers are compared aloud.",
                 retry_limit=0,
                 effects=frozenset(),
+                category="agent-orchestration", rollback="", reversible="yes",
             ),
         ),
         match=match,

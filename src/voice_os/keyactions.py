@@ -1789,6 +1789,7 @@ PACK = Pack(
             expects="The keys were pressed in the window the step was asked for.",
             retry_limit=0,
             effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="key_action", reversible="partial",
         ),
         PackCapability(
             name="press_keys",
@@ -1808,6 +1809,7 @@ PACK = Pack(
             expects="The keys were pressed in the window the step was asked for.",
             retry_limit=0,
             effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="", reversible="no",
         ),
         PackCapability(
             name="move_pointer",
@@ -1827,6 +1829,7 @@ PACK = Pack(
             expects="The pointer is at the {place} of the {of}.",
             retry_limit=0,
             effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="move_pointer", reversible="yes",
         ),
         PackCapability(
             name="nudge_pointer",
@@ -1846,6 +1849,7 @@ PACK = Pack(
             expects="The pointer moved {direction} by the asked distance.",
             retry_limit=0,
             effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="nudge_pointer", reversible="yes",
         ),
         PackCapability(
             name="click_pointer",
@@ -1866,6 +1870,7 @@ PACK = Pack(
             expects="The pointer clicked in the window the step was asked for, and the window changed.",
             retry_limit=0,
             effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="", reversible="no",
         ),
         PackCapability(
             name="scroll_pointer",
@@ -1885,6 +1890,7 @@ PACK = Pack(
             expects="The window in use scrolled {direction}.",
             retry_limit=0,
             effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="scroll_pointer", reversible="yes",
         ),
         PackCapability(
             name="list_key_actions",
@@ -1902,6 +1908,7 @@ PACK = Pack(
             expects="The phrases that work in the window in use are said.",
             retry_limit=0,
             effects=frozenset(),
+            category="desktop-app-control", rollback="", reversible="yes",
         ),
     ),
     match=match,

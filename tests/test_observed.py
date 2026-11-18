@@ -58,7 +58,8 @@ def _capability(tier: int, ran: list[str], name: str = "tidy_thing", target_kind
         run=lambda _args, ctx: ran.append(ctx.desktop.active_window_title()) or "Tidied.",
         verify=lambda _args, _ctx, said: (said == "Tidied.", "tidied" if said == "Tidied." else "not tidied"),
         goal=lambda _args: "Tidy the thing.", verify_level="effect", method="file", expects="the thing is tidy",
-        target_kind=target_kind, effects=frozenset({"file_write"}),
+        target_kind=target_kind, effects=frozenset({"file_write"}), category="filesystem", rollback="",
+        reversible="partial",
     )
 
 

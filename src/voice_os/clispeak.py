@@ -508,6 +508,7 @@ PACK = Pack(
             expects="The command's answer is said and its whole output is kept in a log.",
             retry_limit=0,
             effects=frozenset({"spawn"}),
+            category="search-information", rollback="", reversible="yes",
         ),
     ),
     match=match,

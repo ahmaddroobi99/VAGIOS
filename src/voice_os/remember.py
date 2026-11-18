@@ -586,6 +586,7 @@ PACK = Pack(
             expects="What Voice OS remembers is said.",
             retry_limit=0,
             effects=frozenset(),
+            category="persistent-memory", rollback="", reversible="yes",
         ),
         PackCapability(
             name=FORGET_LAST,
@@ -605,6 +606,7 @@ PACK = Pack(
             expects="The newest remembered item is gone from the session and the file.",
             retry_limit=0,
             effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
         PackCapability(
             name=CLEAR_TASK,
@@ -624,6 +626,7 @@ PACK = Pack(
             expects="The task's remembered items are gone from the session and the file.",
             retry_limit=0,
             effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
         PackCapability(
             name=CORRECT_WRONG,
@@ -643,6 +646,7 @@ PACK = Pack(
             expects="The newest remembered item is gone from the session and the file.",
             retry_limit=0,
             effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
         PackCapability(
             name=FORGET_PROJECT,
@@ -662,6 +666,7 @@ PACK = Pack(
             expects="Nothing remembered for the current project is left in the session or the file.",
             retry_limit=0,
             effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
         PackCapability(
             name=CORRECT_PLACE,
@@ -679,6 +684,7 @@ PACK = Pack(
             expects="The folder in use is the one named.",
             retry_limit=0,
             effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="partial",
         ),
         PackCapability(
             name=OPEN_AGAIN,
@@ -699,6 +705,7 @@ PACK = Pack(
             expects="The remembered {what} is open again, in front.",
             retry_limit=0,
             effects=frozenset({"clipboard", "keys", "network", "pointer", "spawn"}),
+            category="browser-navigation", rollback="", reversible="yes",
         ),
         PackCapability(
             name=SUMMARIZE_IT,
@@ -720,6 +727,7 @@ PACK = Pack(
             tier_of=route_tier,
             bound_arguments=SENDS_BOUND,
             effects=frozenset({"clipboard", "cloud_send", "keys", "pointer"}),
+            category="search-information", rollback="", reversible="partial",
         ),
     ),
     match=match,

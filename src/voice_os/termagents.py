@@ -370,6 +370,7 @@ def _pack() -> Any:
                 expects="The agent's last answer is said, or that it has none yet.",
                 retry_limit=0,
                 effects=frozenset(),
+                category="agent-orchestration", rollback="", reversible="yes",
             ),
         ),
         match=match,

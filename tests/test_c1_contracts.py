@@ -2,9 +2,10 @@
 decide for it, and today's decisions pinned so that declaring the contracts changes none of them.
 
 - The leaf: voice_os.authz imports the standard library only (ADR-0005), and each effect kind has a producer.
-- Contracts: every capability of the runtime's table states ``effects`` (no default: voice_os.contracts); the three
-  kinds that bear on a decision (memory, signal, cloud_send) are pinned by name, so a capability that starts or stops
-  declaring one is a reviewed change.
+- Contracts: every capability of the runtime's table states ``effects``, ``category``, ``rollback`` and
+  ``reversible`` (no default: voice_os.contracts); the three kinds that bear on a decision (memory, signal, cloud_send)
+  and the actions that cannot be undone are pinned by name, so a capability that starts or stops declaring one is a
+  reviewed change; a rollback names a registered capability.
 - Decisions: the step gate's decision for every capability in the four modes at its base tier (DECISIONS: the
   capability count × 4 table of C1 §7.4, at 0733483), and the tier each capability whose tier rises at run time reaches
   over golden arguments (GOLDEN_TIERS, RFC-01's I-A5 extended to the registry: a new tier needs a reviewed change, and
@@ -13,14 +14,16 @@ decide for it, and today's decisions pinned so that declaring the contracts chan
   exception with its reason (EXCEPTIONS), and the phrases that act without her name are the pinned list
   (tests/fixtures/direct-phrases.txt).
 - Audit: each record Runtime._log writes for a registered capability's step carries the contract keys (effects,
-  contract_schema), others keep today's keys, no contract key holds the person's words, and the audit readers (recall,
+  category, reversible, rollback, contract_schema, and step_tier once the step's tier is computed), others keep
+  today's keys, no contract key holds the person's words, and the audit readers (recall,
   classify, supervise, "what failed") read a file written before C1 and one written after alike.
 
 A table here changes only with the behaviour it pins, named in the batch's decisions entry. Fakes only: nothing runs on
 the desktop.
 
-Adding a capability: give it ``effects`` (see voice_os.authz for the kinds), then add its row to DECISIONS (the
-failure message gives it), and, when its tier is computed from its arguments, golden arguments to GOLDEN_TIERS.
+Adding a capability: give it ``effects``, ``category``, ``rollback`` and ``reversible`` (voice_os.authz says what
+each means), then add its row to DECISIONS (the failure message gives it), and, when its tier is computed from its
+arguments, golden arguments to GOLDEN_TIERS.
 """
 
 from __future__ import annotations
@@ -61,7 +64,18 @@ DECIDING = frozenset({"memory", "signal", "cloud_send"})
 
 KINDS = frozenset({"keys", "pointer", "type", "clipboard", "spawn", "signal", "file_write", "cloud_send", "memory",
                    "network"})
-SCHEMA = 1
+SCHEMA = 2
+CATEGORY_NAMES = frozenset({"desktop-app-control", "browser-navigation", "browser-interaction", "filesystem",
+                            "clipboard", "email-communication", "search-information", "persistent-memory",
+                            "agent-orchestration", "system-configuration", "approval-cancellation", "recovery-rollback"})
+# What cannot be undone (reversible "no"): a click or a key whose effect is the app's, a closed window or a stopped
+# app, a sent message or form, a forgotten memory, a cancelled job, the test code run.
+IRREVERSIBLE = frozenset({
+    "cancel_agent_job", "cancel_agent_pipeline", "clear_task_context", "click_control", "click_hint", "click_pointer",
+    "close_window", "copy_selection", "correct_wrong_memory", "discard_change", "explain_with_claude",
+    "force_stop_app", "forget_context", "forget_last", "forget_project_context", "press_keys", "run_tests",
+    "send_message", "submit_form",
+})
 # What Voice OS keeps about the person: exactly the six that were Capability.stores before C1.1.
 MEMORY = frozenset({"clear_task_context", "correct_remembered_place", "correct_wrong_memory", "forget_context",
                     "forget_last", "forget_project_context"})
@@ -327,6 +341,34 @@ class ContractTests(unittest.TestCase):
                 self.assertIn("keys", table[name].effects)
 
 
+class UndoContractTests(unittest.TestCase):
+    """C1.2: the category, the reversibility and the rollback of every capability."""
+
+    def test_every_capability_states_a_category_a_reversibility_and_a_registered_rollback(self):
+        table = _table()
+        for name, capability in table.items():
+            with self.subTest(capability=name):
+                self.assertIn(capability.category, CATEGORY_NAMES)
+                self.assertIn(capability.reversible, {"yes", "partial", "no"})
+                self.assertTrue(capability.rollback == "" or capability.rollback in table, capability.rollback)
+
+    def test_the_categories_are_the_pinned_twelve_and_each_has_a_capability(self):
+        self.assertEqual(authz.CATEGORIES, CATEGORY_NAMES)
+        self.assertEqual(authz.REVERSIBLE, frozenset({"yes", "partial", "no"}))
+        self.assertEqual(frozenset(capability.category for capability in _table().values()), CATEGORY_NAMES)
+
+    def test_what_cannot_be_undone_is_the_pinned_set(self):
+        found = frozenset(name for name, capability in _table().items() if capability.reversible == "no")
+        self.assertEqual(found, IRREVERSIBLE, f"added {sorted(found - IRREVERSIBLE)}, gone {sorted(IRREVERSIBLE - found)}")
+
+    def test_what_may_be_sent_away_is_not_wholly_undone(self):
+        # Content a model provider was sent, or a request that left the machine, cannot be taken back.
+        for name, capability in _table().items():
+            if "cloud_send" in capability.effects:
+                with self.subTest(capability=name):
+                    self.assertNotEqual(capability.reversible, "yes")
+
+
 class DecisionTableTests(unittest.TestCase):
     """C1 §7.4: the decision for every capability and the four modes is today's."""
 
@@ -414,7 +456,9 @@ class HandsFreeConformanceTests(unittest.TestCase):
 def _fake(effects: frozenset[authz.EffectKind], ran: list[str]) -> Capability:
     return Capability("c1_fake", 0, 2.0, 0, True, frozenset({"text"}), lambda arguments, _ctx: ran.append(
         arguments["text"]) or "Done.", lambda _a, _c, said: (said == "Done.", "done"), verify_level="effect",
-                      method="read", target_kind="none", expects="It is done.", effects=effects)
+                      method="read", target_kind="none", expects="It is done.", effects=effects,
+                      category="filesystem", rollback="undo_files" if effects else "",
+                      reversible="partial" if effects else "yes")
 
 
 # A record as Runtime._log wrote it before C1 (its keys at 0733483), and the same step's record after.
@@ -430,12 +474,14 @@ PRE_C1 = [
      "capability": "key_action", "arguments": {"action": "save"}, "tier": 2, "approval": "pending",
      "outcome": "Say approve to save.", "verified": False, "evidence": "waiting", "dry_run": False, "read_only": False},
 ]
-CONTRACT_KEYS = frozenset({"effects", "contract_schema"})
+CONTRACT_KEYS = frozenset({"effects", "category", "reversible", "rollback", "contract_schema", "step_tier"})
 
 
 def _with_keys(record: dict[str, object]) -> dict[str, object]:
     capability = _table()[str(record["capability"])]
-    return {**record, "effects": sorted(capability.effects), "contract_schema": SCHEMA}
+    return {**record, "effects": sorted(capability.effects), "category": capability.category,
+            "reversible": capability.reversible, "rollback": capability.rollback, "contract_schema": SCHEMA,
+            "step_tier": record["tier"]}
 
 
 class AuditKeyTests(unittest.TestCase):
@@ -451,6 +497,8 @@ class AuditKeyTests(unittest.TestCase):
         self.assertEqual((said, ran), ("Done.", ["hunter"]))
         record = runtime.audit.records[-1]
         self.assertEqual((record["effects"], record["contract_schema"]), (["clipboard", "file_write"], SCHEMA))
+        self.assertEqual((record["category"], record["reversible"], record["rollback"], record["step_tier"]),
+                         ("filesystem", "partial", "undo_files", 0))
         before = {key for item in PRE_C1 for key in item}
         self.assertEqual(set(record) - before, CONTRACT_KEYS)
         # Contract data only: never the goal's or the arguments' words.
@@ -466,6 +514,28 @@ class AuditKeyTests(unittest.TestCase):
                 record = runtime.audit.records[-1]
                 self.assertEqual(record["approval"], "rejected" if read_only else "not_required")
                 self.assertEqual((record["effects"], record["contract_schema"]), (["memory"], SCHEMA))
+                self.assertEqual((record["category"], record["reversible"], record["rollback"], record["step_tier"]),
+                                 ("persistent-memory", "no", "", 0))
+
+    def test_the_step_tier_is_the_computed_one_and_is_left_out_before_it_is_computed(self):
+        import dataclasses
+
+        from voice_os.contracts import ActionSpec
+
+        runtime = Runtime(Desk(), CancelToken(), dry_run=True)
+        keys = {"keys": "ctrl+s", "times": "1", "wid": "-", "class": "-", "title": "-"}
+        runtime.execute(Task("t1", "Press control s.", 0, [_step("press_keys", keys)]))
+        record = runtime.audit.records[-1]
+        # The task said tier 0; the step's tier is the one registry.tier_for computed from the keys.
+        self.assertEqual((record["evidence"], record["step_tier"], record["tier"]), ("dry run", 2, 2))
+        spec = Runtime(Desk(), CancelToken()).spec_for("what windows are open")
+        assert isinstance(spec, ActionSpec)
+        raised = dataclasses.replace(_table()["list_windows"], tier=2)
+        stale = Runtime(Desk(), CancelToken(), capabilities={**_table(), "list_windows": raised})
+        self.assertIn("is tier 2 now", stale.run_spec(spec))
+        record = stale.audit.records[-1]
+        self.assertEqual((record["capability"], record["effects"]), ("list_windows", []))
+        self.assertNotIn("step_tier", record)
 
     def test_a_record_with_no_step_or_an_unknown_capability_keeps_today_s_keys(self):
         ran: list[str] = []

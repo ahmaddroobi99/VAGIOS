@@ -563,6 +563,7 @@ class Runtime:
             return "I cannot do that."
         # The task's tier is at least its step's, so the log and "why approval" say the tier that applied.
         task.risk = max(task.risk, tier)
+        step.computed_tier = tier
         problem = validate(capability, step.arguments)
         if problem is not None or tier >= 4:
             task.status = "blocked"
@@ -875,7 +876,8 @@ class Runtime:
                 # Written by a worker that ended after its step was reported timed out (_late).
                 **({"late": True} if late else {}),
                 # A registered capability's contract (C1 §9 Q2): never the person's words.
-                **(contract_keys(capability) if capability is not None else {}),
+                **(contract_keys(capability, step.computed_tier)
+                   if capability is not None and step is not None else {}),
             }
         )
 

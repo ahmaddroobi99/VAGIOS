@@ -27,6 +27,9 @@ class Step:
     # What Voice OS saw when a tier 2 or 3 step was prepared, compared again just before it runs (voice_os.snapshot).
     # Observation only: never part of its approval.
     seen: ContextSnapshot | None = None
+    # The tier registry.tier_for computed for this step when it began (Runtime._begin_step), which the gate decided
+    # with; None before. Its audit records carry it as step_tier (C1 §9 Q2).
+    computed_tier: int | None = None
 
 
 @dataclass

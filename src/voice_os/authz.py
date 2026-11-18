@@ -39,9 +39,19 @@ The kinds:
 - ``memory``: the action's purpose is to change what Voice OS keeps about the person (a memory forgotten or
   corrected). Read-only mode blocks it even at tier 0 (voice_os.policy.gate).
 
-An action whose effects depend on its arguments declares the union. ``CONTRACT_SCHEMA`` is the version of the
-contract's fields and of the contract keys each audit record carries (voice_os.runtime.Runtime._log): raised by every
-change to either (C1 §9 Q4), never per action.
+An action whose effects depend on its arguments declares the union.
+
+Every capability also states (C1.2, no default either):
+
+- ``category``: one of CATEGORIES, the twelve of the directive's categories that registered capabilities have (text
+  entry and dictation, and task scheduling, are done only outside the runtime, so they wait for a producer, ADR-0001);
+- ``reversible``: "yes" (no lasting effect, or undone without loss), "partial" (undone only in part or under
+  conditions; what was sent cannot be taken back) or "no". It is how a contract states an irreversible operation;
+- ``rollback``: the capability that undoes it ("" for none: a read needs none, and nothing undoes an irreversible
+  one). Neither is said in an approval (C1 §9 Q3).
+
+``CONTRACT_SCHEMA`` is the version of the contract's fields and of the contract keys each audit record carries
+(voice_os.runtime.Runtime._log): raised by every change to either (C1 §9 Q4), never per action.
 """
 
 from __future__ import annotations
@@ -52,5 +62,13 @@ EffectKind = Literal["keys", "pointer", "type", "clipboard", "spawn", "signal", 
                      "network"]
 EFFECT_KINDS: frozenset[str] = frozenset(get_args(EffectKind))
 
-# 1: effects (C1.1).
-CONTRACT_SCHEMA = 1
+Category = Literal["desktop-app-control", "browser-navigation", "browser-interaction", "filesystem", "clipboard",
+                   "email-communication", "search-information", "persistent-memory", "agent-orchestration",
+                   "system-configuration", "approval-cancellation", "recovery-rollback"]
+CATEGORIES: frozenset[str] = frozenset(get_args(Category))
+
+Reversible = Literal["yes", "partial", "no"]
+REVERSIBLE: frozenset[str] = frozenset(get_args(Reversible))
+
+# 1: effects (C1.1). 2: category, rollback, reversible, and the audit record's step_tier (C1.2).
+CONTRACT_SCHEMA = 2

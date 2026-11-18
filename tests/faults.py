@@ -35,7 +35,8 @@ from voice_os.registry import Capability
 
 # The contract every capability states (voice_os.contracts); these fakes only stand in for one.
 FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
-                 "expects": "The fake step says what it did.", "effects": frozenset()}
+                 "expects": "The fake step says what it did.", "effects": frozenset(),
+                 "category": "search-information", "rollback": "", "reversible": "yes"}
 
 SLEEP = shutil.which("sleep") or "/bin/sleep"
 # Long enough for a SIGTERM'd sleep to be gone, so "still running" after it means it was not signalled.

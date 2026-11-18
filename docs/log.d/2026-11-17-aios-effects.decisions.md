@@ -80,3 +80,30 @@ worktree's `src` (commands in this batch's test log):
 - **Reversibility differs from the inventory in two rows** (for C1.2): `choose_option` and `describe_screen` are
   "partial", not "yes": what they may send to a cloud model cannot be taken back, as the inventory already says of
   `find_folder` and the explanations. Decided overnight, for Ahmad to confirm.
+
+## C1.2 — `category`, `rollback`, `reversible`; `CONTRACT_SCHEMA` 2; `step_tier`
+
+- **`authz`** gains `Category` (a `Literal` of the twelve categories the registry has; text entry and dictation, and
+  task scheduling, wait for a producer in `src/`, ADR-0001) with `CATEGORIES`, and `Reversible` ("yes", "partial",
+  "no") with `REVERSIBLE`. `CONTRACT_SCHEMA = 2`.
+- **`Capability.category`, `rollback`, `reversible`**: keyword-only, no default, on all 146 (and `_spec`).
+  `contract_problem` refuses a category or reversibility outside the sets, a rollback that is not `""` or a name-shaped
+  string, an irreversible action that names a rollback, and an action with no effects that is not reversible (a read
+  needs no undo). That the rollback names a *registered* capability is the conformance test's check (the registry is
+  not complete while a capability is made).
+- **Values** from the C1 inventory (its category, "Rev." and "Undo (as found)" columns): a rollback names a capability
+  only where the inventory names one as the undo; "none (… by hand)" is `""`. Counts: reversible yes 95, partial 32,
+  no 19; categories as the inventory (desktop-app-control 41, filesystem 28, search-information 26, browser-navigation
+  14, agent-orchestration 10, persistent-memory 8, system-configuration 7, browser-interaction 4,
+  approval-cancellation 3, recovery-rollback 3, clipboard 1, email-communication 1). Two rows differ from the inventory
+  (C1.1 above: `choose_option`, `describe_screen` "partial"); **decided overnight, for Ahmad to confirm.**
+- **`step_tier`**: `Step.computed_tier` (new field of `voice_os.task.Step`, never stored: steps are not persisted) is
+  set by `Runtime._begin_step` right after `registry.tier_for` (one line), and `Runtime._log` passes it to
+  `contract_keys`, which adds `step_tier` only when it is set. So a record written before the tier is computed (a
+  stored spec refused as stale, `run_spec`) carries the other contract keys and no `step_tier`. The audit record of a
+  registered capability's step now carries `effects`, `category`, `reversible`, `rollback`, `contract_schema` and
+  `step_tier`; none holds the person's words. `runtime.py` +2 lines over C1.1.
+- **Tests:** the irreversible set (19) is pinned by name, the twelve categories pinned and each produced, every
+  rollback names a registered capability, an action that may send content to a model provider is not "yes"; the audit
+  tests check the four new keys, `step_tier` equal to the computed tier when the task said less (a dry-run Ctrl+S: task
+  0, step 2), and its absence on a stale spec's record; the readers' test runs on records with all six keys.

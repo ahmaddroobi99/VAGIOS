@@ -40,3 +40,22 @@ no:cacheprovider …`). Fakes only: nothing touches the real desktop, browser, m
   - M4 a misspelt kind (`"netwrok"`): importing `voice_os.registry` raises "ValueError: open_site: effect 'netwrok' is
     not one of […]" (`contract_problem`). Caught.
   - All three files restored (`cmp`: identical). PASS.
+- `scripts/gate.py --targeted --message-file <the commit message>` on the staged C1.1 (72 test files selected): every
+  check passed; 7 advisories (the base `4cb28e9` has no recorded green whole-suite run; the entry files are named
+  `aios-effects` while the branch is `aios/effects`, as the brief names them). Exit 0. Committed `c1fc74e`. PASS.
+- **Whole suite at `c1fc74e`**, on an export of the commit (`git archive c1fc74e`, `models` linked, `TMPDIR` in the
+  scratchpad), under the lock, with `--junitxml`: **2798 passed, 0 failed**, 0 errors, 0 skipped, 8011 subtests passed
+  in 382.80 s; 130 test files (unit 641, integration 404, speech 247, browser 298, memory 114, safety 857, agents 237);
+  exit 0; the `TMPDIR` held 0 entries after it. 2798 = I-1's 2780 at `844fd50` + the 18 tests of
+  `tests/test_c1_contracts.py`. PASS.
+
+## 2026-11-17 — C1.2
+
+- After the change: the decision probe `diff` against the base output: identical; the direct-phrase probe: 406,
+  identical to the base list. Counts: categories as the inventory, reversible yes 95 / partial 32 / no 19. PASS.
+- `mypy --strict src`: "Success: no issues found in 132 source files"; `ruff check src tests scripts`: all passed. PASS.
+- Targeted (the C1.1 list plus `test_action_specs`, `test_audit_log`, `test_recall`, `test_supervise`): 2 failed, 279
+  passed, 2087 subtests. Both were my new tests: the fake capability with no effects declared "partial", which the new
+  `contract_problem` rule refuses (a read is reversible); and the Ctrl+S step lacked the arguments the planner binds
+  (refused by `validate`, not previewed). Fixed in the tests; then `tests/test_c1_contracts.py
+  tests/test_capability_contract.py`: 41 passed, 1709 subtests passed. PASS.

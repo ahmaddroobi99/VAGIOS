@@ -908,6 +908,7 @@ PACK = Pack(
             expects="Voice OS's details window is visible.",
             retry_limit=0,
             effects=frozenset(),
+            category="desktop-app-control", rollback="hide_details", reversible="yes",
         ),
         PackCapability(
             name="hide_details",
@@ -925,6 +926,7 @@ PACK = Pack(
             expects="Voice OS's details window is hidden.",
             retry_limit=0,
             effects=frozenset(),
+            category="desktop-app-control", rollback="show_details", reversible="yes",
         ),
     ),
     match=match,

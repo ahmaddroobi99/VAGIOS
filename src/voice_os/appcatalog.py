@@ -601,6 +601,7 @@ PACK = Pack(
             expects="The app's window is in front.",
             retry_limit=0,
             effects=frozenset({"pointer", "spawn"}),
+            category="desktop-app-control", rollback="close_window", reversible="yes",
         ),
     ),
     match=match,
