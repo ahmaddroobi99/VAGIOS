@@ -207,25 +207,47 @@ def now() -> str:
 
 # ------------------------------------------------------------------------------------------------- the effect guard
 #
-# RFC-01 §4.6: the grant a running effect holds, in a context variable that Gateway.executing sets. ``require`` is the
-# check an effect primitive makes; MODE says what it does when no grant (or none for that kind) is held: "off" nothing
+# RFC-01 §4.6: the grant a running effect holds, in a context variable that Gateway.executing sets, with the effect
+# kinds it may use (never more than the grant declares) and a check that it is still live. ``require`` is the check an
+# effect primitive makes; MODE says what it does when no live grant, or none for that kind, is held: "off" nothing
 # (today), "observe" tell the observer and go on (unit A8, a measurement), "enforce" raise Unauthorised (unit A9,
-# BC-6, on Ahmad's word). No primitive calls it before A8; T6's sentinel (tests/test_authgate.py) reads ``current``.
+# BC-6, on Ahmad's word). Live means: the block of Gateway.executing that set it has not ended (a context copied into
+# a thread keeps nothing after it), no Stop came since it began, and its scope was not revoked (RFC-01 §4.5: a worker
+# "keeps running only until its next effect"). No primitive calls ``require`` before A8; T6's sentinel
+# (tests/test_authgate.py) reads ``current``.
 
 GuardMode = Literal["off", "observe", "enforce"]
 MODE: GuardMode = "off"
-# Effects that need no grant, by "module.function" (reviewed like OWNER_TIERS, RFC-01 I-A5): Stop's own safety actions.
+# Effects that need no grant, by "module.function" (reviewed like OWNER_TIERS, RFC-01 I-A5, and pinned by literal in
+# tests/test_authgate.py): Stop's own safety actions.
 EXEMPT: frozenset[str] = frozenset({"desktop.Desktop.release_modifiers", "cancel.CancelToken.cancel",
                                     "procctl.send_signal", "agentjobs.stop_all"})
-_CURRENT: ContextVar[tuple[Grant, frozenset[str]] | None] = ContextVar("voice_os_grant", default=None)
-# Told of an effect with no grant in observe mode: where, its kind, the owner of a grant held for another kind.
+# Told of an effect with no live grant in observe mode: where, its kind, the owner of a grant held for another kind.
 observer: Callable[[dict[str, str]], None] | None = None
+# Said when an effect's permission ended while it ran (enforce mode only, A9): part of it may have been done (BC-8).
+PART_WAY = ("That stopped part way because its permission ended, so some of it may have been done. Check it before "
+            "you ask again.")
+
+
+@dataclass(frozen=True)
+class _Held:
+    """What the context holds while an effect runs: its grant, the kinds it may use, and whether it is still live."""
+
+    grant: Grant
+    kinds: frozenset[str]
+    live: Callable[[], bool]
+
+
+_CURRENT: ContextVar[_Held | None] = ContextVar("voice_os_grant", default=None)
 
 
 class Refused(RuntimeError):
-    """An effect the gateway did not let start. ``evidence``: what the step's audit record says."""
+    """An effect the gateway did not let start. ``evidence``: what the step's audit record says. ``part_way``: True
+    when it was raised inside the effect (the guard refused a later effect of a run that had started), so part of
+    it may have been done; Gateway.executing sets it."""
 
     evidence = "refused"
+    part_way = False
 
 
 class Unauthorised(Refused):
@@ -254,8 +276,10 @@ class Stopped(Refused):
 
 
 def current() -> tuple[Grant, frozenset[str]] | None:
-    """The grant the running effect holds, with the effect kinds it permits; None outside Gateway.executing."""
-    return _CURRENT.get()
+    """The live grant the running effect holds, with the effect kinds it permits; None outside Gateway.executing,
+    after Stop, after its scope was revoked, and in a context copied from one whose block has ended."""
+    held = _CURRENT.get()
+    return (held.grant, held.kinds) if held is not None and held.live() else None
 
 
 def require(kind: str, where: str) -> None:
@@ -263,13 +287,13 @@ def require(kind: str, where: str) -> None:
     if MODE == "off" or where in EXEMPT:
         return
     held = _CURRENT.get()
-    if held is not None and kind in held[1]:
+    if held is not None and kind in held.kinds and held.live():
         return
     if MODE == "enforce":
-        raise Unauthorised(f"{where}: {kind} without a grant")
+        raise Unauthorised(f"{where}: {kind} without a live grant")
     told = observer
     if told is not None:
-        told({"where": where, "kind": kind, "owner": held[0].owner if held is not None else ""})
+        told({"where": where, "kind": kind, "owner": held.grant.owner if held is not None else ""})
 
 
 # ----------------------------------------------------------------------------------------------------- the gateway
@@ -451,7 +475,7 @@ class Gateway:
     # -- acting
 
     @contextmanager
-    def executing(self, grant: Grant | None, effect_scope: frozenset[str] = frozenset(), *,
+    def executing(self, grant: Grant | None, effect_scope: frozenset[str] | None = None, *,
                   stopped: Callable[[], bool] | None = None) -> Iterator[None]:
         """The only way to act (RFC-01 §4.3). The grant must be one this gateway issued and still live (not revoked,
         not expired, a use left), else Unauthorised (Stopped, when Stop removed it) and a ``denied``; one use is spent;
@@ -459,10 +483,13 @@ class Gateway:
         (Unrecorded, C2). Then, at the last moment before the body, Stop is looked for again: one that came while
         ``attempted`` was written (the gateway's own Stop, a revocation of its scope, or the caller's ``stopped``, its
         cancel token) means the body does not run: ``cancelled`` with execution ``not_started``, and Stopped. The grant
-        is held with ``effect_scope`` for the effect guard while the body runs; then ``completed``, ``failed`` or
-        ``cancelled``."""
+        is held for the effect guard while the body runs, with ``effect_scope`` (the grant's declared effects when
+        None; a wider scope is refused, ``scope``) and a check that it is still live; then ``completed``, ``failed``
+        or ``cancelled``. A Refused raised inside the body (the guard refused a later effect) is marked ``part_way``
+        and recorded ``failed`` with reason ``interrupted``: part of the effect may have been done."""
+        scope = None if effect_scope is None else frozenset(effect_scope)
         with self._lock:
-            reason = self._spend(grant)
+            reason = self._spend(grant, scope)
             stops = self._stops
         if reason:
             self._grant_write("denied", grant, reason, authorization="refused")
@@ -478,13 +505,24 @@ class Gateway:
         if moved or (stopped is not None and stopped()):
             self._grant_write("cancelled", grant, "stopped", execution="not_started")
             raise Stopped()
-        token = _CURRENT.set((grant, frozenset(effect_scope)))
+        active = [True]
+        capability, owner = grant.scope.capability, grant.owner
+
+        def live() -> bool:
+            with self._lock:
+                return active[0] and self._stops == stops and not self._is_revoked(capability, owner)
+
+        token = _CURRENT.set(_Held(grant, grant.effects if scope is None else scope, live))
         try:
             yield
         except BaseException as error:
             cancelled = _cancelled(error)
-            self._grant_write("cancelled" if cancelled else "failed", grant, "cancelled" if cancelled else "raised",
-                              execution="cancelled" if cancelled else "raised")
+            if isinstance(error, Refused):
+                error.part_way = True
+                self._grant_write("failed", grant, "interrupted", execution="raised")
+            else:
+                self._grant_write("cancelled" if cancelled else "failed", grant,
+                                  "cancelled" if cancelled else "raised", execution="cancelled" if cancelled else "raised")
             self._undo_ended(grant, proved=False, reason="cancelled" if cancelled else "raised")
             raise
         else:
@@ -493,6 +531,7 @@ class Gateway:
                 with self._lock:
                     self._done.append((grant.scope.capability, grant.decision_id))
         finally:
+            active[0] = False
             _CURRENT.reset(token)
 
     def verified(self, grant: Grant | None, *, ok: bool, level: str) -> None:
@@ -607,9 +646,9 @@ class Gateway:
         self._grant_write("authorized", grant, "lease" if via == "lease" else "spoken" if via == "spoken" else "ok")
         return grant
 
-    def _spend(self, grant: Grant | None) -> str:
-        """Spend one use of ``grant``, or why it may not act ("forged", "used", "expired", "revoked"); under the
-        lock."""
+    def _spend(self, grant: Grant | None, scope: frozenset[str] | None = None) -> str:
+        """Spend one use of ``grant``, or why it may not act ("forged", "used", "stopped", "expired", "revoked", or
+        "scope" for an effect scope wider than it declares, which spends nothing); under the lock."""
         live = self._live.get(grant.grant_id) if isinstance(grant, Grant) else None
         if live is None or live.grant is not grant:
             if any(removed is grant for removed in self._stopped_grants):
@@ -621,6 +660,8 @@ class Gateway:
             return "expired"
         if self._is_revoked(grant.scope.capability, grant.owner):
             return "revoked"
+        if scope is not None and not scope <= live.grant.effects:
+            return "scope"
         live.uses -= 1
         if live.uses <= 0:
             del self._live[grant.grant_id]

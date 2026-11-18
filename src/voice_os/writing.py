@@ -9,7 +9,7 @@ from typing import Any
 
 from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
-from voice_os.authgate import ASKS, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
+from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Refusal
 from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
@@ -280,6 +280,10 @@ class Writer:
         except Stopped:
             return WriteResult("Stopped.", False, "cancelled", "replace_text", tier=2)
         except Refused as refused:
+            if refused.part_way:
+                # The effect guard refused part way (A9): the draft may be partly replaced; recovery kept.
+                self.recovery = revision
+                return WriteResult(PART_WAY, False, "permission ended part way", "replace_text", tier=2)
             return WriteResult(UNRECORDED if isinstance(refused, Unrecorded) else
                                "That approval is no longer valid. The draft is unchanged.", False, refused.evidence,
                                "replace_text")

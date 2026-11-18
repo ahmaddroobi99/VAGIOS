@@ -736,6 +736,107 @@ class StopTests(unittest.TestCase):
         self.assertEqual((_events(gateway)[-1]["event"], _events(gateway)[-1]["reason"]), ("denied", "stopped"))
 
 
+class GuardTests(unittest.TestCase):
+    """M3 (auth review): the effect guard (RFC-01 §4.6) asks whether the grant is still live, holds no kind the grant
+    does not declare, keeps nothing in a copied context after its block, and a refusal part way is never said as
+    "not run"."""
+
+    def test_the_exemptions_are_pinned_by_literal_and_the_guard_is_off(self):
+        self.assertEqual(authgate.EXEMPT, frozenset({"desktop.Desktop.release_modifiers", "cancel.CancelToken.cancel",
+                                                     "procctl.send_signal", "agentjobs.stop_all"}))
+        self.assertEqual(authgate.MODE, "off")
+
+    def test_off_mode_checks_nothing(self):
+        told: list[dict[str, str]] = []
+        with mock.patch.object(authgate, "MODE", "off"), mock.patch.object(authgate, "observer", told.append):
+            authgate.require("keys", "desktop.Desktop.key")
+        self.assertEqual(told, [])
+
+    def test_enforce_mode_needs_a_live_grant_holding_that_kind(self):
+        gateway = _gateway()
+        grant = gateway.authorise(_request(effects=frozenset({"spawn"}))).grant
+        with mock.patch.object(authgate, "MODE", "enforce"):
+            with self.assertRaises(authgate.Unauthorised):
+                authgate.require("spawn", "commands.run_command")
+            authgate.require("keys", "desktop.Desktop.release_modifiers")
+            with gateway.executing(grant):
+                authgate.require("spawn", "commands.run_command")
+                with self.assertRaises(authgate.Unauthorised):
+                    authgate.require("keys", "desktop.Desktop.key")
+
+    def test_after_stop_or_a_revoke_inside_the_block_the_next_effect_is_refused_part_way(self):
+        for name, end in (("stop", lambda gateway: gateway.stop()),
+                          ("revoke", lambda gateway: gateway.revoke(capability="open_app"))):
+            with self.subTest(end=name):
+                gateway = _gateway()
+                grant = gateway.authorise(_request()).grant
+                with mock.patch.object(authgate, "MODE", "enforce"), self.assertRaises(authgate.Unauthorised) as raised:
+                    with gateway.executing(grant):
+                        authgate.require("spawn", "commands.run_command")
+                        end(gateway)
+                        self.assertIsNone(authgate.current())
+                        authgate.require("spawn", "commands.run_command")
+                self.assertTrue(raised.exception.part_way)
+                self.assertEqual((_events(gateway)[-1]["event"], _events(gateway)[-1]["reason"]),
+                                 ("failed", "interrupted"))
+
+    def test_a_context_copied_inside_the_block_holds_nothing_after_it(self):
+        import contextvars
+
+        gateway = _gateway()
+        grant = gateway.authorise(_request()).grant
+        with gateway.executing(grant):
+            copied = contextvars.copy_context()
+            self.assertIsNotNone(copied.run(authgate.current))
+        self.assertIsNone(copied.run(authgate.current))
+        with mock.patch.object(authgate, "MODE", "enforce"), self.assertRaises(authgate.Unauthorised):
+            copied.run(authgate.require, "spawn", "commands.run_command")
+
+    def test_a_scope_wider_than_the_grant_declares_is_refused_and_spends_nothing(self):
+        gateway = _gateway()
+        grant = gateway.authorise(_request(effects=frozenset({"spawn"}))).grant
+        with self.assertRaises(authgate.Unauthorised), gateway.executing(grant, frozenset(authz.EFFECT_KINDS)):
+            self.fail("ran with a wider scope")
+        self.assertEqual(_events(gateway)[-1]["reason"], "scope")
+        with gateway.executing(grant, frozenset({"spawn"})):
+            self.assertEqual(authgate.current(), (grant, frozenset({"spawn"})))
+
+    def test_observe_mode_tells_the_observer_of_an_effect_without_a_live_grant_and_goes_on(self):
+        gateway = _gateway()
+        grant = gateway.authorise(_request(effects=frozenset({"spawn"}))).grant
+        told: list[dict[str, str]] = []
+        with mock.patch.object(authgate, "MODE", "observe"), mock.patch.object(authgate, "observer", told.append):
+            authgate.require("keys", "desktop.Desktop.key")
+            with gateway.executing(grant):
+                authgate.require("spawn", "commands.run_command")
+                gateway.stop()
+                authgate.require("spawn", "commands.run_command")
+        self.assertEqual(told, [{"where": "desktop.Desktop.key", "kind": "keys", "owner": ""},
+                                {"where": "commands.run_command", "kind": "spawn", "owner": "runtime"}])
+
+    def test_a_refusal_part_way_through_a_run_is_not_said_as_not_run(self):
+        from tests.test_m1 import Desk
+        from voice_os.contracts import Outcome, classify
+        from voice_os.runtime import Runtime
+
+        partial: list[str] = []
+
+        def run(_arguments, _ctx):
+            partial.append("half the effect")
+            raise authgate.Unauthorised("desktop.Desktop.key: keys without a live grant")
+
+        capability = _capability("note_it", 1, run)
+        runtime = Runtime(Desk(), CancelToken(), capabilities={capability.name: capability})
+        said = runtime.execute(_task("note_it", 1))
+        self.assertEqual((partial, said), (["half the effect"], authgate.PART_WAY))
+        self.assertNotIn("did not run", said)
+        record = runtime.audit.records[-1]
+        self.assertEqual(record["evidence"], "permission ended part way")
+        self.assertIs(classify(record), Outcome.UNKNOWN)
+        self.assertEqual((_events(runtime.gateway)[-1]["event"], _events(runtime.gateway)[-1]["reason"]),
+                         ("failed", "interrupted"))
+
+
 class FormsTests(unittest.TestCase):
     """A4: a form's fill and submit are decided, asked, confirmed and run through the gateway, with their events; the
     words in read-only and dry-run mode are today's (BC-3 holds already: read-only refuses before the ask)."""

@@ -81,6 +81,8 @@ _UNCONFIRMED = frozenset({
     # submit_form (voice_os.forms): the form's submit button was pressed once and the form, read again, did not
     # show what the press did: still there, gone with no new window title, or not read again in its window.
     "form still there after submit", "form gone, no new title after submit", "form not read after submit",
+    # RFC-01's effect guard refused a later effect of a step that had started (enforce mode, A9; voice_os.authgate).
+    "permission ended part way",
 })
 
 

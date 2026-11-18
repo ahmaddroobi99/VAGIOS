@@ -146,3 +146,13 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
     (inject `tier=3 - 3` and mint a grant through `_issue`) is held as a source string the tests must flag.
     The reviewer's alternative "inject `tier_for` and let the gateway compute the tier" is not taken: the runtime binds
     and prepares a step's arguments before `tier_for`, so the gateway would compute it on other arguments.
+16. **M3: the effect guard asks whether the grant still lives.** The context holds the grant, the kinds it may use
+    and a check bound to the gateway, the grant and the Stop count: live only while the `executing` block that set it
+    runs (a context copied into a thread holds nothing after it), with no Stop since it began and its scope not
+    revoked. `current()` and `require()` both use it. `executing` holds the grant's declared effects by default and
+    refuses a wider scope (`denied scope`, nothing spent). A `Refused` raised inside the body is marked `part_way`,
+    recorded `failed` with reason `interrupted`, and its callers say a new sentence instead of "I did not run it":
+    **BC-8** (reachable only in enforce mode, unit A9): "That stopped part way because its permission ended, so some of
+    it may have been done. Check it before you ask again." Its evidence, "permission ended part way", is in
+    `contracts._UNCONFIRMED` (an unknown outcome, never tried again); the writer keeps the revision for undo. `EXEMPT`
+    is pinned by literal; `require` is tested in off, observe and enforce mode.

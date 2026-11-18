@@ -202,12 +202,13 @@ EVENT_STATES: Mapping[str, str] = MappingProxyType({
 # unrecorded (the effect log cannot be written), error (the decision itself raised). A question's or grant's end:
 # approvals' gone, expired, phrase, changed; rejected; dropped (Stop, or a newer question); forged (not a grant the
 # gateway issued); used (no use left); stopped (Stop came first: the grant was removed, or the effect had not started
-# when it came); source (a registry tier asked by an owner other than the runtime). A run's: raised, cancelled,
-# not_verified. A recovery's: no_end.
+# when it came); source (a registry tier asked by an owner other than the runtime); scope (an effect scope wider than
+# the grant's declared effects). A run's: raised, cancelled, not_verified, interrupted (refused part way by the effect
+# guard: its grant ended while it ran). A recovery's: no_end.
 REASONS: frozenset[str] = frozenset({
     "ok", "lease", "spoken", "tier4", "unknown", "owner_tier", "seconds", "revoked", "read_only", "dry_run",
     "unrecorded", "error", "gone", "expired", "phrase", "changed", "rejected", "dropped", "forged", "used", "raised",
-    "cancelled", "not_verified", "no_end", "stopped", "source",
+    "cancelled", "not_verified", "no_end", "stopped", "source", "scope", "interrupted",
 })
 AUTHORIZATION: frozenset[str] = frozenset({"", "granted", "refused"})
 # ``not_started``: ``attempted`` was written, then Stop came before the effect began (Gateway.executing), so it did not

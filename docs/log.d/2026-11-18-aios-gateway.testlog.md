@@ -56,3 +56,6 @@ the lock itself.
 | M2, mutation | the reviewer's bypass appended to `forms.py` in a scratch copy (`_issue` minted grant, `Broker.grant(...)`, press under it) | FAIL as meant: `test_no_module_but_authgate_touches_the_gateway_s_private_names`, `test_t1_…` (2 failed, 89 passed); with `tier_source="registry"` in it, `test_only_the_runtime_asks_for_a_registry_tier…` fails too. The reviewer saw 81 passed with the same bypass at `b804423` |
 | M1, against `b804423` | `test_a_registry_tier_is_the_runtime_s_alone_and_never_below_the_registry` | FAIL as meant (forms got an auto grant at tier 0) |
 | M1, M2 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| M3 | `pytest tests/test_authgate.py` form_submit form_fill_target revision m2 cancel_safety step_tokens c1_contracts supervise | PASS, 218 passed, 1318 subtests |
+| M3, against `b804423` | `GuardTests` copied into the export | FAIL as meant: 7 of 10 (the literal pin, the off-mode check and one test's parent pass there, as pins do) |
+| M3 | `scripts/gate.py --targeted` | PASS (exit 0, every check) |

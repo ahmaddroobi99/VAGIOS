@@ -25,7 +25,7 @@ from typing import Any
 
 from voice_os import authz
 from voice_os.approvals import EXPIRED, Broker, Request
-from voice_os.authgate import UNRECORDED, Gateway, Refused, Stopped, Unrecorded
+from voice_os.authgate import PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal
 from voice_os.policy import UNLISTED
 from voice_os.cancel import CancelToken
@@ -39,6 +39,8 @@ _APPROVAL_SECONDS = 15.0
 # What a fill and a submit do (the gateway holds them while they act; voice_os.authz.OWNER_CONTRACTS).
 _FILL_EFFECTS = frozenset({"type"})
 _SUBMIT_EFFECTS = frozenset({"network", "pointer"})
+# The evidence of a fill or submit the effect guard refused part way (contracts._UNCONFIRMED: it may have happened).
+_PART_WAY_EVIDENCE = "permission ended part way"
 _SUBMIT_NAMES = {"submit", "apply", "send", "purchase"}
 # After the press the form is read again every _LOOK_SECONDS, until it shows what the press did: for
 # _SUBMIT_SECONDS at most by the session's clock, and _LOOKS reads at most.
@@ -375,6 +377,9 @@ class FormSession:
             self._log("fill_form", 2, "Stopped.", False, "cancelled", 0, "", "spoken")
             return "Stopped."
         except Refused as refused:
+            if refused.part_way:
+                self._log("fill_form", 2, PART_WAY, False, _PART_WAY_EVIDENCE, len(filled), ",".join(filled), "spoken")
+                return PART_WAY
             self._log("fill_form", 2, "The form was not changed.", False, refused.evidence, 0, "", "rejected")
             return UNRECORDED if isinstance(refused, Unrecorded) else "That approval is no longer valid. The form was not changed."
         verified = not failed and bool(filled)
@@ -443,6 +448,9 @@ class FormSession:
             self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
             return "Stopped. I have not submitted the form."
         except Refused as refused:
+            if refused.part_way:
+                self._log("submit_form", 3, PART_WAY, False, _PART_WAY_EVIDENCE, 0, "", "spoken")
+                return PART_WAY
             self._log("submit_form", 3, "The form was not submitted.", False, refused.evidence, 0, "", "rejected")
             return UNRECORDED if isinstance(refused, Unrecorded) else (
                 "That approval is no longer valid. I have not submitted the form.")

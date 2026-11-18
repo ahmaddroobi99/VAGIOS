@@ -16,7 +16,7 @@ from voice_os import controls, packs
 from voice_os.apps import resolve_app
 from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
 from voice_os.audit import AuditLog, redact
-from voice_os.authgate import ASKS, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
+from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
@@ -851,7 +851,8 @@ class Runtime:
             except Stopped:
                 box["cancelled"] = True
             except Refused as refused:
-                box["refused"] = refused
+                # Refused at the effect before it began, or part way by the effect guard (A9) after it began.
+                box["interrupted" if refused.part_way else "refused"] = refused
             except Cancelled as stop:
                 box["cancelled"] = str(stop) or True
                 box["revoked"] = isinstance(stop, NotesRevoked)
@@ -893,6 +894,9 @@ class Runtime:
         if box.get("cancelled") or self.cancel.cancelled:
             stopped = box.get("cancelled")
             raise Cancelled(*([stopped] if isinstance(stopped, str) else []))
+        if box.get("interrupted"):
+            # Its permission ended while it ran: some of it may have been done, so it is never called not run.
+            return PART_WAY, False, PART_WAY_EVIDENCE
         refused = box.get("refused")
         if isinstance(refused, Refused):
             # Refused at the effect: its grant was not live, or its attempt could not be recorded; nothing ran.
@@ -975,6 +979,10 @@ class Runtime:
 
 
 _REPOSITORY_STEPS = frozenset({controls.OWN_REPO, controls.FIND_REPO, controls.OPEN_REPO, controls.OPEN_README})
+
+
+# The evidence of a step the effect guard refused part way (contracts._UNCONFIRMED: it may have happened).
+PART_WAY_EVIDENCE = "permission ended part way"
 
 
 def _tries(step: Step, capability: Any, tier: int | None) -> int:
