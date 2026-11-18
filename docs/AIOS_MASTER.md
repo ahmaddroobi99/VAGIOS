@@ -128,7 +128,7 @@ One spoken command, end to end ([ARCHITECTURE](ARCHITECTURE.md) §3–§5 draws 
 | 7 | Contract | `registry`, `contracts.Capability`, `ActionSpec` (format 4) | Each step carries capability, checked arguments, target, tier, retries, idempotence, timeout, verify method | Required fields with no default (M8.1) |
 | 8 | Claim and bind | `Runtime._claimed`, `Runtime._bind`, `targets.locate` | Exact arguments and target identity (window id + pid, tab, project, file, form) before any tier | The approval covers what will run |
 | 9 | Policy | `registry.tier_for`, `registry.validate`, `policy.gate` | Tier computed from capability and arguments | Never from a model or a page; read-only and dry run block; tier 4 refused |
-| 10 | Approval | `approvals.Broker` | Tier 2 waits ~15 s for "approve"; tier 3 ~30 s for "approve submit" | Single use, bound to capability, argument and preview digest, target fingerprint, tier, deadline |
+| 10 | Approval | `approvals.Broker` | Tier 2 waits for "approve", tier 3 for "approve submit": 15 s for a runtime step (`runtime._APPROVAL_SECONDS`), 30 s for the actor's own questions such as a send or a submit (`ptt.CONFIRM_SECONDS`) | Single use, bound to capability, argument and preview digest, target fingerprint, tier, deadline |
 | 11 | Run | `Runtime._once`, `cancel`, `snapshot` | Worker thread within `timeout_s`; a cancel token between and during steps; process groups killed on Stop | Tier ≥ 2 refused on stale context; Stop to last side effect 280–300 ms on fakes |
 | 12 | Verify | each `verify()`, `visualcheck`, `pageverify`, `forms` re-read, `stepcheck` | Outcome: succeeded, failed, blocked, cancelled, waiting, unknown | "Unknown" (may have happened) is never retried |
 | 13 | Record and reply | `audit.AuditLog`, `taskstore`, `speech`, `orb`, `panel` | `state/audit.jsonl`; task checkpoints; Piper speaks; the orb lamp shows Done, Failed, Refused, Stopped, Unconfirmed or Approval | Secrets scrubbed; private capabilities keep lengths only |
@@ -161,8 +161,8 @@ planned step can be taken outside the gate (I-9); a spoken Stop is not heard whi
 |---|---|---|---|---|
 | 0 | Read only | Nothing; runs at once | 64 | `read_page`, `list_windows`, `recall_context`, `where_am_i` |
 | 1 | Reversible, ordinary | Nothing; the plan is shown | 60 | `launch_application`, `open_site`, `switch_tab`, `click_control` (plain label) |
-| 2 | Changes something that matters | "approve" (~15 s) | 15 | `move_files`, `apply_change`, `run_tests`, `close_window`, `stop_app` |
-| 3 | Leaves the computer or is final | "approve submit" (~30 s); hands-free needs "Layla, approve submit" or the button | 7 | `send_message`, `submit_form`, `force_stop_app`, `install_extension`, agent jobs |
+| 2 | Changes something that matters | "approve" (15 s for a runtime step) | 15 | `move_files`, `apply_change`, `run_tests`, `close_window`, `stop_app` |
+| 3 | Leaves the computer or is final | "approve submit" (15 s for a runtime step, 30 s for the actor's own questions); hands-free needs "Layla, approve submit" or the button | 7 | `send_message`, `submit_form`, `force_stop_app`, `install_extension`, agent jobs |
 | 4 | Never | Refused | 0 | privileged arguments (`registry._PRIVILEGED`), system commands, shutdown, formatting |
 
 - **Policy is code.** The tier comes from the capability and its arguments (`registry.tier_for`, `tier_of`); a click
@@ -1243,7 +1243,7 @@ The tables below list 119 rules that still limit future work, one line each. Sec
 | Date | Decision (one line) | Source |
 |---|---|---|
 | 2026-10-28 | Code computes the tier from the capability and its arguments, never from model output or from page or document text. | [AGENTS.md §4](../AGENTS.md), [DECISIONS 2026-10-28 "M2 runtime approved and built"](DECISIONS.md) |
-| 2026-10-28 | Tier 0–1 runs with a visible plan. Tier 2 waits about 15 s for "approve". Tier 3 waits about 30 s for "approve submit". Tier 4 and unknown names are refused. "yes" is never an approval. | [DECISIONS 2026-10-28 "M2 runtime approved and built"](DECISIONS.md), [SPEC.md §9](SPEC.md), [ADR-0006](gios/phase-b/adr/0006-one-authorisation-decision.md) |
+| 2026-10-28 | Tier 0–1 runs with a visible plan. Tier 2 waits for "approve", tier 3 for "approve submit" (today 15 s for a runtime step, 30 s for the actor's own questions: `runtime._APPROVAL_SECONDS`, `ptt.CONFIRM_SECONDS`). Tier 4 and unknown names are refused. "yes" is never an approval. | [DECISIONS 2026-10-28 "M2 runtime approved and built"](DECISIONS.md), [SPEC.md §9](SPEC.md), [ADR-0006](gios/phase-b/adr/0006-one-authorisation-decision.md) |
 | 2026-10-31 | One approval broker. A grant is used once and bound to the request id, capability, argument digest and tier. A new request replaces the old one, Stop cancels all, and a near miss ("approved submit") never grants. | [DECISIONS 2026-10-31 "Autonomous session (Claude): decisions"](DECISIONS.md) |
 | 2026-10-31 | "reject" cancels a tier-3 wait. A plain "approve" to a tier-3 step gets the answer "Say approve submit." | [DECISIONS 2026-10-31 "Reject cancels an approve-submit wait"](DECISIONS.md), [DECISIONS 2026-11-03 "Cross-slice reconciliation of approvals, tiers and private files"](DECISIONS.md) |
 | 2026-11-14 | Ahmad's seven principles: P1 one policy contract; P2 one registry; P3 explicit contracts; P4 no success without postcondition evidence; P5 one audit interface; P6 reversible operations and idempotent retries; P7 unknown actions are denied. Also: destructive actions need approval specific to the action, and the lifecycle vocabulary stays. | [gios/rfcs/DECISIONS_NEEDED.md "The direction applied"](gios/rfcs/DECISIONS_NEEDED.md) |
@@ -1581,7 +1581,7 @@ are merged (#1–#62, the last on 2026-11-17 UTC). Merging, closing, pushing and
 
 | PR | Branch (commits not in `main`) | What it holds | Waits on |
 |---|---|---|---|
-| #64 | `fix/choice-reply-truth` (4) | N5 after I-1: `llm.ModelChain.ask` records which models a request actually reached, and the choice reply says "did not leave this computer" only when true; separates sent, attempted and local-only (+329/−9; 2785 passed on its branch) | Ahmad's word to merge (asked for by him on 2026-11-16) |
+| #64 | `fix/choice-reply-truth` (4) | N5 after I-1: `llm.ModelChain.ask` records which models a request actually reached, and the choice reply says "did not leave this computer" only when true; separates sent, attempted and local-only (+329/−9; 2785 passed on its branch; reviewed: request changes, then a re-check that found the code right, its last added test not re-checked) | Ahmad's word to merge (asked for by him on 2026-11-16) |
 | #63 | `docs/main-baseline-4cb28e9` (1) | Documents only: the whole suite at `4cb28e9` (2780 passed, 7027 subtests) so the gate certifies `main`; final I-1 review approve; hands-free turned off in the running process; four numbered I-1 live checks; obsolete branches deleted (SHAs recorded) | Ahmad's word; then the I-1 live checks (§6.3 #26) |
 | #42 | `fix/p7-send` (3) | A WIP commit, "an empty read-back after Enter is not Sent.", a cross-safety test | Superseded by the field-send proof in #24 (inferred); Ahmad: close or keep |
 | #41 | `tmp/sec-s2-addon-tier2-proof` (2) | The two reverts that would put the add-on install back at tier 2 (`7924f7b`, `8636a23`) | Ahmad's tier decision (§8.10) |
