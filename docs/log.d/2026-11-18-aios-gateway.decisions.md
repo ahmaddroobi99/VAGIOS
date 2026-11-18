@@ -82,3 +82,21 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
      calls outside the gateway: 25 at A2, listed, to shrink with each unit.
    - `ptt.py` 1,881 → 1,878 lines (the writer's construction on two lines); `tests/test_size_budget.py` lowered to
      1,878 as its rule says.
+10. **A3: the runtime through the gateway.** `Runtime._begin_step` asks `Gateway.authorise` where it called
+    `policy.gate` (same verdict, `stores` from the `memory` effect), then `Gateway.ask` after the target, the snapshot
+    and the preview (a lease, or the question bound to the prepared spec's digest); `Runtime.approve` calls
+    `Gateway.confirm` with the tier and digest it computes again, as before; `capability.run` is called only inside
+    `Gateway.executing`, in the step's worker (I-A3), and the capability's verify answer is recorded with its level.
+    Choices: the grant of a step that may be tried again (idempotent, tier 0–1) has its tries as uses, and lives the
+    tries times its time limit plus `GRACE` (30 s); a block for any reason other than read-only says "I cannot do
+    that." (no such block existed before), and an unrecordable one says `UNRECORDED`; a step refused at the effect
+    (its grant not live) says the runtime's existing "That approval is no longer valid, so I did not run it."
+    `policy.gate` has no caller left (the gateway applies `verdict_for`); the C0 gate ratchet is empty and T1's legacy
+    list lost the runtime's four sites (21 left). The mode ratchet's one runtime site moved with the block words to
+    `Runtime._refused` (48 kept). A worker that ends after its step timed out still writes its end (`completed`,
+    `failed` or `cancelled`), never `verified`.
+11. **T6, the sentinel** (`tests/gateway_sentinel.py`, used by `tests/conftest.py` over ten runtime suites): every
+    `Capability` alive, and every one made during the suite (`dataclasses.replace` included, through
+    `__post_init__`), has its `run` wrapped; a call without a grant for its own name at a tier at least its
+    `tier_for` fails the test that made it. The suites are matched by file name (pytest imports test files as
+    top-level modules: a first version keyed by `tests.<name>` matched nothing, found by the mutation check itself).

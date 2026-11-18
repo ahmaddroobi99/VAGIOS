@@ -20,6 +20,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -74,3 +75,24 @@ def _own(path: str) -> None:
             # No chmod that leaves links alone here (it raises this for a link, or everywhere): check, then change.
             if not os.path.islink(path):
                 os.chmod(path, 0o700)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _gateway_sentinel(request: pytest.FixtureRequest) -> Any:
+    """RFC-01's T6 (tests/gateway_sentinel.py): in the runtime's suites, every capability's run must hold a grant."""
+    from tests.gateway_sentinel import SUITES, watching
+
+    if Path(str(request.module.__file__)).stem not in SUITES:
+        yield None
+        return
+    with watching() as sentinel:
+        yield sentinel
+
+
+@pytest.fixture(autouse=True)
+def _gateway_sentinel_check(_gateway_sentinel: Any) -> Any:
+    yield
+    if _gateway_sentinel is not None and _gateway_sentinel.violations:
+        found = list(_gateway_sentinel.violations)
+        _gateway_sentinel.violations.clear()
+        pytest.fail(f"RFC-01 T6: a capability ran outside Gateway.executing or under another grant: {found}")

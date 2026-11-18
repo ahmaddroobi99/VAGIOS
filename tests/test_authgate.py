@@ -38,11 +38,12 @@ from tests.test_c0_ratchets import BROKER, BROKER_CHANGES, SRC, _count, _is
 from voice_os import approvals, authgate, authz
 from voice_os.approvals import Broker
 from voice_os.authz import AuthorisationRequest, Grant, Scope, Verdict
-from voice_os.cancel import Cancelled
+from voice_os.cancel import CancelToken, Cancelled
+from voice_os.contracts import Capability
 
-# T1: the calls that change the broker directly (receiver named approvals or broker), outside authgate, at A2. Each
-# unit takes its own off (A3 the runtime's four, A4 the forms' seven, A5 the writer's three, A6 the actor's, A10 the
-# rest); a new one fails.
+# T1: the calls that change the broker directly (receiver named approvals or broker), outside authgate: 25 at A2, 21
+# after A3 took the runtime's four off. Each unit takes its own off (A4 the forms' seven, A5 the writer's three, A6 the
+# actor's, A10 the rest); a new one fails.
 LEGACY_BROKER_CALLS = {
     "actorschedules:ActorSchedules._fire:heard": 1,
     "engine:Engine._dispatch:cancel": 1,
@@ -60,17 +61,13 @@ LEGACY_BROKER_CALLS = {
     "ptt:Actor._offer_fix_loop.job:end_lease": 1,
     "ptt:Actor._offer_fix_loop.job:open_lease": 1,
     "ptt:Actor._refuse:reject": 2,
-    "runtime:Runtime._begin_step:ask": 1,
-    "runtime:Runtime._begin_step:use_lease": 1,
-    "runtime:Runtime.approve:grant": 1,
-    "runtime:Runtime.reject:reject": 1,
     "writing:Writer.approve_revision:grant": 1,
     "writing:Writer.propose_revision:ask": 1,
     "writing:Writer.reject_revision:reject": 1,
 }
-# Where the gate's rule is applied: the gateway, and policy.gate itself (which returns verdict_for); the runtime's
-# call until A3.
-LEGACY_GATE_CALLS = {"runtime:Runtime._begin_step:gate": 1}
+# Where the gate's rule is applied: the gateway, and policy.gate itself (which returns verdict_for); nowhere else
+# since A3 (the runtime's call of policy.gate was the last).
+LEGACY_GATE_CALLS: dict[str, int] = {}
 
 
 def _folder(case: unittest.TestCase) -> Path:
@@ -495,6 +492,141 @@ class OneGatewayTests(unittest.TestCase):
         actor.halt()
         with self.assertRaises(authgate.Unauthorised), actor.gateway.executing(grant):
             pass
+
+
+class RuntimeTests(unittest.TestCase):
+    """A3: the runtime authorises, asks, confirms and acts through the gateway, and its steps' events (C2)."""
+
+    def _runtime(self, *capabilities: Capability, **kw: object):
+        from tests.test_m1 import Desk
+        from voice_os.runtime import Runtime
+
+        now = {"t": 0.0}
+        runtime = Runtime(Desk(), CancelToken(), capabilities={c.name: c for c in capabilities},
+                          clock=lambda: now["t"], **kw)  # type: ignore[arg-type]
+        return runtime, now
+
+    def _names(self, runtime, correlation: str | None = None) -> list[str]:
+        return [str(event["event"]) for event in runtime.gateway.effects.events
+                if correlation is None or event["correlation_id"] == correlation]
+
+    def test_an_allowed_step_runs_under_its_grant_and_every_event_shares_its_correlation_id(self):
+        held = []
+        save = _capability("note_it", 1, lambda _a, _c: held.append(authgate.current()) or "Noted.")
+        runtime, _now = self._runtime(save)
+        self.assertEqual(runtime.execute(_task("note_it", 1)), "Noted.")
+        self.assertEqual(held[0][0].scope.capability, "note_it")
+        self.assertEqual(held[0][1], frozenset({"file_write"}))
+        events = list(runtime.gateway.effects.events)
+        self.assertEqual([event["event"] for event in events],
+                         ["requested", "authorized", "attempted", "completed", "verified"])
+        self.assertEqual(len({event["correlation_id"] for event in events}), 1)
+        self.assertEqual((events[-1]["verify_level"], events[1]["approval"]), ("effect", "auto"))
+        self.assertEqual(runtime.audit.records[-1]["approval"], "not_required")
+
+    def test_an_asked_step_runs_on_the_spoken_grant_of_its_own_question(self):
+        ran = []
+        save = _capability("save_it", 2, lambda _a, _c: ran.append("ran") or "Noted.")
+        runtime, _now = self._runtime(save)
+        self.assertEqual(runtime.execute(_task("save_it", 2)), "Say approve to save it.")
+        request = runtime.ticket
+        self.assertIs(request, runtime.gateway.current)
+        self.assertEqual(runtime.approve("approve"), "Noted.")
+        authorized = [event for event in runtime.gateway.effects.events if event["event"] == "authorized"][0]
+        self.assertEqual((authorized["approval"], authorized["reason"]), (request.request_id, "spoken"))
+        self.assertEqual(self._names(runtime), ["requested", "authorized", "attempted", "completed", "verified"])
+        self.assertEqual(runtime.audit.records[-1]["approval"], "spoken")
+
+    def test_an_approval_that_expires_before_the_step_runs_nothing(self):
+        ran = []
+        runtime, now = self._runtime(_capability("save_it", 2, lambda _a, _c: ran.append("ran") or "Noted."))
+        runtime.execute(_task("save_it", 2))
+        now["t"] = 16.0
+        self.assertEqual(runtime.approve("approve"), "That approval expired.")
+        self.assertEqual(ran, [])
+        self.assertEqual(self._names(runtime), ["requested", "denied"])
+        self.assertEqual(authz.outcomes(runtime.gateway.effects.events)[0].popitem()[1], "not_attempted")
+
+    def test_a_desktop_that_changed_after_the_approval_is_not_attempted(self):
+        from voice_os.snapshot import STALE_LINE
+
+        ran = []
+        runtime, _now = self._runtime(_capability("save_it", 2, lambda _a, _c: ran.append("ran") or "Noted."))
+        runtime.execute(_task("save_it", 2))
+        self.assertIsNotNone(runtime.pending.steps[0].seen)
+        with mock.patch("voice_os.runtime.drift", return_value=True):
+            self.assertEqual(runtime.approve("approve"), STALE_LINE)
+        self.assertEqual(ran, [])
+        self.assertEqual(self._names(runtime), ["requested", "authorized"])
+        self.assertEqual(authz.outcomes(runtime.gateway.effects.events)[0].popitem()[1], "not_attempted")
+
+    def test_no_record_no_effect_and_an_unhealthy_log_refuses_the_next_step_before_it_runs(self):
+        ran = []
+        runtime, _now = self._runtime(_capability("note_it", 1, lambda _a, _c: ran.append("ran") or "Noted."),
+                                      _capability("look_it", 0, lambda _a, _c: "Looked.", effects=frozenset()))
+        runtime.gateway.effects.path = _folder(self) / authgate.EFFECTS_FILE
+
+        def broken(_fd: int) -> None:
+            raise OSError("disk full")
+
+        runtime.gateway.effects._sync = broken
+        self.assertEqual(runtime.execute(_task("note_it", 1)), authgate.UNRECORDED)
+        self.assertEqual(ran, [])
+        self.assertEqual(runtime.audit.records[-1]["evidence"], "effect log unavailable")
+        runtime.gateway.effects.path = None
+        runtime.gateway.effects.healthy = False
+        self.assertEqual(runtime.execute(_task("note_it", 1)), authgate.UNRECORDED)
+        self.assertEqual((ran, runtime.audit.records[-1]["approval"]), ([], "rejected"))
+        self.assertEqual(runtime.execute(_task("look_it", 0)), "Looked.")
+
+    def test_a_stop_part_way_is_cancelled_and_said_as_before(self):
+        partial = []
+
+        def run(_arguments, _ctx):
+            partial.append("half")
+            raise Cancelled()
+
+        runtime, _now = self._runtime(_capability("note_it", 1, run))
+        self.assertEqual(runtime.execute(_task("note_it", 1)), "Stopped.")
+        self.assertEqual(partial, ["half"])
+        self.assertEqual(self._names(runtime)[-2:], ["attempted", "cancelled"])
+
+    def test_an_undo_after_the_action_it_undoes_is_recorded_as_its_rollback(self):
+        runtime, _now = self._runtime(_capability("show_it", 1, lambda _a, _c: "Shown.", rollback="hide_it"),
+                                      _capability("hide_it", 1, lambda _a, _c: "Hidden.", rollback="show_it"))
+        runtime.execute(_task("show_it", 1))
+        runtime.execute(_task("hide_it", 1))
+        found, conflicts = authz.outcomes(runtime.gateway.effects.events)
+        self.assertEqual(sorted(found.values()), ["rolled_back", "verified"])
+        self.assertEqual(conflicts, {})
+
+    def test_the_t6_sentinel_sees_a_run_without_a_grant(self):
+        from tests.gateway_sentinel import watching
+
+        with watching() as sentinel:
+            outside = _capability("note_it", 1, lambda _a, _c: "Noted.")
+            runtime, _now = self._runtime(outside)
+            runtime.execute(_task("note_it", 1))
+            self.assertEqual((sentinel.calls, sentinel.violations), (1, []))
+            outside.run({}, runtime)
+            self.assertEqual(sentinel.violations, ["note_it: run with no grant"])
+        self.assertFalse(getattr(outside.run, "_t6", False))
+
+
+def _capability(name: str, tier: int, run, *, effects: frozenset[str] = frozenset({"file_write"}),
+                rollback: str = "") -> Capability:
+    return Capability(name, tier, 2.0, 0, False, frozenset(), run, lambda _a, _c, said: (bool(said), "seen"),
+                      verify_level="effect", method="read", target_kind="none", expects="It is done.",
+                      effects=effects, category="filesystem", rollback=rollback,
+                      reversible="yes" if rollback or not effects else "no")
+
+
+def _task(name: str, tier: int):
+    from voice_os.task import Step, Task
+
+    return Task(name, name.replace("_", " "), tier, [Step(id=name, capability=name, arguments={}, expects="done",
+                                                          timeout_s=2, retry_limit=0, idempotent=False,
+                                                          recovery="Stop.", on_cancel="Stop.")])
 
 
 def _direct_broker_calls(module: str, scope: str, node: ast.AST) -> list[str]:

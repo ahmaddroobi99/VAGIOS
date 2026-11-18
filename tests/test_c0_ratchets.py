@@ -44,8 +44,10 @@ TAKE_A_BROKER = frozenset({"Runtime", "FormSession", "Writer"})
 
 # ------------------------------------------------------------------------------------------------ pinned at d57e031
 
-# The step gate is decided in one place.
-GATE_CALLERS = {"runtime:Runtime._begin_step": 1}
+# The step gate is decided in one place: since RFC-01 A3 the gateway (voice_os.authgate.Gateway.authorise), which
+# applies its rule (authz.verdict_for) itself; nothing calls policy.gate (tests/test_authgate.py's T1 pins the rule's
+# callers).
+GATE_CALLERS: dict[str, int] = {}
 
 # Calls that change the approval broker (C0_BASELINE §4: 26 in 7 modules), directly or through the gateway's methods
 # (GATEWAY_CHANGES). RFC-01 moves them behind one gateway: its own calls of the broker are the boundary's nine (A2),
@@ -79,8 +81,8 @@ BROKER_CALLS = {
     "ptt:Actor._refuse:reject": 2,
     "ptt:Actor.halt:stop": 1,
     "runtime:Runtime._begin_step:ask": 1,
-    "runtime:Runtime._begin_step:use_lease": 1,
-    "runtime:Runtime.approve:grant": 1,
+    "runtime:Runtime._begin_step:authorise": 1,
+    "runtime:Runtime.approve:confirm": 1,
     "runtime:Runtime.reject:reject": 1,
     "writing:Writer.approve_revision:grant": 1,
     "writing:Writer.propose_revision:ask": 1,
@@ -139,7 +141,8 @@ AUDIT_FILE_NAMED = {
     "policy:<module>:'audit.jsonl'": 1,
 }
 
-# Statements that read the read-only or dry-run flag themselves, outside voice_os.policy (48 in 15 modules). Not
+# Statements that read the read-only or dry-run flag themselves, outside voice_os.policy (48 in 15 modules; RFC-01 A3
+# moved the runtime's block words from Runtime._begin_step to Runtime._refused). Not
 # counted: a mode handed to a POLICY_API function, and plain plumbing: a mode passed on as the keyword of the same name,
 # stored in the attribute of the same name, or written as the record field of the same name. Some counted ones only
 # choose words (runtime.Runtime._begin_step, panel.Panel._insert_draft, forms.FormSession.approve_fill and
@@ -168,7 +171,7 @@ MODE_CHECKS = {
     "ptt:Actor._accept": 3,
     "ptt:Actor._apply_notes": 2,
     "ptt:Actor._offer_fix_loop": 1,
-    "runtime:Runtime._begin_step": 1,
+    "runtime:Runtime._refused": 1,
     "runtime:Runtime.spec_for": 1,
     "sites:open_https": 1,
     "writing:Writer._replace_revision": 1,
