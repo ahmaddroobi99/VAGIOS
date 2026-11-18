@@ -53,13 +53,16 @@ Per-batch entry file. Worktree `.claude/worktrees/aios-console`, base `0733483`;
   pack's files, committed next).
 - `scripts/capability_catalog.py`: "146 capabilities in docs/CAPABILITIES.md" (the registry's table: 75 + 71 packs;
   147 with the add-on install). PASS.
+- `scripts/gate.py --targeted` before `9ffe96a` (the pack): every check passed, targeted PASS (base advisory; the
+  entry files' names advise "console", the brief's names are kept). PASS.
+- `node --check` on the changed `live.js` (one word: "1 new step", not "1 new steps"). PASS.
 
 ## MANUAL-PENDING (Ahmad)
 
 1. `./voice-os console` in a terminal: the browser opens on the Live page; the top bar says Live (green dot).
 2. Say "open Firefox" (or `./voice-os run --dry-run "open mousepad"`): a new card appears at the top within a second,
    with the words, the capability, its tier, the outcome and the evidence.
-3. Press Pause, run another command: the page says "1 new steps while paused · Resume"; Resume shows it.
+3. Press Pause, run another command: the page says "1 new step while paused · Resume"; Resume shows it.
 4. Dashboard: the numbers match what you expect from your week; Capabilities: the table reads well.
 5. Ctrl+C in the terminal: "The console stopped."; the page's top bar turns to Connecting / Offline.
 6. After restarting Voice OS on this branch: say "open the console". The browser opens the Live page; Voice OS says

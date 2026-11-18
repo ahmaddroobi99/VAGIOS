@@ -260,7 +260,8 @@
     if (state.paused) {
       state.queue.push([kind, data]);
       banner.hidden = false;
-      banner.textContent = state.queue.filter(([k]) => k === "trace").length + " new steps while paused · Resume";
+      const waiting = state.queue.filter(([k]) => k === "trace").length;
+      banner.textContent = waiting + (waiting === 1 ? " new step" : " new steps") + " while paused · Resume";
       return;
     }
     apply([[kind, data]]);
