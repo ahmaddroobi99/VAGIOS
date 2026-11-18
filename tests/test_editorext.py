@@ -493,6 +493,16 @@ class WindowTests(unittest.TestCase):
         self.assertEqual(self.desk.keys, ["ctrl+comma"])
         self.assertTrue(editorext.verify_shown({}, self.ctx, said)[0])
 
+    def test_a_dry_run_opens_nothing_and_presses_nothing(self):
+        dry = self.tree.ctx(self.desk, dry_run=True)
+        dry.spawn = self.spawn
+        self.assertEqual(editorext.run_open_page({"editor": "code", "name": "pylance"}, dry),
+                         "VS Code would show the page of Pylance.")
+        with mock.patch("voice_os.keyactions.code_rebound", return_value=frozenset()):
+            self.assertEqual(editorext.run_open_settings({"editor": "code"}, dry),
+                             "I would press Ctrl+Comma in VS Code to show its settings.")
+        self.assertEqual((self.spawned, self.desk.keys), ([], []))
+
     def test_no_key_is_pressed_outside_vs_code_or_when_ctrl_comma_is_rebound(self):
         with mock.patch("voice_os.keyactions.code_rebound", return_value=frozenset({"ctrl+comma"})):
             self.assertIn("changes Ctrl+Comma", editorext.run_open_settings({"editor": "code"}, self.ctx))

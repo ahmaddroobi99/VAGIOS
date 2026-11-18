@@ -838,7 +838,7 @@ def run_open_page(arguments: dict[str, str], ctx: Any) -> str:
     if not (extension.listed or extension.builtin):
         return (f"{extension.display_name} is not in VS Code's list of installed extensions, so VS Code would look it "
                 "up online. I did not open it.")
-    if getattr(ctx, "dry_run", False):
+    if _looking_only(ctx):
         return f"VS Code would show the page of {extension.display_name}."
     wanted = f"Extension: {extension.display_name}"
     ctx.cancel.check()
@@ -891,7 +891,7 @@ def run_open_settings(arguments: dict[str, str], ctx: Any) -> str:
     rebound = code_rebound()
     if rebound is None or "ctrl+comma" in rebound:
         return "VS Code's keybindings.json changes Ctrl+Comma or cannot be read, so I did not press it."
-    if getattr(ctx, "dry_run", False):
+    if _looking_only(ctx):
         return "I would press Ctrl+Comma in VS Code to show its settings."
     ctx.cancel.check()
     if not _bring_to_front(ctx.desktop, target):

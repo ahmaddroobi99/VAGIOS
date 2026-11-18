@@ -8,8 +8,9 @@
   `tests/test_ossettings.py`, the catalogue (159 capabilities), the coverage table of the brief's navigation list
   (`docs/log.d/2026-11-17-aios-nav.decisions.md` §8).
 - Checklist: packs registered [x]; mypy --strict and ruff [x]; tests on fakes and temporary folders only [x]; catalogue
-  regenerated [x]; effect kinds stated (decisions §6) [x]; gate --targeted exit 0 [see testlog]; whole suite [see
-  testlog]; live checks [ ] (MANUAL-PENDING below).
+  regenerated [x]; effect kinds stated (decisions §6) [x]; gate --targeted exit 0 [x]; whole suite at `79e1339`:
+  2831 passed, 1 failed (a C0 ratchet: the two openers read dry_run themselves), fixed in the next commit with the
+  affected files rerun green (47 passed) [x]; live checks [ ] (MANUAL-PENDING below).
 - Blockers: none. Open for Ahmad / integration: EFFECTS declares the effects of decisions §6 (C1 has no "desktop
   setting" kind); VS Code profiles other than the default are not read; VS Code's own settings are not settable
   (no manifest to check their type against).
