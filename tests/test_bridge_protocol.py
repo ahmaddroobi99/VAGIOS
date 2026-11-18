@@ -256,7 +256,7 @@ class PageNamedControlTests(unittest.TestCase):
         self._connect({"snapshot": DECOY})
         actor = _actor(self.desk, screen=self.screen)
         spec = actor.runtime.spec_for("click learn more")
-        forged = type(spec)(**{**spec.__dict__, "arguments": {**spec.arguments, "control": "save"}})
+        forged = type(spec)(**{**spec.__dict__, "arguments": {**spec.arguments, "control": "print"}})
         self.assertEqual(actor.runtime.run_spec(forged),
                          "Say approve submit to click the learn more control, which the page also labels order.")
         self.assertEqual(self.desk.clicks, [])

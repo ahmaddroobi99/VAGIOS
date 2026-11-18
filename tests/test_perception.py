@@ -246,7 +246,9 @@ class LocateTests(unittest.TestCase):
         found = locate([tight], "save")[0]
         self.assertEqual((found.exact, found.whole, found.beyond("save"), found.tier), (False, "save and send", {"send"}, 3))
         self.assertEqual(locate([_element(BRIDGE, "Send", (0, 0, 40, 20))], "send")[0].tier, 3)
-        self.assertEqual(locate([_element(BRIDGE, "Save", (0, 0, 40, 20))], "save")[0].tier, 1)
+        self.assertEqual(locate([_element(BRIDGE, "Print", (0, 0, 40, 20))], "print")[0].tier, 1)
+        # A control that saves is tier 2, as Ctrl+S is (I-3, tests/test_equivalent_tiers.py).
+        self.assertEqual(locate([_element(BRIDGE, "Save", (0, 0, 40, 20))], "save")[0].tier, 2)
 
     def test_each_source_keeps_the_clicks_word_rules(self):
         # Words read from the screen: each word's letters and digits ("Save…" is "save"), as label_matches reads them.

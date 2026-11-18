@@ -709,7 +709,13 @@ class FieldDictation:
             return self._app_undo()
         if self.pieces:
             return self._remove(self.pieces[-1], "Removed the last phrase.", "Undo the last phrase.")
-        return self._app_undo()
+        if self.replaced_selection:
+            # Its own select-all or clear was the last thing it did there: the app's undo brings that text back.
+            return self._app_undo()
+        # I-3: nothing of its own is left; the app's own undo (Ctrl+Z) is tier 2 asked for as keys ("undo", "press
+        # control z"), so it is not pressed unasked here.
+        return self._result("There is nothing of mine to undo here. Say stop dictation, then undo; I will ask first.",
+                            False, "nothing of mine", "undo_text", log=False)
 
     def replace_last_word(self, word: str) -> WriteResult:
         refused = self._terminal_only("replace_text")

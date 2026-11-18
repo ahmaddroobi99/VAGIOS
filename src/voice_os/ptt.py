@@ -107,8 +107,6 @@ _TASK_RESUME = {"resume the task", "resume my task", "continue the task", "conti
 _TASK_RESUME_ANY = re.compile(r"^(?:continue|resume|finish|carry on with|pick up) (?:the |my |this )?"
                               r"(?:last |previous |unfinished |interrupted )?task\b")
 _TASK_CANCEL = {"cancel the task", "cancel my task", "drop the task"}
-# The actor's own questions that run or resume a task or a plan: "cancel the task" refuses them with it.
-_TASK_QUESTIONS = frozenset({"resume_task", "resume_plan", "run_plan"})
 _TASK_FORGET = {"forget my tasks", "forget my task history", "delete my task history", "clear my task history"}
 # Words that open a question no command covers; the local model answers it in words only.
 _QUESTION = re.compile(r"^(?:what|why|how|who|when|where|which|is|are|can|could|should|does|did|explain|tell me|define|describe)\b(?! not\b)")
@@ -1228,7 +1226,11 @@ class Actor:
             self.last_granted = None
 
     def _task_command(self, text: str) -> str | None:
-        """Supervision (voice_os.supervise), task history, resume, cancel and forget; None for other words."""
+        """Supervision (voice_os.supervise), task history, resume, cancel and forget; None for other words, and for
+        every word while dictation is on (field, writer or page, paused or not): they are words to write then (I-5,
+        Ahmad: "Ensure dictated content cannot unexpectedly execute commands"; docs/gios/phase-c/I5_*.md)."""
+        if self.field.drafting or self.writer.drafting or self.page.drafting:
+            return None
         if text in _TASK_HISTORY:
             return self.supervisor.history()
         long = self.supervisor.handle(text) or self.long.handle(text)
@@ -1240,75 +1242,12 @@ class Actor:
         if resume:
             return self._offer_resume()
         if text in _TASK_CANCEL:
-            return self._cancel_task()
+            return self.long.cancel_task()
         if text in _FIX_LOOP:
             return self._offer_fix_loop()
         if text in _TASK_FORGET:
             return self.long.offer_forget()
         return None
-
-    def _cancel_task(self) -> str:
-        """"cancel the task": the task in hand ends, never an older stored one while one is in hand.
-
-        In hand, in this order: a task or plan one of the actor's own questions offers to run or resume, a task whose
-        step waits for its approve (and the plan that round belongs to), a plan Pause holds or a step of it waits on.
-        The request that waits for it is refused, so a later "approve" runs nothing of it; a plan is dropped with its
-        file (state/autopilot.json) and its last round; the stored task ends cancelled. With nothing in hand, the
-        newest task that stopped part way (the one "resume the task" offers) is cancelled.
-        """
-        held = self.confirm_ticket
-        question, arguments = (held[1], held[2]) if held is not None else ("", {})
-        waiting = self.orchestrator.waiting_task
-        last = self.autopilot.last
-        task: Any = None
-        plan: Any = None
-        goal = ""
-        if question == "resume_task":
-            task = self.tasks.get(str(arguments.get("task", "")))
-        elif question == "run_plan" and "goal" in arguments:
-            # The local model's plan, not stored before its approve.
-            goal = str(arguments["goal"])
-        elif question in {"run_plan", "resume_plan"}:
-            plan = last if last is not None and last.state not in {"completed", "failed", "cancelled"} else None
-        elif waiting is not None:
-            task = waiting
-            paused = self.autopilot.paused
-            plan = paused if paused is not None and waiting.task_id.startswith(f"{paused.task_id}-") else None
-        else:
-            plan = self.autopilot.paused or self.autopilot.held
-            if plan is None and self._plan_to_resume():
-                # A plan kept on disk over a restart: the task "resume the task" would go on with.
-                plan = self.autopilot.restore()
-        if task is None and plan is None and not goal:
-            task = self.tasks.resumable()
-            if task is None:
-                return "There is no unfinished task to cancel."
-            self.tasks.move(task, "cancelled")
-            return f"Cancelled the task {task.goal}. Nothing more of it will run."
-        ours = waiting is not None and ((task is not None and waiting.task_id == task.task_id)
-                                        or (plan is not None and waiting.task_id.startswith(f"{plan.task_id}-")))
-        asked = self.approvals.current
-        if asked is not None and ((held is not None and asked is held[0] and question in _TASK_QUESTIONS)
-                                  or (ours and asked is self.orchestrator.waiting_request)):
-            # A later "approve" runs nothing of the task: its step's request, or the question that offers it, is gone.
-            self._refuse(asked)
-        if ours:
-            self.orchestrator.stop_waiting()
-        if plan is not None:
-            goal = plan.goal
-            latest = self.tasks.get(f"{plan.task_id}-{plan.runs}") if plan.runs else None
-            self.autopilot.drop()
-            if plan.state not in {"completed", "failed"}:
-                plan.state = "cancelled"
-            # The plan's last round is not offered on its own by "resume the task" afterwards.
-            if latest is not None and latest.status not in {"completed", "cancelled"}:
-                self.tasks.move(latest, "cancelled", self._screen_note())
-        if task is not None:
-            goal = goal or task.goal
-            stored = self.tasks.get(task.task_id)
-            if stored is not None and stored.status not in {"completed", "cancelled"}:
-                self.tasks.move(stored, "cancelled", self._screen_note())
-        return f"Cancelled the task {goal}. Nothing more of it will run."
 
     def _plan_to_resume(self) -> bool:
         """Whether "resume the task" means a plan: one Pause holds, or one kept on disk (state/autopilot.json) whose
@@ -1375,15 +1314,15 @@ class Actor:
         return self.long.offer_resume()
 
     def _run_one(self, step: str) -> tuple[str, list[dict[str, Any]]]:
-        """One step of a task through the normal path, and the audit records it wrote."""
+        """One step of a task, and the audit records it wrote. I-9 (Ahmad: "Enforce the authorization gate on every
+        execution path"; docs/gios/phase-c/I9_PLANNED_STEPS.md): the runtime runs it, from its stored spec, through its
+        gate (Runtime.command, run_spec), never the actor's own branches (dictation, task commands, a question), which
+        would take its words. An allowlisted command keeps its exact words. What it opened is noted, as when said."""
         if step in self.agent_steps:
             self.agent_at = self.agent_steps.index(step)
         before = self.runtime.audit.mark()
-        if step.startswith("run command "):
-            # An allowlisted developer command keeps its exact words: flags and paths are not speech.
-            said = self._say(self.runtime.command(step))
-        else:
-            said = self.accept(step)
+        said = self._say(self.runtime.command(step))
+        self._note_site(said, step)
         return said, self.runtime.audit.since(before)
 
     def _screen_note(self) -> str:

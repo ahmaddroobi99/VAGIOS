@@ -444,7 +444,9 @@ class PageTests(unittest.TestCase):
         self.assertEqual(actor.accept("go back"), "Went back.")
         self.assertEqual(actor.accept("go back"), "There is no earlier page in this tab.")
         self.assertEqual(actor.accept("new tab"), "Opened a new tab.")
-        self.assertEqual(actor.accept("close this tab"), "Closed the tab.")
+        # Tier 2 since I-3, as Ctrl+W is: it asks first.
+        self.assertEqual(actor.accept("close this tab"), "Say approve to Close this tab.")
+        self.assertEqual(actor.accept("approve"), "Closed the tab.")
         entries = _entries(actor.runtime.audit)
         verified = {entry["outcome"]: entry["verified"] for entry in entries}
         self.assertTrue(verified["Scrolled down."])
@@ -456,16 +458,16 @@ class PageTests(unittest.TestCase):
     def test_closing_the_last_tab_says_the_window_closed(self):
         desk = PageDesk()
         desk.tabs = 1
-        self.assertEqual(
-            _actor(desk).accept("close this tab"),
-            "Closed the tab. It was the last one, so the window closed.",
-        )
+        actor = _actor(desk)
+        self.assertEqual(actor.accept("close this tab"), "Say approve to Close this tab.")
+        self.assertEqual(actor.accept("approve"), "Closed the tab. It was the last one, so the window closed.")
 
     def test_no_keys_when_firefox_does_not_take_focus(self):
         desk = PageDesk()
         desk.focusable = False
         actor = _actor(desk)
-        self.assertEqual(actor.accept("close this tab"), "Firefox did not take focus.")
+        self.assertEqual(actor.accept("close this tab"), "Say approve to Close this tab.")
+        self.assertEqual(actor.accept("approve"), "Firefox did not take focus.")
         self.assertEqual(desk.keys, [])
         self.assertEqual(desk.scrolls, [])
 

@@ -146,9 +146,19 @@ def consequential(words: list[str]) -> set[str]:
     return found
 
 
+# Words of a label that close, quit or save what is open, as whole words (I-3, Ahmad: "Normalize equivalent UI and
+# keyboard operations"; docs/gios/phase-c/I3_EQUIVALENT_TIERS.md): the keys that do the same are tier 2
+# (voice_os.keyactions._CHANGES: Ctrl+W, Alt+F4, Ctrl+Q, Ctrl+S), and so is close_window, so the click is too. A menu's
+# "Exit" quits. A "Closed" filter or a "Saved" list is another word and stays ordinary.
+CLOSES = frozenset({"close", "quit", "exit", "save"})
+
+
 def tier_for_label(label: str) -> int:
-    """1 for an ordinary control, 3 for one whose words send, pay, delete, install, publish, download, commit or push."""
-    return 3 if consequential(label.split()) else 1
+    """1 for an ordinary control; 2 for one that closes, quits, exits or saves (CLOSES); 3 for one whose words send,
+    pay, delete, install, publish, download, commit or push."""
+    if consequential(label.split()):
+        return 3
+    return 2 if CLOSES.intersection(re.findall(r"[a-z0-9]+", label.casefold())) else 1
 
 
 # Labels that only agree to, or go on with, what the window around them asks (s1-confirm-label-not-escalated-by-

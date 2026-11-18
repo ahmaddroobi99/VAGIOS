@@ -1406,6 +1406,14 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
                     return ("The pointer is on a control that sends, pays or deletes. Say click and its words; I "
                             "will ask for approve submit.")
                 return f"The pointer is on {said}. Say click {said}; I will ask for approve submit."
+        # I-3: a control that closes, quits or saves is tier 2 by its words (clicks.CLOSES); "click here" is tier 1,
+        # fixed before the screen was read, so it is refused and the click by its words, which asks, is offered.
+        for found, said in ((words, shown), (named, named_shown)):
+            if found and tier_for_label(found) == 2 and button == "left" and mode == "word":
+                if not said:
+                    return ("The pointer is on a control that closes, quits or saves. Say click and its words; I will "
+                            "ask for approve.")
+                return f"The pointer is on {said}. Say click {said}; I will ask for approve."
         if word is not None and context_of(target) == THUNAR and _runnable(seen, word):
             return (f"In the file manager a click opens {shown or 'that file'}, which looks like a launcher, script "
                     "or program, so I did not click. Open it yourself if you mean to.")
