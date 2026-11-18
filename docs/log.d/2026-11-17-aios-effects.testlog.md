@@ -102,3 +102,12 @@ no:cacheprovider …`). Fakes only: nothing touches the real desktop, browser, m
 
 - `mypy --strict src`: no issues in 132 source files; `ruff check src tests scripts`: all passed.
   `pytest tests/test_gate.py -k Contract`: 4 passed. PASS.
+- `scripts/gate.py --targeted --json --message-file <the commit message>` on the staged C1.5: ok; the new `contracts`
+  check ran its 3 files: "55 passed, 1354 subtests passed in 6.03s"; targeted (85 files): "2285 passed, 1 warning, 7800
+  subtests passed in 267.66s"; mypy, ruff, catalog and the git checks passed; 1 advisory check (base). Exit 0.
+  Committed `0874871`. PASS.
+
+## 2026-11-17 — the catalog and ARCHITECTURE.md
+
+- `scripts/capability_catalog.py` (category, effects, reversible, rollback columns; the schema version), run: "145
+  capabilities in docs/CAPABILITIES.md"; `--check`: up to date. PASS.

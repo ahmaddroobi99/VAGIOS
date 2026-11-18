@@ -370,10 +370,10 @@ How a tier is found:
 - `Runtime._bind` runs before the tier, so "click twelve" is tiered by the label number twelve showed, and the approval covers that one control at that place.
 - `Runtime.approve` computes the tier again when the words arrive: a grant for tier 2 cannot run a step that has become tier 3.
 - `--dry-run` previews any step below tier 4 (`preview`) and runs nothing.
-- A tier-0 capability that changes what Voice OS keeps says so (`Capability.stores`: the memory forgets and corrections, `forget that`, `that is wrong`, `clear this task context`, `forget the context`, `forget this project`, `use the <name> folder`). It needs no approval, but `--read-only` blocks it like a step above tier 0 (F1, 2026-11-13).
+- A tier-0 capability that changes what Voice OS keeps says so (the `memory` effect of `Capability.effects`, C1.1; `Capability.stores` until then: the memory forgets and corrections, `forget that`, `that is wrong`, `clear this task context`, `forget the context`, `forget this project`, `use the <name> folder`). It needs no approval, but `--read-only` blocks it like a step above tier 0 (F1, 2026-11-13).
 - In `--read-only` and `--dry-run` nothing that outlasts the session is written to protected state (Ahmad, 2026-11-14; `policy.persists`, `policy.keeps`): the task history, the context memory, the autopilot plan file, the schedule file and the agent jobs board keep changes in memory for the session only (#50). Still written: the audit trail (`policy.AUDIT_SINKS`: `audit.jsonl`, `approvals.jsonl`, `approvals.old.jsonl`) and, outside voice commands, the exceptions the owner allowed by name on 2026-11-14 (listed in `policy.py` next to `AUDIT_SINKS`): the single-instance lock at window start, the window's error log (`state/logs/panel.log`), the request file a second launch writes to bring the first window forward, autostart and launcher entries from the first-run question or the Settings switch "Start Layla when I log in", settings saved by the window's own controls, and the bridge pairing token at window start when the bridge is on. Firefox's debug logs (`state/debug/firefox.log`, `install.log`) are on the list too, but only the tier-3 add-on install writes them, so a restricted session never does.
 - With `autonomy auto` in `config/agent.txt`, plan steps of tier 0–1 run without asking; tier 2 still waits for approve and tier 3 for approve submit.
-- The actor's own questions (resume a task, run a model's plan, the bounded `fix the failing tests` job) are tier 2 and wait 30 s; forget task history deletes stored data, so it is tier 3 (`approve submit`), bound to the ids of the tasks it counted (2026-11-11). Each question is classed in `policy.ACTOR_QUESTIONS`: in `--read-only` and `--dry-run` a question whose approve acts by itself (forget task history, a new schedule, the fix job, resume a task, a cloud rewrite of a draft) or one the table does not know is not asked, and a question whose approve only hands steps to the gate (a model's plan, continue a plan) is asked as before. A dry run cancels no schedule (F1, 2026-11-13). A "Did you mean" question waits 20 s, never offers tier 3 or 4, and a tier-2 command it offers still waits for approve after "yes".
+- The actor's own questions (resume a task, run a model's plan, the bounded `fix the failing tests` job) are tier 2 and wait 30 s; forget task history deletes stored data, so it is tier 3 (`approve submit`), bound to the ids of the tasks it counted (2026-11-11). Each question is classed in `policy.ACTOR_QUESTIONS`: in `--read-only` and `--dry-run` a question whose approve acts by itself (forget task history, a new schedule, the fix job, resume a task, a cloud rewrite of a draft) or one the table does not know is not asked, and a question whose approve only hands steps to the gate (a model's plan, continue a plan) is asked as before. Since C1.3 each question's tier comes from the owner table (`authz.OWNER_TIERS`), and a question the table does not list is refused in ordinary mode too, with "I cannot do that." (Ahmad's Q7: fail closed at run time). A dry run cancels no schedule (F1, 2026-11-13). A "Did you mean" question waits 20 s, never offers tier 3 or 4, and a tier-2 command it offers still waits for approve after "yes".
 
 ## 11. Permission and safety controls
 
@@ -390,7 +390,7 @@ flowchart TD
     G -->|"tier 2"| ASK["'Say approve to …'<br/>approvals.Broker: single use,<br/>expires, Stop drops all"]
     G -->|"tier 3: send, submit, pay, delete,<br/>download, install, Enter"| ECHO["'Say approve submit to …'"]
     G -->|"dry run"| PREVIEW["preview only, logged dry_run"]
-    G -->|"read-only mode, tier above 0<br/>or a tier-0 step that stores"| BLOCK[blocked]
+    G -->|"read-only mode, tier above 0<br/>or a tier-0 step with the memory effect"| BLOCK[blocked]
     ASK --> ALLOW
     ECHO --> ALLOW
     ALLOW --> CANCEL["cancel.CancelToken checked between and<br/>during steps, tracked subprocesses killed"]
@@ -398,6 +398,43 @@ flowchart TD
 ```
 
 Untrusted text (pages, READMEs, files, command output) reaches a model only inside data blocks and cannot add a capability, raise a tier or approve anything. The one approval that covers more than one step is the lease of `fix the failing tests` (tier 2 run/apply/undo, one project, at most 7 uses, 10 minutes, ended by Stop). No key press, click or number answers a robot check: `keyactions`, `hints` and `webplace` each stop at one and say so (`pagecontrol.robot_check`, and `hints.robot_page` for picture puzzles).
+
+### Action contracts (C1: the effect model)
+
+Every action states what it does to the world, so the chain from the spoken words to the effect is visible end to end
+(`docs/gios/phase-c/C1_ACTION_REGISTRY.md`, approved 2026-11-16; Ahmad, 2026-11-17: "voice to action — effect model").
+
+- **The vocabulary** is the leaf `voice_os.authz` (standard library only, ADR-0005; RFC-01 §11 makes it the
+  gateway's contract module). `EffectKind`: `keys`, `pointer` (window requests included), `type`, `clipboard`,
+  `spawn`, `signal`, `file_write`, `cloud_send`, `memory`, `network`. The empty set states that an action only reads
+  or computes here; irreversibility is the `reversible` field, not a kind. `CONTRACT_SCHEMA` (2) versions the fields
+  and the audit keys; there is no version per action.
+- **Every capability** (`voice_os.contracts.Capability`: the registry, every pack, `install_extension`) states, with
+  no default, besides its tier, timeout, retries, idempotence, verification, method and target: `effects` (every kind
+  it may use, a passing use and the union over its arguments included), `category` (one of twelve), `reversible`
+  (yes, partial, no) and `rollback` (the capability that undoes it, or none). `contract_problem` refuses a value outside
+  the closed sets at import. `docs/CAPABILITIES.md` lists them.
+- **Readers.** The `memory` effect replaced `Capability.stores`: `Runtime._begin_step` hands it to `policy.gate`
+  (read-only blocks it at tier 0), `Runtime.spec_for` refuses it while a plan is made in read-only mode, and
+  `handsfree.direct` keeps it from acting without her name. `Runtime._log` writes `effects`, `category`,
+  `reversible`, `rollback`, `contract_schema` and `step_tier` (the tier `registry.tier_for` computed for the step,
+  which the gate decided with) into each audit record of a registered capability's step: contract data only, never
+  the person's words. Records with no step or an unknown capability keep their keys; keys are only added (ADR-0009), so
+  the readers (`recall`, `contracts.classify`, `supervise`, "what failed") read older files unchanged.
+- **The owner table** `authz.OWNER_TIERS` (RFC-01's one owner table) holds the ten actions that ask outside the
+  runtime: the actor's seven questions, form fill and submit, the writer's revision. The actor, the forms and the
+  writer read their tiers from it where they ask, and a pair it does not list is refused in every mode before anything
+  is asked or done (C1.3). Stop, halt and Quit are no owner actions and are never refused.
+- **Checked, not trusted.** `tests/test_c1_contracts.py` compares the contracts with the rules that decide for them:
+  the decisions of every capability in the four modes and the tiers each rising capability reaches over golden
+  arguments are pinned, so is the list of phrases that act without her name, and each difference between the declared
+  effects and `handsfree.direct`'s lists is a named exception with its reason (`copy_selection`, Ahmad to decide;
+  `discard_change`, I-8; `page_control`'s close tab, a per-action rule). `tests/test_c1_owners.py` holds every acting
+  path outside the runtime (60) with the same fields, names the paths of tier 2 or more that ask nothing (I-2, I-3, the
+  owner-allowed autostart writes), and ratchets every site of the four C0.x kinds and every module that acts on the
+  desktop or starts processes. The development gate runs them on every commit (`scripts/gate.py`, check `contracts`).
+- **Adding a capability** means stating all of these; its tier and its effects are reviewed when its row joins the
+  pinned tables.
 
 ## 12. Deployment
 
