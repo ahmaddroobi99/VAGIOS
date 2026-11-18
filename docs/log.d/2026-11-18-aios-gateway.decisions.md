@@ -27,3 +27,8 @@ source, the alternatives, the reason. "For Ahmad to confirm" marks a reading of 
    the AIOS general-OS work (console's browser opener, Studio's and Theater's writers from the command line and from
    the console). Finding F-1: two console GET routes write Voice OS's own state, wider than "It only reads". Not fixed
    here (not RFC-01's scope); for Ahmad.
+7. **A1: the mode ratchet names the central rule.** `tests/test_c0_ratchets.py` counts reads of the mode outside
+   `voice_os.policy`; A1 moved `policy.gate`'s body to `authz.verdict_for` (RFC-01 §4.1), which `gate` returns, so
+   `CENTRAL_RULE = {("authz", "verdict_for")}` is not counted. Alternative: count it and raise the pin to 50 (it would
+   read as two new hand-written checks, which they are not). `verdict_for` keeps `gate`'s `stores` keyword (F1 added it
+   after the RFC was written).

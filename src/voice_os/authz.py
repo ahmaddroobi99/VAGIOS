@@ -62,11 +62,15 @@ A7) in tests/test_c1_owners.py's table of the paths outside the runtime.
 
 ``CONTRACT_SCHEMA`` is the version of the contract's fields and of the contract keys each audit record carries
 (voice_os.runtime.Runtime._log): raised by every change to either (C1 §9 Q4), never per action.
+
+The gate's decision (RFC-01 unit A1): ``verdict_for`` is the rule voice_os.policy.gate applied, unchanged and in its
+order, and ``Verdict`` its five answers, whose values are the gate's strings, so nothing stored or compared changes.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
+from enum import Enum
 from types import MappingProxyType
 from typing import Literal, get_args
 
@@ -101,3 +105,30 @@ NEVER = 4
 def owner_tier(owner: Owner, action: str) -> int:
     """The tier of an owner action from OWNER_TIERS; NEVER for a pair it does not list, which its owner refuses."""
     return OWNER_TIERS.get((owner, action), NEVER)
+
+
+class Verdict(str, Enum):
+    """What the gate decides (RFC-01 §4.2). The values are voice_os.policy.gate's strings, so a decision written or
+    compared as a string reads as before."""
+
+    ALLOW = "allow"
+    PREVIEW = "preview"
+    ASK = "confirm"
+    ASK_NAMED = "confirm_echo"
+    BLOCK = "block"
+
+
+def verdict_for(tier: int, *, read_only: bool, dry_run: bool, stores: bool = False) -> Verdict:
+    """The gate's decision for a step or action of ``tier`` in this mode (voice_os.policy.gate's body, in its order).
+    ``stores``: it changes what Voice OS keeps (the ``memory`` effect), which read-only mode blocks even at tier 0."""
+    if tier >= NEVER:
+        return Verdict.BLOCK
+    if dry_run:
+        return Verdict.PREVIEW
+    if read_only and (tier > 0 or stores):
+        return Verdict.BLOCK
+    if tier >= 3:
+        return Verdict.ASK_NAMED
+    if tier >= 2:
+        return Verdict.ASK
+    return Verdict.ALLOW

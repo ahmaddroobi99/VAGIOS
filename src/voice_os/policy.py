@@ -22,7 +22,7 @@ trail, which both modes still write, and the writes outside voice commands named
 
 from __future__ import annotations
 
-from voice_os.authz import NEVER, owner_tier as owner_tier
+from voice_os.authz import NEVER, owner_tier as owner_tier, verdict_for
 
 # The files a restricted session may still write, under state/: the audit log (voice_os.audit.AuditLog: one row per
 # step, blocked and previewed ones included) and the approvals trail (voice_os.approvals.Broker: each question asked
@@ -74,18 +74,9 @@ ACTOR_QUESTIONS: dict[str, str] = {
 
 def gate(tier: int, *, read_only: bool, dry_run: bool, stores: bool = False) -> str:
     """Return allow, preview, confirm, confirm_echo, or block. ``stores``: the step changes what Voice OS keeps (its
-    capability declares the ``memory`` effect, voice_os.authz; Runtime._begin_step passes it)."""
-    if tier >= 4:
-        return "block"
-    if dry_run:
-        return "preview"
-    if read_only and (tier > 0 or stores):
-        return "block"
-    if tier >= 3:
-        return "confirm_echo"
-    if tier >= 2:
-        return "confirm"
-    return "allow"
+    capability declares the ``memory`` effect, voice_os.authz; Runtime._begin_step passes it). The rule is
+    voice_os.authz.verdict_for (RFC-01 A1); this returns its string."""
+    return verdict_for(tier, read_only=read_only, dry_run=dry_run, stores=stores).value
 
 
 # Said for an owner action the owner table does not list, in ordinary mode (C1 §9 Q7: fail closed at run time): the

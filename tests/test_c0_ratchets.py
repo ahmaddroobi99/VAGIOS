@@ -448,8 +448,13 @@ def _reads_mode(node: ast.AST, module: str, carried: set[int]) -> bool:
     return any(_reads_mode(child, module, carried) for child in ast.iter_child_nodes(node))
 
 
-def _mode_checks(module: str, _scope: str, node: ast.AST) -> list[str]:
-    if module == "policy" or not isinstance(node, ast.stmt):
+# The central rule's own body outside voice_os.policy: RFC-01 A1 moved policy.gate's rule to the leaf contract, which
+# policy.gate returns (authz.verdict_for); it is the policy's decision, not a check of a module's own.
+CENTRAL_RULE = frozenset({("authz", "verdict_for")})
+
+
+def _mode_checks(module: str, scope: str, node: ast.AST) -> list[str]:
+    if module == "policy" or (module, scope) in CENTRAL_RULE or not isinstance(node, ast.stmt):
         return []
     parts = _header(node)
     carried = _plumbing(node, parts)
