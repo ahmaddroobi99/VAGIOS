@@ -554,6 +554,81 @@ class CancelAllTests(unittest.TestCase):
         self.assertEqual([(event["event"], event["execution"]) for event in events][-2:],
                          [("attempted", "started"), ("cancelled", "not_started")])
 
+    def _question_events(self, box: Scheduled, capability: str) -> tuple[list[tuple[str, str]], str]:
+        """The last decision of ``capability``: its events with their execution, and how authz.outcomes reads it."""
+        events = [event for event in box.actor.gateway.effects.events if event["capability"] == capability]
+        decision = events[-1]["correlation_id"]
+        mine = [(str(event["event"]), str(event["execution"])) for event in events
+                if event["correlation_id"] == decision]
+        outcomes, conflicts = authz.outcomes(box.actor.gateway.effects.events)
+        self.assertEqual(conflicts.get(decision), None)
+        return mine, outcomes[decision]
+
+    def _stop_after_the_write(self, box: Scheduled) -> object:
+        """Stop the moment the schedule file's write has landed (the token, as Stop's first part does)."""
+        from voice_os import schedules
+
+        write = schedules.write_private
+
+        def landed(*args: object, **kwargs: object) -> object:
+            result = write(*args, **kwargs)
+            box.actor.cancel.cancel()
+            return result
+
+        return mock.patch("voice_os.schedules.write_private", side_effect=landed)
+
+    def test_n6_on_a_question_s_action_cancel_all_and_making_a_schedule(self):
+        # Fix round 5 (the C2 re-check 4's N10): the Outcome path of questions.answer, for "cancel all" and for making
+        # a schedule. Stop before the write: cancelled, not_started, read "cancelled", nothing written. Stop after the
+        # write landed: cancelled (returned), then the write's proof, read "verified", no conflict.
+        ended = [("requested", ""), ("authorized", ""), ("attempted", "started")]
+        box = self._four()
+        box.say("cancel all reminders")
+        book = box.actor.schedules.scheduler.book
+        kept = book.enabled
+
+        def stopping() -> list[object]:
+            box.actor.cancel.cancel()  # Stop while it matches its schedules again, before the write
+            return kept()
+
+        with mock.patch.object(book, "enabled", side_effect=stopping):
+            self.assertEqual(box.say("approve"), "Stopped.")
+        self.assertEqual(len(_book(box.folder)), 4)
+        self.assertEqual(self._question_events(box, "cancel_schedules"),
+                         ([*ended, ("cancelled", "not_started")], "cancelled"))
+
+        box = self._four()
+        box.say("cancel all reminders")
+        with self._stop_after_the_write(box):
+            self.assertEqual(box.say("approve"), "Cancelled 4 schedules.")
+        self.assertEqual(_book(box.folder), [])
+        self.assertEqual(self._question_events(box, "cancel_schedules"),
+                         ([*ended, ("cancelled", "returned"), ("verified", "returned")], "verified"))
+
+        from voice_os.cancel import CancelToken
+
+        box = Scheduled()
+        box.say("remind me in twenty minutes to stretch")
+        real = box.actor.gateway.executing
+
+        def stop_first(grant: object, scope: object = None, *, stopped: object = None) -> object:
+            box.actor.cancel.cancel()  # Stop while its attempted is written: nothing is written
+            return real(grant, scope, stopped=stopped)  # type: ignore[arg-type]
+
+        with mock.patch.object(box.actor.gateway, "executing", side_effect=stop_first):
+            self.assertEqual(box.say("approve"), "Stopped.")
+        self.assertFalse((box.folder / "schedules.json").exists())  # nothing written
+        self.assertEqual(self._question_events(box, "create_schedule"),
+                         ([*ended, ("cancelled", "not_started")], "cancelled"))
+
+        box.actor.use_cancel(CancelToken())
+        box.say("remind me in twenty minutes to stretch")
+        with self._stop_after_the_write(box):
+            self.assertTrue(box.say("approve").startswith("Scheduled. Schedule 1:"))
+        self.assertEqual(len(_book(box.folder)), 1)
+        self.assertEqual(self._question_events(box, "create_schedule"),
+                         ([*ended, ("cancelled", "returned"), ("verified", "returned")], "verified"))
+
     def test_the_question_names_the_timers_its_approve_cancels_and_only_those(self):
         box = Scheduled()
         box.say("remind me in twenty minutes to stretch", "approve")

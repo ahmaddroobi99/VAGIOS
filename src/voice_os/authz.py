@@ -192,8 +192,12 @@ def verdict_for(tier: int, *, read_only: bool, dry_run: bool, stores: bool = Fal
 #   cancelled            the run ended by Stop or its own time limit           CANCELLED (UNCONFIRMED for execution
 #                        (execution: not_started, the effect never began;      unknown); after ``attempted`` it may
 #                        cancelled, it may have partly happened; unknown, its  have partly happened, unless
-#                        work may have been done after its limit)              not_started: it is never "did not
-#                                                                              happen" otherwise
+#                        work may have been done after its limit; returned,    not_started: it is never "did not
+#                        its effect ran to its end before Stop was seen, and   happen" otherwise; after a returned
+#                        its proof follows: ``verified`` or                    one, its proof decides: COMPLETED or
+#                        ``verification_failed``). The action says which       FAILED, read "verified" or
+#                        (cancel.Ended's started and returned, fix round 4,    "verification_failed" with no
+#                        the N6 decision); the gateway never infers it         conflict
 #   verified             the capability's own verify proved it                 COMPLETED (record_completed's rule)
 #   verification_failed  its verify did not prove it                           FAILED
 #   rolled_back          an undo that names this action (AuthorisationRequest — : written on the undo's own chain,
@@ -278,8 +282,9 @@ REASONS: frozenset[str] = frozenset({
     "timed_out", "consent", "no_consent", "undo", "unreached", "sent_no_answer",
 })
 AUTHORIZATION: frozenset[str] = frozenset({"", "granted", "refused"})
-# ``not_started``: ``attempted`` was written, then Stop came before the effect began (Gateway.executing), so it did not
-# run.
+# ``not_started``: ``attempted`` was written, then Stop came before the effect began (Gateway.executing, or the action
+# saying it did nothing), so it did not run. ``returned`` on a ``cancelled``: the effect ran to its end before Stop was
+# seen, and its proof follows (fix round 5, the C2 re-check 4's N9).
 EXECUTION: frozenset[str] = frozenset({"", "started", "returned", "raised", "cancelled", "unknown", "not_started"})
 VERIFICATION: frozenset[str] = frozenset({"", "proved", "not_proved"})
 VIA: frozenset[str] = frozenset({"auto", "spoken", "lease", "consent", "undo"})

@@ -92,3 +92,6 @@ Next: GATE-3 (A8 observe, A9 enforce on Ahmad's word, the coverage report); the 
   and the author's sweep, B2 additions and revised #13 committed byte for byte. `ptt.py` 1,822 lines (budget 1,822).
   Whole suite at `8eb7a21`: 3520 passed, 0 failed, 9674 subtests, 746 s, runner peak RSS 1.39 GB. For Ahmad: entries 73, 74, 86 (the window class), 87 (normalisation); GATE-3's:
   the N-5 residual shapes and entry 85's items.
+- [x] GATE-2 fix round 5 (2026-11-19): tests and contract text only, no behaviour change: the flaky "4111" check made
+  exact (entry 103), N6 on a question's action tested for "cancel all" and making a schedule (N10, entry 104), the
+  contract's `cancelled` row names execution `returned` (N9, entry 105). The certification suite is the coordinator's.

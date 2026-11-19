@@ -302,3 +302,7 @@ the lock itself.
 | fix round 4, step 6 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |
 | fix round 4: the whole suite | `pytest -q -p no:cacheprovider` at `8eb7a21`, under the lock, HOME a temporary folder (`suite-8eb7a21.txt` in the evidence folder) | PASS, 3520 passed, 0 failed, 9674 subtests, 746.0 s (wall 12:49), runner peak RSS 1,387,668 KiB, exit 0 (B1, B2, the sweep, the B2 additions and the three reviewer files included) |
 | fix round 4: records | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
+| fix round 5 (entries 103–105) | `pytest` `ClosedFileTests` (with the new certain-flake test), `test_undo_cancel_gateway` (with the N6 question test), `test_authz`, `test_effect_events` | PASS, 6 passed, 28 subtests; 29 passed, 14 subtests (the authz and effect-event suites with them: 53 passed before the no-file fix of the new test) |
+| fix round 5: N10 | the N6 question test against an export of `0147375` with the reviewer's mutant W7 (`returned=False` in `questions.answer`) | FAIL as meant: "cancel all" after the write reads `cancelled, cancelled` and "cancelled", not `cancelled returned, verified` and "verified" |
+| fix round 5 | ruff (2 test files, authz) | all checks passed |
+| fix round 5 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |

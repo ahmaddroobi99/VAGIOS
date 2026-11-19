@@ -1313,3 +1313,25 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     are unchanged. **Changed:** my round-2 test of Stop before "cancel all"'s write expected execution `cancelled`; it
     now expects `not_started`. Tests: B2 #12 and #13 (revised), the three Stop timings of
     `test_single_schedule_cancel_more`, the changed cancel-all test.
+
+## GATE-2 fix round 5 (2026-11-19): tests and contract text only, no behaviour change
+
+103. **A flaky check is made exact.** `ClosedFileTests.test_a_consented_send_s_completed_names_the_model_that_answered_in_every_mode`
+    (and the cloud model's test after it) checked a bare "4111" against the whole effect log, which holds random hex
+    ids: the certification run met one ("02455332bca74111"; the product was right, `model` "fake:fake-model"). They now
+    check what the provider wrote (the full card-like number, "4111 1111", "Rue Royale", the sentence) against the file,
+    and "4111" against every field but the random ids and the writer's numbers (`_assert_none_written`). A new test
+    makes the old flake certain (every random id holding "4111") and shows the new check holds. No other test checks a
+    short canary against a file of random ids: the other short-digit checks read payloads with no random id
+    (`test_addon_js`, `test_m3`, `test_autonomy`, and this file's composed prompts).
+104. **The C2 re-check 4's N10: N6 on a question's action is tested.** `CancelAllTests.test_n6_on_a_question_s_action_cancel_all_and_making_a_schedule`:
+    for "cancel all", Stop while it matches its schedules again (before the write) gives `requested, authorized,
+    attempted, cancelled not_started`, read "cancelled", the four schedules kept; Stop the moment the write landed gives
+    `… cancelled returned, verified`, read "verified", no conflict. For making a schedule, Stop while its attempted is
+    written gives `… cancelled not_started`, read "cancelled", no file; Stop after its write landed gives `… cancelled
+    returned, verified`, read "verified". With the reviewer's mutant W7 (`returned=False` in `questions.answer`) it
+    fails, on an export.
+105. **The C2 re-check 4's N9: the contract's `cancelled` row names execution `returned`** (text only, `authz.py`): the
+    effect ran to its end before Stop was seen and its proof follows, which decides the outcome ("verified" or
+    "verification_failed", no conflict); the action says which, the gateway never infers it. The EXECUTION note says the
+    same.

@@ -1239,7 +1239,24 @@ class ClosedFileTests(unittest.TestCase):
                     self.assertEqual([event.get("model") for event in ended], ["fake:fake-model"])
                     others = [event for event in actor.gateway.effects.read() if event["event"] != "completed"]
                     self.assertTrue(all("model" not in event for event in others))
-                    self.assertNotIn("4111", path.read_text())
+                    # Fix round 5: what the provider wrote, checked against the file and against every field but the
+                    # random ids (a random hex id may hold "4111"; the certification run met one).
+                    _assert_none_written(self, path, ("4111111111111111", "4111 1111", "Rue Royale", sentence))
+
+    def test_the_check_of_what_a_provider_wrote_holds_when_a_random_id_holds_its_digits(self):
+        # Fix round 5: the certification run's flake, made certain: every random id holds "4111". The log then holds
+        # "4111" (so a bare check of the file fails), and nothing the provider wrote is in it.
+        import uuid
+
+        made = iter(range(1, 10_000))
+        path = _folder(self) / authgate.EFFECTS_FILE
+        actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(path))
+        actor.runtime.local_model = Cloud()
+        with mock.patch("uuid.uuid4", side_effect=lambda: uuid.UUID(f"{next(made):012x}41114111411141114111")), \
+                _settings():
+            actor._answer("what is the population of lyon")
+        self.assertIn("4111", path.read_text())
+        _assert_none_written(self, path, ("4111111111111111", "4111 1111"))
 
     def test_a_cloud_model_names_the_model_it_asked_not_the_one_its_reply_names(self):
         import io
@@ -1269,7 +1286,27 @@ class ClosedFileTests(unittest.TestCase):
         self.assertEqual((answer.text, answer.asked), ("Lima.", "alpha:alpha-large"))
         [ended] = [event for event in actor.gateway.effects.read() if event["event"] == "completed"]
         self.assertEqual(ended["model"], "alpha:alpha-large")
-        self.assertNotIn("4111", path.read_text())
+        _assert_none_written(self, path, ("4111111111111111",))
+
+
+# The fields of an effect event that hold a random id or the writer's own numbers, never anything a provider wrote.
+_RANDOM_FIELDS = frozenset({"event_id", "correlation_id", "grant_id", "run", "approval", "recovers", "task_id",
+                            "step_id", "action_id", "ts", "seq", "pid"})
+
+
+def _assert_none_written(case: unittest.TestCase, path: object, written: tuple[str, ...]) -> None:
+    """None of ``written`` (what a provider wrote) is in the effect log at ``path``: not in its text, and no digit of a
+    card-like number in any field but the random ids (GATE-2 fix round 5: a bare "4111" checked against the whole file
+    failed when a random hex id held it)."""
+    import json
+    from pathlib import Path
+
+    text = Path(str(path)).read_text()
+    for words in written:
+        case.assertNotIn(words, text)
+    for line in text.splitlines():
+        fields = {key: value for key, value in json.loads(line).items() if key not in _RANDOM_FIELDS}
+        case.assertNotIn("4111", json.dumps(fields))
 
 
 class SendFailureTests(unittest.TestCase):
