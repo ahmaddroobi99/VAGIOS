@@ -802,8 +802,46 @@ def route_entries(model: Any) -> list[str]:
 
 
 def _members(model: Any, purpose: str) -> tuple[Any, list[Any]]:
+    """The chain for ``purpose`` and the members a request may reach now: its local models, and the cloud models that
+    config/agent.txt lists now (``listed``), read when the request is decided (GATE-2 fix round 1, H-3)."""
+    from voice_os.report import load_settings
+
     chain = for_purpose(model, purpose) if purpose else model
-    return chain, chain.models if isinstance(chain, ModelChain) else [chain] if chain is not None else []
+    members = chain.models if isinstance(chain, ModelChain) else [chain] if chain is not None else []
+    settings = load_settings()
+    return chain, [member for member in members if listed(member, purpose, settings)]
+
+
+def listed(member: Any, purpose: str, settings: Any) -> bool:
+    """Whether ``member`` may be asked now under ``settings`` (config/agent.txt as it reads now): a local model always;
+    a cloud model only while the providers line lists its provider, and the purpose's route line (the "code" line for
+    "change" when it has none) does too, when there is one. "providers local", or a route line naming only "local",
+    keeps the request on this computer. Narrowing only: a provider added while Voice OS runs waits for a restart
+    (the chain is built at start)."""
+    if not is_cloud(member):
+        return True
+    providers = tuple(settings.providers)
+    if providers == ("local",):
+        return False
+    provider = getattr(getattr(member, "provider", None), "name", None)
+    if provider is None:
+        return True  # a stand-in with no provider (the tests'): the providers line names real providers only
+    routes = dict(settings.routes)
+    word = purpose_word(purpose) if purpose else ""
+    wanted = routes.get(word) or routes.get(_ROUTE_BEFORE.get(word, ""))
+    return provider in providers and (wanted is None or provider in wanted)
+
+
+def reachable(model: Any, purpose: str = "") -> Any:
+    """The model for ``purpose`` with only the members config/agent.txt lets a request reach now (``listed``): the model
+    itself when nothing is left out, None when nothing is left (GATE-2 fix round 1, H-3 and I-5)."""
+    chain, members = _members(model, purpose)
+    every = chain.models if isinstance(chain, ModelChain) else [chain] if chain is not None else []
+    if len(members) == len(every):
+        return chain
+    if not members:
+        return None
+    return ModelChain(members, chain.purpose, clock=chain.clock, budget=chain.budget, allowed=chain.allowed)
 
 
 def local_only(model: Any) -> Any:
@@ -885,5 +923,5 @@ def bound_model(model: Any, arguments: Mapping[str, str], purpose: str, cloud_al
 
 __all__ = ["LOCAL_ROUTE", "PROVIDERS", "ROUTER_MODELS", "ROUTE_CHANGED", "ROUTE_SEPARATOR", "Budget", "CloudModel",
            "ModelChain", "Provider", "agent_chain", "bound_model", "default_chain", "files_model", "for_purpose",
-           "local_only", "model_words", "purpose_word", "record_usage", "route_entries", "route_label", "route_name",
-           "routed", "scrub", "speakable", "usage_summary", "within_step"]
+           "local_only", "model_words", "purpose_word", "reachable", "record_usage", "route_entries", "route_label",
+           "route_name", "routed", "scrub", "speakable", "usage_summary", "within_step"]

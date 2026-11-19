@@ -89,6 +89,8 @@ REFUSED = "config/agent.txt does not let {what} go to cloud models, so I sent no
 STOPPED = "it was stopped, so I sent nothing."
 # Said for a send Stop ended while it went (H-2): what Stop says everywhere.
 HALTED = "Stopped."
+# Said when nothing may leave this computer and no model on it is ready (I-5; the free question's own words).
+NOTHING_READY = "no local model is set up."
 
 
 def unanswered(problem: str) -> str:
@@ -237,7 +239,12 @@ class Gated:
         return for_purpose(self.inner, self.purpose) if self.purpose else self.inner
 
     def ready(self) -> str:
-        return str(self._model().ready() or "")
+        """What the request would meet now: the members config/agent.txt lets it reach (H-3); with none, the free
+        question's own words for no model (I-5)."""
+        from voice_os.llm import reachable
+
+        model = reachable(self.inner, self.purpose)
+        return NOTHING_READY if model is None else str(model.ready() or "")
 
     def __getattr__(self, name: str) -> Any:
         # What a sender reads of its model besides ready and ask (its label, whether it is cloud): the model's own.
@@ -248,7 +255,7 @@ class Gated:
     def ask(self, prompt: str, system: str = "", **options: Any) -> Any:
         from voice_os.assistant import Answer
         from voice_os.authgate import Refused
-        from voice_os.llm import ROUTE_CHANGED, bound_model
+        from voice_os.llm import LOCAL_ROUTE, ROUTE_CHANGED, bound_model
 
         actor = self.actor
         kinds = self.kinds
@@ -269,8 +276,10 @@ class Gated:
             return Answer(problem=refusal(decision, consent))
         bound, problem = bound_model(self.inner, {"route": consent.route}, self.purpose)
         if bound is None:
-            actor.gateway.release(decision.grant, "changed")
-            return Answer(problem=problem or ROUTE_CHANGED)
+            # Nothing ready on this computer when nothing may leave it: the reply and the record say so (I-5).
+            nothing = not problem and consent.route == LOCAL_ROUTE
+            actor.gateway.release(decision.grant, "released" if nothing else "changed")
+            return Answer(problem=NOTHING_READY if nothing else problem or ROUTE_CHANGED)
         cancel = actor.cancel
         from voice_os.cancel import Cancelled, CancelToken
         from voice_os.llm import ModelChain

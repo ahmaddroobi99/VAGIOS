@@ -731,7 +731,9 @@ class ReportTests(unittest.TestCase):
             path = Path(folder) / "agent.txt"
             path.write_text("autonomy plan\ncloud_screen_text yes\ncloud_page_text maybe\nproviders gemini\n")
             settings = load_settings(path)
-            self.assertEqual(settings, AgentSettings(autonomy="plan", cloud_screen_text=True, providers=("gemini",)))
+            # A cloud switch with a value that is not yes or no reads "no" (GATE-2 fix round 1, L-2).
+            self.assertEqual(settings, AgentSettings(autonomy="plan", cloud_screen_text=True, cloud_page_text=False,
+                                                     providers=("gemini",)))
             self.assertEqual(load_settings(Path(folder) / "none"), AgentSettings())
 
     def test_summaries_go_into_the_report(self):

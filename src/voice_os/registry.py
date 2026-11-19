@@ -52,7 +52,12 @@ from voice_os.awareness import (
     verify_list_windows,
     verify_screen_report,
 )
-from voice_os.assistant import run_explain_architecture, run_explain_with_claude, verify_explain_architecture
+from voice_os.assistant import (
+    bind_explain_with_claude,
+    run_explain_architecture,
+    run_explain_with_claude,
+    verify_explain_architecture,
+)
 from voice_os.windows import BOUND as WINDOW_BOUND
 from voice_os.windows import bound_ok, run_close_window, run_window_control, verify_close_window, verify_window_control
 from voice_os.projects import (
@@ -1298,8 +1303,10 @@ def _route_binder(name: str) -> Callable[[dict[str, str], Any], str]:
     def bind(arguments: dict[str, str], ctx: Any) -> str:
         from voice_os.report import load_settings
 
-        # Screen words may go to a cloud model only while cloud_screen_text says yes.
-        allowed = name != controls.DESCRIBE_SCREEN or load_settings().cloud_screen_text
+        # Screen words may go to a cloud model only while cloud_screen_text says yes, project files only while
+        # cloud_files does, read now (GATE-2 fix round 1, H-3).
+        settings = load_settings()
+        allowed = settings.cloud_screen_text if name == controls.DESCRIBE_SCREEN else settings.cloud_files
         arguments["route"] = route_label(getattr(ctx, "local_model", None), ROUTED[name], allowed)
         return ""
 
@@ -1312,6 +1319,8 @@ from voice_os.cloudsend import route_tier  # noqa: E402  (also SENDS' tier; regi
 for _name in ROUTED:
     CAPABILITIES[_name] = replace(CAPABILITIES[_name], bind=_route_binder(_name), tier_of=route_tier,
                                   bound_arguments=frozenset({"route"}))
+# Claude has no local route: with cloud_files no, "explain with claude" says so before approve is asked (L-4).
+CAPABILITIES[controls.EXPLAIN_CLAUDE] = replace(CAPABILITIES[controls.EXPLAIN_CLAUDE], bind=bind_explain_with_claude)
 
 # I-3 (Ahmad, 2026-11-16: "Normalize equivalent UI and keyboard operations"; docs/gios/phase-c/I3_EQUIVALENT_TIERS.md):
 # "close this tab" presses Ctrl+W, which is tier 2 said as keys (keyactions._CHANGES), and on the last tab it closes

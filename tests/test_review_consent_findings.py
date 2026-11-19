@@ -1,5 +1,6 @@
-"""Reviewer's tests for GATE-2 step 4 (adopted in fix round 1; H-2 and H-3 join with their fixes) (review-gate2-consent.md): each states a requirement of Ahmad's decision on E2-E6
-and fails at 2701eee. Fakes only: CloudModel with fake openers, a fake desk and screen; no network."""
+"""Reviewer's tests for GATE-2 step 4 (review-gate2-consent.md), adopted in fix round 1, each with its fix: each states
+a requirement of Ahmad's decision on E2-E6 and fails at 2701eee. Fakes only: CloudModel with fake openers, a fake desk
+and screen; no network."""
 
 from __future__ import annotations
 
@@ -90,6 +91,21 @@ class ReviewFindings(unittest.TestCase):
         with mock.patch("voice_os.report.load_settings", return_value=AgentSettings()):
             actor._answer("what is the population of lyon")
         self.assertEqual(after_stop, [], "the question went to another provider after Stop")
+
+    def test_h3_providers_local_written_while_running_keeps_the_next_request_here(self):
+        sent: list[str] = []
+
+        def groq(request: object, timeout: float) -> _Resp:
+            sent.append("groq")
+            return _Resp("A cloud answer.")
+
+        actor = _actor(BrowserDesk(["GitHub"]),
+                       effects=authgate.EffectLog(Path(tempfile.mkdtemp()) / authgate.EFFECTS_FILE))
+        actor.runtime.local_model = ModelChain([CloudModel(BY["groq"], environ={"GROQ_API_KEY": "k"},
+                                                           key_file=Path("/nonexistent"), opener=groq, usage=None)])
+        with mock.patch("voice_os.report.load_settings", return_value=AgentSettings(providers=("local",))):
+            actor._answer("what is the population of lyon")
+        self.assertEqual(sent, [], "config/agent.txt says providers local, yet the question went to Groq")
 
 
 if __name__ == "__main__":

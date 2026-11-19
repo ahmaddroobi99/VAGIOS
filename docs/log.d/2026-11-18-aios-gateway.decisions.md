@@ -719,3 +719,29 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     lacked it are bounded by their step's token too (`within_step`: explain_architecture, describe_screen,
     explain_file, explain_failures, the summaries, the choice and folder finders), and the draft rewrite by the actor's
     token. `ptt.py` is 1,822 lines after H-1 (budget lowered).
+49. **Consent H-3 (with L-2, L-4, I-3 and I-5): `config/agent.txt` is read when each request is decided.** The chain is
+    still built at start, but which of its members a request may reach is decided from the file as it reads then
+    (`llm._members` → `llm.listed`): a cloud member only while the `providers` line lists its provider, and the
+    purpose's `route` line too when it has one (the `code` line for `change` without one). `route_label`, `routed`
+    and `bound_model` all go through it, so the consent's route, the routed capabilities' bound route and the send
+    agree. "providers local" and "route <purpose> local" put the next request on the local model, and nothing leaves;
+    a request decided before the edit whose provider has gone sends nothing (its route no longer matches:
+    `ROUTE_CHANGED`, recorded `denied changed`). Narrowing only: a provider added while Voice OS runs waits for a
+    restart (the chain is built at start); `AUTONOMY.md` says so. The routed file capabilities read `cloud_files`
+    when they are bound, as describe_screen reads `cloud_screen_text` (with `no` they bind route local).
+    - **L-2.** `load_settings` fails closed where the file is consent: a cloud switch with a value that is not yes,
+      no, true, false, on or off (or no value) reads `no`; a bare `providers` line reads `local`; a file that cannot
+      be read is `report.CLOSED` (nothing leaves). Decided overnight, for Ahmad to confirm: a missing file still keeps
+      the documented defaults (page text, command output and project files may go, every provider). No warning line
+      was added; the start-up lines already print what each switch reads.
+    - **L-4.** "ask claude to explain the architecture" follows `cloud_files`: with `no` its binder says BC-11's words
+      before `approve` is asked, and the handler checks again when it runs. Words: "config/agent.txt does not let
+      project files go to cloud models, so I sent nothing." (BC-11's sentence with the kind's spoken name.)
+    - **I-3.** `ModelManager.choose` never picks an Ollama model served from ollama.com (a name ending `-cloud` or
+      `:cloud`, or a remote host in `/api/tags`); configured or not, the local route falls to a model run here, or
+      none. The reasons it says are the existing ones.
+    - **I-5.** With nothing ready where the file lets a request go, `Gated.ready` says "no local model is set up." (the
+      words the senders already use when no model is set up), so the free question says "No command does that, and
+      answering questions needs a language model: no local model is set up." and compose "Writing that needs a
+      language model: no local model is set up."; a request that finds nothing at the send records `denied
+      released`, not `changed`.

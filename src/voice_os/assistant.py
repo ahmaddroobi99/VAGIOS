@@ -335,8 +335,26 @@ def run_explain_architecture(arguments: dict[str, str], ctx: Any) -> str:
                     "Or say ask claude to explain the architecture.")
 
 
+def files_off() -> str:
+    """Why project files were not sent to Claude when config/agent.txt says ``cloud_files no`` (BC-11's words; GATE-2
+    fix round 1, L-4), or "" while it lets them go."""
+    from voice_os.consent import FILES, REFUSED, SPOKEN
+    from voice_os.report import load_settings
+
+    return "" if load_settings().cloud_files else REFUSED.format(what=SPOKEN[FILES])
+
+
+def bind_explain_with_claude(_arguments: dict[str, str], _ctx: Any) -> str:
+    """Before "approve" is asked: with ``cloud_files no`` nothing is asked and nothing is sent (L-4)."""
+    return files_off()
+
+
 def run_explain_with_claude(arguments: dict[str, str], ctx: Any) -> str:
-    """Claude, after approve. The files leave this computer."""
+    """Claude, after approve. The files leave this computer, only while config/agent.txt's cloud_files says yes, read
+    when it is asked and again when it runs (GATE-2 fix round 1, L-4)."""
+    refused = files_off()
+    if refused:
+        return refused
     return _explain(arguments, ctx, getattr(ctx, "assistant", None), "The Claude API is not connected.", {})
 
 

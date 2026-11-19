@@ -24,6 +24,10 @@ last on every route ("route code local": code on this computer only).
 
 With a local model everything stays on this computer and these switches do
 not apply.
+
+The file is read when each request is decided (voice_os.llm.listed), so removing a provider takes effect at once
+and adding one waits for a restart; it fails closed: a cloud switch with any other value than yes, no, true,
+false, on or off reads no, a bare providers line reads local, and a file that cannot be read is CLOSED.
 """
 
 from __future__ import annotations
@@ -61,12 +65,24 @@ class AgentSettings:
     routes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
+# The switches that say what may go to a cloud model (voice_os.consent reads them for every request).
+SWITCHES = ("cloud_page_text", "cloud_command_output", "cloud_screen_text", "cloud_choice_text", "cloud_files")
+# What config/agent.txt consents to when it cannot be read (GATE-2 fix round 1, L-2): nothing leaves this computer.
+CLOSED = AgentSettings(cloud_page_text=False, cloud_command_output=False, cloud_screen_text=False,
+                       cloud_choice_text=False, cloud_files=False, providers=("local",))
+
+
 def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
-    """Settings from config/agent.txt; unknown names and bad values keep the defaults."""
+    """Settings from config/agent.txt; unknown names and bad values keep the defaults, except where they are the
+    person's consent to send (GATE-2 fix round 1, L-2): a cloud switch whose value is not yes, no, true, false, on or
+    off reads "no", a bare providers line reads "local", and a file that cannot be read sends nothing (CLOSED). A
+    missing file keeps the documented defaults (for Ahmad to decide)."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
+    except FileNotFoundError:
         return AgentSettings()
+    except (OSError, UnicodeError):
+        return CLOSED
     values: dict[str, list[str]] = {}
     routes: dict[str, tuple[str, ...]] = {}
     for line in lines:
@@ -74,13 +90,18 @@ def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
         if len(parts) >= 3 and parts[0] == "route" and parts[1] in PURPOSES:
             # A later line for the same purpose replaces an earlier one, like every other setting.
             routes[parts[1]] = tuple(parts[2:])
+        elif parts == ["providers"]:
+            values["providers"] = ["local"]
+        elif len(parts) == 1 and parts[0] in SWITCHES:
+            values[parts[0]] = [""]  # a switch with no value reads "no" (L-2)
         elif len(parts) >= 2 and parts[0] != "route":
             values[parts[0]] = parts[1:]
     base = AgentSettings()
 
     def flag(name: str, default: bool) -> bool:
-        value = values.get(name, [""])[0]
-        return default if value not in {"yes", "no", "true", "false", "on", "off"} else value in {"yes", "true", "on"}
+        if name not in values:
+            return default
+        return values[name][0] in {"yes", "true", "on"}
 
     autonomy = values.get("autonomy", [base.autonomy])[0]
     return AgentSettings(
