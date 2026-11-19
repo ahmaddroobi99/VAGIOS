@@ -13,9 +13,10 @@ state/effects.jsonl), a restricted mode's refusal included. The phrase's effects
 (``Gateway.executing``), entered at the first of them, with the part's cancel token as Stop; a phrase that acts on
 nothing gives its grant back unused (``Gateway.release``: ``denied released``); a phrase inside another of the same
 part shares its decision. Read-only and dry-run mode keep each part's own words, which its mode checks say before any
-typing: a content effect (``acting()``: a key, a paste, the clipboard, a click) reached without a grant is refused
-(Unauthorised) and never runs, while bringing the part's own window forward (``acting(content=False)``), which a part
-may do before its mode check, goes on as before.
+typing, or a desktop effect (``acting()``: bringing the part's window forward, a key, a paste, the clipboard, a click)
+reached without a grant is refused (Unauthorised) and never runs; its words come from ``refusal``, today's sentences
+(fix round 1, the auth review's M-1 and the C2 review's L2: a refused phrase no longer brings its window forward, in a
+restricted mode, for a revoked owner, with no record possible, or after Stop).
 """
 
 from __future__ import annotations
@@ -111,18 +112,16 @@ class Phrases:
             self.gateway.verified(decision.grant, ok=proved, level=str(getattr(result, "level", "effect")))
         return result
 
-    def acting(self, *, content: bool = True) -> None:
-        """Before a desktop effect of the phrase: the first one enters the decision's grant (``attempted`` is written
-        first); without a grant, a content effect is refused here and never runs. Outside a phrase (a runtime step
-        calling the part, under that step's own grant) nothing is done."""
+    def acting(self) -> None:
+        """Before a desktop effect of the phrase, bringing its window forward included: the first one enters the
+        decision's grant (``attempted`` is written first); without a grant, it is refused here and never runs. Outside
+        a phrase (a runtime step calling the part, under that step's own grant) nothing is done."""
         now: _Phrase | None = getattr(self._now, "phrase", None)
         if now is None or now.entered:
             return
         grant = now.decision.grant
         if grant is None:
-            if content:
-                raise Unauthorised(f"{self.owner}: no grant for this phrase ({now.decision.reason})")
-            return
+            raise Unauthorised(f"{self.owner}: no grant for this phrase ({now.decision.reason})")
         now.entered = True
         cancel = getattr(self.part, "cancel", None)
         now.stack.enter_context(self.gateway.executing(

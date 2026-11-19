@@ -226,6 +226,8 @@ Schema `aios.effect-event/2`; the contract and its reader are `voice_os.authz` (
 
 Every row above whose unit names GATE-2 is gateway-protected: a `Gateway.authorise` decision made and recorded in C2,
 its effect only inside `Gateway.executing` with that decision's grant, and Stop and revoke refusing what comes next.
+That includes bringing a typing part's window forward: until fix round 1 a refused phrase still did (the auth review's
+M-1, the C2 review's L2); now it is refused like the part's other effects, with the same words.
 The actor's questions and the lease (A6, `voice_os.questions`), the typing parts (A7, A7+, `voice_os.phrases`), the
 listen path (Q2), the model requests on the configured consent (step 4, `voice_os.consent`), the writer's undo and the
 schedule cancels (E7, E8), and the add-on lookup (E1). The dormant E9 and E10 are removed. Corrected here: rows 35, 63

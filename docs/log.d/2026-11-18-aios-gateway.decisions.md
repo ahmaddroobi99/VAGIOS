@@ -843,3 +843,12 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       `completed`), and its grant cannot be used again. Test fakes that replace `Desktop._run` take its time limit.
       The listings in `test_typing_gateway` and `test_gateway_concurrency` are corrected, and `gate2.md` §8 in the
       report's corrections.
+55. **The auth review's M-1 and the C2 review's L2: a refused phrase brings no window forward.** `Phrases.acting`
+    no longer takes `content=False`: without a grant, bringing the part's window forward is refused like its keys and
+    pastes (Unauthorised), in a restricted mode, for a revoked owner, when the record cannot be kept, after Stop, and
+    for a pair the table does not list. The four callers (`Writer._lock`, `PageDraft._still`, `FieldDictation._focus`,
+    `Dictator._focus`) call `acting()`. The words come from `phrases.refusal`, which already gives today's sentences for
+    each reason ("Read only mode will not type.", "I would write in <place>.", C2's, Stop's, "I cannot do that."), so
+    no spoken line changes; a refused phrase's reply is no longer logged as the part's own result (`log=False`, as every
+    gateway refusal of a phrase was). `test_listen_gateway`'s tolerance ("a dry run may bring the window forward first")
+    is removed, and the inventory's §5 says the claim now holds for these rows.

@@ -1231,7 +1231,7 @@ class FieldDictation:
         return text
 
     def _focus(self, wid: int) -> bool:
-        self.phrases.acting(content=False)
+        self.phrases.acting()
         try:
             self.desktop.activate(wid)
             active = self.desktop.active_window()

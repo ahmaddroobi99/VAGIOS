@@ -309,6 +309,91 @@ class HelperTests(unittest.TestCase):
         self.assertAlmostEqual(typing_seconds("x" * 1000, 28), TYPE_MARGIN + 56.0)
 
 
+class NoWindowForwardTests(unittest.TestCase):
+    """GATE-2 fix round 1, the auth review's M-1 and the C2 review's L2: a phrase the gateway refused brings no window
+    forward (read-only, a dry run, a revoked owner, an effect log that cannot keep the record), and says today's words."""
+
+    CASES = ("read_only", "dry_run", "revoked", "unrecorded")
+
+    @staticmethod
+    def _spy(desk) -> list[object]:
+        raised: list[object] = []
+        real = desk.activate
+
+        def activate(wid: object, *args: object, **kwargs: object) -> object:
+            raised.append(wid)
+            return real(wid, *args, **kwargs)
+
+        desk.activate = activate
+        return raised
+
+    @staticmethod
+    def _refuse(gateway, owner: str, case: str) -> None:
+        if case == "revoked":
+            gateway.revoke(owner=owner)
+        elif case == "unrecorded":
+            gateway.effects.healthy = False
+            gateway.effects.path = None
+
+    def _mode(self, case: str) -> dict[str, bool]:
+        return {case: True} if case in {"read_only", "dry_run"} else {}
+
+    def test_the_writer(self):
+        words = {"read_only": "Read only mode will not type.", "dry_run": "I would write that in Mousepad.",
+                 "revoked": policy.UNLISTED, "unrecorded": authgate.UNRECORDED}
+        for case in self.CASES:
+            with self.subTest(case=case):
+                desk, wid, actor = _mousepad(effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE),
+                                             **self._mode(case))
+                actor.writer.window_id, actor.writer.drafting = wid, True
+                self._refuse(actor.gateway, "writer", case)
+                raised = self._spy(desk)
+                self.assertEqual(actor.writer.insert("good night").said, words[case])
+                self.assertEqual(raised, [])
+
+    def test_the_page_draft(self):
+        for case in self.CASES:
+            with self.subTest(case=case):
+                desk = DraftDesk()
+                gateway = authgate.Gateway(Broker(), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+                draft = PageDraft(desk, Pages(_page("https://claude.ai/new", FIELD)), gateway=gateway,
+                                  **self._mode(case))
+                self._refuse(gateway, "page", case)
+                raised = self._spy(desk)
+                said = draft.start_on("claude").said
+                self.assertEqual(raised, [])
+                self.assertEqual(said, {"read_only": phrases.READ_ONLY, "dry_run": phrases.DRY_RUN.format(place="Claude"),
+                                        "revoked": policy.UNLISTED, "unrecorded": authgate.UNRECORDED}[case])
+
+    def test_the_field(self):
+        for case in ("revoked", "unrecorded"):
+            with self.subTest(case=case):
+                desk, _wid, _panel, _box = _firefox()
+                actor = _field_actor(desk, effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+                self._refuse(actor.gateway, "field", case)
+                raised = self._spy(desk)
+                said = actor.accept("start dictation")
+                self.assertEqual(raised, [])
+                self.assertEqual(said, {"revoked": policy.UNLISTED, "unrecorded": authgate.UNRECORDED}[case])
+
+    def test_the_listen_dictator(self):
+        from tests.test_voice_os import FakeDesktop, FakeInstaller, NoA11y
+        from voice_os.engine import Engine
+        from voice_os.session import Session
+
+        for case in self.CASES:
+            with self.subTest(case=case):
+                folder = _folder(self)
+                desktop = FakeDesktop()
+                engine = Engine(lambda _text: None, desktop=desktop, session=Session.load(folder / "session.json"),
+                                installer=FakeInstaller(), a11y=NoA11y(), screen=None,
+                                effects=authgate.EffectLog(folder / authgate.EFFECTS_FILE),
+                                approvals_log=folder / "approvals.jsonl", **self._mode(case))
+                self._refuse(engine.gateway, "engine", case)
+                engine.handle("computer write hello period")
+                self.assertEqual((desktop.typed, desktop.keys), ([], []))
+
+
 class WriterTests(unittest.TestCase):
     def test_mousepad_typing_and_ctrl_z_run_under_their_own_pairs(self):
         desk, wid, actor = _mousepad(effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))

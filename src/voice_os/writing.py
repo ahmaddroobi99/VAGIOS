@@ -464,7 +464,7 @@ class Writer:
             if self.window_id not in self._candidates():
                 self.abandon()
                 return None, "The editor is gone."
-            self.phrases.acting(content=False)
+            self.phrases.acting()
             try:
                 self.desktop.activate(self.window_id)
             except Exception:

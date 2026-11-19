@@ -206,7 +206,7 @@ class Dictator:
     def _focus(self, target: Target | None) -> None:
         if target is None or target.window_id is None:
             return
-        self.phrases.acting(content=False)
+        self.phrases.acting()
         self.desktop.activate(target.window_id)
 
     def _click_label(self, name: str) -> bool:

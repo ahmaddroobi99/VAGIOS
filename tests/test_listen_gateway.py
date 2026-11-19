@@ -109,10 +109,8 @@ class DictatorTests(unittest.TestCase):
             with self.subTest(flags=flags):
                 engine, desktop, _folder_ = _engine(self, **flags)
                 said = engine.handle("computer write hello period").say
-                # Nothing typed or pressed; a dry run may bring the window forward first, as a part may before its
-                # own mode check (voice_os.phrases: only content effects need the grant).
-                self.assertEqual((desktop.typed, [key for key in desktop.keys if not key.startswith("activate")]),
-                                 ([], []))
+                # Nothing typed or pressed, and no window brought forward (fix round 1, the auth review's M-1).
+                self.assertEqual((desktop.typed, desktop.keys), ([], []))
                 self.assertIn(("denied", reason), _dictated(engine))
                 if flags.get("read_only"):
                     self.assertEqual(said, "Read only mode will not type.")

@@ -2366,7 +2366,7 @@ class PageDraft:
     def _still(self) -> bool:
         if self.window_id is None or self.site is None:
             return False
-        self.phrases.acting(content=False)
+        self.phrases.acting()
         try:
             self.desktop.activate(self.window_id)
         except Exception:
