@@ -237,6 +237,14 @@ EVENT_FIELDS = ("schema", "ts", "seq", "pid", "run", "event", "event_id", "corre
 # the last event it wrote (the C2 re-check's R2). Not in EVENT_FIELDS, which every event has: absent otherwise, so a
 # reader that does not know it reads every event, and every outcome, as before, and the schema stays 2.
 LOST = "lost"
+# ``route`` and ``sends``: a consented model request's, on its ``authorized`` and ``attempted`` only (GATE-2 fix round 1,
+# the consent review's L-3): where it may go (llm.route_label: the concrete cloud models, or "local") and the kinds of
+# content it carries (SENT_KINDS, voice_os.consent's). Like ``lost`` they are not in EVENT_FIELDS: absent from every other
+# event, so a reader that does not know them reads every event and every outcome as before, and the schema stays 2.
+CONSENT_FIELDS = ("route", "sends")
+SENT_KINDS: frozenset[str] = frozenset({"words", "title", "screen_text", "command_output", "results", "page_text",
+                                        "files", "choices"})
+_ROUTE = re.compile(r"[A-Za-z0-9 ./:_,-]+")
 EVENT_STATES: Mapping[str, str] = MappingProxyType({
     "requested": "ready", "authorized": "ready", "denied": "blocked", "attempted": "running",
     "completed": "verifying", "failed": "failed", "cancelled": "cancelled", "verified": "completed",
@@ -292,11 +300,11 @@ def effect_event(event: str, **fields: object) -> dict[str, object]:
     is "", so no sentence, page text or argument reaches the file, not even as words joined by underscores (C2-12)."""
     if event not in EFFECT_EVENTS:
         raise ValueError(f"not an effect event: {event!r}")
-    unknown = set(fields) - set(EVENT_FIELDS) - {"seq", "pid", "run"}
+    unknown = set(fields) - set(EVENT_FIELDS) - {"seq", "pid", "run"} - set(CONSENT_FIELDS)
     if unknown:
         raise ValueError(f"not effect event fields: {sorted(unknown)}")
     tier = fields.get("tier")
-    return {
+    built = {
         "schema": EFFECT_EVENT_SCHEMA,
         "ts": _name(fields.get("ts"), 40, "ts"),
         "event": event,
@@ -323,6 +331,13 @@ def effect_event(event: str, **fields: object) -> dict[str, object]:
         "grant_id": _name(fields.get("grant_id"), 32, "grant_id"),
         "recovers": _name(fields.get("recovers"), 32, "recovers"),
     }
+    route, sends = fields.get("route"), fields.get("sends")
+    if route or sends:
+        text = str(route or "")
+        built["route"] = text if len(text) <= 600 and _ROUTE.fullmatch(text) else ""
+        built["sends"] = ",".join(sorted({_closed(kind, SENT_KINDS, "sends") for kind in str(sends or "").split(",")
+                                          if kind}))
+    return built
 
 
 # The events that belong to one try of an action (``attempt`` from 1); the others are its decision's (attempt 0).
@@ -514,6 +529,10 @@ DERIVED_PAIRS: frozenset[tuple[str, str]] = frozenset({("writer", "restore_text"
 # The approved action each derived undo may be derived from (GATE-2 fix round 1, the auth review's M-2): the writer's
 # restore_text only from the writer's own replace_text.
 DERIVED_FROM: dict[tuple[str, str], tuple[str, str]] = {("writer", "restore_text"): ("writer", "replace_text")}
+# The consented model requests whose answer is only ever typed (compose, "write … here"): refused in read-only mode,
+# which refuses that typing, so nothing is sent for a text that could not be written (GATE-2 fix round 1, the consent
+# review's I-1). The others (the free question, the plan request, the autopilot's rounds) are sent in every mode.
+TYPED_SENDS: frozenset[tuple[str, str]] = frozenset({("actor", "compose_text"), ("actor", "write_text")})
 # The model requests whose authorisation is the person's configured consent (GATE-2 step 4, Ahmad 2026-11-18): the
 # gateway grants one only for a Consent of the policy (voice_os.consent.decide) that names the request's route and
 # every kind of content it sends, and refuses nothing; asked in no mode, since the configuration decides in every mode

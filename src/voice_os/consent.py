@@ -96,6 +96,11 @@ HALTED = "Stopped."
 NOTHING_READY = "no local model is set up."
 
 
+# Said when read-only mode refuses a send whose answer would only be typed (authz.TYPED_SENDS, I-1): the typing's own
+# refusal (voice_os.phrases.READ_ONLY), said bare, as it was when the typing refused it.
+TYPING_REFUSED = "Read only mode will not type."
+
+
 def unanswered(problem: str) -> str:
     """The free question's reply when no answer came: Stop's word after a Stop, else the model's problem."""
     return HALTED if problem == HALTED else f"The model could not answer: {problem or 'it gave no answer'}"
@@ -103,7 +108,7 @@ def unanswered(problem: str) -> str:
 
 def wrote_nothing(problem: str) -> str:
     """Compose's and "write here"'s reply when nothing was written: Stop's word after a Stop, else the problem."""
-    return HALTED if problem == HALTED else f"The model wrote nothing: {problem or 'empty answer'}"
+    return problem if problem in {HALTED, TYPING_REFUSED} else f"The model wrote nothing: {problem or 'empty answer'}"
 
 
 def decide(model: Any, purpose: str, kinds: Iterable[str], settings: Any = None) -> Consent:
@@ -317,6 +322,8 @@ def refusal(decision: Decision, consent: Consent | None) -> str:
         return REFUSED.format(what=SPOKEN.get(consent.refused, consent.refused.replace("_", " ")))
     if decision.reason == "unrecorded":
         return UNRECORDED
+    if decision.reason == "read_only":
+        return TYPING_REFUSED
     return STOPPED if decision.reason == "stopped" else UNLISTED
 
 

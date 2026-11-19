@@ -1283,6 +1283,9 @@ class Gateway:
             return Decision(Verdict.BLOCK, tier, "tier4", decision_id, asked=request)
         if stopped:
             return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
+        if request.read_only and (request.owner, request.capability) in authz.TYPED_SENDS:
+            # Its answer would only be typed, which read-only refuses: nothing is sent (the consent review's I-1).
+            return Decision(Verdict.BLOCK, tier, "read_only", decision_id, asked=request)
         if (not made_here or not isinstance(consent, authz.Consent) or consent.refused or not consent.route
                 or consent.route != request.arguments.get("route") or not sends or not sends <= consent.kinds):
             return Decision(Verdict.BLOCK, tier, "no_consent", decision_id, asked=request)
@@ -1522,6 +1525,9 @@ class Gateway:
         if not isinstance(grant, Grant):
             return self._safe(lambda: effect_event(event, ts=now(), event_id=uuid.uuid4().hex, reason=reason,
                                                    authorization=authorization))
+        if grant.via == "consent" and event in {"authorized", "attempted"}:
+            # Where a consented send may go and what it carries, on its record (the consent review's L-3).
+            more = {**more, "route": grant.route, "sends": ",".join(sorted(grant.sends))}
         return self._safe(lambda: effect_event(
             event, ts=now(), event_id=uuid.uuid4().hex, correlation_id=grant.decision_id, grant_id=grant.grant_id,
             owner=grant.owner, capability=grant.scope.capability, tier=grant.tier, verdict=grant.verdict,

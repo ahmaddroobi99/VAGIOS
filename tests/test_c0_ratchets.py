@@ -162,6 +162,9 @@ AUDIT_FILE_NAMED = {
 # and __main__ is expected to stay.
 MODE_CHECKS = {
     "__main__:main": 2,
+    # Fix round 1 (the consent review's I-1): the gateway itself refuses, in read-only mode, a consented send whose
+    # answer is only typed (authz.TYPED_SENDS); the gateway is where permission is decided (RFC-01 §4.3).
+    "authgate:Gateway._consented": 1,
     "actorschedules:ActorSchedules._cancel": 2,
     "actorschedules:ActorSchedules._offer": 2,
     "agents:run_open_agent": 1,
@@ -655,7 +658,7 @@ class RatchetTests(unittest.TestCase):
                            "write audit records through the AuditLog the runtime holds")
 
     def test_the_mode_is_read_outside_the_policy_only_where_it_is_today(self):
-        self.assertEqual(sum(MODE_CHECKS.values()), 48)
+        self.assertEqual(sum(MODE_CHECKS.values()), 49)  # 48, and the gateway's typed-send rule (fix round 1, I-1)
         self.assertRatchet(_count(_mode_checks), MODE_CHECKS, "read-only or dry-run decision outside voice_os.policy",
                            "decide it in voice_os.policy (gate, question_refusal, persists, keeps) and use that")
 

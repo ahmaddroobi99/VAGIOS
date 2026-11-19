@@ -15,7 +15,7 @@ from unittest import mock
 from tests.test_authgate import _folder
 from tests.test_browse import BrowserDesk
 from tests.test_controls import _actor
-from voice_os import authgate, consent
+from voice_os import authgate, authz, consent
 from voice_os.assistant import Answer
 from voice_os.installcap import browser_capabilities
 from voice_os.report import AgentSettings
@@ -571,6 +571,57 @@ class TestQualityTests(unittest.TestCase):
                     arguments={**arguments, "purpose": ""}, summary="q", seconds=15.0, read_only=False,
                     dry_run=False, consent=made))
                 self.assertEqual((decision.grant, decision.reason), (None, "no_consent"))
+
+
+
+class LowsTests(unittest.TestCase):
+    """GATE-2 fix round 1, the consent review's L-3, I-1 and I-2."""
+
+    def test_a_consented_send_s_record_names_its_route_and_kinds_and_the_schema_stays_2(self):
+        actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        actor.runtime.local_model = Cloud()
+        with _settings():
+            actor._answer("what is the population of lyon")
+        events = [event for event in actor.gateway.effects.read() if event["capability"] == "answer_question"]
+        named = {event["event"]: (event.get("route"), event.get("sends")) for event in events}
+        self.assertEqual(named["authorized"], ("fake-model at Fake Cloud", "words"))
+        self.assertEqual(named["attempted"], ("fake-model at Fake Cloud", "words"))
+        self.assertEqual([event["event"] for event in events if "route" in event], ["authorized", "attempted"])
+        self.assertEqual({event["schema"] for event in events}, {"aios.effect-event/2"})
+        # Its kinds are a closed set, kept in step with voice_os.consent's; a route that is not one is not kept.
+        self.assertLessEqual(set(consent.SWITCHES) | consent.FREE, authz.SENT_KINDS)
+        with self.assertRaises(ValueError):
+            authz.effect_event("authorized", route="x at Y", sends="words,secrets")
+        self.assertEqual(authz.effect_event("authorized", route="a sentence; with page text!", sends="words")["route"],
+                         "")
+
+    def test_read_only_compose_and_write_here_send_nothing_and_say_the_typing_s_refusal(self):
+        for sender in ("compose", "write here"):
+            with self.subTest(sender=sender):
+                actor = _actor(BrowserDesk(["GitHub"]), read_only=True,
+                               effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+                model = Cloud()
+                actor.runtime.local_model = actor.runtime.agent_model = model
+                with _settings():
+                    if sender == "compose":
+                        said = actor._compose("kalman filters")
+                        action = "compose_text"
+                    else:
+                        said = actor._write_into("a haiku about rain", "here")
+                        action = "write_text"
+                self.assertEqual((said, model.sent), ("Read only mode will not type.", []))
+                self.assertEqual([(event["event"], event["reason"]) for event in actor.gateway.effects.events
+                                  if event["capability"] == action], [("requested", "ok"), ("denied", "read_only")])
+
+    def test_the_free_question_is_still_sent_in_read_only_and_its_audit_row_says_tier_2_by_consent(self):
+        actor = _actor(BrowserDesk(["GitHub"]), read_only=True,
+                       effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        model = Cloud()
+        actor.runtime.local_model = model
+        with _settings():
+            self.assertEqual(actor._answer("what is the population of lyon"), "ok")
+        record = actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["approval"]), ("answer_question", 2, "consent"))
 
 
 if __name__ == "__main__":

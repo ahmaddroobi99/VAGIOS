@@ -1018,7 +1018,7 @@ class Actor:
         failed = str(getattr(answer, "problem", "") or "")
         text = "" if failed else speakable(str(getattr(answer, "text", "")))
         self.runtime.audit.append({
-            "capability": "answer_question", "arguments": {}, "tier": 0, "approval": "not_required",
+            "capability": "answer_question", "arguments": {}, "tier": 2, "approval": "consent",  # as decided (I-2)
             "outcome": f"Answered in {len(text)} characters." if text else (failed or "No answer."),
             "verified": bool(text), "evidence": str(getattr(answer, "model", "") or "the model"),
         })

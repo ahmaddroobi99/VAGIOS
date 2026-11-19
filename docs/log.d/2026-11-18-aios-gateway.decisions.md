@@ -902,3 +902,26 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     the effect log's does, instead of finishing the line with more writes another writer's line could land between
     (P4c). This changes the round-3 L-a test, which asserted the old continuation: the half line is now ended and the
     next line whole. Stop's first part still writes nothing (R6), and the trail is read by nothing in `src`.
+60. **The consent review's L-3, I-1, I-2 and L-1.**
+    - **L-3: the record names where a send may go and what it carries.** A consented send's `authorized` and `attempted`
+      events carry `route` (the concrete cloud models, or "local"; kept only in a model label's shape) and `sends` (its
+      kinds, a closed set, `authz.SENT_KINDS`, pinned to `voice_os.consent`'s). Like `lost`, the two are not in
+      `EVENT_FIELDS` and appear on no other event, so the schema stays `aios.effect-event/2` and a reader that does not
+      know them reads every outcome as before. The usage log's line is still left off in read-only and dry-run, decided
+      overnight, for Ahmad: `state/logs/model-usage.jsonl` is not one of the files he allowed a restricted session to
+      write (`policy.AUDIT_SINKS`, 2026-11-14), and the effect log, which is, now names the route of every consented
+      send in every mode. Keeping the usage line there would need it added to that list.
+    - **I-1: nothing is sent for a text read-only would not type.** `authz.TYPED_SENDS` names the consent pairs whose
+      answer is only ever typed (compose, "write … here"); the gateway refuses them in read-only mode (`denied
+      read_only`), so the person's words do not leave for a text that could not be written. The reply is the typing's
+      own refusal, said bare, as before: "Read only mode will not type." (consent.TYPING_REFUSED). Changed only where
+      something else failed first in read-only (no editor, no window): that failure was said before; now the read-only
+      sentence is. A dry run still sends (its typing is previewed, not refused); the free question, the plan request and
+      the autopilot are sent in every mode, as Ahmad's rule for them says.
+    - **I-2.** The free question's audit row says what the gateway decided: tier 2, approval "consent" (it said tier 0,
+      not_required).
+    - **L-1, recorded for Ahmad.** A routed send never goes to a router id (`""`, `openrouter/free`, `openrouter/auto`:
+      nobody could say who reads it), so where the configured chain would have asked Developers Digest (its default
+      model is `""`) or a router entry, the five senders now skip it: with `providers devdigest`, the free question runs
+      on the local model. Safe, and as I-1's rule for routed sends; a reply change where a consent exists, for Ahmad to
+      confirm or to have the reply say the provider was skipped.

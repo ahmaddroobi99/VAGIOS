@@ -4,7 +4,9 @@ each authorised by the person's configured consent, scoped to its route and its 
 - Each sender (the free question, compose, "write … here", the plan request, the autopilot's rounds) asks its pair of
   authz.CONSENT_PAIRS; the request is sent only inside ``Gateway.executing`` with the grant, which carries the route and
   the content kinds, and only to a model bound to that route; every event of it shares one correlation id.
-- Every mode: read-only and a dry run send what the configuration allows, as before; nothing new is asked.
+- Every mode: read-only and a dry run send what the configuration allows, as before; nothing new is asked. In
+  read-only mode compose and "write … here", whose typing it refuses, send nothing (fix round 1, the consent review's
+  I-1; test_consent_fixes).
 - No valid consent fails closed and says why (BC-11): content a switch does not let go; a route that changed since the
   decision (ROUTE_CHANGED); an effect log that cannot keep the record; a task Stop ended. "providers local" runs on the
   local model, with nothing sent.
