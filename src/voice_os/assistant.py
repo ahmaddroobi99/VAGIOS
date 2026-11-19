@@ -54,6 +54,10 @@ class Answer:
     # What the request it answers carried (voice_os.consent: the kinds of content), put there by consent.Gated; None
     # when it was not asked through the gateway (unknown).
     kinds: frozenset[str] | None = None
+    # For an answer with a problem: whether a request may have reached a model (GATE-2 fix round 3, the C2 re-check 2's
+    # N5). False only where none provably left: nothing was ready, no time or key, a refused connection, a name that
+    # did not resolve. An HTTP error, a time-out and a reply that could not be read may have reached it.
+    sent: bool = True
 
 
 def _client(key: str) -> Any:
@@ -126,7 +130,7 @@ class Assistant:
         re-check's N-4)."""
         problem = self.ready()
         if problem:
-            return Answer(problem=problem)
+            return Answer(problem=problem, sent=False)
         import anthropic
 
         client = self.client(self._key()[0])
@@ -287,7 +291,7 @@ class LocalModel:
         """One request; a larger window (code changes) is charged its larger cache before the model is chosen."""
         choice = self.manager.choose(context_tokens)
         if not choice.ready:
-            return Answer(problem=choice.reason)
+            return Answer(problem=choice.reason, sent=False)
         self.last_choice = choice
         body = {
             "model": choice.model,
@@ -301,17 +305,21 @@ class LocalModel:
         began = time.monotonic()
         reply: dict[str, Any] | None = None
         problem = ""
+        sent = True
         try:
             reply = self.manager.fetch(choice.url, "/api/chat", body, self.timeout)
         except TimeoutError:
             problem = "The local model did not answer in time."
         except urllib.error.HTTPError as error:
             problem = f"The local model server had an error, status {error.code}."
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             problem = "The local model server stopped answering."
+            from voice_os.llm import may_have_left
+
+            sent = may_have_left(error)
         if reply is None:
             self.manager.record(choice, None, time.monotonic() - began, problem)
-            return Answer(problem=problem)
+            return Answer(problem=problem, sent=sent)
         text = speakable(str((reply.get("message") or {}).get("content") or ""))
         meta = Answer(
             model=str(reply.get("model") or choice.model),

@@ -40,6 +40,92 @@ def _settings(**switches: bool):
     return mock.patch("voice_os.report.load_settings", return_value=AgentSettings(**switches))
 
 
+# Fix round 3 (the consent re-check 2's R2-1): each capability classed as revealing nothing, with where its reply is built
+# and why it holds only fixed text, the step's own words (whose kinds the autopilot adds, consent.widened), window or tab
+# titles and numbers code computes. A capability added to consent._CONFIRMS fails here until its reason is reviewed and
+# written down; one whose reply comes to quote anything it read must leave the class.
+REVEALS_NOTHING = {
+    "focus_application": "registry.py:363-390 run_focus: fixed text; the app's label from the fixed APPS table (apps.py)",
+    "hide_details": "orb.py:861-866 run_hide_details: fixed text (NO_WINDOW, orb.py:829)",
+    "hide_hints": "hints.py:451-454 run_hide_hints: fixed text",
+    "media_seek": "media.py:255-278 run_media_seek: fixed text, the seconds said, the player's position (a number)",
+    "nudge_pointer": "keyactions.py:1255-1271 run_nudge_pointer: fixed text, the direction said, pixels computed",
+    "open_coding_agent": "agents.py:74-113 run_open_agent: the agent's label from the fixed AGENTS table (agents.py:41-45)",
+    "open_editor_settings": "editorext.py:955-984 run_open_settings: fixed text",
+    "open_library": "registry.py:564-569 run_open_library: the fixed library_target label (sites.py:735-747); "
+                    "open_https (sites.py:1932-1988): fixed text, that label, free memory in MB",
+    "open_readme": "browse.py:402-415 run_open_readme: owner and repository parsed from the Firefox window title "
+                   "(repo_from_title, browse.py:78-89)",
+    "open_section": "registry.py:581-600 run_open_section: label and note from the fixed SECTIONS table (sites.py)",
+    "open_site": "registry.py:405-409 run_open_site: site.label from SITES, built in code (sites.py:105-198)",
+    "page_control": "pagecontrol.py:128-159 run_page_control: fixed text (_DONE, _STILL, pagecontrol.py:34-60)",
+    "search_github": "registry.py:469-488 run_search_github: the kind from _GITHUB_TITLE and the query said",
+    "search_maps": "registry.py:491-510 run_search_maps: the query said",
+    "search_research": "research.py:106-122 run_search_research: the source label from SOURCES (research.py:32), the "
+                       "query said",
+    "search_site": "registry.py:513-537 run_search_site: the site's label (sites.py:719-731), the kind and query said",
+    "search_web": "registry.py:434-455 run_search_web: the query said",
+    "search_web_site": "webcatalog.py:417-439 run_search_web_site: site.label from CATALOG, the query said",
+    "set_volume": "media.py:317-353 run_set_volume: fixed text, the percent parsed from wpctl (media.py:169-173)",
+    "show_details": "orb.py:843-849 run_show_details: fixed text",
+    "switch_tab": "browse.py:245-270 run_switch_tab: tab titles (page_name), the SITES label or the name said",
+    "volume_status": "media.py:381-389 run_volume_status: fixed text, the percent from wpctl",
+}
+
+
+class RevealsNothingTests(unittest.TestCase):
+    def test_every_capability_said_to_reveal_nothing_has_a_reviewed_reason(self):
+        self.assertEqual(sorted(name for name, kinds in consent.REPLY_KINDS.items() if not kinds),
+                         sorted(REVEALS_NOTHING))
+        # The re-check's two, and others the audit found quoting what they read (fix round 3).
+        for name, kind in (("show_hints", consent.SCREEN), ("click_hint", consent.SCREEN),
+                           ("click_control", consent.PAGE), ("system_status", consent.OUTPUT),
+                           ("open_project", consent.CHOICES), ("undo_change", consent.FILES),
+                           ("open_web_place", consent.RESULTS), ("window_control", consent.SCREEN)):
+            with self.subTest(capability=name):
+                self.assertIn(kind, consent.REPLY_KINDS[name])
+        self.assertEqual(consent.REPLY_KINDS["forget_last"], consent.ALL_KINDS)
+
+    def test_the_label_click_number_n_read_off_the_screen_stays_here(self):
+        import json
+
+        from tests.test_hints import FakeOverlay, _setup, _words
+
+        goal = "show numbers then click number 2"
+
+        class Planner:
+            label, cloud = "fake-model at Fake Cloud", True
+
+            def __init__(self) -> None:
+                self.answers = [json.dumps({"parts": [goal], "steps": [
+                    {"id": "s1", "part": 1, "do": "show numbers"},
+                    {"id": "s2", "part": 1, "do": "click number 2", "needs": ["s1"]}], "say": ""}),
+                    json.dumps({"parts": [{"part": 1, "done": True, "why": "ok"}], "say": "Done."})]
+                self.sent: list[tuple[frozenset[str], str]] = []
+
+            def ready(self) -> str:
+                return ""
+
+            def ask(self, prompt: str, system: str = "", **_options: object) -> Answer:
+                held = authgate.current()
+                self.sent.append((held[0].sends if held else frozenset(), str(prompt)))
+                return Answer(text=self.answers.pop(0) if self.answers else "{}", model=self.label)
+
+        model = Planner()
+        labels = [*_words("Jane Roe HIV results", 10, 5), *_words("Refill metformin", 300, 5)]
+        desk, wid, actor = _setup(labels, overlay=FakeOverlay(), agent_model=model, title="patient-notes.txt - Mousepad")
+        desk.on_click = lambda x, y: desk.windows[wid].update(title="Refill - Mousepad")  # the click shows
+        with _settings():
+            said = actor.accept(f"autopilot {goal}")
+            if said.startswith("Say approve"):
+                said = actor.accept("approve")
+        self.assertIn("clicked number 2, refill metformin", said.casefold())  # said to the person, here
+        self.assertEqual(len(model.sent), 2)  # the plan, and the check that follows the click
+        leaked = [prompt for sends, prompt in model.sent if "metformin" in prompt.casefold()
+                  and consent.SCREEN not in sends]
+        self.assertEqual(leaked, [])
+
+
 class ReplyKindsTests(unittest.TestCase):
     def test_every_registered_and_pack_capability_says_what_its_reply_reveals(self):
         self.assertEqual(sorted(set(browser_capabilities()) - set(consent.REPLY_KINDS)), [])
@@ -373,10 +459,27 @@ MODEL_ASKS = {
 # Functions with more than one call site; every other listed function has one.
 ASK_SITES = {("assistant", "_explain"): 2,  # Claude with the step's token (N-4), any other model without
              ("llm", "ModelChain.ask"): 2, ("options", "choose"): 2}
+# Fix round 3 (N-5's residual): every key is the module's path under src/voice_os ("studio/report", not "report"), and
+# these sends are pinned too: the Claude SDK's messages.create and messages.stream, a cloud model's _ask_model and
+# _ask_prompt, and every direct urlopen (a model's HTTP request, and the network reads that are no model's).
 LOW_SENDS = {
     ("assistant", "Assistant.ask", "messages.create"): 1,  # the Claude SDK's send, inside the step's decided route
     ("llm", "CloudModel.ask", "_ask_model"): 2,  # a provider's model, then its fallback model
     ("llm", "CloudModel._ask_model", "_ask_model"): 1,  # its one retry with fewer tokens
+    ("llm", "CloudModel._ask_model", "_ask_prompt"): 1,  # the one request a model's ask makes
+    ("llm", "_open", "urlopen"): 1,  # a cloud model's HTTP request
+    ("amo", "search", "urlopen"): 1,  # the add-on lookup (E1, BC-8: a runtime decision of its own)
+    ("models", "http_fetch", "urlopen"): 1,  # a model file's download, asked by the person
+    ("webresults", "fetch_text", "urlopen"): 1,  # a results page, unless page_fetch no
+}
+SENDS = ("messages.create", "messages.stream", "_ask_model", "_ask_prompt", "urlopen")
+# Each getattr whose name is computed, by call site: a computed name could reach a model's ask, so a new one fails the
+# pin until it is read and listed (N-5's residual; operator.methodcaller is refused outright).
+COMPUTED_GETATTRS = {
+    ("agentpipes", "Pipeline.load"): 1, ("bridge", "BridgedScreen.__getattr__"): 1, ("consent", "decide"): 1,
+    ("consent", "_allowed"): 1, ("consent", "Gated.__getattr__"): 1, ("console/catalog", "entry"): 2,
+    ("console/server", "ConsoleHandler._info"): 1, ("contracts", "ActionSpec.__post_init__"): 1,
+    ("forms", "_hidden_page"): 1, ("theater/scenes", "Director.editor"): 1,
 }
 # The receivers whose ``ask`` is a question, never a model: the broker, the hooks, the questions module, the gateway.
 QUESTION_ASKS = frozenset({"self.broker", "self.hooks", "questions", "self.gateway"})
@@ -491,7 +594,7 @@ class ForgedConsentTests(unittest.TestCase):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "getattr" and node.args \
                         and ast.unparse(node.args[0]) == "authz" and not isinstance(node.args[1], ast.Constant):
                     looked_up.append(f"{path.stem}:{node.lineno}")
-            found.walk(tree, path.stem)
+            found.walk(tree, str(path.relative_to(SRC).with_suffix("")))
         self.assertEqual(set(named), {"authz", "authgate", "consent"})
         self.assertEqual(set(private), {"authgate"})
         self.assertEqual((copied, looked_up), ([], []))
@@ -502,6 +605,8 @@ class ForgedConsentTests(unittest.TestCase):
     def test_the_ask_pin_sees_a_second_ask_a_getattr_and_an_alias(self):
         # Fix round 2 (the consent re-check's N-5): its mutants A (a second ask inside the listed Actor._answer) and B
         # (getattr(model, "ask")), an alias of a model's ask, and its control C (a new plain ask) each fail the pin.
+        # Fix round 3 (N-5's residual, the re-check 2's P18): D (a computed getattr), E (_ask_prompt), F
+        # (messages.stream), G (operator.methodcaller), H (a direct urlopen), and a module that shares a file name.
         import ast
 
         mutants = {
@@ -510,6 +615,15 @@ class ForgedConsentTests(unittest.TestCase):
             "B": ("report", "def mutant(model, text):\n    send = getattr(model, 'ask')\n    return send(text)\n"),
             "alias": ("report", "def mutant(model, text):\n    send = model.ask\n    return send(text)\n"),
             "C": ("report", "def mutant(model, text):\n    return model.ask(text)\n"),
+            # Fix round 3 (N-5's residual): the re-check 2's D to H.
+            "D": ("report", "def mutant(model, text):\n    return getattr(model, 'a' + 'sk')(text)\n"),
+            "E": ("report", "def mutant(cloud, text):\n    return cloud._ask_prompt(text)\n"),
+            "F": ("report", "def mutant(client, text):\n    return client.messages.stream(text)\n"),
+            "G": ("report", "import operator\ndef mutant(model, text):\n    return operator.methodcaller('ask', text)(model)\n"),
+            "H": ("report", "import urllib.request\ndef mutant(request):\n    return urllib.request.urlopen(request)\n"),
+            # A listed function's name in another module of the same file name is another key.
+            "studio/report": ("studio/report", "class Actor:\n    def _answer(self, question):\n"
+                                               "        return self.model.ask(question)\n"),
         }
         for name, (stem, source) in mutants.items():
             with self.subTest(mutant=name):
@@ -534,6 +648,7 @@ class _Asks:
         self.whole = whole
         self.asks: Counter[tuple[str, str]] = Counter()
         self.low: Counter[tuple[str, str, str]] = Counter()
+        self.computed: Counter[tuple[str, str]] = Counter()
         self.hidden: list[str] = []
 
     def walk(self, tree: object, stem: str) -> None:
@@ -555,12 +670,19 @@ class _Asks:
                     else:
                         self.hidden.append(f"{stem}:{child.lineno} {ast.unparse(child)} taken as a value")
                 if isinstance(child, ast.Call) and getattr(child.func, "id", "") == "getattr" \
-                        and len(child.args) >= 2 and isinstance(child.args[1], ast.Constant) \
-                        and child.args[1].value == "ask":
+                        and len(child.args) >= 2:
+                    if isinstance(child.args[1], ast.Constant):
+                        if child.args[1].value == "ask":
+                            self.hidden.append(f"{stem}:{child.lineno} {ast.unparse(child)}")
+                    else:
+                        self.computed[where] += 1  # a computed name (N-5's residual)
+                if isinstance(child, ast.Call) and ast.unparse(child.func).endswith("methodcaller"):
                     self.hidden.append(f"{stem}:{child.lineno} {ast.unparse(child)}")
-                if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute) and (
-                        child.func.attr == "_ask_model" or ast.unparse(child.func).endswith("messages.create")):
-                    self.low[(*where, "messages.create" if child.func.attr == "create" else "_ask_model")] += 1
+                if isinstance(child, ast.Call):
+                    called_as = ast.unparse(child.func)
+                    for send in SENDS:
+                        if called_as == send or called_as.endswith(f".{send}"):
+                            self.low[(*where, send)] += 1
                 visit(child, scope)
 
         visit(tree, [])
@@ -574,6 +696,12 @@ class _Asks:
             found += [f"{where}: {self.low.get(where, 0)} sends, listed {count}"
                       for where, count in sorted({**LOW_SENDS, **self.low}.items())
                       if self.low.get(where, 0) != LOW_SENDS.get(where, 0)]
+            found += [f"{where}: {self.computed.get(where, 0)} computed getattrs, listed {count}"
+                      for where, count in sorted({**COMPUTED_GETATTRS, **self.computed}.items())
+                      if self.computed.get(where, 0) != COMPUTED_GETATTRS.get(where, 0)]
+        else:
+            found += [f"{where}: a send" for where in sorted(self.low)]
+            found += [f"{where}: a computed getattr" for where in sorted(self.computed)]
         return found + self.hidden
 
 
@@ -886,6 +1014,16 @@ class IndependentFindingsTests(unittest.TestCase):
                 _sent, declared = consent.compose([part], True, AgentSettings(cloud_command_output=True), held)
                 self.assertIn(consent.PAGE, declared)
 
+    def test_a_new_line_after_a_withheld_part_stays_and_a_space_between_two_goes(self):
+        # Fix round 3 (the consent re-check 2's I-a): the placeholder no longer swallows the new line after it.
+        off = AgentSettings(cloud_page_text=False)
+        sent, _ = consent.compose([consent.Part("metformin", {consent.PAGE}), consent.own("\n"),
+                                   consent.own("What Voice OS said so far:")], True, off)
+        self.assertEqual(sent, consent.PRIVATE + "\nWhat Voice OS said so far:")
+        sent, _ = consent.compose([consent.Part("one", {consent.PAGE}), consent.own(" "),
+                                   consent.Part("two", {consent.PAGE})], True, off)
+        self.assertEqual(sent, consent.PRIVATE)
+
     def test_stop_while_the_model_replans_ends_the_plan_with_stop_s_words(self):
         from tests.test_autonomy import Scripted, _plan
         from tests.test_engine import Runs
@@ -923,17 +1061,47 @@ class ClosedFileTests(unittest.TestCase):
         path = folder / "agent.txt"
         self.assertEqual(load_settings(path), CLOSED)
         self.assertIn("is missing, so nothing leaves this computer.", settings_problem(path))
-        for line in ("cloud_page_text: no", "provider local", "providers: local", "cloud_pages_text no",
-                     "routes plan local", "cloud_page_text=no"):
+        # Fix round 3 (the consent re-check 2's R2-2): the file is read strictly. A name that is no setting, and a route
+        # line that is not "route <purpose> <provider> …", read CLOSED and are named; "-", ":" and "=" in a name are read
+        # as "_" and a space (below), so "cloud_page_text: no" is now the setting it names (it read CLOSED in round 2).
+        for line in ("provider local", "cloud_pages_text no", "routes plan local", "cloud page text no",
+                     "cloudpagetext no", "clod_page_text no", "provders local", "route plan: local", "route: plan local",
+                     "route plans local", "route planning local", "route plan", "glide_mss 320"):
             with self.subTest(line=line):
                 path.write_text(f"autonomy auto\n{line}\n")
                 self.assertEqual(load_settings(path), CLOSED)
-                self.assertIn(f"line 2 ('{line}') looks like a sharing setting", settings_problem(path))
+                self.assertIn(f"line 2 ('{line}') is not a setting I can read, so nothing leaves this computer.",
+                              settings_problem(path))
+        for line, page, providers in (("cloud_page_text: no", False, None), ("cloud-page-text no", False, None),
+                                      ("cloud_page_text=no", False, None), ("providers: local", True, ("local",)),
+                                      ("providers = groq", True, ("groq",)), ("glide-ms=100", True, None)):
+            with self.subTest(normalised=line):
+                path.write_text(f"autonomy auto\n{line}\n")
+                settings = load_settings(path)
+                self.assertEqual((settings.cloud_page_text, settings_problem(path)), (page, ""))
+                if providers is not None:
+                    self.assertEqual(settings.providers, providers)
         path.write_text("cloud_page_text no\nproviders groq\nanimate yes\n")
         self.assertEqual((load_settings(path).providers, settings_problem(path)), (("groq",), ""))
         from voice_os.report import AGENT_FILE
 
-        self.assertEqual(settings_problem(AGENT_FILE), "")  # the shipped file is read as written
+        self.assertEqual(settings_problem(AGENT_FILE), "")  # the tracked file is read as written
+
+    def test_every_setting_the_file_may_hold_has_a_reader_and_the_others_normalise_too(self):
+        # Fix round 3 (R2-2): the motion settings and page_fetch are read the same way where they are read.
+        import tempfile
+        from pathlib import Path
+
+        from voice_os import motion, report, webresults
+
+        self.assertEqual(report.KNOWN_SETTINGS - {*report.SWITCHES, "providers", "route", "autonomy"},
+                         {"animate", "glide_ms", "typing_delay_ms", "scroll_delay_ms", "page_fetch"})
+        path = Path(tempfile.mkdtemp()) / "agent.txt"
+        path.write_text("glide-ms: 100\nanimate=no\npage-fetch no\n")
+        self.assertEqual((motion.load_motion(path).glide_ms, motion.load_motion(path).animate), (100, False))
+        with mock.patch.object(report, "AGENT_FILE", path):
+            self.assertFalse(webresults.fetch_allowed())
+        self.assertEqual(report.settings_problem(path), "")
 
     def test_check_says_why_nothing_leaves(self):
         import contextlib
@@ -952,18 +1120,76 @@ class ClosedFileTests(unittest.TestCase):
                       printed.getvalue())
 
     def test_a_consented_send_s_completed_names_the_model_that_answered_in_every_mode(self):
+        class Named(Cloud):
+            def __init__(self, model: str) -> None:
+                super().__init__()
+                self.model = model
+
+            def ask(self, prompt: str, system: str = "", **_options: object) -> Answer:
+                super().ask(prompt, system)
+                return Answer(text="ok", model=self.model)
+
+        # Fix round 3 (the C2 re-check 2's N7): the provider writes the model's name, so only an id's shape is kept: a
+        # sentence (here with a card-like number) is recorded as "", and its words reach no field of the file.
+        sentence = "the person asked about the clinic at 12 Rue Royale. card 4111 1111 1111 1111"
         for mode in ({}, {"read_only": True}, {"dry_run": True}):
-            with self.subTest(mode=mode):
-                actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE),
-                               **mode)
-                actor.runtime.local_model = Cloud()
-                with _settings():
-                    actor._answer("what is the population of lyon")
-                ended = [event for event in actor.gateway.effects.read()
-                         if event["capability"] == "answer_question" and event["event"] == "completed"]
-                self.assertEqual([event.get("model") for event in ended], ["fake-model at Fake Cloud"])
-                others = [event for event in actor.gateway.effects.read() if event["event"] != "completed"]
-                self.assertTrue(all("model" not in event for event in others))
+            for answered, recorded in (("fake:fake-model", "fake:fake-model"), (f"fake:{sentence}", "")):
+                with self.subTest(mode=mode, answered=answered[:20]):
+                    path = _folder(self) / authgate.EFFECTS_FILE
+                    actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(path), **mode)
+                    actor.runtime.local_model = Named(answered)
+                    with _settings():
+                        actor._answer("what is the population of lyon")
+                    ended = [event for event in actor.gateway.effects.read()
+                             if event["capability"] == "answer_question" and event["event"] == "completed"]
+                    self.assertEqual([event.get("model") for event in ended], [recorded])
+                    others = [event for event in actor.gateway.effects.read() if event["event"] != "completed"]
+                    self.assertTrue(all("model" not in event for event in others))
+                    self.assertNotIn("4111", path.read_text())
+
+
+class SendFailureTests(unittest.TestCase):
+    """GATE-2 fix round 3, the C2 re-check 2's N5 (Ahmad: "Never assume missing completion evidence means execution did
+    not occur"): a consented send no model answered ends ``failed`` with a reason that says whether it may have left."""
+
+    def test_a_send_no_model_answered_says_whether_its_content_may_have_reached_a_provider(self):
+        import socket
+        import urllib.error
+        from pathlib import Path
+
+        from voice_os.llm import CloudModel, ModelChain, Provider
+
+        alpha = Provider("alpha", "https://alpha.invalid/v1", "alpha-large", "ALPHA_TEST_KEY", "Alpha Cloud")
+        beta = Provider("beta", "https://beta.invalid/v1", "beta-1", "BETA_TEST_KEY", "Beta Cloud")
+        busy = urllib.error.HTTPError("https://alpha.invalid/v1", 503, "busy", {}, None)  # type: ignore[arg-type]
+        refused = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+        unknown = urllib.error.URLError(socket.gaierror(-2, "Name or service not known"))
+        reset = urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+
+        def model(provider: Provider, error: Exception) -> CloudModel:
+            def opener(_request: object, _timeout: float) -> object:
+                raise error
+
+            return CloudModel(provider, environ={provider.key_env: "test-key"}, key_file=Path("/nonexistent"),
+                              opener=opener, usage=None)
+
+        cases = (("an HTTP error: it reached the provider", [(alpha, busy)], "sent_no_answer"),
+                 ("a time-out", [(alpha, TimeoutError("timed out"))], "sent_no_answer"),
+                 ("a connection reset", [(alpha, reset)], "sent_no_answer"),
+                 ("a refused connection", [(alpha, refused)], "unreached"),
+                 ("a name that did not resolve", [(alpha, unknown)], "unreached"),
+                 ("one reached, one refused", [(alpha, busy), (beta, refused)], "sent_no_answer"),
+                 ("neither left", [(alpha, refused), (beta, unknown)], "unreached"))
+        for name, members, reason in cases:
+            with self.subTest(case=name):
+                actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+                chain = ModelChain([model(provider, error) for provider, error in members])
+                with _settings(providers=tuple(provider.name for provider, _error in members)):
+                    answer = consent.gated(actor, chain, "answer_question").ask("what is the capital of peru")
+                self.assertIn("Alpha Cloud", answer.problem)  # the providers' own words, as before
+                ended = [(event["event"], event["reason"]) for event in actor.gateway.effects.read()
+                         if event["capability"] == "answer_question" and event["event"] in {"completed", "failed"}]
+                self.assertEqual(ended, [("failed", reason)])
 
 
 class ClaudeStopTests(unittest.TestCase):

@@ -31,9 +31,11 @@ import hashlib
 import json
 import os
 import stat
+import atexit
 import threading
 import time
 import uuid
+import weakref
 from collections import deque
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
@@ -113,6 +115,8 @@ class Broker:
         self._kept: deque[dict[str, Any]] = deque()
         self._lost = 0
         self._kept_lock = threading.Lock()
+        if trail is not None:
+            _BROKERS.add(self)  # its kept lines are written at the process's normal end (flush)
 
     def ask(
         self,
@@ -293,15 +297,27 @@ class Broker:
             "digest": request.digest,
         }
 
-    def _taken(self, line: dict[str, Any]) -> list[dict[str, Any]]:
+    def _taken(self, line: dict[str, Any] | None) -> list[dict[str, Any]]:
         """The lines kept back, then ``line``; the first says how many were dropped since one was last written."""
         with self._kept_lock:
-            batch = [*self._kept, line]
+            batch = [*self._kept, *([] if line is None else [line])]
             self._kept.clear()
             lost, self._lost = self._lost, 0
-        if lost:
+        if lost and batch:
             batch[0] = {**batch[0], "lost": lost}
+        elif lost:
+            with self._kept_lock:
+                self._lost += lost
         return batch
+
+    def flush(self) -> None:
+        """Write the lines kept back while the lock was busy, as the next line would, within TRAIL_LOCK_WAIT: at the
+        process's normal end, as the effect log writes its kept events (the C2 re-check 2's N2 residual). A line still
+        kept out after it is lost with the process, as a kill loses it."""
+        with self._kept_lock:
+            if not self._kept:
+                return
+        self._append(None)
 
     def _keep(self, lines: list[dict[str, Any]], *, first: bool = False) -> None:
         """Keep ``lines`` for the next write that gets the lock (``first``: before those kept since, which are newer), at
@@ -327,7 +343,7 @@ class Broker:
             return
         self._append(line)
 
-    def _append(self, line: dict[str, Any]) -> None:
+    def _append(self, line: dict[str, Any] | None) -> None:
         """One whole line at the end of the trail, and only into a regular file of this user: never through a link,
         never waiting on a FIFO or a device put in its place, a wider mode made 600 (the C2 re-check's R6, as C2-11 for
         the effect log). The window and ``voice-os listen`` both write it (BC-5), so the size check, the rotation and
@@ -346,9 +362,14 @@ class Broker:
         except OSError:
             lock = None
         if lock is None:
-            self._keep([line])
+            self._keep([] if line is None else [line])
             return
         batch = self._taken(line)
+        if not batch:  # a flush with nothing kept
+            with contextlib.suppress(OSError):
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            os.close(lock)
+            return
         written, began = 0, False
         try:
             try:
@@ -390,6 +411,15 @@ TRAIL_LOCK_WAIT = 0.2
 # How many lines a writer keeps while it cannot write them (the effect log's KEPT): past that the oldest is dropped,
 # and counted on the next line written (the C2 re-check's N2).
 TRAIL_KEPT = 256
+# The brokers that write a trail, for the lines they keep back at the process's normal end (flush).
+_BROKERS: weakref.WeakSet[Broker] = weakref.WeakSet()
+
+
+@atexit.register
+def _flush_at_exit() -> None:
+    """At the process's normal end (a kill skips it): each broker's kept trail lines, each within TRAIL_LOCK_WAIT."""
+    for broker in list(_BROKERS):
+        broker.flush()
 
 
 def _trail_lock(trail: Path, deadline: float) -> int | None:

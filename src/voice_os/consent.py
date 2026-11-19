@@ -52,37 +52,46 @@ ALL_KINDS = frozenset({SCREEN, OUTPUT, RESULTS, PAGE, FILES, CHOICES})
 # What a step's spoken reply may reveal beyond the person's words and window titles, by its capability (GATE-2 fix
 # round 1, H-1): the autopilot puts earlier replies into its next requests, so each reply goes with its kinds. A
 # capability this table does not name counts as revealing every kind (fail closed); a pin keeps every registered and
-# pack capability named.
-_CONFIRMS = """app_status cancel_agent_job cancel_agent_pipeline clear_task_context click_control click_hint
-click_pointer close_window correct_remembered_place correct_wrong_memory discard_change focus_application
-force_stop_app forget_context forget_last forget_project_context hide_details hide_hints install_extension
-install_option key_action launch_application list_windows media_control media_seek media_status menu_key
-move_pointer nudge_pointer open_again open_coding_agent open_console open_editor_settings open_extension_page
-open_installed_app open_library open_own_repositories open_own_repository open_project open_readme open_repository
-open_section open_site open_web_place page_control press_keys restart_app scroll_pointer search_docs search_github
-search_maps search_research search_site search_web search_web_site send_message set_editor_setting set_os_setting
-set_volume show_details show_hints start_agent_job start_agent_pipeline stop_app submit_form switch_tab
-system_status theme_status undo_change undo_editor_setting undo_os_setting use_option volume_status
-window_control""".split()
+# pack capability named. Fix round 3 (the consent re-check 2's R2-1): a capability is in _CONFIRMS ("reveals nothing")
+# only when its reply was shown, where it is built, to hold nothing but fixed text, the person's words, window or tab
+# titles and numbers code computes; tests/test_consent_fixes.py's REVEALS_NOTHING keeps that evidence for each, so a new
+# one needs a reviewed reason. Every other capability names what its replies were found to quote: a window's class name
+# (WM_CLASS, which is not its title) counts as screen text; process names, version output and system errors as command
+# output; folder, project, app, extension and setting names as choices (fail closed).
+_CONFIRMS = """focus_application hide_details hide_hints media_seek nudge_pointer open_coding_agent open_editor_settings
+open_library open_readme open_section open_site page_control search_github search_maps search_research search_site
+search_web search_web_site set_volume show_details switch_tab volume_status""".split()
 REPLY_KINDS: dict[str, frozenset[str]] = {name: frozenset() for name in _CONFIRMS}
 for _kind, _names in ((SCREEN, """copy_selection describe_screen inspect_active_window list_controls locate_control
-read_explorer read_options read_status_bar read_window_tabs screen_report where_am_i"""),
-                      (PAGE, "find_on_page read_page read_selection summarize_page"),
-                      (OUTPUT, "cli_answer run_command run_tests test_results"),
-                      (RESULTS, "choose_option find_repository list_first_results list_results open_best open_option "
-                                "pick_result search_here"),
+read_explorer read_options read_status_bar read_window_tabs screen_report where_am_i click_control click_hint
+click_pointer close_window install_option key_action launch_application list_windows media_control media_status
+menu_key move_pointer open_own_repository open_repository open_web_place press_keys scroll_pointer send_message
+show_hints submit_form use_option window_control"""),
+                      (PAGE, "find_on_page read_page read_selection summarize_page click_control open_again open_web_place"),
+                      (OUTPUT, """cli_answer run_command run_tests test_results app_status force_stop_app restart_app
+stop_app system_status open_console install_extension forget_context set_editor_setting set_os_setting start_agent_job
+start_agent_pipeline undo_editor_setting undo_os_setting"""),
+                      (RESULTS, """choose_option find_repository list_first_results list_results open_best open_option
+pick_result search_here install_extension launch_application open_again open_own_repository open_repository
+open_web_place"""),
                       (CHOICES, """agent_board create_file create_folder describe_editor_extension
 editor_extension_commands editor_extension_settings file_changes find_folder find_home_file latest_file list_desktop
 list_editor_extensions list_files list_here list_key_actions list_os_settings list_subfolders main_file move_back
 move_download move_files open_desktop_folder open_file open_file_here open_folder open_folder_for open_here
 organize_files read_editor_setting read_os_setting recall_activity recall_context recent_downloads rename_files
-save_report save_summary_file undo_files"""),
+save_report save_summary_file undo_files cancel_agent_job cancel_agent_pipeline correct_remembered_place forget_context
+install_option key_action launch_application open_again open_extension_page open_installed_app open_own_repositories
+open_own_repository open_project open_web_place press_keys set_editor_setting set_os_setting start_agent_job
+start_agent_pipeline theme_status undo_editor_setting undo_os_setting use_option"""),
                       (FILES, """agent_answer apply_change compare_agent_answers explain_architecture explain_file
 explain_project explain_with_claude find_in_files pipeline_answer plan_change project_changes project_summary
 project_tech propose_change propose_fix propose_tests read_document read_report search_approved_files show_change
-summarize_it""")):
+summarize_it discard_change search_docs undo_change""")):
     for _name in _names.split():
         REPLY_KINDS[_name] = REPLY_KINDS.get(_name, frozenset()) | {_kind}
+# What is remembered, said back when it is forgotten: file and folder names, results, page addresses, errors.
+for _name in "clear_task_context correct_wrong_memory forget_last forget_project_context".split():
+    REPLY_KINDS[_name] = ALL_KINDS
 REPLY_KINDS["explain_failures"] = frozenset({OUTPUT, FILES})
 Planned = TypeVar("Planned")
 # What stands in a request for a reply whose content the switches keep on this computer (never spoken).
@@ -305,8 +314,8 @@ def compose(parts: Iterable[object], cloud: bool, settings: Any, held: Iterable[
             if not (out and out[-1] == PRIVATE):
                 out.append(PRIVATE)
             continue
-        if out and out[-1] == PRIVATE and not str(part).strip() and part.kinds <= FREE:
-            continue  # the space between two withheld parts: one placeholder stands for both
+        if out and out[-1] == PRIVATE and not str(part).strip() and "\n" not in str(part) and part.kinds <= FREE:
+            continue  # the space between two withheld parts: one placeholder stands for both (a new line stays, I-a)
         out.append(str(part))
         declared |= part.kinds
         for text, kinds in kept if part.kinds - FREE or not part.kinds else ():
@@ -573,12 +582,15 @@ class Gated:
 
 
 class _Unanswered(Exception):
-    """Raised inside a send's grant when no model answered it, so the gateway records it ``failed`` (it was sent, and
-    may have reached a provider) with the error its senders say (RFC-01 C2: outcomes are what was proved)."""
+    """Raised inside a send's grant when no model answered it, so the gateway records it ``failed`` with the error its
+    senders say (RFC-01 C2: outcomes are what was proved), and a reason that says whether it may have left: ``unreached``
+    only when no request provably left (the answer's ``sent`` False), else ``sent_no_answer`` (an HTTP error, a
+    time-out after connecting: its content may have reached the provider; the C2 re-check 2's N5)."""
 
     def __init__(self, answer: Any) -> None:
         super().__init__(str(getattr(answer, "problem", "")))
         self.answer = answer
+        self.failed_reason = "sent_no_answer" if getattr(answer, "sent", True) is not False else "unreached"
 
 
 def refusal(decision: Decision, consent: Consent | None) -> str:

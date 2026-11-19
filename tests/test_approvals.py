@@ -439,6 +439,33 @@ class TrailKeptTests(unittest.TestCase):
         self.assertEqual([(line["task"], line.get("lost")) for line in lines],
                          [("before", None), ("while-2", 1), ("while-3", None), ("after", None)])
 
+    def test_a_kept_line_is_written_when_the_process_ends_normally(self):
+        # Fix round 3 (the C2 re-check 2's N2 residual, its P17a): one phrase of "voice-os run" keeps a line while the
+        # window holds the lock, and ends; the line is written at its normal end, as the effect log's kept events are.
+        import fcntl
+        import os
+        import subprocess
+        import sys
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        self._note(Broker(trail=trail), "before")
+        held = os.open(trail.with_name(trail.name + ".lock"), os.O_RDWR)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        child = subprocess.Popen([sys.executable, "-c", (
+            "import sys\nfrom pathlib import Path\nfrom voice_os.approvals import Broker\n"
+            f"broker = Broker(trail=Path({str(trail)!r}))\n"
+            "broker.note('blocked', owner='forms', capability='fill_form', tier=2, reason='read_only', task='kept')\n"
+            "print('kept', flush=True)\nsys.stdin.read()\n")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": "src"})
+        try:
+            self.assertEqual(child.stdout.readline().strip(), "kept")  # the line waits: the lock is held
+            self.assertEqual([json.loads(line)["task"] for line in trail.read_text().splitlines()], ["before"])
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+            os.close(held)
+        child.communicate("", timeout=20)  # it ends normally
+        self.assertEqual([json.loads(line)["task"] for line in trail.read_text().splitlines()], ["before", "kept"])
+
     def test_a_wider_lock_file_is_made_600(self):
         import os
         import stat

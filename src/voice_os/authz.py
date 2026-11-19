@@ -186,7 +186,9 @@ def verdict_for(tier: int, *, read_only: bool, dry_run: bool, stores: bool = Fal
 #                        refused at the effect (forged, used, expired, revoked) preview)
 #   attempted            the effect starts next; written and fsync'd first     RUNNING: from here it may have happened
 #   completed            the run returned without raising                      VERIFYING: done, not yet proved
-#   failed               the run raised                                        FAILED
+#   failed               the run raised (after ``attempted`` it may have       FAILED; never "did not happen" unless
+#                        partly happened: a consented send's ``failed`` may    its reason is ``unreached`` (a send no
+#                        mean its content reached a provider)                  request of which provably left)
 #   cancelled            the run ended by Stop or its own time limit           CANCELLED (UNCONFIRMED for execution
 #                        (execution: not_started, the effect never began;      unknown); after ``attempted`` it may
 #                        cancelled, it may have partly happened; unknown, its  have partly happened, unless
@@ -240,13 +242,15 @@ LOST = "lost"
 # ``route`` and ``sends``: a consented model request's, on its ``authorized`` and ``attempted`` only (GATE-2 fix round 1,
 # the consent review's L-3): where it may go (llm.route_label: the concrete cloud models, or "local") and the kinds of
 # content it carries (SENT_KINDS, voice_os.consent's). ``model``, on its ``completed`` only (fix round 2, for Ahmad to
-# confirm): the model that answered it (assistant.Answer.model), in every mode. Like ``lost`` they are not in
+# confirm): the model that answered it (assistant.Answer.model), in every mode, kept only in an id's shape (fix round
+# 3, N7: the provider writes it). Like ``lost`` they are not in
 # EVENT_FIELDS: absent from every other event, so a reader that does not know them reads every event and every outcome
 # as before, and the schema stays 2.
 CONSENT_FIELDS = ("route", "sends", "model")
 SENT_KINDS: frozenset[str] = frozenset({"words", "title", "screen_text", "command_output", "results", "page_text",
                                         "files", "choices"})
 _ROUTE = re.compile(r"[A-Za-z0-9 ./:_,-]+")
+_MODEL_ID = re.compile(r"[A-Za-z0-9._:/@+-]{1,80}")
 EVENT_STATES: Mapping[str, str] = MappingProxyType({
     "requested": "ready", "authorized": "ready", "denied": "blocked", "attempted": "running",
     "completed": "verifying", "failed": "failed", "cancelled": "cancelled", "verified": "completed",
@@ -261,13 +265,16 @@ EVENT_STATES: Mapping[str, str] = MappingProxyType({
 # after_limit (a run that did its work after its time limit and was then refused its record, so its
 # outcome is unknown, C2-5); source (a registry tier asked by an owner other than the runtime); scope (an effect scope wider than
 # the grant's declared effects). A run's: raised, cancelled, not_verified, interrupted (refused part way by the effect
-# guard: its grant ended while it ran). A grant given up unused: released (its caller returned before acting),
+# guard: its grant ended while it ran); for a consented send no model answered, unreached (no request of it provably
+# left: nothing was ready, a refused connection, a name that did not resolve) or sent_no_answer (anything else, an HTTP
+# error or a time-out after connecting among them: its content may have reached a provider; the C2 re-check 2's N5).
+# A grant given up unused: released (its caller returned before acting),
 # changed (what it was for changed before it ran: its target, the desktop, its prepared spec). A recovery's: no_end.
 REASONS: frozenset[str] = frozenset({
     "ok", "lease", "spoken", "tier4", "unknown", "owner_tier", "seconds", "revoked", "read_only", "dry_run",
     "unrecorded", "error", "gone", "expired", "phrase", "changed", "rejected", "dropped", "forged", "used", "raised",
     "cancelled", "not_verified", "no_end", "stopped", "source", "scope", "interrupted", "released", "after_limit",
-    "timed_out", "consent", "no_consent", "undo",
+    "timed_out", "consent", "no_consent", "undo", "unreached", "sent_no_answer",
 })
 AUTHORIZATION: frozenset[str] = frozenset({"", "granted", "refused"})
 # ``not_started``: ``attempted`` was written, then Stop came before the effect began (Gateway.executing), so it did not
@@ -336,8 +343,10 @@ def effect_event(event: str, **fields: object) -> dict[str, object]:
     answered = fields.get("model")
     if answered:
         # The model that answered a consented send, on its ``completed`` (fix round 2: entry 60's gap), in every mode.
+        # It comes from the provider's reply, so only an id's shape is kept (fix round 3, the C2 re-check 2's N7: no
+        # sentence in any field, C2-12): no space, at most 80 characters of [A-Za-z0-9._:/@+-]; anything else is "".
         text = str(answered)
-        built["model"] = text if len(text) <= 200 and _ROUTE.fullmatch(text) else ""
+        built["model"] = text if _MODEL_ID.fullmatch(text) else ""
     route, sends = fields.get("route"), fields.get("sends")
     if route or sends:
         text = str(route or "")

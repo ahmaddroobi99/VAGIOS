@@ -394,10 +394,13 @@ class ActorSchedules:
     def _drop_one(self, scheduler: Scheduler, one: Schedule) -> tuple[str, bool]:
         """One named schedule's cancel, inside its grant: matched again there, as "cancel all" matches its schedules
         (the auth review's M-4), so a cancel that came second changes nothing and says what a schedule no longer kept
-        gets (NO_MATCH): never "Cancelled", never verified (GATE-2 fix round 2, B2's D9)."""
+        gets (NO_MATCH): never "Cancelled", never verified (GATE-2 fix round 2, B2's D9). The match and the removal are
+        one hold of the book's lock, so two cancels of one schedule at the same moment cancel it once (the auth re-check
+        2's R2-2; the lock is re-entrant, so the removal may take it again)."""
         now, clock = scheduler.clock.now(), scheduler.clock
-        kept = [item for item in scheduler.book.enabled() if item.id == one.id]
-        said, verified = self._drop(scheduler, kept, [one.id], approval="not_required")
+        with scheduler.book.lock:
+            kept = [item for item in scheduler.book.enabled() if item.id == one.id]
+            said, verified = self._drop(scheduler, kept, [one.id], approval="not_required")
         if not kept:
             return sched.NO_MATCH, False
         return (f"Cancelled schedule {one.id}: {sched.item(one, now, clock, upcoming=False)}.", True) if verified \

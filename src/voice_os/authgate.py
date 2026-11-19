@@ -1159,8 +1159,8 @@ class Gateway:
                 self._grant_write("cancelled", grant, "after_limit", execution="unknown", attempt=attempt)
             else:
                 self._grant_write("cancelled" if cancelled else "failed", grant,
-                                  "cancelled" if cancelled else "raised", execution="cancelled" if cancelled else "raised",
-                                  attempt=attempt)
+                                  "cancelled" if cancelled else _failed_reason(error),
+                                  execution="cancelled" if cancelled else "raised", attempt=attempt)
             self._undo_ended(grant, proved=False, reason="cancelled" if cancelled else "raised", attempt=attempt)
             raise
         else:
@@ -1608,6 +1608,13 @@ def _asked_to_stop(stopped: Callable[[], bool | str] | None) -> str:
     if not answer:
         return ""
     return "timed_out" if answer == "timed_out" else "stopped"
+
+
+def _failed_reason(error: BaseException) -> str:
+    """A run's ``failed`` reason: "raised", or what a consented send that no model answered says of where its request
+    went (``unreached``, ``sent_no_answer``; voice_os.consent._Unanswered, the C2 re-check 2's N5)."""
+    reason = getattr(error, "failed_reason", "")
+    return reason if reason in {"unreached", "sent_no_answer"} else "raised"
 
 
 def _cancelled(error: BaseException) -> bool:

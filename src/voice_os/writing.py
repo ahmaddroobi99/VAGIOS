@@ -454,8 +454,10 @@ class Writer:
         # Keep recovery even on read-back failure, and when the paste reported a failure (a helper that hung after its
         # ctrl+v reports one though the text may have landed; the auth re-check's N-6): report uncertainty, never retry
         # blindly; the undo acts only on exactly the proposed text. A replacement's recovery carries the decision it
-        # came from (the auth review's M-2, the C2 review's H1).
-        if not undo:
+        # came from (the auth review's M-2, the C2 review's H1). A paste that reported a failure and left the editor
+        # holding exactly this revision's original changed nothing: an earlier revision's recovery stays (the auth
+        # re-check 2's R2-1).
+        if not undo and (delivered or self._copy(revision.window_id) != revision.original):
             self.recovery = replace(revision, decision_id=decision_id)
             self.unfinished = None
         if not delivered:

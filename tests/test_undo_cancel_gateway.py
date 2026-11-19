@@ -318,6 +318,29 @@ class UndoFixTests(unittest.TestCase):
         self.assertEqual(actor.accept("undo last action"), "Restored the original draft.")
         self.assertEqual(desk.body[wid], original)
 
+    def test_a_later_revision_whose_paste_left_nothing_keeps_the_earlier_one_s_original(self):
+        # Fix round 3 (the auth re-check 2's R2-1): revision A was verified; B's paste reported a failure and pasted
+        # nothing, so A's original stays held and "undo last action" restores it; with text typed since A, the undo
+        # still refuses and the typed text stays.
+        for typed in ("", " and a line typed since"):
+            with self.subTest(typed=bool(typed)):
+                desk, wid, actor, original = _revised(self)
+                revised = desk.body[wid]
+                actor.writer.start(wid)
+                desk.body[wid] = revised + typed
+                self.assertIn("approve", actor.accept("replace work with live"))  # revision B
+                with mock.patch.object(actor.writer, "_deliver", return_value=False):  # focus lost before the paste
+                    self.assertEqual(actor.accept("approve"),
+                                     "Replacement did not finish. Check the editor before retrying.")
+                self.assertEqual(desk.body[wid], revised + typed)
+                if typed:
+                    self.assertEqual(actor.accept("undo last action"),
+                                     "The draft changed. Ask for a new preview; nothing was replaced.")
+                    self.assertEqual(desk.body[wid], revised + typed)
+                else:
+                    self.assertEqual(actor.accept("undo last action"), "Restored the original draft.")
+                    self.assertEqual(desk.body[wid], original)
+
     def test_an_undo_is_derived_only_from_the_writer_s_own_replacement(self):
         desk, wid, actor, _original = _revised(self)
         target = actor.writer.recovery.decision_id
@@ -410,6 +433,36 @@ class CancelAllTests(unittest.TestCase):
         self.assertEqual(self._rows(box), [("1", "Cancelled.", True), ("2", "It was no longer kept.", False),
                                            ("3", "Cancelled.", True), ("4", "Cancelled.", True)])
         self.assertEqual(self._decided_outcome(box), ("verified", set()))
+
+    def test_two_single_cancels_at_the_same_moment_cancel_once(self):
+        # Fix round 3 (the auth re-check 2's R2-2): the second cancel's match waits for the first's removal, so it finds
+        # the schedule gone and says so; one reply says "Cancelled", one row is verified.
+        import threading
+
+        box = self._four()
+        scheduler = box.actor.schedules.scheduler
+        remove = scheduler.cancel
+        entered, release = threading.Event(), threading.Event()
+
+        def held(ids: list[str]) -> None:
+            if not entered.is_set():
+                entered.set()
+                release.wait(5)  # the first cancel has matched, and has not removed yet
+            remove(ids)
+
+        replies: list[str] = []
+        with mock.patch.object(scheduler, "cancel", side_effect=held):
+            first = threading.Thread(target=lambda: replies.append(box.say("cancel schedule one")))
+            first.start()
+            self.assertTrue(entered.wait(5))
+            second = threading.Thread(target=lambda: replies.append(box.say("cancel schedule one")))
+            second.start()
+            second.join(0.3)
+            release.set()
+            first.join(5)
+            second.join(5)
+        self.assertEqual(sum(reply.startswith("Cancelled schedule 1") for reply in replies), 1, replies)
+        self.assertEqual([row for row in self._rows(box) if row[2]], [("1", "Cancelled.", True)])
 
     def test_stop_after_approve_but_before_the_write_cancels_nothing_and_is_recorded_cancelled(self):
         # Fix round 2 (B2's D11): Stop is honoured as late as is safe, just before the file is written.

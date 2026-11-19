@@ -1147,3 +1147,101 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     (entry 71), the actor's questions (`forget_tasks`, `resume_task`, the lease job, `run_plan`, `resume_plan`,
     `rewrite_draft`) still end at a bare `completed`. And its N-7: a refused writer phrase is no longer an audit row;
     its decision is in `effects.jsonl`, as the reviewer found.
+
+## GATE-2 fix round 3 (2026-11-19): the consent re-check 2 (FAIL: R2-1) and the re-checks' lows
+
+86. **The consent re-check 2's R2-1 (Medium, blocking): the "reveals nothing" class is audited, and 52 of its 74
+    capabilities leave it.** `show_hints` and `click_hint` quoted labels read off the screen while the table
+    (`consent._CONFIRMS`) said their replies revealed nothing. Every capability in that class was then audited where its
+    reply is built (its `run` function and every helper that writes its words, error branches included): a capability
+    stays only when its reply holds nothing but fixed text, the step's own words (whose kinds the autopilot adds,
+    `consent.widened`), window or tab titles and numbers code computes. **22 stay**, each with its evidence in
+    `tests/test_consent_fixes.REVEALS_NOTHING` (file:line and why), so a new one needs a reviewed reason:
+    focus_application, hide_details, hide_hints, media_seek, nudge_pointer, open_coding_agent, open_editor_settings,
+    open_library, open_readme, open_section, open_site, page_control, search_github, search_maps, search_research,
+    search_site, search_web, search_web_site, set_volume, show_details, switch_tab, volume_status. **52 are
+    reclassified** to the kinds their replies were found to quote:
+    - screen_text: show_hints, click_hint, click_pointer (OCR labels, accessible names), click_control (and page_text:
+      the page's words about the control), install_option and use_option (names read from a list on the screen, and
+      choices), open_repository and open_own_repository (OCR'd result links, and results), open_web_place (OCR'd
+      results, an app's name, a downloaded file's name, the page's host: also results, choices, page_text),
+      launch_application (a repository name read from a page, project names: also results, choices), media_status and
+      media_control (what the player says is playing), and, for a window's class name (WM_CLASS, which is not its
+      title), close_window, window_control, list_windows, menu_key, move_pointer, scroll_pointer, send_message,
+      submit_form, press_keys and key_action (these two also name a key combination read from the desktop's settings:
+      choices);
+    - command_output: app_status, stop_app, restart_app, force_stop_app, system_status (process names from /proc and
+      ps, and the OS's error text), open_console (an OS error), install_extension (an exception's text; and results: the
+      add-on's name from addons.mozilla.org), start_agent_job and start_agent_pipeline (an agent's version output, OS
+      errors; and choices: folder names and paths), set_os_setting and undo_os_setting (xfconf and gsettings output;
+      choices), set_editor_setting and undo_editor_setting (manifest and settings.json values, errors; choices),
+      forget_context (errors and file names; choices);
+    - choices: cancel_agent_job and cancel_agent_pipeline (folder and project names), correct_remembered_place (a
+      folder's name on disk), open_again (a file's name, a result's title, the page's address: also results,
+      page_text), open_extension_page (installed extensions' names), open_installed_app (installed apps' names),
+      open_own_repositories (the GitHub owner from config), open_project (approved projects' names), theme_status (a
+      settings value);
+    - files: discard_change, undo_change (project file paths), search_docs (words derived from project files);
+    - every kind: clear_task_context, correct_wrong_memory, forget_last, forget_project_context (what was remembered:
+      file and folder names, results, page addresses, errors).
+    **Decided, for Ahmad to confirm:** a window's class name counts as screen text (fail closed). The alternative is to
+    count it with window titles, which are always shared: it names the program, and is less than its title says. Under
+    the shipped switches the replies of those ten capabilities now stay here, so the check sees the placeholder for
+    them. Tests: the reviewer's `test_recheck2_consent_findings.test_r2_1_…` (copied in unchanged),
+    `RevealsNothingTests` (the pin and the reclassified kinds; "show numbers then click number 2" through the autopilot,
+    the clicked label never sent undeclared). The audit's file:line evidence for the 52 is in `gate2-fixes.md`, round 3.
+87. **The consent re-check 2's R2-2: config/agent.txt is read strictly.** Its names are all known
+    (`report.KNOWN_SETTINGS`): the five switches, providers, route and autonomy (read in `report.load_settings`), animate,
+    glide_ms, typing_delay_ms and scroll_delay_ms (`motion.load_motion`) and page_fetch (`webresults.fetch_allowed`);
+    no other module reads the file. Each line is normalised first (`report.setting_line`): "-" in a name is read as
+    "_", and a ":" or "=" after it as the space it stands for, so `cloud-page-text no`, `cloud_page_text: no` and
+    `glide_ms=320` are the settings they name, in all three readers. A line whose name is none of these (`cloud page
+    text no`, `provders local`, `clod_page_text no`), and a route line that is not "route <purpose> <provider> …" with a
+    purpose of PURPOSES and nothing but provider names (`route plan: local`, `route: plan local`, `route plans local`,
+    `route plan`), makes the whole file read CLOSED, and `voice-os check` and the start-up log name the line. **New
+    printed words** (replacing entry 73's "looks like a sharing setting but is not one"): "config/agent.txt line <n>
+    ('<the line>') is not a setting I can read, so nothing leaves this computer." **Changed:** `tests/test_routes.py`'s
+    pin (an unknown purpose and a route with no provider were passed over by design; they now read CLOSED); my round-2
+    `ClosedFileTests` (`cloud_page_text: no` read CLOSED in round 2 and is now the setting it names; the sentence).
+    The tracked config/agent.txt reads with no problem, and the live one is byte-identical to it (`cmp`). Tests: the
+    reviewer's `test_r2_2_…`, `ClosedFileTests` (both tests), `test_routes`'s changed pin.
+88. **N-5's residual: the pin keys by module path and sees more shapes (cheaply; GATE-3's `require("cloud_send")` is
+    the real fix).** Keys are a module's path under src/voice_os ("studio/report", not "report"). `LOW_SENDS` adds
+    `_ask_prompt` (in `CloudModel._ask_model`) and each direct `urlopen` (a cloud model's `_open`, the add-on lookup, a
+    model file's download, a results page), and refuses any `messages.stream`; every `getattr` with a computed name is
+    pinned by call site (`COMPUTED_GETATTRS`, ten functions today), and `operator.methodcaller` is refused. The
+    re-check 2's mutants D–H each fail the pin's walk. Its I-a: a new line after a withheld part is kept (the
+    placeholder took it); only a space between two withheld parts goes. Tests: the pin,
+    `test_the_ask_pin_sees_a_second_ask_a_getattr_and_an_alias`,
+    `IndependentFindingsTests.test_a_new_line_after_a_withheld_part_stays_and_a_space_between_two_goes`.
+89. **The auth re-check 2's R2-1 (a regression of entry 82): a later revision whose paste left nothing keeps the earlier
+    one's original.** A verified revision A, then B approved and its paste reported a failure with nothing pasted: B's
+    recovery replaced A's, and "undo last action" said "The draft changed …" with A's original lost. Now the replacement
+    keeps its own recovery only when the paste reported success or the editor no longer holds exactly B's original;
+    when it does (nothing landed), A's recovery stays and the undo restores A's original. With text typed since A, the
+    undo still refuses and the text stays (the editor does not hold A's proposed text). Tests:
+    `UndoFixTests.test_a_later_revision_whose_paste_left_nothing_keeps_the_earlier_one_s_original`.
+90. **The auth re-check 2's R2-2: a single cancel's match and removal are one hold of the book's lock.** Two cancels of
+    one schedule at the same moment both matched it and both said "Cancelled". Now `_drop_one` matches and removes under
+    one hold of `scheduler.book.lock` (re-entrant, so the removal takes it again); the second waits, finds it gone and
+    says NO_MATCH. Tests: `CancelAllTests.test_two_single_cancels_at_the_same_moment_cancel_once`.
+91. **The C2 re-check 2's N2 residual: a kept trail line is written at the process's normal end.** `voice-os run` ends
+    after one phrase, so a line kept while the window held the lock was lost, uncounted. Now every broker with a trail
+    is flushed at exit (`approvals._flush_at_exit`, `Broker.flush`), within TRAIL_LOCK_WAIT, as the effect log writes
+    its kept events; a kill still loses them, as it loses the effect log's. Tests:
+    `TrailKeptTests.test_a_kept_line_is_written_when_the_process_ends_normally` (a child process).
+92. **The C2 re-check 2's N5 (Ahmad: "Never assume missing completion evidence means execution did not occur"): a
+    send's `failed` says whether its content may have left.** An HTTP 503 (it reached the provider) and a refused
+    connection (nothing left) were both `failed raised raised`. Now an answer with a problem carries `sent`
+    (`assistant.Answer.sent`, True unless provably not: nothing ready, no key or time, a request too long to send, a
+    refused connection, a name that did not resolve; `llm.may_have_left`), the chain carries it across its members, and
+    `consent._Unanswered` gives `failed` the closed reason `unreached` (no request of it provably left) or
+    `sent_no_answer` (anything else: an HTTP error, a time-out, a reset). `authz.REASONS` gains both, and the C2
+    contract's `failed` row says a send's `failed` may mean its content reached a provider (never "did not happen"
+    unless `unreached`). The reply is unchanged. Tests: `SendFailureTests` (7 cases).
+93. **The C2 re-check 2's N7 (opened by entry 74): the answering model's name is kept only in an id's shape.** The
+    provider writes it, and up to 200 characters of it reached `effects.jsonl` (a sentence with a card-like number among
+    them). Now `authz.effect_event` keeps it only when it is an id: no space, at most 80 characters of
+    `[A-Za-z0-9._:/@+-]`; anything else is recorded as "". Tests:
+    `ClosedFileTests.test_a_consented_send_s_completed_names_the_model_that_answered_in_every_mode` (an id, and a
+    sentence holding a card-like number, in every mode; no digit of it in the file).

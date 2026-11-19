@@ -276,6 +276,17 @@ def _open(request: urllib.request.Request, timeout: float) -> Any:
     return urllib.request.urlopen(request, timeout=timeout)
 
 
+def may_have_left(error: BaseException) -> bool:
+    """Whether a request that raised ``error`` may have reached its model (the C2 re-check 2's N5): only a refused
+    connection or a name that did not resolve proves it never left; anything else (a reset, a TLS error after
+    connecting, a reply that could not be read) may have."""
+    import socket
+
+    reason = getattr(error, "reason", error)
+    return not isinstance(reason, (ConnectionRefusedError, socket.gaierror)) and not isinstance(
+        error, (ConnectionRefusedError, socket.gaierror))
+
+
 class CloudModel:
     """One OpenAI-compatible provider. Answers are text only: a model here never gets tools."""
 
@@ -338,7 +349,7 @@ class CloudModel:
         (a routed send, ModelChain.allowed) keeps the models asked to those it names."""
         problem = self.ready()
         if problem:
-            return Answer(problem=problem)
+            return Answer(problem=problem, sent=False)
         key = self._key()[0]
         messages = ([{"role": "system", "content": scrub(system)}] if system else []) + [
             {"role": "user", "content": scrub(prompt)}
@@ -347,12 +358,14 @@ class CloudModel:
         budget = budget or UNBOUNDED
         names = [name for name in self.models_now() if only is None or name in only]
         answer = Answer(problem=f"The {self.provider.label} key has no credit left." if not names
-                        else f"{self.provider.label} gave no answer.")
+                        else f"{self.provider.label} gave no answer.", sent=False)
         word = purpose_word(purpose)
         codes: list[int] = []
+        sent = False
         for number, name in enumerate(names):
             answer, code = self._ask_model(name, key, messages, tokens, word, budget=budget)
             codes.append(code)
+            sent = sent or answer.sent
             if name == "openrouter/free" and answer.problem.endswith("returned no answer."):
                 # OpenRouter's free router picks another free model on the next request: one more try.
                 answer, code = self._ask_model(name, key, messages, tokens, word, budget=budget)
@@ -367,7 +380,7 @@ class CloudModel:
             self.no_credit_models.update({name: until for name, code in zip(names, codes, strict=False) if code == 402})
             if set(codes) == {402}:
                 self.no_credit_until = until
-        return answer
+        return replace(answer, sent=sent) if answer.problem else answer  # any try may have reached it (N5)
 
     def _ask_model(self, name: str, key: str, messages: list[dict[str, str]], tokens: int,
                    purpose: str = "other", again: bool = True, budget: Budget = UNBOUNDED) -> tuple[Answer, int]:
@@ -380,7 +393,7 @@ class CloudModel:
         budget.check()
         left = budget.left(self.clock)
         if left < MIN_REQUEST_SECONDS:
-            return Answer(problem=f"{self.provider.label} was not asked: {NO_TIME}"), 0
+            return Answer(problem=f"{self.provider.label} was not asked: {NO_TIME}", sent=False), 0
         if self.provider.style == "prompt":
             return self._ask_prompt(name, key, messages, purpose, timeout=min(self.timeout, left))
         body: dict[str, Any] = {
@@ -436,9 +449,10 @@ class CloudModel:
         except TimeoutError:
             self._record(name, began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.provider.label} did not answer in time."), 0
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             self._record(name, began, False, "unreachable", purpose=purpose)
-            return Answer(problem=f"I could not reach {self.provider.label}. Check the network."), 0
+            return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
+                          sent=may_have_left(error)), 0
         choices = reply.get("choices") or []
         first = choices[0] if choices and isinstance(choices[0], dict) else {}
         message = first.get("message") or {}
@@ -479,7 +493,8 @@ class CloudModel:
         """
         prompt = "\n\n".join(message["content"] for message in messages if message.get("content"))
         if len(prompt) > PROMPT_LIMIT:
-            return Answer(problem=f"The request is too long for {self.provider.label} ({len(prompt)} characters)."), 413
+            return Answer(problem=f"The request is too long for {self.provider.label} ({len(prompt)} characters).",
+                          sent=False), 413
         body: dict[str, Any] = {"prompt": prompt}
         if name:
             body["model"] = name
@@ -503,9 +518,10 @@ class CloudModel:
         except TimeoutError:
             self._record(name or "default", began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.provider.label} did not answer in time."), 0
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             self._record(name or "default", began, False, "unreachable", purpose=purpose)
-            return Answer(problem=f"I could not reach {self.provider.label}. Check the network."), 0
+            return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
+                          sent=may_have_left(error)), 0
         raw = str(reply.get("text") or "")
         used = str(reply.get("model") or name or "default")
         credits, balance = reply.get("creditsSpent"), reply.get("balance")
@@ -607,6 +623,7 @@ class ModelChain:
 
     def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
         problems: list[str] = []
+        sent = False
         for model in self.models:
             if model.ready():
                 continue
@@ -628,7 +645,9 @@ class ModelChain:
                 self.last_used = model.label
                 return answer
             problems.append(answer.problem)
-        return Answer(problem=" ".join(problems) or self.ready() or "No model answered.")
+            sent = sent or getattr(answer, "sent", True)
+        # Whether any member's request may have reached its model (the C2 re-check 2's N5).
+        return Answer(problem=" ".join(problems) or self.ready() or "No model answered.", sent=sent)
 
     def status(self) -> str:
         """Which model answers now, what follows it, and today's cloud use: for "model status" and voice-os check."""
