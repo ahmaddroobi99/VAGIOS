@@ -2088,6 +2088,19 @@ def _field_box(page: Any, near: tuple[int, int]) -> tuple[int, int, int, int] | 
     return min(boxes, key=distance) if boxes else None
 
 
+def _aimed(sentence: str, aimed: str, evidence: str, goal: str) -> WriteResult:
+    """A page draft's start, recorded for what its aim did (GATE-2 fix round 2, the C2 re-check's N1): a click that
+    landed is delivered (verified at "delivered"); one that did not is a failure (verification_failed); "manual", the
+    add-on reporting no field so nothing was clicked, claims no proof (no verify: the phrase reads completed). Drafting
+    starts in each, as before, and the words are unchanged."""
+    if aimed == "clicked":
+        return WriteResult(sentence, True, evidence, "start_writing", goal=goal, level="delivered")
+    if aimed == "manual":
+        return WriteResult(sentence, True, evidence, "start_writing", goal=goal, level="")
+    return WriteResult(sentence, False, f"{evidence}: the click did not land", "start_writing", goal=goal,
+                       level="delivered")
+
+
 class PageDraft:
     """Type into a focused allowlisted page. Enter is never pressed.
 
@@ -2167,15 +2180,8 @@ class PageDraft:
         self.drafting = True
         self.paused = False
         self.composing = False
-        sentence = self._started(site)
-        return WriteResult(
-            sentence,
-            True,
-            active.title or site.label,
-            "start_writing",
-            goal=f"Write in {site.label}.",
-            level="delivered",
-        )
+        sentence, aimed = self._started(site)
+        return _aimed(sentence, aimed, active.title or site.label, f"Write in {site.label}.")
 
     @phrase("aim_field")
     def start_on(self, key: str, compose: bool = False) -> WriteResult:
@@ -2205,18 +2211,19 @@ class PageDraft:
                 "clicked": "Writing in Gmail. I clicked the message box. I will not send it.",
                 "manual": "Writing in Gmail. Click the message box if the cursor is not there. I will not send it.",
             }.get(aimed, "Writing in Gmail. I could not click the message box. I will not send it.")
-            return WriteResult(sentence, True, site.label, "start_writing", goal="Write in Gmail.", level="delivered")
-        sentence = self._started(site)
-        return WriteResult(sentence, True, site.label, "start_writing", goal=f"Write in {site.label}.",
-                           level="delivered")
+            return _aimed(sentence, aimed, site.label, "Write in Gmail.")
+        sentence, aimed = self._started(site)
+        return _aimed(sentence, aimed, site.label, f"Write in {site.label}.")
 
-    def _started(self, site: Site) -> str:
+    def _started(self, site: Site) -> tuple[str, str]:
+        """What the start says, and what the aim did ("clicked", "manual", "refused")."""
         aimed = self._aim() if has_text_field(site.key) else "manual"
         if aimed == "clicked":
-            return f"Writing in {site.label}. I clicked the text field. I will not press Enter."
+            return f"Writing in {site.label}. I clicked the text field. I will not press Enter.", aimed
         if aimed == "manual":
-            return f"Writing in {site.label}. Click the text field if the cursor is not there. I will not press Enter."
-        return f"Writing in {site.label}. I could not click the text field. I will not press Enter."
+            return (f"Writing in {site.label}. Click the text field if the cursor is not there. I will not press "
+                    "Enter.", aimed)
+        return f"Writing in {site.label}. I could not click the text field. I will not press Enter.", aimed
 
     def pause(self) -> str:
         if not self.drafting:

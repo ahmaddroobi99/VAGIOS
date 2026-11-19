@@ -394,6 +394,45 @@ class NoWindowForwardTests(unittest.TestCase):
                 self.assertEqual((desktop.typed, desktop.keys), ([], []))
 
 
+
+class PageAimRecordTests(unittest.TestCase):
+    """GATE-2 fix round 2, the C2 re-check's N1 (its P2d): the page draft's aim records what it proved: a click that
+    landed is verified (delivered), one that did not is a failure, and "manual" (the page reports no field, so nothing
+    is clicked) claims no proof. The words, and drafting starting, are unchanged."""
+
+    def _aim(self, setup: str):
+        desk = DraftDesk()
+        gateway = authgate.Gateway(Broker(), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        pages = Pages(_page("https://claude.ai/new", FIELD)) if setup != "no field" else Pages(_page("https://claude.ai/new"))
+        draft = PageDraft(desk, pages, gateway=gateway)
+        if setup == "click failed":
+            desk.geometry = lambda _wid: (_ for _ in ()).throw(RuntimeError("no geometry"))  # type: ignore[method-assign]
+        said = draft.start_on("claude").said
+        return said, desk, gateway, draft
+
+    def _aim_outcome(self, gateway) -> str:
+        last = [event for event in gateway.effects.events
+                if event["owner"] == "page" and event["capability"] == "aim_field"][-1]
+        return authz.outcomes(gateway.effects.events)[0][str(last["correlation_id"])]
+
+    def test_a_click_that_landed_is_verified(self):
+        said, desk, gateway, draft = self._aim("landed")
+        self.assertEqual(said, "Writing in Claude. I clicked the text field. I will not press Enter.")
+        self.assertEqual(self._aim_outcome(gateway), "verified")
+
+    def test_a_click_that_did_not_land_is_a_failure(self):
+        said, desk, gateway, draft = self._aim("click failed")
+        self.assertEqual(said, "Writing in Claude. I could not click the text field. I will not press Enter.")
+        self.assertEqual((desk.clicks, self._aim_outcome(gateway)), ([], "verification_failed"))
+
+    def test_nothing_clicked_on_a_page_that_reports_no_field_claims_no_proof(self):
+        said, desk, gateway, draft = self._aim("no field")
+        self.assertEqual(said, "Writing in Claude. Click the text field if the cursor is not there. I will not press "
+                               "Enter.")
+        self.assertEqual((desk.clicks, self._aim_outcome(gateway)), ([], "completed"))
+        self.assertTrue(draft.drafting)  # it still writes where the cursor is, as before
+
+
 class WriterTests(unittest.TestCase):
     def test_mousepad_typing_and_ctrl_z_run_under_their_own_pairs(self):
         desk, wid, actor = _mousepad(effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))

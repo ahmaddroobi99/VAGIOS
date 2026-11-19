@@ -46,7 +46,8 @@ class WriteResult:
     tier: int = 1
     # How well ``verified`` was checked (contracts.VERIFY_LEVELS): the text read back ("effect"), or only that the
     # paste or click was delivered ("delivered", a page that cannot be read back). A phrase reports it to the gateway
-    # after its block (voice_os.phrases; GATE-2 fix round 1, the C2 review's M1).
+    # after its block (voice_os.phrases; GATE-2 fix round 1, the C2 review's M1); "" claims no proof, so none is
+    # reported (a page aim that clicked nothing, fix round 2).
     level: str = "effect"
 
     @property

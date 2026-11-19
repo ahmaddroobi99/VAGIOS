@@ -974,3 +974,11 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     by `_explain` for Claude) before each send and after the answer: an answer that comes after Stop is not used
     ("Stopped."). The words of each failure are as before. Tests: the reviewer's n4 (a mock transport, no network) and
     `ClaudeStopTests`.
+64. **The C2 re-check's N1 (blocking, opened by entry 53): the page draft's aim records only what it proved.** A start
+    (`PageDraft.start`, `start_on`) said "verified" at level "delivered" whatever its aim did. Now (`sites._aimed`): a
+    click that landed is verified at "delivered"; one that did not ("I could not click the text field.") is a failure,
+    `verification_failed`; "manual", the add-on reporting no field so nothing was clicked ("Click the text field if the
+    cursor is not there."), claims no proof (its result's level is "", which `Phrases.run` reports nothing for, so the
+    phrase reads `completed`, "returned"). Drafting starts in each case, as before, so the words and what follows are
+    unchanged; the audit row of a failed click now says it is not verified. Tests: `PageAimRecordTests` (3, the
+    reviewer's P2d and the landed click).

@@ -106,10 +106,11 @@ class Phrases:
             if not now.entered:
                 self.gateway.release(decision.grant)
         proved = getattr(result, "verified", None)
-        if now.entered and isinstance(proved, bool):
+        level = str(getattr(result, "level", "effect"))  # "" claims no proof (the C2 re-check's N1)
+        if now.entered and isinstance(proved, bool) and level:
             # What the part proved after its effects (a read-back, a check of where the text landed) goes to the
             # gateway: verified or verification_failed, never a bare "completed" (the C2 review's M1).
-            self.gateway.verified(decision.grant, ok=proved, level=str(getattr(result, "level", "effect")))
+            self.gateway.verified(decision.grant, ok=proved, level=level)
         return result
 
     def acting(self) -> None:
