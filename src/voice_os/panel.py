@@ -279,6 +279,10 @@ def run_panel(read_only: bool = False) -> int:
     # Start and stop go to the error log with the reason, so an exit is never a mystery
     # again (two ended on 2026-10-30 with nothing logged). Heard words are not written.
     _life(f"started, pid {os.getpid()}")
+    from voice_os.report import settings_problem
+
+    if settings_problem():
+        _life(settings_problem())  # config/agent.txt consents to nothing: said at start (fix round 2)
     reason = "window closed"
     try:
         panel = Panel(read_only=read_only)

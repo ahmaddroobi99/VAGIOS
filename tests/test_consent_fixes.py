@@ -272,7 +272,8 @@ class SettingsNowTests(unittest.TestCase):
 
         folder = Path(tempfile.mkdtemp())
         path = folder / "agent.txt"
-        self.assertEqual(load_settings(folder / "missing.txt"), AgentSettings())  # the documented defaults, for Ahmad
+        # Fix round 2 (for Ahmad to confirm): a missing file consents to nothing, as an unreadable one.
+        self.assertEqual(load_settings(folder / "missing.txt"), CLOSED)
         for text, switch in (("cloud_page_text no.\n", "cloud_page_text"), ("cloud_command_output 0\n",
                                                                            "cloud_command_output"),
                              ("cloud_files = no\n", "cloud_files"), ("cloud_page_text\n", "cloud_page_text")):
@@ -803,6 +804,64 @@ class IndependentFindingsTests(unittest.TestCase):
         self.assertEqual(len(model.prompts), 2)
         assert pilot.last is not None
         self.assertEqual(pilot.last.state, "cancelled")
+
+class ClosedFileTests(unittest.TestCase):
+    """GATE-2 fix round 2, step 4 (decisions for Ahmad, under his "require existing valid authorization" and "fail
+    closed"): config/agent.txt consents to nothing when it is missing, or when a line looks like a consent setting but
+    is not one; check says why; and a consented send's record names the model that answered."""
+
+    def test_a_missing_file_or_a_line_like_a_consent_key_reads_closed_and_says_why(self):
+        import tempfile
+        from pathlib import Path
+
+        from voice_os.report import CLOSED, load_settings, settings_problem
+
+        folder = Path(tempfile.mkdtemp())
+        path = folder / "agent.txt"
+        self.assertEqual(load_settings(path), CLOSED)
+        self.assertIn("is missing, so nothing leaves this computer.", settings_problem(path))
+        for line in ("cloud_page_text: no", "provider local", "providers: local", "cloud_pages_text no",
+                     "routes plan local", "cloud_page_text=no"):
+            with self.subTest(line=line):
+                path.write_text(f"autonomy auto\n{line}\n")
+                self.assertEqual(load_settings(path), CLOSED)
+                self.assertIn(f"line 2 ('{line}') looks like a sharing setting", settings_problem(path))
+        path.write_text("cloud_page_text no\nproviders groq\nanimate yes\n")
+        self.assertEqual((load_settings(path).providers, settings_problem(path)), (("groq",), ""))
+        from voice_os.report import AGENT_FILE
+
+        self.assertEqual(settings_problem(AGENT_FILE), "")  # the shipped file is read as written
+
+    def test_check_says_why_nothing_leaves(self):
+        import contextlib
+        import io
+
+        from voice_os import __main__ as cli
+
+        printed = io.StringIO()
+        with mock.patch("voice_os.report.settings_problem", return_value="config/agent.txt is missing, so nothing "
+                                                                          "leaves this computer."), \
+                contextlib.redirect_stdout(printed), mock.patch.object(cli, "agent_chain") as chain, \
+                mock.patch("voice_os.assistant.Assistant.ready", return_value=""):
+            chain.return_value.status.return_value = "the local model"
+            cli._check_optional()
+        self.assertIn("Sharing (config/agent.txt): config/agent.txt is missing, so nothing leaves this computer.",
+                      printed.getvalue())
+
+    def test_a_consented_send_s_completed_names_the_model_that_answered_in_every_mode(self):
+        for mode in ({}, {"read_only": True}, {"dry_run": True}):
+            with self.subTest(mode=mode):
+                actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE),
+                               **mode)
+                actor.runtime.local_model = Cloud()
+                with _settings():
+                    actor._answer("what is the population of lyon")
+                ended = [event for event in actor.gateway.effects.read()
+                         if event["capability"] == "answer_question" and event["event"] == "completed"]
+                self.assertEqual([event.get("model") for event in ended], ["fake-model at Fake Cloud"])
+                others = [event for event in actor.gateway.effects.read() if event["event"] != "completed"]
+                self.assertTrue(all("model" not in event for event in others))
+
 
 class ClaudeStopTests(unittest.TestCase):
     """GATE-2 fix round 2, the consent re-check's N-4: nothing goes to the Claude API after Stop."""

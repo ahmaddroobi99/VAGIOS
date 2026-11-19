@@ -862,6 +862,8 @@ class Gateway:
         # review's M-1: a Consent made, copied or renamed anywhere else is refused, in every mode).
         self._consent_policy = consent_policy
         self._consents: deque[authz.Consent] = deque(maxlen=64)
+        # The model that answered each consented send while its block runs, by grant id (``answered``).
+        self._answered: dict[str, str] = {}
         self.effects.recover_once()
 
     # -- reading what waits (the window, hands-free, the actor)
@@ -1345,6 +1347,15 @@ class Gateway:
             return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
         return Decision(Verdict.ALLOW, tier, "undo", decision_id, grant=grant, asked=request)
 
+    def answered(self, grant: Grant | None, model: str) -> None:
+        """The model that answered a consented send, noted while its block runs for its ``completed`` event (fix round
+        2: the consent re-check's view of entry 60, so the record names the recipient, in every mode)."""
+        if isinstance(grant, Grant) and grant.via == "consent" and model:
+            with self._lock:
+                self._answered[grant.grant_id] = str(model)
+                while len(self._answered) > 64:
+                    self._answered.pop(next(iter(self._answered)))
+
     def spend(self, grant: Grant | None) -> None:
         """An undo derived from an approved action begins to change what it restores (GATE-2's E7): its derivation is
         spent, so no other undo is derived from that action (the C2 review's M3: only now, not when it was granted)."""
@@ -1528,6 +1539,11 @@ class Gateway:
         if grant.via == "consent" and event in {"authorized", "attempted"}:
             # Where a consented send may go and what it carries, on its record (the consent review's L-3).
             more = {**more, "route": grant.route, "sends": ",".join(sorted(grant.sends))}
+        if grant.via == "consent" and event == "completed":
+            with self._lock:
+                answered = self._answered.pop(grant.grant_id, "")
+            if answered:
+                more = {**more, "model": answered}  # the model that answered it (fix round 2)
         return self._safe(lambda: effect_event(
             event, ts=now(), event_id=uuid.uuid4().hex, correlation_id=grant.decision_id, grant_id=grant.grant_id,
             owner=grant.owner, capability=grant.scope.capability, tier=grant.tier, verdict=grant.verdict,

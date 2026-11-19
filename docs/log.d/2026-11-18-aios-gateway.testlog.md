@@ -274,3 +274,7 @@ the lock itself.
 | fix round 2: B1 and B2 defects | mypy (5 modules); ruff (5 modules, 4 test files) | no issues; all checks passed |
 | fix round 2: B1 and B2 defects | `pytest` the same 38 suites with B1 and B2 (40 files), at the code committed | PASS, 898 passed, 1889 subtests |
 | fix round 2: B1 and B2 defects | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |
+| fix round 2: step 4 (entries 73, 74) | the new `ClosedFileTests` (3) and the two tests changed for entry 73, against `b341cb1` | FAIL as meant: 7 of 8 (no `settings_problem`; a missing file read the defaults; no "Sharing" line; no `model` on `completed`, in 3 modes); the one that passes is the unreadable file, unchanged |
+| fix round 2: step 4 | `pytest` consent_fixes autonomy routes authz authgate effect_events cloud_consent deepseek_routes aios c0_ratchets c1_contracts autopilot_private_text | PASS, 371 passed, 1771 subtests; then ClosedFileTests, routes, deepseek_routes and autonomy again after the resembling lines were settled: 96 passed, 159 subtests |
+| fix round 2: step 4 | mypy (6 modules); ruff | no issues; all checks passed |
+| fix round 2: step 4 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |

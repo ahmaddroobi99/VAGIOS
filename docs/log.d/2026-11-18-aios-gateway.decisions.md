@@ -1051,3 +1051,29 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     single cancel and "cancel all"): then nothing is written, no row claims a cancellation, the reply is "Stopped." and
     the record ends `cancelled`. Tests: B2 #12 and #13, and
     `CancelAllTests.test_stop_after_approve_but_before_the_write_cancels_nothing_and_is_recorded_cancelled`.
+73. **For Ahmad to confirm (step 4a; replaces entry 49's default): config/agent.txt consents to nothing when it is
+    missing, or when a line looks like a sharing setting but is not one.** Under his GATE-1 rule ("require existing
+    valid authorization for external transmission", "fail closed"), a missing file is no authorisation from the person,
+    so it now reads CLOSED, as an unreadable one did (entry 49 kept the documented defaults, which send). L-2's residual
+    is closed the same way: a first word that is no setting but reads like a sharing one (a switch, `providers` or
+    `route` with a colon or an equals sign after it, a singular or plural of one, any other `cloud_` name:
+    `cloud_page_text: no`, `provider local`, `providers: local`, `cloud_pages_text no`, `routes plan local`) reads
+    CLOSED (`report._looks_like_consent`). `report.settings_problem` says why, naming the line; `voice-os check` prints
+    it on a new line, and the window's start-up log (`panel._life`, state/logs/panel.log) writes it after "started".
+    A `route` line of a purpose not in PURPOSES, or with no provider, is still passed over, as `tests/test_routes.py`
+    pins (not a line that resembles one; for Ahmad if he wants it closed too). The shipped file is read as written.
+    **New words** (printed, not spoken): `voice-os check`'s line "Sharing (config/agent.txt): as written", or with the
+    reason: "config/agent.txt is missing, so nothing leaves this computer.", "config/agent.txt cannot be read, so
+    nothing leaves this computer.", "config/agent.txt line <n> ('<the line>') looks like a sharing setting but is not
+    one, so nothing leaves this computer." **Changed:** two tests that pinned entry 49's default
+    (`test_autonomy.ReportTests.test_settings_parse_with_safe_defaults`, my
+    `SettingsNowTests.test_a_file_that_cannot_stand_as_consent_sends_nothing`) now expect CLOSED for a missing file.
+    Tests: `ClosedFileTests.test_a_missing_file_or_a_line_like_a_consent_key_reads_closed_and_says_why`,
+    `test_check_says_why_nothing_leaves`.
+74. **For Ahmad to confirm (step 4b; entry 60's gap): a consented send's `completed` event names the model that
+    answered it.** The record named the route (every model the send may reach), not the one that got the data, and
+    read-only and dry-run sessions write no `model-usage.jsonl` (entry 60). Now `Gated.ask` hands the answer's model
+    (`Answer.model`) to the gateway inside the send's block (`Gateway.answered`), and the send's `completed` event
+    carries it as `model` (authz.CONSENT_FIELDS, shaped as a route is, at most 200 characters; absent from every other
+    event, so the schema stays 2), in every mode. A send no model answered ends `failed` (entry 69) and names none.
+    Tests: `ClosedFileTests.test_a_consented_send_s_completed_names_the_model_that_answered_in_every_mode`.

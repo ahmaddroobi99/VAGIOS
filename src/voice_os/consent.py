@@ -558,6 +558,8 @@ class Gated:
                     raise Cancelled()
                 if isinstance(answer, Answer) and answer.problem and not answer.text:
                     raise _Unanswered(answer)  # no model answered: the send ends failed, not completed (B1's D8)
+                # The model that answered goes on the send's ``completed`` event, in every mode (fix round 2).
+                actor.gateway.answered(decision.grant, str(getattr(answer, "model", "") or ""))
                 # The answer carries the kinds of the request it answered, on a local route too (N-3).
                 return replace(answer, kinds=kinds) if isinstance(answer, Answer) else answer
         except Cancelled:

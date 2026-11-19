@@ -734,7 +734,10 @@ class ReportTests(unittest.TestCase):
             # A cloud switch with a value that is not yes or no reads "no" (GATE-2 fix round 1, L-2).
             self.assertEqual(settings, AgentSettings(autonomy="plan", cloud_screen_text=True, cloud_page_text=False,
                                                      providers=("gemini",)))
-            self.assertEqual(load_settings(Path(folder) / "none"), AgentSettings())
+            # A missing file consents to nothing (GATE-2 fix round 2, for Ahmad to confirm), as an unreadable one.
+            from voice_os.report import CLOSED
+
+            self.assertEqual(load_settings(Path(folder) / "none"), CLOSED)
 
     def test_summaries_go_into_the_report(self):
         from tests.test_browse import NOTES

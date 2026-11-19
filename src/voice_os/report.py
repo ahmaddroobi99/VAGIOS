@@ -72,21 +72,51 @@ CLOSED = AgentSettings(cloud_page_text=False, cloud_command_output=False, cloud_
                        cloud_choice_text=False, cloud_files=False, providers=("local",))
 
 
+# The names whose lines are the person's consent to send; a line that looks like one of them but is not (fix round 2,
+# L-2's residual: "cloud_page_text: no", "provider local", "providers: local") reads CLOSED.
+CONSENT_KEYS = frozenset({*SWITCHES, "providers", "route"})
+
+
+def _looks_like_consent(name: str) -> bool:
+    """A line's first word that is no setting but reads like a sharing one (a switch or providers or route with a colon
+    or an equals sign, a singular or plural of one, any other cloud_ name). A route line of a purpose not in PURPOSES,
+    or with no provider, is still passed over, as before (tests/test_routes.py)."""
+    bare = name.rstrip(":=").strip()
+    stems = {key.rstrip("s") for key in CONSENT_KEYS}
+    return name not in CONSENT_KEYS and (bare in CONSENT_KEYS or bare.rstrip("s") in stems or bare.startswith("cloud_"))
+
+
+def settings_problem(path: Path = AGENT_FILE) -> str:
+    """Why config/agent.txt consents to nothing (``load_settings`` reads it CLOSED), for ``voice-os check`` and the
+    window's start-up log; "" when it is read as written."""
+    return _read(path)[1]
+
+
 def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
     """Settings from config/agent.txt; unknown names and bad values keep the defaults, except where they are the
     person's consent to send (GATE-2 fix round 1, L-2): a cloud switch whose value is not yes, no, true, false, on or
-    off reads "no", a bare providers line reads "local", and a file that cannot be read sends nothing (CLOSED). A
-    missing file keeps the documented defaults (for Ahmad to decide)."""
+    off reads "no", a bare providers line reads "local", and a file that cannot be read sends nothing (CLOSED). Fix
+    round 2, decided for Ahmad to confirm under his "require existing valid authorization" and "fail closed": a missing
+    file reads CLOSED too, and so does a file with a line that looks like a consent setting but is not one
+    (``settings_problem`` says which)."""
+    return _read(path)[0]
+
+
+def _read(path: Path) -> tuple[AgentSettings, str]:
+    name = "config/agent.txt" if path == AGENT_FILE else str(path)
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
-        return AgentSettings()
+        return CLOSED, f"{name} is missing, so nothing leaves this computer."
     except (OSError, UnicodeError):
-        return CLOSED
+        return CLOSED, f"{name} cannot be read, so nothing leaves this computer."
     values: dict[str, list[str]] = {}
     routes: dict[str, tuple[str, ...]] = {}
-    for line in lines:
+    for number, line in enumerate(lines, 1):
         parts = [part.casefold() for part in line.split("#", 1)[0].split()]
+        if parts and _looks_like_consent(parts[0]):
+            return CLOSED, (f"{name} line {number} ({line.strip()[:60]!r}) looks like a sharing setting but is not "
+                            "one, so nothing leaves this computer.")
         if len(parts) >= 3 and parts[0] == "route" and parts[1] in PURPOSES:
             # A later line for the same purpose replaces an earlier one, like every other setting.
             routes[parts[1]] = tuple(parts[2:])
@@ -113,7 +143,7 @@ def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
         cloud_files=flag("cloud_files", base.cloud_files),
         providers=tuple(values.get("providers", list(base.providers))),
         routes=tuple((purpose, routes[purpose]) for purpose in PURPOSES if purpose in routes),
-    )
+    ), ""
 
 
 def is_cloud(model: Any) -> bool:

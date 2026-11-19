@@ -239,9 +239,11 @@ EVENT_FIELDS = ("schema", "ts", "seq", "pid", "run", "event", "event_id", "corre
 LOST = "lost"
 # ``route`` and ``sends``: a consented model request's, on its ``authorized`` and ``attempted`` only (GATE-2 fix round 1,
 # the consent review's L-3): where it may go (llm.route_label: the concrete cloud models, or "local") and the kinds of
-# content it carries (SENT_KINDS, voice_os.consent's). Like ``lost`` they are not in EVENT_FIELDS: absent from every other
-# event, so a reader that does not know them reads every event and every outcome as before, and the schema stays 2.
-CONSENT_FIELDS = ("route", "sends")
+# content it carries (SENT_KINDS, voice_os.consent's). ``model``, on its ``completed`` only (fix round 2, for Ahmad to
+# confirm): the model that answered it (assistant.Answer.model), in every mode. Like ``lost`` they are not in
+# EVENT_FIELDS: absent from every other event, so a reader that does not know them reads every event and every outcome
+# as before, and the schema stays 2.
+CONSENT_FIELDS = ("route", "sends", "model")
 SENT_KINDS: frozenset[str] = frozenset({"words", "title", "screen_text", "command_output", "results", "page_text",
                                         "files", "choices"})
 _ROUTE = re.compile(r"[A-Za-z0-9 ./:_,-]+")
@@ -331,6 +333,11 @@ def effect_event(event: str, **fields: object) -> dict[str, object]:
         "grant_id": _name(fields.get("grant_id"), 32, "grant_id"),
         "recovers": _name(fields.get("recovers"), 32, "recovers"),
     }
+    answered = fields.get("model")
+    if answered:
+        # The model that answered a consented send, on its ``completed`` (fix round 2: entry 60's gap), in every mode.
+        text = str(answered)
+        built["model"] = text if len(text) <= 200 and _ROUTE.fullmatch(text) else ""
     route, sends = fields.get("route"), fields.get("sends")
     if route or sends:
         text = str(route or "")
