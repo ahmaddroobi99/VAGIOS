@@ -291,16 +291,22 @@ class LateCompletionTests(unittest.TestCase):
     def test_the_refusal_to_start_it_again_expires(self):
         with tempfile.TemporaryDirectory() as folder:
             target, writes = Path(folder) / "out.txt", []
-            # A limit of 0.05 s: refused for ten times that (0.5 s) at most, though the worker runs for 1.5 s.
-            stuck = late_writer(target, writes, seconds=1.5, limit=0.05)
+            # A limit of 0.1 s: refused for ten times that (1 s) from its worker's start at most, though the worker
+            # runs for 2 s.
+            stuck = late_writer(target, writes, seconds=2.0, limit=0.1)
             runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": stuck}, gateway=memory_gateway())
-            began = time.monotonic()
             self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])),
                              "That timed out.")
+            # Reported timed out at least 0.5 s after its worker began (its limit, then the runtime's 0.4 s wait), so
+            # the refusal has at most 0.5 s left here, however late the worker began. The margins outlast a pause
+            # such as a long collection (decisions entry 46: GATE-2's whole-suite failure).
+            reported = time.monotonic()
             said = runtime.execute(Task("t2", "Look.", 0, [step("inspect_active_window", {})]))
             self.assertEqual(said, "The last inspect active window step is still running past its time limit, so I "
                                    "did not start it again. If it does not finish, say it again in 1 second.")
-            time.sleep(max(0.0, began + 0.55 - time.monotonic()))
+            time.sleep(max(0.0, reported + 0.51 - time.monotonic()))
+            # It runs again because its refusal ended, not because its worker did: the first worker has not written.
+            self.assertEqual(writes, [])
             self.assertEqual(runtime.execute(Task("t3", "Look.", 0, [step("inspect_active_window", {})])),
                              "That timed out.")
             self.assertTrue(self.wait_for(lambda: len(writes) == 2, seconds=4))
@@ -308,7 +314,8 @@ class LateCompletionTests(unittest.TestCase):
     def test_a_tier_2_step_is_refused_until_its_late_worker_ends(self):
         with tempfile.TemporaryDirectory() as folder:
             target, writes = Path(folder) / "out.txt", []
-            consequential = dataclasses.replace(late_writer(target, writes, seconds=1.2, limit=0.05), tier=2)
+            # The worker runs 2 s, so a pause in this test (decisions entry 46) cannot end it before the second ask.
+            consequential = dataclasses.replace(late_writer(target, writes, seconds=2.0, limit=0.05), tier=2)
             runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": consequential}, gateway=memory_gateway())
 
             def ask_and_approve(task_id: str) -> str:

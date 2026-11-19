@@ -667,3 +667,28 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     `Studio.analyze` and `Memories.delete` (63 and 65 in both of their tables); row 27 names the bridge listener on
     127.0.0.1:47863 (the person's `voice-os bridge on`); each row GATE-2 migrated says in its unit column what it is
     now; a closing section says what GATE-2 migrated. Each row's disposition is in the report (`gate2.md` §4).
+46. **The open timing failure, found and fixed in the test (the coordinator, verifying GATE-2).**
+    - **The cause.** `test_the_refusal_to_start_it_again_expires` left 50 ms of slack on each side of the step's
+      start. The runtime refuses a timed-out read for ten times its limit from the moment its worker started
+      (`Runtime._once`: `started + max(OVERDUE_FACTOR * limit, limit + 0.4)`), and reports the time-out at least the
+      limit plus its 0.4 s wait after that start: with the test's 0.05 s limit, 0.5 s of refusal and 0.45 s before the
+      report. After `tests/test_authgate.py` is imported, the collector tracks about 1.07 M objects, since that module
+      keeps the parsed trees of every source and script at module level; one collection then takes about 140 ms.
+      - Before the worker's start (the whole suite's failure, reproduced with `tests/test_cloud_consent.py` before
+        it): the refusal was still on at the test's fixed 0.55 s.
+      - After the start (seen in the coordinator's first fix, which measured from the report): the refusal was over
+        before the second ask.
+    - **Not a product defect.** The refusal is measured from the worker's start, as meant; the product process holds
+      no such trees, and real limits are seconds, not 0.05 s.
+    - **The change.** A 0.1 s limit and a 2 s worker. The test measures from the moment the first step is reported
+      timed out: that comes at least 0.5 s after the worker's start, so the refusal is over at most 0.5 s later, and
+      at the second ask it still has up to 0.5 s left unless a pause of about that length came between. The test now
+      also asserts that the first worker has not finished when the step runs again, so it runs because the refusal
+      ended, not because the worker did. The spoken line ("… say it again in 1 second.") is unchanged.
+    - **The sibling.** `test_a_tier_2_step_is_refused_until_its_late_worker_ends` had 0.15 s of slack before its
+      worker ended; its worker now runs 2 s instead of 1.2 s.
+    - **Still caught:** a refusal longer than ten times the limit from the worker's start; one measured from the
+      report instead of the start; one that never expires for a read; a tier-2 step started while its worker lives.
+    - **Alternatives:** freezing the collector's heap after collection (`gc.freeze()` in `conftest.py`), or parsing
+      the trees in `test_authgate` lazily. Both change the whole run for two tests' slack. Left as a low item: the
+      module's 1.04 M objects make every collection in the whole suite slower.
