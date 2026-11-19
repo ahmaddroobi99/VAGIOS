@@ -967,3 +967,10 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       strings through the autopilot's gated model now build their requests from parts (a plain string is unlabelled).
       `AUTONOMY.md` says what is kept here. Tests: the reviewer's `test_recheck_consent_findings` n1–n3 (copied in as
       written) and `PartsTests` (the approval path, overlapping and cut replies, model-written text, unlabelled text).
+63. **The consent re-check's N-4: nothing goes to the Claude API after Stop.** The SDK retried once by itself on 408,
+    409, 429, 5xx and lost connections, outside Voice OS's Stop. Now `_client` makes the client with `max_retries=0`, and
+    `Assistant.ask` sends through `client.with_options(max_retries=0)` whatever client it was given; it retries once on
+    its own (`RETRIES`, after `RETRY_SECONDS`), only while Stop has not come, checking the step's token (`cancel`, passed
+    by `_explain` for Claude) before each send and after the answer: an answer that comes after Stop is not used
+    ("Stopped."). The words of each failure are as before. Tests: the reviewer's n4 (a mock transport, no network) and
+    `ClaudeStopTests`.

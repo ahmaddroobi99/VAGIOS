@@ -99,6 +99,39 @@ class RecheckFindings(unittest.TestCase):
         self.assertEqual(_undeclared(cloud, "metformin", "page_text"), [],
                          "a word of the page went to the cloud check under a grant that does not declare page_text")
 
+    def test_n4_stop_ends_the_claude_send_no_request_after_it(self):
+        import anthropic
+        import httpx2
+
+        from tests.test_assistant import _explainer
+        from voice_os.assistant import TIMEOUT_SECONDS, Assistant
+
+        holder: dict[str, object] = {}
+        after_stop: list[str] = []
+        message = {"id": "m", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+                   "content": [{"type": "text", "text": "It turns notes into slides."}], "stop_reason": "end_turn",
+                   "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            actor = holder["actor"]
+            if actor.cancel.cancelled:  # type: ignore[attr-defined]
+                after_stop.append("sent after Stop")
+                return httpx2.Response(200, json=message)
+            actor.halt()  # type: ignore[attr-defined]  # Stop while the request is in flight
+            return httpx2.Response(529, headers={"retry-after-ms": "20"},
+                                   json={"type": "error", "error": {"type": "overloaded_error", "message": "busy"}})
+
+        def client(key: str) -> object:  # as voice_os.assistant._client, on a mock transport
+            return anthropic.Anthropic(api_key=key, timeout=TIMEOUT_SECONDS, max_retries=1,
+                                       http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+
+        assistant = Assistant(environ={"ANTHROPIC_API_KEY": "k"}, client=client, key_file=Path("/nonexistent"))
+        actor, _fake = _explainer(assistant=assistant)
+        holder["actor"] = actor
+        actor.accept("ask claude to explain the project architecture")
+        actor.accept("approve")
+        self.assertEqual(after_stop, [], "the project's files went to the Claude API again after Stop")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -746,5 +746,36 @@ class PartsTests(unittest.TestCase):
         self.assertLessEqual(consent.ALL_KINDS, declared)
 
 
+
+class ClaudeStopTests(unittest.TestCase):
+    """GATE-2 fix round 2, the consent re-check's N-4: nothing goes to the Claude API after Stop."""
+
+    def test_the_sdk_retries_nothing_and_an_answer_after_stop_is_not_used(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from voice_os import assistant
+        from voice_os.cancel import CancelToken
+
+        self.assertEqual(assistant._client("k").max_retries, 0)
+        token = CancelToken()
+        sent: list[str] = []
+        response = SimpleNamespace(stop_reason="end_turn", model="claude", content=[SimpleNamespace(
+            type="text", text="It turns notes into slides.")], usage=SimpleNamespace(input_tokens=1, output_tokens=1))
+
+        def create(**_kwargs: object) -> object:
+            sent.append("sent")
+            token.cancel()  # Stop while the request is in flight: its answer comes after Stop
+            return response
+
+        client = SimpleNamespace(beta=SimpleNamespace(messages=SimpleNamespace(create=create)))
+        claude = assistant.Assistant(environ={"ANTHROPIC_API_KEY": "k"}, client=lambda _key: client,
+                                     key_file=Path("/nonexistent"))
+        self.assertEqual(claude.ask("explain", cancel=token).problem, "Stopped.")
+        self.assertEqual(claude.ask("explain", cancel=token).problem, "Stopped.")
+        self.assertEqual(sent, ["sent"])  # nothing after Stop
+        self.assertEqual(claude.ask("explain").text, "It turns notes into slides.")  # no token: as before
+
+
 if __name__ == "__main__":
     unittest.main()

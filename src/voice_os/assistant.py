@@ -59,7 +59,15 @@ class Answer:
 def _client(key: str) -> Any:
     import anthropic
 
-    return anthropic.Anthropic(api_key=key, timeout=TIMEOUT_SECONDS, max_retries=1)
+    # No retry by the SDK itself: it would send again after Stop (the consent re-check's N-4). Assistant.ask retries
+    # once on its own, with Stop checked first.
+    return anthropic.Anthropic(api_key=key, timeout=TIMEOUT_SECONDS, max_retries=0)
+
+
+# Voice OS's own retries of a Claude request that met a passing error (408, 409, 429, 5xx, a lost connection), as the
+# SDK's one retry did before, each only while Stop has not come; and the pause before one.
+RETRIES = 1
+RETRY_SECONDS = 1.0
 
 
 # AGENTS.md: keys come from the environment or this file, readable by you alone (mode 600).
@@ -112,40 +120,42 @@ class Assistant:
             return "The Anthropic library is not installed in Voice OS."
         return ""
 
-    def ask(self, prompt: str, system: str = SYSTEM) -> Answer:
+    def ask(self, prompt: str, system: str = SYSTEM, *, cancel: Any = None) -> Answer:
+        """One request to Claude. ``cancel`` (the step's token): no request is sent after Stop (the SDK's own retry is
+        off; Voice OS's checks Stop first), and an answer that comes after it is not used ("Stopped."; the consent
+        re-check's N-4)."""
         problem = self.ready()
         if problem:
             return Answer(problem=problem)
         import anthropic
 
         client = self.client(self._key()[0])
-        try:
-            response = client.beta.messages.create(
-                model=MODEL,
-                max_tokens=MAX_TOKENS,
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
-                output_config={"effort": EFFORT},
-                # Text shaped like a secret is cut here too, as voice_os.llm.CloudModel.ask cuts it for the cloud chain.
-                system=scrub_text(system),
-                messages=[{"role": "user", "content": scrub_text(prompt)}],
-            )
-        except anthropic.AuthenticationError:
-            return Answer(problem="The Claude API refused the key in ANTHROPIC_API_KEY.")
-        except anthropic.PermissionDeniedError:
-            return Answer(problem="That API key may not use this model.")
-        except anthropic.NotFoundError:
-            return Answer(problem=f"The model {MODEL} was not found for this key.")
-        except anthropic.RateLimitError:
-            return Answer(problem="Claude is rate limited for this key. Try again in a minute.")
-        except anthropic.BadRequestError as error:
-            return Answer(problem=f"The Claude API rejected the request: {error.message}")
-        except anthropic.APITimeoutError:
-            return Answer(problem="Claude did not answer in time.")
-        except anthropic.APIConnectionError:
-            return Answer(problem="I could not reach the Claude API. Check the network.")
-        except anthropic.APIStatusError as error:
-            return Answer(problem=f"The Claude API had an error, status {error.status_code}.")
+        # Whatever client was made, the SDK retries nothing by itself.
+        sender = client.with_options(max_retries=0) if callable(getattr(client, "with_options", None)) else client
+        response: Any = None
+        for attempt in range(RETRIES + 1):
+            if _stopped(cancel):
+                return Answer(problem="Stopped.")
+            try:
+                response = sender.beta.messages.create(
+                    model=MODEL,
+                    max_tokens=MAX_TOKENS,
+                    betas=[FALLBACK_BETA],
+                    fallbacks="default",
+                    output_config={"effort": EFFORT},
+                    # Text shaped like a secret is cut here too, as voice_os.llm.CloudModel.ask cuts it for the chain.
+                    system=scrub_text(system),
+                    messages=[{"role": "user", "content": scrub_text(prompt)}],
+                )
+                break
+            except anthropic.APIError as error:
+                status = getattr(error, "status_code", None)
+                passing = isinstance(error, anthropic.APIConnectionError) or status in {408, 409, 429} or (
+                    isinstance(status, int) and status >= 500)
+                if not passing or attempt >= RETRIES or not _waited(RETRY_SECONDS, cancel):
+                    return Answer(problem="Stopped.") if _stopped(cancel) else _claude_problem(error)
+        if _stopped(cancel):
+            return Answer(problem="Stopped.")  # an answer that came after Stop is not used
         stop = str(response.stop_reason or "")
         usage = response.usage
         meta = Answer(
@@ -160,6 +170,45 @@ class Assistant:
         if not text:
             return replace(meta, problem="Claude returned no answer.")
         return replace(meta, text=" ".join(text.split()))
+
+
+def _stopped(cancel: Any) -> bool:
+    return cancel is not None and getattr(cancel, "cancelled", False) is True
+
+
+def _waited(seconds: float, cancel: Any) -> bool:
+    """Wait ``seconds`` before a retry, in short slices; False as soon as Stop comes."""
+    import time
+
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if _stopped(cancel):
+            return False
+        time.sleep(min(0.05, max(0.0, end - time.monotonic())))
+    return not _stopped(cancel)
+
+
+def _claude_problem(error: Exception) -> Answer:
+    """What a Claude request that failed says, by its error (the words of before)."""
+    import anthropic
+
+    if isinstance(error, anthropic.AuthenticationError):
+        return Answer(problem="The Claude API refused the key in ANTHROPIC_API_KEY.")
+    if isinstance(error, anthropic.PermissionDeniedError):
+        return Answer(problem="That API key may not use this model.")
+    if isinstance(error, anthropic.NotFoundError):
+        return Answer(problem=f"The model {MODEL} was not found for this key.")
+    if isinstance(error, anthropic.RateLimitError):
+        return Answer(problem="Claude is rate limited for this key. Try again in a minute.")
+    if isinstance(error, anthropic.BadRequestError):
+        return Answer(problem=f"The Claude API rejected the request: {error.message}")
+    if isinstance(error, anthropic.APITimeoutError):
+        return Answer(problem="Claude did not answer in time.")
+    if isinstance(error, anthropic.APIConnectionError):
+        return Answer(problem="I could not reach the Claude API. Check the network.")
+    if isinstance(error, anthropic.APIStatusError):
+        return Answer(problem=f"The Claude API had an error, status {error.status_code}.")
+    raise error
 
 
 def _count(number: int, noun: str) -> str:
@@ -316,7 +365,9 @@ def _explain(arguments: dict[str, str], ctx: Any, model: Any, missing: str, size
         return "I do not have an approved project by that name. Approved projects are listed in config/approved-roots.txt."
     ctx.notes["project"] = root.name
     ctx.cancel.check()
-    answer: Answer = model.ask(prompt_for(bundle))
+    # Claude's request is bounded by the step's token too (a chain is, by llm.within_step): nothing after Stop (N-4).
+    answer: Answer = model.ask(prompt_for(bundle), cancel=ctx.cancel) if isinstance(model, Assistant) else model.ask(
+        prompt_for(bundle))
     ctx.notes["answer"] = answer
     ctx.notes["bundle"] = bundle
     if answer.problem:
