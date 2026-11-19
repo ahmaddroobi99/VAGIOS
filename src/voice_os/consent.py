@@ -29,9 +29,9 @@ The reply is the model's answer, or one whose ``problem`` says why nothing was s
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
-from typing import Any
+from dataclasses import replace
+from typing import Any, Self, TypeVar
 
 from voice_os.authz import AuthorisationRequest, Consent, Decision, owner_tier
 
@@ -84,9 +84,233 @@ summarize_it""")):
     for _name in _names.split():
         REPLY_KINDS[_name] = REPLY_KINDS.get(_name, frozenset()) | {_kind}
 REPLY_KINDS["explain_failures"] = frozenset({OUTPUT, FILES})
+Planned = TypeVar("Planned")
 # What stands in a request for a reply whose content the switches keep on this computer (never spoken).
 PRIVATE = "[checked on this computer; the details stay private]"
 WINDOW = 4
+
+
+class Part(str):
+    """A text kept with the kinds of content it may reveal (GATE-2 fix round 2, H-1 redesigned): the autopilot keeps every
+    text that enters its state this way, from where it enters: a round's reply and what a round says after approve
+    (``run_round``, ``resumed``), each observation line (``observe``), the person's own words (WORDS), a model's answer
+    (the kinds of the request it answered, ``answer_kinds``), and its own words (no kinds). Its requests are built from
+    such parts (``Prompt``). Joined or cut with other text it is a plain string again, whose kinds are unknown."""
+
+    kinds: frozenset[str]
+
+    def __new__(cls, text: object, kinds: Iterable[str]) -> Self:
+        made = super().__new__(cls, str(text))
+        made.kinds = frozenset(kinds)
+        return made
+
+
+class Prompt(Part):
+    """An autopilot request built from parts: as a string, the whole of it (what a model on this computer reads);
+    ``parts``, for ``Gated.ask``, which builds what leaves this computer from them (``compose``)."""
+
+    parts: tuple[Part, ...]
+
+    def __new__(cls, parts: Iterable[object]) -> Self:
+        flat = tuple(flatten(parts))
+        made = super().__new__(cls, "".join(flat), frozenset().union(*(part.kinds for part in flat)))
+        made.parts = flat
+        return made
+
+
+def flatten(parts: Iterable[object]) -> list[Part]:
+    """``parts`` as Parts, a Prompt's own parts in its place; a text that is not a Part counts as revealing every kind."""
+    found: list[Part] = []
+    for part in parts:
+        if isinstance(part, Prompt):
+            found.extend(part.parts)
+        elif isinstance(part, Part):
+            found.append(part)
+        elif str(part):
+            found.append(Part(part, ALL_KINDS))
+    return found
+
+
+def own(text: str) -> Part:
+    """Voice OS's own words in a request (a heading, a separator): they reveal nothing."""
+    return Part(text, ())
+
+
+def kinds_of(text: object) -> frozenset[str]:
+    """What ``text`` may reveal: a Part's own kinds; every kind for any other text but an empty one (fail closed)."""
+    if isinstance(text, Part):
+        return text.kinds
+    return ALL_KINDS if str(text) else frozenset()
+
+
+def answer_kinds(answer: object) -> frozenset[str]:
+    """What a model's answer may reveal: the kinds of the request it answered, which ``Gated.ask`` puts on it, on a local
+    route too (N-3); every kind when the answer does not say (a model asked directly)."""
+    kinds = getattr(answer, "kinds", None)
+    return frozenset(kinds) if isinstance(kinds, frozenset) else ALL_KINDS
+
+
+# A request is built from parts (voice_os.consent.Part): each text with the kinds of content it may reveal, from where it
+# entered: the person's own words (WORDS), Voice OS's own (none), each observation line and each round's reply (theirs),
+# and a model's answer (the kinds of the request it answered). consent.Gated builds what leaves this computer from
+# them, leaving out whole each part a switch keeps here (GATE-2 fix round 2, H-1 redesigned).
+Line = list[Part] | Part  # a request's line: its parts, or one
+
+
+def block(texts: list[Any], limit: int, latest: bool = False, sep: str = " ") -> list[Part]:
+    """Texts in a <data> block, joined by ``sep`` and cut to ``limit`` characters (its start, or with ``latest`` its
+    end) as voice_os.autopilot's ``_data`` cuts them; each piece keeps its own text's kinds, so what a cut leaves of a text stays in that
+    text's part and goes or is withheld with it (the consent re-check's N-2)."""
+    pieces: list[Part] = []
+    for number, text in enumerate(texts):
+        if number:
+            pieces.append(own(sep))
+        for part in flatten([text]):
+            cleaned = _scrub(str(part)).replace("</data>", "< /data>")
+            if cleaned:
+                pieces.append(Part(cleaned, part.kinds))
+    if sum(len(piece) for piece in pieces) > limit:
+        kept: list[Part] = []
+        left = limit
+        for piece in (reversed(pieces) if latest else pieces):
+            if left <= 0:
+                break
+            if len(piece) > left:
+                piece = Part(str(piece)[-left:] if latest else str(piece)[:left], piece.kinds)
+            kept.append(piece)
+            left -= len(piece)
+        pieces = [own("[cut] "), *reversed(kept)] if latest else [*kept, own(" [cut]")]
+    return [own("<data>\n"), *pieces, own("\n</data>")]
+
+
+def request(lines: list[Line]) -> Prompt:
+    """A request whose lines are joined by new lines, each kept as its parts."""
+    parts: list[Part] = []
+    for number, line in enumerate(lines):
+        if number:
+            parts.append(own("\n"))
+        parts.extend(line if isinstance(line, list) else [line])
+    return Prompt(parts)
+
+
+def joined(texts: list[Any], sep: str) -> list[Part]:
+    parts: list[Part] = []
+    for number, text in enumerate(texts):
+        if number:
+            parts.append(own(sep))
+        parts.extend(flatten([text]))
+    return parts
+
+
+def goal_words(goal: str) -> list[Part]:
+    return [own("Request (the person's own words): "), Part(goal, {WORDS})]
+
+
+def observed_lines(observation: Any, limit: int) -> list[Part]:
+    return [own("Now on the screen:\n"), *block([observation or own("unknown")], limit)]
+
+
+def step_kinds(step: Any) -> frozenset[str]:
+    """What a step's own words may reveal: the kinds of the model answer that wrote them; every kind when unknown."""
+    return step.kinds if step.kinds is not None else ALL_KINDS
+
+
+def steps_kinds(steps: list[Any]) -> frozenset[str]:
+    return frozenset().union(*(step_kinds(step) for step in steps))
+
+
+def label_plan(plan: Planned, kinds: frozenset[str]) -> Planned:
+    """A plan whose parts and steps a model (or code, from the person's words) wrote: each with ``kinds``."""
+    plan.kinds = kinds  # type: ignore[attr-defined]
+    labelled(plan.steps, kinds)  # type: ignore[attr-defined]
+    return plan
+
+
+def labelled(steps: list[Any], kinds: frozenset[str]) -> list[Any]:
+    for step in steps:
+        step.kinds = kinds
+    return steps
+
+
+def saved_kinds(kinds: frozenset[str] | None) -> list[str] | None:
+    """The kinds kept in the plan file: their names only (never what they named)."""
+    return None if kinds is None else sorted(kinds)
+
+
+def restored_kinds(saved: Any) -> frozenset[str] | None:
+    """Kinds read back from the plan file; None (every kind) when absent (a file written before them) or not all
+    known."""
+    if not isinstance(saved, list) or not all(isinstance(kind, str) and kind in FREE | ALL_KINDS for kind in saved):
+        return None
+    return frozenset(saved)
+
+
+def plan_request(goal: str, observation: Any, problems: list[str], limit: int) -> Prompt:
+    """The autopilot's plan request (voice_os.autopilot.plan_prompt) from its parts."""
+    lines: list[Line] = [goal_words(goal)]
+    if problems:
+        lines.append([own("Your last plan was not accepted. Fix every one of these and answer again: "),
+                      *joined(problems[:8], " | ")])
+    lines.append(observed_lines(observation, limit))
+    lines.append(own("Answer with the JSON object only."))
+    return request(lines)
+
+
+def progress_lines(plan: Any, done: Any, results: list[Any], part_done: Any, limit: int) -> list[Line]:
+    """The autopilot's progress lines (voice_os.autopilot._progress) from their parts: the plan's parts (its answer's
+    kinds), the steps done (each with its own), and the latest replies (each with its own)."""
+    from voice_os.packs import private
+
+    lines: list[Line] = [own("Parts of the request:")]
+    for number, part in enumerate(plan.parts, 1):
+        lines.append([own(f"{number}. "), Part(part, plan.kinds if plan.kinds is not None else ALL_KINDS),
+                      own(f" ({'done' if part_done(number) else 'not done'})")])
+    # A private step's words stay on this computer (its reply names folders, files or what a screen shows): the
+    # check is told it was checked here, so it does not refute a part for lack of what it may not see (live Test F,
+    # 2026-11-03, refuted "find my robotics project" that way).
+    steps: list[Part] = []
+    for step in plan.steps:
+        if step.id in done:
+            steps += [own("; ")] if steps else []
+            steps.append(Part(step.phrase or step.text, step_kinds(step)))
+            steps += [own(" (checked on this computer; details private)")] if private(step.capability) else []
+    lines.append([own("Steps done and checked: "), *(steps or [own("none")])])
+    if results:
+        # The latest replies count most: cutting their end hid "Made the file …" from the final check (live,
+        # 2026-11-01), which then judged a saved file not saved.
+        lines.append([own("What Voice OS said so far:\n"), *block(results[-4:], limit, latest=True)])
+    return lines
+
+
+def _scrub(text: str) -> str:
+    from voice_os.llm import scrub
+
+    return scrub(text)
+
+
+def compose(parts: Iterable[object], cloud: bool, settings: Any, held: Iterable[tuple[str, frozenset[str]]] = ()
+            ) -> tuple[str, frozenset[str]]:
+    """What leaves this computer for a request built from ``parts``, and the kinds it carries. On a cloud route a part
+    whose kinds a switch keeps here is replaced whole by PRIVATE, so nothing of it is sent and its kinds are not
+    declared (N-1, N-2); the request declares FREE and the kinds of every part it includes. A second check, which never
+    decides what is included: a part that holds a kept text (``disclose``) of kinds it does not claim declares them too,
+    so the gateway refuses it (BC-11)."""
+    kept = [(text, kinds) for text, kinds in held if kinds and len(text.split()) >= WINDOW]
+    declared: set[str] = set(FREE)
+    out: list[str] = []
+    for part in flatten(parts):
+        if cloud and not all(_allowed(kind, settings) for kind in part.kinds):
+            if not (out and out[-1] == PRIVATE):
+                out.append(PRIVATE)
+            continue
+        if out and out[-1] == PRIVATE and not str(part).strip() and part.kinds <= FREE:
+            continue  # the space between two withheld parts: one placeholder stands for both
+        out.append(str(part))
+        declared |= part.kinds
+        for text, kinds in kept:
+            if kinds - part.kinds and _carries(str(part), text):
+                declared |= kinds
+    return "".join(out), frozenset(declared)
 # BC-11: why a request sent nothing, as each sender's reply goes on after its colon ("The model could not answer: …").
 REFUSED = "config/agent.txt does not let {what} go to cloud models, so I sent nothing."
 STOPPED = "it was stopped, so I sent nothing."
@@ -127,9 +351,13 @@ def decide(model: Any, purpose: str, kinds: Iterable[str], settings: Any = None)
 
 
 def reply_kinds(capabilities: Iterable[str]) -> frozenset[str]:
-    """What the replies of steps of these capabilities may reveal (REPLY_KINDS; every kind for one it does not name)."""
+    """What the replies of steps of these capabilities may reveal (REPLY_KINDS; every kind for one it does not name,
+    and for none at all: a round with no record of what ran, fail closed, fix round 2)."""
+    names = [name for name in capabilities if name]
+    if not names:
+        return ALL_KINDS
     found: frozenset[str] = frozenset()
-    for name in capabilities:
+    for name in names:
         found |= REPLY_KINDS.get(name, ALL_KINDS)
     return found
 
@@ -148,17 +376,33 @@ def disclose(actor: Any, text: str, kinds: Iterable[str]) -> None:
 
 
 def run_round(actor: Any, goal: str, phrases: list[str], tiers: list[int], task_id: str) -> tuple[str, str]:
-    """One round of autopilot steps through the orchestrator (Actor._autopilot_round): its spoken summary, kept with
-    what its steps' replies reveal (the round's audit records name their capabilities), and the task's final state."""
+    """One round of autopilot steps through the orchestrator (Actor._autopilot_round): its spoken summary, a Part with
+    what its steps' replies reveal (the round's audit records name their capabilities; none named, every kind), and the
+    task's final state. Where the round began is kept, so what it says after approve is labelled from there
+    (``resumed``)."""
     before = actor.runtime.audit.mark()
+    actor.round_mark = before
     said = actor._orchestrated(lambda: actor.orchestrator.start(
         goal, phrases, tiers, source="autopilot", task_id=task_id, specs=actor.autopilot.specs(task_id)), phrases)
-    ran = [str(record.get("capability", "")) for record in actor.runtime.audit.since(before)]
-    disclose(actor, said, reply_kinds(name for name in ran if name))
+    said = _labelled(actor, said, before)
     stored = actor.tasks.get(task_id)
     if stored is None:
         return said, "cancelled" if actor.cancel.cancelled else "failed"
     return said, stored.status
+
+
+def resumed(actor: Any, said: str) -> Part:
+    """What a round says after "approve" (Actor._resume_autopilot; the approval path, the consent re-check's N-1), as a
+    Part with what it reveals: the audit records since the waiting round began, as ``run_round`` labels a round; with no
+    such round, every kind."""
+    mark = getattr(actor, "round_mark", None)
+    return _labelled(actor, said, mark) if isinstance(mark, int) else Part(said, ALL_KINDS)
+
+
+def _labelled(actor: Any, said: str, mark: int) -> Part:
+    kinds = reply_kinds(str(record.get("capability", "")) for record in actor.runtime.audit.since(mark))
+    disclose(actor, said, kinds)
+    return Part(said, kinds)
 
 
 def _allowed(kind: str, settings: Any) -> bool:
@@ -166,19 +410,12 @@ def _allowed(kind: str, settings: Any) -> bool:
 
 
 def _screened(actor: Any, prompt: str, cloud: bool, settings: Any) -> tuple[str, frozenset[str]]:
-    """``prompt`` with every kept text it carries that the switches keep here replaced by PRIVATE (on a cloud route),
-    and the kinds of what it still carries: FREE, and each kept text found in it (by any WINDOW words in a row). A
-    text that could not be taken out whole is declared, so the gateway refuses it (BC-11)."""
-    declared = set(FREE)
+    """An autopilot request as it may leave this computer, and the kinds it carries (``compose``): a Prompt by its
+    parts; any other text as one part whose kinds are unknown, so every kind (fail closed: on a cloud route with any
+    switch off it is withheld whole). Fix round 2: string matching no longer decides what is included."""
     held = getattr(actor, "disclosed", None)
-    for text, kinds in sorted(held if isinstance(held, list) else [], key=lambda item: -len(item[0])):
-        if not kinds:
-            continue
-        if cloud and not all(_allowed(kind, settings) for kind in kinds):
-            prompt = _taken_out(prompt, text)
-        if _carries(prompt, text):
-            declared |= kinds
-    return prompt, frozenset(declared)
+    parts = prompt.parts if isinstance(prompt, Prompt) else (Part(prompt, kinds_of(prompt)),)
+    return compose(parts, cloud, settings, held if isinstance(held, list) else [])
 
 
 def _grams(text: str) -> set[tuple[str, ...]]:
@@ -192,36 +429,6 @@ def _carries(prompt: str, text: str) -> bool:
         return text.strip() in prompt
     grams = _grams(text)
     return any(tuple(words[i:i + WINDOW]) in grams for i in range(max(0, len(words) - WINDOW + 1)))
-
-
-def _taken_out(prompt: str, text: str) -> str:
-    """``prompt`` with each run of ``text``'s words (WINDOW or more in a row, and a cut word at either end) replaced
-    by PRIVATE."""
-    if len(text.split()) < WINDOW:
-        return prompt.replace(text.strip(), PRIVATE) if text.strip() else prompt
-    grams, pieces = _grams(text), set(text.split())
-    tokens = list(re.finditer(r"\S+", prompt))
-    values = [token.group() for token in tokens]
-    covered = [False] * len(tokens)
-    for i in range(max(0, len(tokens) - WINDOW + 1)):
-        if tuple(values[i:i + WINDOW]) in grams:
-            covered[i:i + WINDOW] = [True] * WINDOW
-    for i in range(len(tokens)):
-        # A word cut at the edge of a data block ("[cut] ient record ...") goes with the run it touches.
-        if not covered[i] and ((i + 1 < len(tokens) and covered[i + 1] and any(word.endswith(values[i])
-                               for word in pieces)) or (i > 0 and covered[i - 1] and any(
-                               word.startswith(values[i]) for word in pieces))):
-            covered[i] = True
-    spans: list[tuple[int, int]] = []
-    for i in range(len(tokens)):
-        if covered[i]:
-            if spans and spans[-1][1] == i - 1:
-                spans[-1] = (spans[-1][0], i)
-            else:
-                spans.append((i, i))
-    for first, last in reversed(spans):
-        prompt = prompt[:tokens[first].start()] + PRIVATE + prompt[tokens[last].end():]
-    return prompt
 
 
 def gated(actor: Any, model: Any, action: str, kinds: Iterable[str] | None = (WORDS,)) -> Any:
@@ -272,6 +479,8 @@ class Gated:
             from voice_os.llm import LOCAL_ROUTE, route_label
             from voice_os.report import load_settings
 
+            # The autopilot's (fix round 2): a request built from parts, each with the kinds of where its text came
+            # from; on a cloud route a part a switch keeps here is left out whole, and what it carries is declared.
             cloud = route_label(self.inner, self.purpose) != LOCAL_ROUTE
             prompt, kinds = _screened(actor, prompt, cloud, load_settings())
         # The gateway computes the consent with the policy it was given, and accepts only that one (M-1).
@@ -303,7 +512,8 @@ class Gated:
                 answer = chain.ask(prompt, system=system, **options)
                 if getattr(cancel, "cancelled", False):
                     raise Cancelled()
-                return answer
+                # The answer carries the kinds of the request it answered, on a local route too (N-3).
+                return replace(answer, kinds=kinds) if isinstance(answer, Answer) else answer
         except Cancelled:
             return Answer(problem=HALTED)
         except Refused as error:
@@ -341,53 +551,45 @@ def _task(actor: Any) -> str:
     return str(getattr(last, "task_id", "") or "")
 
 
-def observe(actor: Any) -> str:
+def observe(actor: Any) -> Prompt:
     """What the autopilot may see now (Actor._observe): window titles always; the rest as config/agent.txt allows
-    (contextstore.planner_notes, the command output and the screen text switches). The kinds of content it holds are
-    kept on the actor (``observed``), so the round's requests name them to the gateway."""
+    (contextstore.planner_notes, the command output and the screen text switches). Each line is a Part with the kinds it
+    reveals (fix round 2), and is kept for the second check (``disclose``); the kinds are on the actor too
+    (``observed``)."""
     from voice_os.awareness import open_windows
     from voice_os.contextstore import planner_notes
     from voice_os.report import is_cloud, load_settings
 
     settings = load_settings()
     cloud = is_cloud(actor.runtime.agent_model)
-    kinds: set[str] = set()
-    lines: list[str] = []
+    lines: list[Part] = []
     front = actor._screen_note()
-    lines.append(f"Front window: {front or 'unknown'}")
+    lines.append(Part(f"Front window: {front or 'unknown'}", {TITLE}))
     try:
         listed = open_windows(actor.desktop)
     except Exception:
         listed = []
     if listed:
-        lines.append("Open windows: " + ", ".join(listed[:12]))
+        lines.append(Part("Open windows: " + ", ".join(listed[:12]), {TITLE}))
     notes = actor.runtime.notes
-    noted = planner_notes(notes, actor.memory, cloud=cloud, settings=settings)
-    lines += noted
-    if noted and isinstance(notes.get("results"), list) and notes.get("results") and (
-            not cloud or settings.cloud_choice_text or settings.cloud_page_text):
-        kinds.add(RESULTS)
-    if noted and isinstance(notes.get("summary"), str) and notes.get("summary") and (
-            not cloud or settings.cloud_page_text):
-        kinds.add(PAGE)
+    for line in planner_notes(notes, actor.memory, cloud=cloud, settings=settings):
+        lines.append(Part(line, {PAGE} if "summary" in line.split(":")[0].lower() else {RESULTS}))
     command = notes.get("command")
     if command is not None and hasattr(command, "observed") and (not cloud or settings.cloud_command_output):
-        lines.append(f"Last command, {command.command}, exit code {command.exit_code}:\n{command.observed()}")
-        kinds.add(OUTPUT)
+        lines.append(Part(f"Last command, {command.command}, exit code {command.exit_code}:\n{command.observed()}",
+                          {OUTPUT}))
     if (not cloud or settings.cloud_screen_text) and actor.runtime.screen is not None:
         text = _screen_text(actor)
         if text:
-            lines.append(text)
-            kinds.add(SCREEN)
-    actor.observed = frozenset(kinds)
-    for line in noted:
-        disclose(actor, line, {PAGE} if "summary" in line.split(":")[0].lower() else {RESULTS})
+            lines.append(Part(text, {SCREEN}))
+    actor.observed = frozenset().union(*(line.kinds - FREE for line in lines))
     for line in lines:
-        if line.startswith("Last command, "):
-            disclose(actor, line, {OUTPUT})
-        elif line.startswith("Text read on the front window: "):
-            disclose(actor, line, {SCREEN})
-    return "\n".join(line for line in lines if line)
+        if line.kinds - FREE:
+            disclose(actor, line, line.kinds)
+    parts: list[Part] = []
+    for number, line in enumerate(lines):
+        parts += [own("\n"), line] if number else [line]
+    return Prompt(parts)
 
 
 def _screen_text(actor: Any) -> str:

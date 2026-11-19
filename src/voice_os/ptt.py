@@ -1137,7 +1137,7 @@ class Actor:
     def _resume_autopilot(self, said: str) -> str:
         if self.autopilot.paused is None or self.orchestrator.waiting_task is not None or self.runtime.pending:
             return said
-        more = self.autopilot.resume(said)
+        more = self.autopilot.resume(consent.resumed(self, said))  # kept with what it reveals (fix round 2, N-1)
         if not more:
             return said
         # A plan that ended with this step begins its account with what was just said: it is said once.

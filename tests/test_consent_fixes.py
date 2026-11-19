@@ -58,9 +58,11 @@ class ReplyKindsTests(unittest.TestCase):
                                    effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
                     consent.disclose(actor, reply, {kind})
                     model = Cloud()
+                    # Fix round 2: the request is built from parts, the reply kept with its kinds.
                     with _settings(**{switch: allowed}):
-                        consent.gated(actor, model, "autopilot_round", None).ask(
-                            "What Voice OS said so far:\n<data>\n[cut] " + reply[3:] + "\n</data>")
+                        consent.gated(actor, model, "autopilot_round", None).ask(consent.Prompt([
+                            consent.own("What Voice OS said so far:\n<data>\n[cut] "), consent.Part(reply[3:], {kind}),
+                            consent.own("\n</data>")]))
                     (prompt, sends), = model.sent
                     if allowed:
                         self.assertIn(reply[3:], prompt)
@@ -72,13 +74,15 @@ class ReplyKindsTests(unittest.TestCase):
                                 self.assertNotIn(word, prompt.replace(consent.PRIVATE, ""), word)
                         self.assertNotIn(kind, sends)
 
-    def test_a_kept_text_that_cannot_be_taken_out_whole_is_declared_and_refused(self):
+    def test_a_part_that_holds_a_kept_text_it_does_not_claim_is_declared_and_refused(self):
+        # Fix round 2: string matching is only the second check; it never decides what is included, but a part that
+        # holds a kept text of kinds it does not claim declares them, so the gateway refuses the request (BC-11).
         actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
         consent.disclose(actor, "It reads: account number 1234 5678 on the bank statement.", {consent.SCREEN})
         model = Cloud()
-        with _settings(), mock.patch.object(consent, "_taken_out", side_effect=lambda prompt, _text: prompt):
-            answer = consent.gated(actor, model, "autopilot_round", None).ask(
-                "It reads: account number 1234 5678 on the bank statement.")
+        with _settings():
+            answer = consent.gated(actor, model, "autopilot_round", None).ask(consent.Prompt([
+                consent.own("It reads: account number 1234 5678 on the bank statement.")]))
         self.assertEqual(model.sent, [])
         self.assertEqual(answer.problem, "config/agent.txt does not let screen text go to cloud models, so I sent "
                                          "nothing.")
@@ -518,12 +522,12 @@ class TestQualityTests(unittest.TestCase):
         pilot = actor.autopilot
         with _settings():
             pilot.last = Session(goal="tidy the downloads", task_id="plan1")
-            first = pilot.model.for_purpose("plan").ask("round 1")
+            first = pilot.model.for_purpose("plan").ask(consent.Prompt([consent.own("round 1")]))
             actor.halt()
             actor.use_cancel(CancelToken())
-            second = pilot.model.for_purpose("plan").ask("round 2 of the stopped plan")
+            second = pilot.model.for_purpose("plan").ask(consent.Prompt([consent.own("round 2 of the stopped plan")]))
             pilot.last = Session(goal="a new goal", task_id="plan2")
-            third = pilot.model.for_purpose("plan").ask("round 1 of a new plan")
+            third = pilot.model.for_purpose("plan").ask(consent.Prompt([consent.own("round 1 of a new plan")]))
         self.assertEqual((first.problem, second.problem, third.problem), ("", consent.STOPPED, ""))
         self.assertEqual([prompt for prompt, _sends in model.sent], ["round 1", "round 1 of a new plan"])
 
@@ -622,6 +626,124 @@ class LowsTests(unittest.TestCase):
             self.assertEqual(actor._answer("what is the population of lyon"), "ok")
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["approval"]), ("answer_question", 2, "consent"))
+
+
+
+OFF = AgentSettings(cloud_page_text=False, cloud_screen_text=False, cloud_command_output=False)
+
+
+class PartsTests(unittest.TestCase):
+    """GATE-2 fix round 2, H-1 redesigned (the consent re-check's N-1, N-2 and N-3): every text in the autopilot's
+    state carries its kinds from where it entered, and each request is built from those parts; a withheld part is left
+    out whole, and an unlabelled text counts as every kind."""
+
+    def test_what_a_round_says_after_approve_carries_the_records_since_the_round_began(self):
+        actor = _actor(BrowserDesk(["GitHub"]))
+        self.assertEqual(consent.resumed(actor, "Done.").kinds, consent.ALL_KINDS)  # no round began: every kind
+        actor.round_mark = actor.runtime.audit.mark()
+        actor.runtime.audit.append({"capability": "move_download", "arguments": {}, "tier": 2})
+        actor.runtime.audit.append({"capability": "read_page", "arguments": {}, "tier": 0})
+        said = consent.resumed(actor, "Moved it. The page reads: metformin twice a day.")
+        self.assertEqual(said.kinds, frozenset({consent.CHOICES, consent.PAGE}))
+        actor.round_mark = actor.runtime.audit.mark()  # a round that ran nothing on record
+        self.assertEqual(consent.resumed(actor, "Done.").kinds, consent.ALL_KINDS)
+
+    def test_the_autopilot_keeps_what_was_said_after_approve_with_its_steps_kinds(self):
+        from voice_os.autopilot import Autopilot, Hooks, Session
+        from voice_os.taskplan import PlanStep, TaskPlan
+
+        step = PlanStep("s1", "do", "move my newest download", (1,), kinds=frozenset({consent.WORDS, consent.SCREEN}))
+        pilot = Autopilot(None, Hooks(plan=lambda _p: None, run_round=lambda *_a: ("", ""), observe=lambda: "",
+                                      cancelled=lambda: False, inspect=lambda _r: ("completed", ["verified"])))
+        session = Session(goal="move my newest download", task_id="t1",
+                          plan=TaskPlan("t1", "x", ["move my newest download"], [step]))
+        session.waiting, pilot.paused = ("t1-1", 0, 1), session
+        pilot.resume(consent.Part("Moved jane-roe-lab-results.pdf.", {consent.CHOICES}))
+        self.assertEqual(session.results[0].kinds, frozenset({consent.CHOICES, consent.WORDS, consent.SCREEN}))
+        session.waiting, pilot.paused = ("t1-2", 0, 1), session
+        pilot.resume("Moved it.")  # a plain text: its kinds are unknown, so every kind
+        self.assertLessEqual(consent.ALL_KINDS, session.results[1].kinds)
+
+    def test_overlapping_and_cut_replies_each_go_or_are_withheld_whole(self):
+        from voice_os.autopilot import MAX_RESULT
+
+        page = consent.Part("Done, 1 steps. Patient record. Clinic portal patient record for Jane Roe. The record "
+                            "lists a diagnosis of type two diabetes for Jane Roe; metformin daily.", {consent.PAGE})
+        screen = consent.Part("Done, 1 steps. Jane Roe, diabetic.", {consent.SCREEN})
+        plain = consent.Part("Done, 1 steps. GitHub is open.", ())
+        for limit in (MAX_RESULT * 2, 60, 30):
+            with self.subTest(limit=limit):
+                block = consent.block([page, screen, plain], limit, latest=True)
+                sent, declared = consent.compose(block, True, AgentSettings(cloud_screen_text=False))
+                self.assertNotIn("diabetic", sent)
+                self.assertNotIn(consent.SCREEN, declared)
+                sent, declared = consent.compose(block, True, OFF)
+                for word in ("diabetes", "metformin", "diabetic", "Roe"):
+                    self.assertNotIn(word, sent)  # a cut piece of a withheld reply goes with it
+                self.assertEqual(declared, consent.FREE)
+                self.assertIn("GitHub is open.", sent)
+
+    def test_text_a_model_wrote_carries_the_kinds_of_what_it_answered(self):
+        import json
+
+        from voice_os.autopilot import Autopilot, Hooks, Session, _progress
+
+        from voice_os.files import FileLibrary
+        from voice_os.runtime import plan as fixed_plan
+
+        plan = {"parts": ["find the medicine on it"],
+                "steps": [{"id": "s1", "part": 1, "do": "find metformin on this page"}], "say": ""}
+
+        class Local:
+            def __init__(self, kinds: frozenset[str] | None) -> None:
+                self.kinds = kinds
+
+            def ready(self) -> str:
+                return ""
+
+            def ask(self, prompt: str, system: str = "", **_options: object) -> Answer:
+                return Answer(text=json.dumps(plan), model="local", kinds=self.kinds)
+
+        for kinds, expected in ((frozenset({consent.WORDS, consent.PAGE}), frozenset({consent.WORDS, consent.PAGE})),
+                                (None, consent.ALL_KINDS)):  # an answer that does not say: every kind
+            with self.subTest(kinds=kinds):
+                pilot = Autopilot(Local(kinds), Hooks(plan=lambda phrase: fixed_plan(phrase, FileLibrary(())),
+                                                      run_round=lambda *_a: ("", ""), observe=lambda: "",
+                                                      cancelled=lambda: False))
+                made = pilot.plan("find the medicine on it")
+                self.assertNotIsInstance(made, str)
+                self.assertEqual((made.kinds, made.steps[0].kinds), (expected, expected))  # type: ignore[union-attr]
+                session = Session(goal="find the medicine on it", task_id="t", plan=made)  # type: ignore[arg-type]
+                session.done = {"s1": "Found it."}
+                sent, declared = consent.compose(consent.request(_progress(session)), True, OFF)
+                self.assertNotIn("metformin", sent)
+                self.assertTrue(declared <= consent.FREE)
+        # Through the gateway, the answer says what its request carried, on a local route too (N-3).
+        actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+
+        class Here(Local):
+            label, cloud = "the local model", False
+
+        with _settings(cloud_page_text=False):
+            answer = consent.gated(actor, Here(None), "autopilot_round", None).ask(consent.Prompt([
+                consent.own("What Voice OS said so far: "), consent.Part("metformin twice a day", {consent.PAGE})]))
+        self.assertEqual(answer.kinds, frozenset({consent.WORDS, consent.TITLE, consent.PAGE}))
+
+    def test_unlabelled_text_counts_as_every_kind(self):
+        from voice_os.autopilot import Session, _progress
+        from voice_os.taskplan import TaskPlan
+
+        self.assertEqual(consent.reply_kinds([]), consent.ALL_KINDS)
+        self.assertEqual(consent.reply_kinds(["a_capability_nobody_named"]), consent.ALL_KINDS)
+        self.assertEqual(consent.kinds_of("any text"), consent.ALL_KINDS)
+        session = Session(goal="g", task_id="t", plan=TaskPlan("t", "g", ["g"], []))
+        session.results = ["It reads: account 1234 5678 at the bank."]  # entered with no kinds
+        sent, _declared = consent.compose(consent.request(_progress(session)), True, AgentSettings())  # screen off
+        self.assertNotIn("1234", sent)
+        sent, declared = consent.compose(consent.request(_progress(session)), True, AgentSettings(
+            cloud_screen_text=True, cloud_choice_text=True))  # every switch on: it goes, and every kind is declared
+        self.assertIn("1234", sent)
+        self.assertLessEqual(consent.ALL_KINDS, declared)
 
 
 if __name__ == "__main__":

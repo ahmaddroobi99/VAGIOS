@@ -107,6 +107,9 @@ class PlanStep:
     # The ActionSpec the step runs from, made when it was checked (voice_os.stepcheck); None for the actor's own
     # phrases and for decide steps.
     spec: ActionSpec | None = None
+    # What its words may reveal: the kinds of the request the model answer that wrote them answered (voice_os.consent,
+    # GATE-2 fix round 2); None when unknown, read as every kind.
+    kinds: frozenset[str] | None = None
 
     @property
     def approval(self) -> str:
@@ -139,6 +142,8 @@ class TaskPlan:
     say: str = ""
     # Parts that no command can do, by number, with the reason the model gave.
     cannot: dict[int, str] = field(default_factory=dict)
+    # What its parts' words may reveal, as PlanStep.kinds (None: unknown, every kind).
+    kinds: frozenset[str] | None = None
 
     def preview(self) -> str:
         """The plan as it is said before it runs."""

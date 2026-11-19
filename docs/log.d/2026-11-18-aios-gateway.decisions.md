@@ -938,3 +938,32 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       and `scripts/vscode_a11y_probe.py` build private gateways on the durable log (developer scripts, not product;
       they break I-A4 there). Info 3 (the exempt reads outside a phrase) is GATE-3's observe mode. Info 7 (the bulk
       cancel's rows changed shape) and 8 (`spec_for`'s refusal, now decided: entry 56) need nothing more.
+
+## GATE-2 fix round 2 (2026-11-18): the consent and C2 re-checks (FAIL) and the authorisation re-check's lows
+
+62. **H-1 redesigned (the consent re-check's N-1 High, N-2 and N-3 Medium, and `reply_kinds([])`); entry 47 is
+    corrected.** Entry 47 found a reply's kinds by matching its words in the finished request, and only for texts that
+    passed `run_round` or `observe`. That missed what a round says after "approve" (N-1), left pieces of a kept text
+    shorter than four words neither removed nor declared (N-2), and sent words a model on this computer had written from
+    private text to a cloud route undeclared (N-3). Now:
+    - **Kinds travel with every text** (`consent.Part`, a string that carries the kinds of content it may reveal), from
+      where it enters the autopilot's state: a round's reply (`consent.run_round`, from its audit records) and what a
+      round says after approve (`consent.resumed`, from the records since the waiting round began; `Actor.
+      _resume_autopilot` passes it through, one changed line); each observation line (`consent.observe` returns a
+      `Prompt` of lines); the person's own words (WORDS); Voice OS's own words (none); and every model answer
+      (`Answer.kinds`, the kinds of the request it answered, put there by `Gated.ask`, on a local route too). A plan's
+      parts and steps, a decision's steps, a replan's steps and a check's reasons carry their answer's kinds
+      (`TaskPlan.kinds`, `PlanStep.kinds`, kept by name in the plan file), and a round's reply also carries its steps'.
+    - **Requests are built from those parts** (`consent.Prompt`): `plan_prompt`, `_progress`, `_replan`, `_decide` and
+      the check. `Gated.ask` composes what leaves this computer (`consent.compose`): on a cloud route a part whose kinds a
+      switch keeps here is replaced whole by the placeholder, and the request declares FREE and the kinds of the parts it
+      includes. A cut (`autopilot._block`, which cuts as `_data` did) leaves what remains of a text in that text's part,
+      so a withheld text leaves nothing behind (N-2).
+    - **Unknown kinds fail closed:** a text that is not a Part (a hook's plain string, an unlabelled answer) counts as
+      every kind; so do `reply_kinds([])` (a round with no record) and a capability no table names.
+    - **String matching is only a second check:** a part that holds a kept text (four words or more, `disclose`) of
+      kinds it does not claim declares them, so the gateway refuses the request; it never decides what is included.
+    - **Kept:** `REPLY_KINDS` and the placeholder, which the re-check found sound. My round-1 tests that sent plain
+      strings through the autopilot's gated model now build their requests from parts (a plain string is unlabelled).
+      `AUTONOMY.md` says what is kept here. Tests: the reviewer's `test_recheck_consent_findings` n1–n3 (copied in as
+      written) and `PartsTests` (the approval path, overlapping and cut replies, model-written text, unlabelled text).

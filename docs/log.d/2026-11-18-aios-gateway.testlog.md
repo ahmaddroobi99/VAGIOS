@@ -256,3 +256,6 @@ the lock itself.
 | fix infos | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |
 | **whole suite at `38dd7f3`** (fix round 1) | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **3403 passed, 0 failed, 9366 subtests, 450.4 s**; peak RSS 1,350,556 KiB, wall 7:46; output `state/backups/program/aios-2026-11-18-phase3/suite-38dd7f3.txt` |
 | fix round 1 records | `scripts/gate.py --targeted` (docs only: the status file, the testlog) | PASS (exit 0, every check) |
+| **fix round 2:** H-1 redesigned | the reviewer's `test_recheck_consent_findings` n1–n3 (copied in as written; n4 waits for its fix) and the new `PartsTests` (5) against `397af7b` | FAIL as meant: 8 of 8 (the screen text after approve sent undeclared; "diabetic" left after its run was taken out; "metformin", written by the local model, sent to the cloud check; no labelled parts there) |
+| fix round 2: H-1 redesigned | `pytest` the 32 files that touch the autopilot and every file that names consent (size budget included: `autopilot.py` 1,091 lines, budget 1,092; `ptt.py` 1,822); mypy (5 modules); ruff | PASS, 814 passed, 1797 subtests; mypy no issues; all checks passed |
+| fix round 2: H-1 redesigned | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |

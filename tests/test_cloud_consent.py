@@ -118,8 +118,10 @@ class RefusalTests(unittest.TestCase):
         # taken out is declared, and refused.
         screen = "Text read on the front window: account 1234 5678 at the bank"
         consent.disclose(actor, screen, {consent.SCREEN})
-        with _settings(cloud_screen_text=False), mock.patch.object(consent, "_taken_out", lambda prompt, _text: prompt):
-            answer = consent.gated(actor, model, "autopilot_round", None).ask(screen, system="")
+        # Fix round 2: a part claiming no kinds that holds the kept screen text declares it (the second check).
+        with _settings(cloud_screen_text=False):
+            answer = consent.gated(actor, model, "autopilot_round", None).ask(consent.Prompt([consent.own(screen)]),
+                                                                            system="")
         self.assertEqual(answer.problem, "config/agent.txt does not let screen text go to cloud models, so I sent "
                                          "nothing.")
         self.assertEqual(model.asked, [])

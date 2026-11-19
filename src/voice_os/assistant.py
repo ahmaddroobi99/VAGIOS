@@ -51,6 +51,9 @@ class Answer:
     input_tokens: int = 0
     output_tokens: int = 0
     problem: str = ""
+    # What the request it answers carried (voice_os.consent: the kinds of content), put there by consent.Gated; None
+    # when it was not asked through the gateway (unknown).
+    kinds: frozenset[str] | None = None
 
 
 def _client(key: str) -> Any:

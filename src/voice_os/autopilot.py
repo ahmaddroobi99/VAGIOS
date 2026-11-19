@@ -53,6 +53,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from voice_os.consent import (WORDS, Part, Prompt, answer_kinds, block, goal_words, joined, kinds_of, label_plan,
+                              labelled, observed_lines, own, plan_request, progress_lines, request, restored_kinds,
+                              saved_kinds, step_kinds, steps_kinds)
 from voice_os.contracts import ActionSpec
 from voice_os.llm import for_purpose, scrub
 # A model's step checked into its phrase, tier, tool and ActionSpec; imported from here by older callers and tests.
@@ -169,35 +172,15 @@ def _data(text: str, limit: int, latest: bool = False) -> str:
     return f"<data>\n{text}\n</data>"
 
 
-def plan_prompt(goal: str, observation: str, problems: list[str]) -> str:
-    lines = [f"Request (the person's own words): {goal}"]
-    if problems:
-        lines.append("Your last plan was not accepted. Fix every one of these and answer again: " + " | ".join(problems[:8]))
-    lines.append("Now on the screen:\n" + _data(observation or "unknown", MAX_OBSERVATION))
-    lines.append("Answer with the JSON object only.")
-    return "\n".join(lines)
+def plan_prompt(goal: str, observation: str, problems: list[str]) -> Prompt:
+    return plan_request(goal, observation, problems, MAX_OBSERVATION)
 
 
-def _progress(session: Session) -> list[str]:
-    plan = session.plan
-    assert plan is not None
-    lines = ["Parts of the request:"]
-    for number, part in enumerate(plan.parts, 1):
-        lines.append(f"{number}. {part} ({'done' if _part_done(session, number) else 'not done'})")
-    from voice_os.packs import private
-
-    # A private step's words stay on this computer (its reply names folders, files or what a screen shows): the
-    # check is told it was checked here, so it does not refute a part for lack of what it may not see (live Test F,
-    # 2026-11-03, refuted "find my robotics project" that way).
-    done = [(step.phrase or step.text) + (" (checked on this computer; details private)"
-                                          if private(step.capability) else "")
-            for step in plan.steps if step.id in session.done]
-    lines.append("Steps done and checked: " + ("; ".join(done) if done else "none"))
-    if session.results:
-        # The latest replies count most: cutting their end hid "Made the file …" from the final check (live,
-        # 2026-11-01), which then judged a saved file not saved.
-        lines.append("What Voice OS said so far:\n" + _data(" ".join(session.results[-4:]), MAX_RESULT * 2, latest=True))
-    return lines
+def _progress(session: Session) -> list[Any]:
+    """The plan's progress as a request's lines (voice_os.consent.progress_lines builds them from their parts)."""
+    assert session.plan is not None
+    return progress_lines(session.plan, session.done, session.results, lambda number: _part_done(session, number),
+                          MAX_RESULT * 2)
 
 
 def _steps_done(session: Session, number: int) -> bool:
@@ -303,7 +286,8 @@ class Autopilot:
         data = {"format": FORMAT, "goal": session.goal, "task_id": session.task_id, "state": session.state,
                 "position": session.position, "parts": plan.parts, "cannot": {str(k): v for k, v in plan.cannot.items()},
                 "steps": [{"id": step.id, "kind": step.kind, "text": step.text, "parts": list(step.parts),
-                           "needs": list(step.needs), "expect": step.expect} for step in plan.steps],
+                           "needs": list(step.needs), "expect": step.expect, "kinds": saved_kinds(step.kinds)}
+                          for step in plan.steps], "kinds": saved_kinds(plan.kinds),
                 "done": sorted(session.done), "failed": sorted(session.failed), "blocked": sorted(session.blocked),
                 "retried": sorted(session.retried), "undone": sorted(session.undone), "rechecked": session.rechecked,
                 "replans": session.replans, "decides": session.decides, "runs": session.runs,
@@ -336,7 +320,8 @@ class Autopilot:
             if steps is None:
                 return None
             session.plan = TaskPlan(session.task_id, session.goal, parts, steps,
-                                    cannot={int(k): str(v) for k, v in data.get("cannot", {}).items()})
+                                    cannot={int(k): str(v) for k, v in data.get("cannot", {}).items()},
+                                    kinds=restored_kinds(data.get("kinds")))
             session.position = int(data["position"])
             session.done = {str(step_id): "done before the restart" for step_id in data["done"]}
             session.failed = {str(step_id): "failed before the restart" for step_id in data["failed"]}
@@ -385,6 +370,7 @@ class Autopilot:
             step = found[0]
             step.id = str(item["id"])
             step.needs = tuple(str(need) for need in item["needs"])
+            step.kinds = restored_kinds(item.get("kinds"))
             steps.append(step)
         if not steps or len({step.id for step in steps}) != len(steps):
             return None
@@ -590,19 +576,22 @@ class Autopilot:
         if made is not None:
             plan, _problems = build_plan(made, goal, self._check, task_id)
             if plan is not None:
-                return plan
+                return label_plan(plan, frozenset({WORDS}))  # written by code from the person's own words
         observation = self.hooks.observe()
         for _try in range(MAX_PLAN_TRIES):
             answer = for_purpose(self.model, "plan").ask(plan_prompt(goal, observation, problems), system=PLAN_SYSTEM)
             if getattr(answer, "problem", ""):
                 return f"the model could not answer: {answer.problem}"
+            # Everything the answer wrote may reveal what its request carried (N-3).
+            kinds = answer_kinds(answer)
             data = parse_json(str(getattr(answer, "text", "")))
             if isinstance(data, str):
-                problems = [data]
+                problems = [Part(data, kinds)]
                 continue
             plan, problems = build_plan(data, goal, self._check, task_id)
             if plan is not None:
-                return plan
+                return label_plan(plan, kinds)
+            problems = [Part(problem, kinds) for problem in problems]
         return _worst(problems)
 
     def start(self, goal: str) -> str:
@@ -639,6 +628,8 @@ class Autopilot:
         status, states = self.hooks.inspect(run_id)
         segment = session.plan.steps[first : first + count]
         known = result if status else f"{result} I have no record of what that run did."  # unknown, never "completed"
+        # What the round said after approve, with what its records and its steps' own words reveal (N-1, N-3).
+        known = Part(known, kinds_of(result) | steps_kinds(segment))
         stop = self._absorb(session, segment, first, known, status, states)
         return stop if stop is not None else self._run(session)
 
@@ -681,6 +672,7 @@ class Autopilot:
             self.save(session)
             said, status = self.hooks.run_round(session.goal, [item.phrase for item in segment],
                                                 [item.tier for item in segment], run_id)
+            said = Part(said, kinds_of(said) | steps_kinds(segment))  # its replies' kinds and its steps' (N-3)
             if status == "awaiting_approval":
                 session.waiting = (run_id, first, len(segment))
                 session.results.append(said)
@@ -809,33 +801,34 @@ class Autopilot:
         if required is None:
             required = [number for number in range(1, len(plan.parts) + 1)
                         if not _part_done(session, number) and number not in plan.cannot]
-        what = f"The step '{failed.phrase or failed.text}' failed. Voice OS said:" if failed is not None else "Problem:"
-        lines = [f"Request (the person's own words): {session.goal}", *_progress(session),
-                 f"{what}\n" + _data(said, MAX_RESULT, latest=True),
-                 "Now on the screen:\n" + _data(self.hooks.observe() or "unknown", MAX_OBSERVATION),
-                 "Plan only the parts not done: " + ", ".join(str(number) for number in required) + ".",
-                 "Answer with the JSON object only."]
+        what = ([own("The step '"), Part(failed.phrase or failed.text, step_kinds(failed)),
+                 own("' failed. Voice OS said:\n")] if failed is not None else [own("Problem:\n")])
+        lines = self._asked(session, [*what, *block([said], MAX_RESULT, latest=True)],
+                            then=own("Plan only the parts not done: " + ", ".join(map(str, required)) + "."))
         problems: list[str] = []
         for _try in range(MAX_PLAN_TRIES):
-            prompt = "\n".join(lines + ([f"Your last answer was not accepted: {' | '.join(problems[:6])}"] if problems else []))
-            answer = for_purpose(self.model, "plan").ask(prompt, system=REPLAN_SYSTEM)
+            again: list[Any] = [[own("Your last answer was not accepted: "), *joined(problems[:6], " | ")]]
+            answer = for_purpose(self.model, "plan").ask(request(lines + (again if problems else [])),
+                                                         system=REPLAN_SYSTEM)
             if getattr(answer, "problem", ""):
                 return f"the model could not answer: {answer.problem}"
+            kinds = answer_kinds(answer)
             data = parse_json(str(getattr(answer, "text", "")))
             if isinstance(data, str):
-                problems = [data]
+                problems = [Part(data, kinds)]
                 continue
             fresh, problems = build_plan(data, session.goal, self._check, session.task_id, required=required,
                                          parts=plan.parts, satisfied=set(session.done))
+            problems = [Part(problem, kinds) for problem in problems]
             if fresh is not None and not fresh.steps:
                 return "the model found no steps for " + "; ".join(fresh.cannot.values())
             if fresh is not None:
                 repeated = [step.phrase for step in fresh.steps if self._repeats(session, step)]
                 if repeated:
-                    problems = [f"'{repeated[0]}' already ran and must not run twice"]
+                    problems = [Part(f"'{repeated[0]}' already ran and must not run twice", kinds)]
                     continue
                 prefix = f"r{session.replans}."
-                return [_renamed(step, prefix, set(session.done)) for step in fresh.steps]
+                return labelled([_renamed(step, prefix, set(session.done)) for step in fresh.steps], kinds)
         return (problems or ["no usable plan"])[0]
 
     def _check_outcome(self, session: Session) -> tuple[dict[int, tuple[bool, str]], str]:
@@ -848,12 +841,10 @@ class Autopilot:
         assert plan is not None
         if not session.done or self.ready():
             return {}, ""
-        lines = [f"Request (the person's own words): {session.goal}", *_progress(session),
-                 "Now on the screen:\n" + _data(self.hooks.observe() or "unknown", MAX_OBSERVATION),
-                 "Answer with the JSON object only."]
-        answer = for_purpose(self.model, "check").ask("\n".join(lines), system=CHECK_SYSTEM)
+        answer = for_purpose(self.model, "check").ask(request(self._asked(session)), system=CHECK_SYSTEM)
         if getattr(answer, "problem", ""):
             return {}, ""
+        kinds = answer_kinds(answer)
         data = parse_json(str(getattr(answer, "text", "")))
         if isinstance(data, str) or not isinstance(data.get("parts"), list):
             return {}, ""
@@ -863,9 +854,15 @@ class Autopilot:
                 continue
             number = item.get("part")
             if isinstance(number, int) and not isinstance(number, bool) and 1 <= number <= len(plan.parts):
-                judged[number] = (item["done"], checker_words(str(item.get("why") or ""), 200, "the checking model says: "))
+                judged[number] = (item["done"], Part(checker_words(str(item.get("why") or ""), 200,
+                                                                   "the checking model says: "), kinds))
         say = checker_words(scrub(str(data.get("say") or "")), 600)
         return judged, say
+
+    def _asked(self, session: Session, *middle: Any, then: Any = None) -> list[Any]:
+        """A request's lines of parts: the words, the progress, ``middle``, the screen, ``then``, the answer's form."""
+        return [goal_words(session.goal), *_progress(session), *middle, observed_lines(self.hooks.observe(),
+                MAX_OBSERVATION), *([then] if then is not None else []), own("Answer with the JSON object only.")]
 
     def _repeats(self, session: Session, step: PlanStep) -> bool:
         """A step that would repeat one already done that may not be repeated (it changed something). Reading steps
@@ -884,25 +881,25 @@ class Autopilot:
         problem = self.ready()
         if problem:
             # A plan continued after a restart may have no model: a decision it cannot make is a failed step.
-            return self._recover(session, step, "failed", f"could not decide: {problem}")
+            return self._recover(session, step, "failed", own(f"could not decide: {problem}"))
         session.decides += 1
-        lines = [f"Request (the person's own words): {session.goal}", *_progress(session),
-                 f"Decide now: {step.text}",
-                 "Now on the screen:\n" + _data(self.hooks.observe() or "unknown", MAX_OBSERVATION),
-                 "Answer with the JSON object only."]
+        lines = self._asked(session, [own("Decide now: "), Part(step.text, step_kinds(step))])
         problems: list[str] = []
         for _try in range(MAX_PLAN_TRIES):
-            prompt = "\n".join(lines + ([f"Your last answer was not accepted: {' | '.join(problems[:6])}"] if problems else []))
-            answer = for_purpose(self.model, "plan").ask(prompt, system=DECIDE_SYSTEM)
+            again: list[Any] = [[own("Your last answer was not accepted: "), *joined(problems[:6], " | ")]]
+            answer = for_purpose(self.model, "plan").ask(request(lines + (again if problems else [])),
+                                                         system=DECIDE_SYSTEM)
+            kinds = answer_kinds(answer)
             if getattr(answer, "problem", ""):
-                problems = [str(answer.problem)]
+                problems = [Part(str(answer.problem), kinds)]
                 break
             data = parse_json(str(getattr(answer, "text", "")))
             if isinstance(data, str):
-                problems = [data]
+                problems = [Part(data, kinds)]
                 continue
             steps, problems = read_steps(data.get("steps"), self._check, 0, allow_decide=False, default_part=step.parts)
             problems += goal_problems(session.goal, steps) + summary_file_problems(plan.parts, steps, step.parts)
+            problems = [Part(found, kinds) for found in problems]
             for item in steps:
                 # What a decision becomes carries out the decision's own parts, whatever the answer said.
                 item.parts = step.parts
@@ -910,7 +907,7 @@ class Autopilot:
                 problems.append("a decision may become at most 5 steps")
             if steps and not problems:
                 prefix = f"{step.id}."
-                made = [_renamed(item, prefix, set(session.done)) for item in steps]
+                made = labelled([_renamed(item, prefix, set(session.done)) for item in steps], kinds)
                 made[0].needs = tuple(dict.fromkeys(step.needs + made[0].needs))
                 # Steps that needed the decision now need what it became.
                 for later in plan.steps:
@@ -922,7 +919,8 @@ class Autopilot:
                 return None
         # A decision that cannot be made is a failed step: the rest is replanned (live, 2026-11-01: "choose a filename"
         # failed and the save that needed it was only skipped).
-        return self._recover(session, step, "failed", "could not decide: " + ((problems or ["no usable steps"])[0]))
+        first = (problems or [own("no usable steps")])[0]
+        return self._recover(session, step, "failed", Part("could not decide: " + first, kinds_of(first)))
 
     def _finish(self, session: Session, tail: str = "") -> str:
         said = self._finish_line(session, tail)
@@ -943,14 +941,14 @@ class Autopilot:
         # Code's own count first: a part that asks for N summaries is not done with fewer, whatever the check says.
         for number in range(1, len(plan.parts) + 1):
             if _steps_done(session, number) and _short_of(session, number):
-                judged[number] = (False, _short_of(session, number))
+                judged[number] = (False, own(_short_of(session, number)))
         # A summary file saved before an earlier part was really done holds the wrong summaries: it is saved again
         # (a new file) after them (live, 2026-11-01).
         for number in [number for number, (done, _why) in judged.items() if not done]:
             for later in range(number + 1, len(plan.parts) + 1):
                 if any(step.capability == "save_summary_file" and later in step.parts and step.id in session.done
                        for step in plan.steps):
-                    judged[later] = (False, f"the file was saved before part {number} was done")
+                    judged[later] = (False, own(f"the file was saved before part {number} was done"))
         refuted = [number for number, (done, _why) in judged.items() if not done and _steps_done(session, number)]
         if refuted and not session.rechecked and session.replans < MAX_REPLANS:
             # The steps ran and were verified, but what is on the screen does not show the part done: replan once.
@@ -958,8 +956,9 @@ class Autopilot:
             session.rechecked = True
             session.replans += 1
             why = "; ".join(f"part {number}: {judged[number][1]}" for number in refuted)
-            fresh = self._replan(session, None, f"The steps ran, but the check found these parts not done: {why}",
-                                 required=refuted)
+            told = frozenset().union(*(kinds_of(judged[number][1]) for number in refuted))
+            fresh = self._replan(session, None, Part(f"The steps ran, but the check found these parts not done: {why}",
+                                                     told), required=refuted)
             if isinstance(fresh, list):
                 plan.steps = plan.steps[: session.position] + fresh
                 self.hooks.announce("Not done yet, new steps: " + "; ".join(item.phrase or item.text for item in fresh) + ".")
