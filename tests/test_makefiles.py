@@ -209,6 +209,59 @@ class GoalScopeTests(unittest.TestCase):
                           ("this page", "One page.", ""), ("this page", "Another page.", "")])
 
 
+class EarlierSummaryTests(unittest.TestCase):
+    """When a save holds summaries made before the request (by an earlier goal, or all of them for a task that made
+    none), its preview says how many (audit: save-summary-includes-earlier-summaries)."""
+
+    def setUp(self):
+        from voice_os.report import add_to_report
+
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "Documents").mkdir()
+        self.actor = _actor(Desk())
+        self.actor.runtime.home = self.home
+        self.notes = self.actor.runtime.notes
+        add_to_report(self.notes, "Page one", "First finding.", "https://example.org/one", "plan1")
+        add_to_report(self.notes, "Page two", "Second finding.", "https://example.org/two", "plan1")
+
+    def test_a_single_save_says_how_many_an_earlier_goal_made(self):
+        from voice_os.report import add_to_report
+
+        add_to_report(self.notes, "Page three", "Third finding.", "https://example.org/three")
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 3 summaries (Page one; Page two; Page three), including 2 from earlier, about 6 words",
+                      said)
+
+    def test_a_goal_that_summarized_nothing_says_they_are_all_from_earlier(self):
+        self.actor.runtime.memory.task_source = lambda: "plan2"
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 2 summaries (Page one; Page two), all from earlier, about 4 words", said)
+
+    def test_after_a_restart_the_earlier_ones_are_still_counted(self):
+        from types import SimpleNamespace
+
+        from voice_os.contextstore import ContextStore
+        from voice_os.makefiles import preview_save_summary
+        from voice_os.report import add_to_report
+
+        add_to_report(self.notes, "Page three", "Third finding.", "https://example.org/three")
+        path = Path(tempfile.mkdtemp()) / "context.sqlite3"
+        ContextStore(path).sync(self.notes)
+        restored: dict[str, object] = {}
+        ContextStore(path).restore(restored)
+        ctx = SimpleNamespace(notes=restored, home=self.home,
+                              memory=SimpleNamespace(current_task=lambda active_only=False: ""))
+        said, ready = preview_save_summary({"name": "notes", "where": "documents"}, ctx)
+        self.assertTrue(ready)
+        self.assertIn("will hold 3 summaries (Page one; Page two; Page three), including 2 from earlier", said)
+
+    def test_a_goal_s_own_summaries_are_not_from_earlier(self):
+        self.actor.runtime.memory.task_source = lambda: "plan1"
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 2 summaries (Page one; Page two), about 4 words", said)
+        self.assertNotIn("earlier", said)
+
+
 class FailedWriteTests(unittest.TestCase):
     """A file whose text cannot be written (a full disk) is not left behind empty, and why is kept
     (audit: failed-write-leaves-empty-file)."""
@@ -275,3 +328,4 @@ class FailedWriteTests(unittest.TestCase):
         record = self.actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["verified"]), ("create_file", False))
         self.assertIn("ENOSPC", record["evidence"])
+
