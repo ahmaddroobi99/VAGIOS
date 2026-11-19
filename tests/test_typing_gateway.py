@@ -70,7 +70,8 @@ class FieldTests(unittest.TestCase):
         self.assertEqual(kinds, authz.OWNER_CONTRACTS[("field", "dictate_text")][0])
         self.assertTrue(all(item is not None for item in held))
         actions = _phrase_events(actor.gateway, "field", "dictate_text")
-        self.assertEqual(actions, [["requested", "authorized", "attempted", "completed"]] * 2)
+        # Fix round 1 (the C2 review's M1): what the phrase proved follows "completed".
+        self.assertEqual(actions, [["requested", "authorized", "attempted", "completed", "verified"]] * 2)
         self.assertIsNone(authgate.current())
 
     def test_read_only_and_dry_run_keep_their_words_type_nothing_and_are_recorded(self):
@@ -133,6 +134,40 @@ class FieldTests(unittest.TestCase):
         self.assertIs(actor.writer.phrases.gateway, actor.gateway)
 
 
+class OutcomeTests(unittest.TestCase):
+    """GATE-2 fix round 1, the C2 review's M1: a phrase ends with what its part proved (verified or
+    verification_failed), and one that Stop ended while it acted reads cancelled (its P2b and P3b)."""
+
+    def _phrase_outcome(self, actor) -> str:
+        last = [event for event in actor.gateway.effects.events
+                if event["owner"] == "field" and event["capability"] == "dictate_text"][-1]
+        return authz.outcomes(actor.gateway.effects.events)[0][str(last["correlation_id"])]
+
+    def test_a_phrase_whose_paste_did_not_land_reads_verification_failed(self):
+        desk, wid, panel, page = _firefox()
+        actor = _field_actor(desk, effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        actor.accept("start dictation")
+        desk.paste_text = lambda _text, **_kw: False
+        self.assertEqual(actor.accept("hello world period"), "That did not land in Firefox.")
+        self.assertEqual(self._phrase_outcome(actor), "verification_failed")
+
+    def test_a_phrase_stop_ended_while_it_acted_reads_cancelled(self):
+        for lands in (True, False):
+            with self.subTest(paste_lands=lands):
+                desk, wid, panel, page = _firefox()
+                actor = _field_actor(desk, effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+                actor.accept("start dictation")
+                real_paste = desk.paste_text
+
+                def paste_then_stop(text: str, real_paste=real_paste, actor=actor, lands=lands, **kw: object) -> object:
+                    actor.halt()  # Stop arrives while the paste runs
+                    return real_paste(text, **kw) if lands else False
+
+                desk.paste_text = paste_then_stop
+                actor.accept("hello world period")
+                self.assertEqual(self._phrase_outcome(actor), "cancelled")
+
+
 class WriterTests(unittest.TestCase):
     def test_mousepad_typing_and_ctrl_z_run_under_their_own_pairs(self):
         desk, wid, actor = _mousepad(effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
@@ -140,9 +175,9 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(actor.writer.insert("good night").said, "Wrote that.")
         self.assertEqual(actor.writer.scratch().said, "Scratched that.")
         self.assertEqual(_phrase_events(actor.gateway, "writer", "type_text"),
-                         [["requested", "authorized", "attempted", "completed"]])
+                         [["requested", "authorized", "attempted", "completed", "verified"]])
         self.assertEqual(_phrase_events(actor.gateway, "writer", "undo_typing"),
-                         [["requested", "authorized", "attempted", "completed"]])
+                         [["requested", "authorized", "attempted", "completed", "verified"]])
 
     def test_read_only_keeps_its_words_types_nothing_and_is_recorded(self):
         desk, wid, actor = _mousepad(read_only=True)
@@ -178,9 +213,12 @@ class PageTests(unittest.TestCase):
         self.assertEqual(draft.insert("hello there").said, "Typed into Claude. I cannot read the page back.")
         self.assertEqual(desk.pastes, ["Hello there"])
         self.assertEqual(_phrase_events(gateway, "page", "aim_field"),
-                         [["requested", "authorized", "attempted", "completed"]])
+                         [["requested", "authorized", "attempted", "completed", "verified"]])
         self.assertEqual(_phrase_events(gateway, "page", "type_text"),
-                         [["requested", "authorized", "attempted", "completed"]])
+                         [["requested", "authorized", "attempted", "completed", "verified"]])
+        # The page cannot be read back: only the paste's delivery was checked.
+        self.assertEqual({event["verify_level"] for event in gateway.effects.events
+                          if event["owner"] == "page" and event["event"] == "verified"}, {"delivered"})
 
     def test_a_restricted_mode_clicks_and_types_nothing_and_is_recorded(self):
         # GATE-2's F-2: before the gateway the page draft clicked and typed here (it has no mode check of its own).

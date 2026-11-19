@@ -2172,6 +2172,7 @@ class PageDraft:
             active.title or site.label,
             "start_writing",
             goal=f"Write in {site.label}.",
+            level="delivered",
         )
 
     @phrase("aim_field")
@@ -2202,9 +2203,10 @@ class PageDraft:
                 "clicked": "Writing in Gmail. I clicked the message box. I will not send it.",
                 "manual": "Writing in Gmail. Click the message box if the cursor is not there. I will not send it.",
             }.get(aimed, "Writing in Gmail. I could not click the message box. I will not send it.")
-            return WriteResult(sentence, True, site.label, "start_writing", goal="Write in Gmail.")
+            return WriteResult(sentence, True, site.label, "start_writing", goal="Write in Gmail.", level="delivered")
         sentence = self._started(site)
-        return WriteResult(sentence, True, site.label, "start_writing", goal=f"Write in {site.label}.")
+        return WriteResult(sentence, True, site.label, "start_writing", goal=f"Write in {site.label}.",
+                           level="delivered")
 
     def _started(self, site: Site) -> str:
         aimed = self._aim() if has_text_field(site.key) else "manual"
@@ -2292,6 +2294,7 @@ class PageDraft:
             chars=len(text),
             goal=f"Type into {site.label}.",
             outcome=f"Typed into {site.label}.",
+            level="delivered",  # pasted and still in front; the page cannot be read back
         )
 
     def _aim(self, *, escape: bool = True) -> str:

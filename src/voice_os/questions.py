@@ -24,6 +24,7 @@ from typing import Any
 from voice_os.approvals import EXPIRED, Request
 from voice_os.authgate import UNRECORDED, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Refusal, owner_tier
+from voice_os.cancel import Ended
 from voice_os.policy import UNLISTED, question_refusal
 
 # How long a question of the actor's own waits for approve or reject (as dictation.CONFIRM_SECONDS).
@@ -86,6 +87,11 @@ def answer(actor: Any, held: tuple[Request, str, dict[str, Any]], said: str, act
     try:
         with gateway.executing(grant, stopped=lambda: actor.cancel.cancelled):
             done = action()
+            if getattr(actor.cancel, "cancelled", False) is True:
+                raise Ended(done)  # Stop ended the action while it ran: recorded cancelled (the C2 review's M1)
+    except Ended as ended:
+        stopped = ended.result
+        return stopped.said if isinstance(stopped, Outcome) else str(stopped)
     except Refused as error:
         if error.part_way:
             raise

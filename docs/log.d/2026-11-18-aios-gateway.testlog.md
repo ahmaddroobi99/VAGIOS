@@ -222,3 +222,6 @@ the lock itself.
 | fix E8 | the new CancelAllTests (2) and the changed single-cancel test against `2701eee` | FAIL as meant: 3 of 3 (no row for a failed write or a schedule gone, and the decision read "completed"; the single cancel ended at "completed"; the question did not name the timer) |
 | fix E8 | `pytest` schedules actor_gateway c0_ratchets c1_owners undo_cancel_gateway controls authgate codehelp planning dictation_commands autonomy; mypy (3 modules); ruff | PASS, 378 passed, 530 subtests; mypy no issues; all checks passed |
 | fix E8 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |
+| fix C2 M1 | the new OutcomeTests in test_typing_gateway (2) and test_actor_gateway (1), and the three phrase tests' expected events, against `2701eee` | FAIL as meant: 4 of 4 new (a paste that did not land read completed; a phrase Stop ended read completed, twice; the stopped lease job read completed); the changed expectations fail there too (no verified event) |
+| fix C2 M1 | `pytest` the 25 files that assert `completed` events, typing_gateway actor_gateway included; mypy (5 modules); ruff | PASS, 600 passed, 563 subtests; mypy no issues; all checks passed |
+| fix C2 M1 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |

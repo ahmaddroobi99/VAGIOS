@@ -33,6 +33,16 @@ class Cancelled(Exception):
     way through says it left done, and is said instead of "Stopped." (voice_os.runtime.Runtime._stopped)."""
 
 
+class Ended(Cancelled):
+    """An action Stop ended while it ran, which turned the Stop into its own result (a phrase's "Stopped.", a job's
+    last words): raised inside its grant's block, so the gateway records it ``cancelled`` (GATE-2 fix round 1, the C2
+    review's M1), and caught by its caller, which says ``result``."""
+
+    def __init__(self, result: object) -> None:
+        super().__init__()
+        self.result = result
+
+
 @dataclass(frozen=True)
 class Helper:
     """A tracked helper: its process group, and the process itself, so the group is sent SIGKILL only while its

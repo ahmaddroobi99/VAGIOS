@@ -29,6 +29,7 @@ from typing import Any, TypeVar
 
 from voice_os.authgate import UNRECORDED, Refused, Stopped, Unauthorised, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Owner, owner_tier
+from voice_os.cancel import Ended
 from voice_os.policy import UNLISTED
 
 Method = TypeVar("Method", bound=Callable[..., Any])
@@ -71,7 +72,12 @@ class Phrases:
         self._now.phrase = now
         try:
             with now.stack:
-                return work()
+                result = work()
+                cancel = getattr(part, "cancel", None)
+                if now.entered and cancel is not None and getattr(cancel, "cancelled", False) is True:
+                    raise Ended(result)  # Stop ended the phrase while it acted: recorded cancelled (the C2 review's M1)
+        except Ended as ended:
+            return ended.result
         except Refused as error:
             if error.part_way:
                 raise
@@ -86,6 +92,12 @@ class Phrases:
             self._now.phrase = None
             if not now.entered:
                 self.gateway.release(decision.grant)
+        proved = getattr(result, "verified", None)
+        if now.entered and isinstance(proved, bool):
+            # What the part proved after its effects (a read-back, a check of where the text landed) goes to the
+            # gateway: verified or verification_failed, never a bare "completed" (the C2 review's M1).
+            self.gateway.verified(decision.grant, ok=proved, level=str(getattr(result, "level", "effect")))
+        return result
 
     def acting(self, *, content: bool = True) -> None:
         """Before a desktop effect of the phrase: the first one enters the decision's grant (``attempted`` is written

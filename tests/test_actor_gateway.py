@@ -261,6 +261,33 @@ class LeaseTests(unittest.TestCase):
                 self.assertEqual((seen, actor.approvals.lease), ([], None))
 
 
+class OutcomeTests(unittest.TestCase):
+    """GATE-2 fix round 1, the C2 review's M1: a question's action that Stop ended reads cancelled, not completed (its
+    P2a: the fix job stopped part way)."""
+
+    def test_a_lease_job_stop_ended_part_way_reads_cancelled(self):
+        for stop in (False, True):
+            with self.subTest(stop=stop):
+                actor, _folder_ = _logged_actor(self)
+
+                def job(actor=actor, stop=stop) -> str:
+                    actor.gateway.open_lease(actor.last_granted, project="calc", capabilities=frozenset({"run_tests"}),
+                                             uses=2, seconds=60.0)
+                    try:
+                        if stop:
+                            actor.halt()  # the person says stop while the job runs
+                        return "Stopped." if actor.cancel.cancelled else "The tests of calc pass now."
+                    finally:
+                        actor.gateway.end_lease("done")
+
+                actor._ask_confirm("Say approve to let me, or reject.", job, "lease", {"job": "fix", "project": "calc"})
+                said = actor.accept("approve")
+                lease = _actor_events(actor, "lease")
+                outcome = authz.outcomes(actor.gateway.effects.events)[0][str(lease[-1]["correlation_id"])]
+                self.assertEqual((said, outcome), ("Stopped.", "cancelled") if stop
+                                 else ("The tests of calc pass now.", "completed"))
+
+
 class StopOrderTests(unittest.TestCase):
     """Every Stop path A6 touches keeps GATE-1's order (safety first, records after) while another process holds the
     effect log's lock: the actor's question and an open lease are gone at once, and their ends are written later."""

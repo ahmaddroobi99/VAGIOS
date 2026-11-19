@@ -806,3 +806,14 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       or reminder."). A timer set after the question is not cancelled. New words, a BC-10 variant decided overnight,
       for Ahmad to confirm: "That cancels <n> schedules: schedule <id>, <name and time>; …, and <k> timer or reminder.
       Say approve to cancel them, or reject."
+53. **The C2 review's M1: GATE-2's paths end with what they proved, and one Stop ended reads `cancelled`.**
+    - **Phrases.** `Phrases.run` reports a part's `WriteResult` to the gateway after the phrase's block, when the
+      phrase acted: `verified` or `verification_failed`, at the result's level (`WriteResult.level`: "effect" where the
+      text is read back; "delivered" for the page draft, which cannot read the page back). A paste that did not land
+      now reads `verification_failed`, not `completed`.
+    - **Stop.** A phrase or an actor question's action that returns after its part's (the actor's) cancel token was
+      cancelled raised `cancel.Ended` inside its grant's block, so the gateway records `cancelled`; its result is still
+      what is said ("Stopped.", the job's last words). The fix job stopped part way, and a phrase Stop ended while its
+      paste ran, now read `cancelled`.
+    - **E8** reports through `questions.Outcome` (entry 52); the dictator's phrases return words only and keep
+      `completed` until M2's helpers can fail them (entry 54). No spoken word changed.
