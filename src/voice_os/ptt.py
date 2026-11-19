@@ -1233,7 +1233,7 @@ class Actor:
         if root is None:
             return problem
         if self.dry_run or self.runtime.read_only:
-            return f"I would fix the failing tests of {root.name}. Dry run and read only mode change nothing."
+            return autofix.restricted(self, root.name)  # the gateway records the refusal (the auth review's M-3)
         name = root.name
 
         def job() -> str:

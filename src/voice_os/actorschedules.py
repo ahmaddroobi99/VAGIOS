@@ -37,7 +37,7 @@ from voice_os.approvals import Request as Question
 from voice_os.authgate import UNRECORDED, Refused, Unrecorded, current
 from voice_os.authz import AuthorisationRequest, owner_tier
 from voice_os.policy import persists
-from voice_os.questions import Outcome
+from voice_os.questions import Outcome, refused
 from voice_os.runtime import Unattended
 from voice_os.schedules import Clock, Request, Schedule, ScheduleBook, Scheduler
 
@@ -294,7 +294,8 @@ class ActorSchedules:
         to a tier-4 step and an answer word are never kept; other words are only said."""
         actor = self.actor
         if actor.runtime.read_only:
-            return "Read only mode will not schedule anything."
+            # The gateway decides and records the refusal; the words stay these (the auth review's M-3).
+            return refused(actor, sched.CREATE.name, {"what": request.what}, "Read only mode will not schedule anything.")
         action, tier, capability = sched.SAY, 0, ""
         if request.when.kind != sched.EVENT and not request.remind:
             phrase = request.what
@@ -313,7 +314,10 @@ class ActorSchedules:
         shown = sched.preview(request, action, tier, scheduler.clock.now(), scheduler.clock,
                               scheduler.watch.folder.name)
         if actor.dry_run:
-            return f"I would schedule this: {shown[:1].lower()}{shown[1:]} Dry run keeps nothing."
+            return refused(actor, sched.CREATE.name, {"action": action, "what": request.what,
+                                                      "when": asdict(request.when), "capability": capability,
+                                                      "tier": tier},
+                           f"I would schedule this: {shown[:1].lower()}{shown[1:]} Dry run keeps nothing.")
         return actor._ask_confirm(
             f"{shown} Schedules run only while Voice OS runs. Say approve to schedule it, or reject.",
             lambda: self._keep(scheduler, request, action, capability, tier),
@@ -359,9 +363,9 @@ class ActorSchedules:
         """Cancel all, one by its number, or the one the words describe; several that fit are named, and nothing is
         cancelled until one is chosen by its number."""
         if self.actor.runtime.read_only:
-            return "Read only mode will not cancel schedules."
+            return self._restricted(scheduler, how, "Read only mode will not cancel schedules.")
         if self.actor.dry_run:
-            return "This is a dry run, so I cancelled no schedule."
+            return self._restricted(scheduler, how, "This is a dry run, so I cancelled no schedule.", preview=True)
         now, clock = scheduler.clock.now(), scheduler.clock
         if how == "all":
             chosen = scheduler.book.enabled()
@@ -387,20 +391,36 @@ class ActorSchedules:
             return said
         return f"Cancelled schedule {one.id}: {sched.item(one, now, clock, upcoming=False)}."
 
-    def _ask_all(self, scheduler: Scheduler, chosen: list[Schedule]) -> str:
-        """"cancel all schedules" (GATE-2's E8, BC-10; Ahmad: "Require confirmation"): the actor's question names the
-        schedules it cancels (the first three and how many more) and the in-memory timers waiting now (fix round 1,
-        the auth review's L-2), and waits for approve; then those, and only those, are cancelled."""
+    def _restricted(self, scheduler: Scheduler, how: str, words: str, *, preview: bool = False) -> str:
+        """Read-only mode and a dry run cancel nothing: the gateway decides and records that (the auth review's M-3),
+        and ``words`` are the mode's own. ``preview`` (a dry run) adds what "cancel all" would cancel (a BC-10
+        variant)."""
+        if how != "all":
+            return refused(self.actor, "cancel_schedule", {}, words)
+        chosen = scheduler.book.enabled()
+        if preview and chosen:
+            words += f" It would cancel {self._scope(scheduler, chosen, sorted(self.actor.reminders.waiting))}."
+        return refused(self.actor, "cancel_schedules", {"schedules": [item.id for item in chosen]}, words)
+
+    def _scope(self, scheduler: Scheduler, chosen: list[Schedule], timers: list[int]) -> str:
+        """What "cancel all" covers, as its question names it: the schedules (the first three and how many more) and
+        the timers waiting now."""
         now, clock = scheduler.clock.now(), scheduler.clock
         shown = "; ".join(f"schedule {item.id}, {sched.item(item, now, clock)}" for item in chosen[:3])
         more = f"; and {len(chosen) - 3} more" if len(chosen) > 3 else ""
         count = f"{len(chosen)} schedule{'s' if len(chosen) != 1 else ''}"
-        ids = [item.id for item in chosen]
-        timers = sorted(self.actor.reminders.waiting)
         named = f", and {len(timers)} {'timer or reminder' if len(timers) == 1 else 'timers and reminders'}" \
             if timers else ""
+        return f"{count}: {shown}{more}{named}"
+
+    def _ask_all(self, scheduler: Scheduler, chosen: list[Schedule]) -> str:
+        """"cancel all schedules" (GATE-2's E8, BC-10; Ahmad: "Require confirmation"): the actor's question names the
+        schedules it cancels (the first three and how many more) and the in-memory timers waiting now (fix round 1,
+        the auth review's L-2), and waits for approve; then those, and only those, are cancelled."""
+        ids = [item.id for item in chosen]
+        timers = sorted(self.actor.reminders.waiting)
         return self.actor._ask_confirm(
-            f"That cancels {count}: {shown}{more}{named}. Say approve to cancel "
+            f"That cancels {self._scope(scheduler, chosen, timers)}. Say approve to cancel "
             f"{'them' if len(chosen) + len(timers) != 1 else 'it'}, or reject.",
             lambda: self._cancel_all(scheduler, ids, timers), "cancel_schedules",
             {"schedules": ids, **({"timers": [str(number) for number in timers]} if timers else {})})

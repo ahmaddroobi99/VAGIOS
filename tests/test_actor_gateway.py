@@ -80,6 +80,59 @@ class E4Tests(unittest.TestCase):
         self.assertIn("blocked", [line["event"] for line in _trail(folder)])
 
 
+class CallerModeTests(unittest.TestCase):
+    """GATE-2 fix round 1, the auth review's M-3: where a caller's own mode check answers before its question, the
+    gateway still decides and records the refusal (denied read_only or dry_run), with the caller's words unchanged:
+    E4's real phrases, a schedule's create, the fix job's lease and a phrase planned for a schedule in read-only."""
+
+    def test_e4_the_real_phrases_are_refused_by_the_gateway_and_recorded(self):
+        for mode, words in (({"read_only": True}, "I am in read-only mode, so I kept the 1 stored task. Nothing was "
+                                                  "deleted."),
+                            ({"dry_run": True}, "I would delete 1 stored task. This is a dry run, so nothing was "
+                                                "deleted.")):
+            with self.subTest(mode=mode):
+                actor, _folder_ = _logged_actor(self, tasks=_stored_task(), **mode)
+                said = [actor.accept("forget my tasks"), actor.accept("approve submit")]
+                self.assertEqual(said, [words, "There is nothing to approve."])
+                self.assertEqual(actor.tasks.count(), 1)
+                self.assertEqual([(event["event"], event["reason"]) for event in _actor_events(actor, "forget_tasks")],
+                                 [("requested", "ok"), ("denied", next(iter(mode)))])
+
+    def test_a_schedule_s_create_is_refused_by_the_gateway_and_recorded(self):
+        from tests.test_schedules import Scheduled
+
+        for mode in ({"read_only": True}, {"dry_run": True}):
+            with self.subTest(mode=mode):
+                box = Scheduled(**mode)
+                said = box.say("every weekday at nine read my notes")
+                self.assertTrue(said.startswith("Read only mode" if "read_only" in mode else "I would schedule"), said)
+                self.assertEqual([(event["event"], event["reason"]) for event in box.actor.gateway.effects.events
+                                  if event["capability"] == "create_schedule"],
+                                 [("requested", "ok"), ("denied", next(iter(mode)))])
+
+    def test_the_fix_job_s_lease_is_refused_by_the_gateway_and_recorded(self):
+        from tests import test_fixes
+
+        for mode in ("read_only", "dry_run"):
+            with self.subTest(mode=mode):
+                test_fixes.FixTests.setUp(self)  # the calculator project, approved, open in VS Code
+                if mode == "read_only":
+                    self.actor.runtime.read_only = True
+                else:
+                    self.actor.dry_run = True
+                self.assertEqual(self.actor.accept("fix the failing tests"),
+                                 "I would fix the failing tests of calc. Dry run and read only mode change nothing.")
+                self.assertEqual([(event["event"], event["reason"]) for event in self.actor.gateway.effects.events
+                                  if event["capability"] == "lease"], [("requested", "ok"), ("denied", mode)])
+
+    def test_a_phrase_planned_in_read_only_is_refused_by_the_gateway_and_recorded(self):
+        actor, _folder_ = _logged_actor(self, read_only=True)
+        self.assertEqual(actor.runtime.spec_for("close this window"), "I am in read-only mode, so I can only look and read.")
+        self.assertEqual([(event["owner"], event["event"], event["reason"]) for event in actor.gateway.effects.events
+                          if event["capability"] == "close_window"],
+                         [("runtime", "requested", "ok"), ("runtime", "denied", "read_only")])
+
+
 class ModeTests(unittest.TestCase):
     """BC-1 and BC-2, F1's words: every question whose approve acts, refused before it is asked and recorded."""
 

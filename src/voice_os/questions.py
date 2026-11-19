@@ -54,6 +54,18 @@ def ask(actor: Any, question: str, capability: str, arguments: dict[str, Any]) -
     return decision
 
 
+def refused(actor: Any, capability: str, arguments: dict[str, Any], said: str) -> str:
+    """A caller whose own check of the session's mode answers before its question (read-only, a dry run) still has the
+    gateway decide it, so the refusal is recorded (``requested``, then ``denied read_only`` or ``dry_run``; the auth
+    review's M-3); ``said``, the caller's own sentence, is unchanged. Nothing is asked, and anything the gateway
+    allowed is given up unused."""
+    decision: Decision = actor.gateway.authorise(AuthorisationRequest(
+        owner="actor", capability=capability, tier=owner_tier("actor", capability), tier_source="code",
+        arguments=arguments, summary=said, seconds=SECONDS, read_only=actor.runtime.read_only, dry_run=actor.dry_run))
+    actor.gateway.release(decision.grant)
+    return said
+
+
 def refusal(actor: Any, decision: Decision, capability: str) -> str:
     """What the actor says when the gateway did not ask: the mode's words first (policy.question_refusal, as before
     the gateway), else C2's when no record can be kept, Stop's when Stop came first, and UNLISTED otherwise. An allow,

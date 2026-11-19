@@ -852,3 +852,15 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     no spoken line changes; a refused phrase's reply is no longer logged as the part's own result (`log=False`, as every
     gateway refusal of a phrase was). `test_listen_gateway`'s tolerance ("a dry run may bring the window forward first")
     is removed, and the inventory's §5 says the claim now holds for these rows.
+56. **The auth review's M-3: the gateway decides the refusals the callers' own mode checks say first.** Entry 34 kept
+    the callers' checks first, for Ahmad to confirm; that left E4's acceptance ("the gateway records the refusal")
+    unmet on the real path. Now each such check still answers with its own words, but only after the gateway decided
+    the question it would have asked (`questions.refused`: `requested`, then `denied read_only` or `dry_run`; nothing
+    asked, any grant given up): "forget my tasks" (`forget_tasks`), a schedule's create (`create_schedule`), "cancel
+    all reminders" (`cancel_schedules`) and "cancel schedule N" (`cancel_schedule`), and the fix job's lease (`lease`,
+    `autofix.restricted`). `Runtime.spec_for`'s read-only refusal of a planned phrase is decided as a runtime request
+    the same way. The ratchets: two new gateway sites (`questions:refused`, `Runtime.spec_for`; 45 in all), no new mode
+    read. Words: unchanged, except E8's dry run of "cancel all", which now says what approve would cancel: "This is a
+    dry run, so I cancelled no schedule. It would cancel <n> schedules: schedule <id>, <name and time>; …; and <m>
+    more." (a BC-10 variant; with timers waiting, ", and <k> timer or reminder"); decided overnight, for Ahmad to
+    confirm.

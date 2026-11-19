@@ -65,6 +65,8 @@ READERS = frozenset({
     # RFC-01 A6: the actor's question reads its tier where the gateway is asked and confirms it (voice_os.questions).
     "policy:question_refusal", "questions:ask", "questions:answer", "forms:FormSession._ask_fill",
     "forms:FormSession.approve_fill",
+    # Fix round 1 (the auth review's M-3): a caller's own mode check has the gateway decide the question it would ask.
+    "questions:refused",
     # RFC-01 A7, A7+: each typing phrase reads its pair's tier where it asks (voice_os.phrases).
     "phrases:Phrases.run",
     # GATE-2 step 4: each model request reads its consent pair's tier where it asks (voice_os.consent).
@@ -96,8 +98,9 @@ def _p(module: str, category: str, tier: int, effects: str, approval: str, audit
 LOGGED, FORM_LOG, NONE, TRAIL, STEPS = "ptt:Actor._logged", "forms:FormSession._log", "none", "approvals trail", \
     "runtime:Runtime._log"
 # The actor's question and its answer, shared by every path that asks with an actor pair (through the gateway since
-# RFC-01 A6, voice_os.questions).
-ASKED = ("questions:ask", "questions:answer")
+# RFC-01 A6, voice_os.questions), and, since fix round 1 (the auth review's M-3), the refusal a caller's own mode check
+# has the gateway decide first.
+ASKED = ("questions:ask", "questions:answer", "questions:refused")
 TYPED = "clipboard keys type"
 # Field dictation's pair, and the one place every typing phrase is decided (RFC-01 A7, voice_os.phrases).
 FIELD, PHRASE = ("field", "dictate_text"), "phrases:Phrases.run"

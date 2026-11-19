@@ -337,7 +337,15 @@ class Runtime:
         if tier >= 4:
             return "That is never allowed."
         if self.read_only and (tier >= 1 or "memory" in capability.effects):
-            # Refused while the plan is made, so no earlier step of it runs first (policy.gate would block this one).
+            # Refused while the plan is made, so no earlier step of it runs first (policy.gate would block this one);
+            # the gateway decides and records it (the auth review's M-3).
+            decision = self.gateway.authorise(AuthorisationRequest(
+                owner="runtime", capability=step.capability, tier=tier, tier_source="registry",
+                arguments=step.arguments, summary=phrase, seconds=_APPROVAL_SECONDS, read_only=True,
+                dry_run=self.dry_run, effects=frozenset(capability.effects),
+                category=str(getattr(capability, "category", "")), reversible=str(getattr(capability, "reversible", "")),
+                rollback=str(getattr(capability, "rollback", "")), ask_now=False))
+            self.gateway.release(decision.grant)
             return "I am in read-only mode, so I can only look and read."
         return spec_from(planned, phrase, tier, capability)
 

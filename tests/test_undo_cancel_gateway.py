@@ -351,14 +351,26 @@ class CancelAllTests(unittest.TestCase):
         self.assertEqual(len(box.actor.reminders.waiting), 1)
         box.actor.reminders.cancel_all()
 
-    def test_read_only_and_dry_run_keep_their_words(self):
-        for flags, words in (({"read_only": True}, "Read only mode will not cancel schedules."),
-                             ({"dry_run": True}, "This is a dry run, so I cancelled no schedule.")):
-            with self.subTest(flags=flags):
+    def test_read_only_and_dry_run_keep_their_words_and_the_gateway_records_the_refusal(self):
+        # Fix round 1 (the auth review's M-3): the gateway decides and records each refusal; a dry run of "cancel all"
+        # says what approve would cancel (a BC-10 variant).
+        preview = ("This is a dry run, so I cancelled no schedule. It would cancel 4 schedules: schedule 1, remind you: "
+                   "stretch, today at 2:52 PM; schedule 2, remind you: drink water, today at 2:52 PM; schedule 3, "
+                   "remind you: call home, today at 2:52 PM; and 1 more.")
+        for flags, phrase, words, pair in (
+                ({"read_only": True}, "cancel all reminders", "Read only mode will not cancel schedules.",
+                 "cancel_schedules"),
+                ({"dry_run": True}, "cancel all reminders", preview, "cancel_schedules"),
+                ({"read_only": True}, "cancel schedule two", "Read only mode will not cancel schedules.",
+                 "cancel_schedule"),
+                ({"dry_run": True}, "cancel schedule two", "This is a dry run, so I cancelled no schedule.",
+                 "cancel_schedule")):
+            with self.subTest(flags=flags, phrase=phrase):
                 box = self._four()
                 restricted = Scheduled(box.folder, **flags)
-                self.assertEqual(restricted.say("cancel all reminders"), words)
+                self.assertEqual(restricted.say(phrase), words)
                 self.assertEqual(len(_book(box.folder)), 4)
+                self.assertEqual(_events(restricted.actor, pair), [("requested", "ok"), ("denied", next(iter(flags)))])
 
 
 if __name__ == "__main__":

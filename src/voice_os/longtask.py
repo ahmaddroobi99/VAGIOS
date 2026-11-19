@@ -39,6 +39,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
 
+from voice_os import questions
 from voice_os.agent import is_step, split_steps
 from voice_os.controls import spoken_number
 from voice_os.makefiles import already_made
@@ -350,10 +351,13 @@ class LongTasks:
         if not ids:
             return "There is no stored task to forget."
         kept = f"{len(ids)} stored task{'s' if len(ids) != 1 else ''}"
+        # The gateway decides and records the refusal; the words stay these (the auth review's M-3, E4).
         if actor.runtime.read_only:
-            return f"I am in read-only mode, so I kept the {kept}. Nothing was deleted."
+            return questions.refused(actor, "forget_tasks", {"tasks": ids},
+                                     f"I am in read-only mode, so I kept the {kept}. Nothing was deleted.")
         if actor.dry_run:
-            return f"I would delete {kept}. This is a dry run, so nothing was deleted."
+            return questions.refused(actor, "forget_tasks", {"tasks": ids},
+                                     f"I would delete {kept}. This is a dry run, so nothing was deleted.")
         return str(actor._ask_confirm(forget_question(len(ids)), lambda: f"Deleted {actor.tasks.forget(ids)} stored tasks. "
                                       "The audit log is kept.", "forget_tasks", {"tasks": ids}))
 

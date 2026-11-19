@@ -87,11 +87,13 @@ BROKER_CALLS = {
     "questions:answer:confirm": 1,
     "questions:answer:reject": 2,
     "questions:ask:authorise": 1,
+    "questions:refused:authorise": 1,
     "runtime:Runtime._addon_lookup:authorise": 1,
     "runtime:Runtime._begin_step:ask": 1,
     "runtime:Runtime._begin_step:authorise": 1,
     "runtime:Runtime.approve:confirm": 1,
     "runtime:Runtime.reject:reject": 1,
+    "runtime:Runtime.spec_for:authorise": 1,
     "writing:Writer.approve_revision:confirm": 1,
     "writing:Writer.propose_revision:ask": 1,
     "writing:Writer.propose_revision:authorise": 1,
@@ -620,8 +622,9 @@ class RatchetTests(unittest.TestCase):
         # moved the actor's question to voice_os.questions (the same four calls, on the gateway) and the lease behind
         # the gateway (its two calls of the broker, open_lease and end_lease); A7 decides each typing phrase
         # (voice_os.phrases); GATE-2 step 4 each model request (voice_os.consent); step 5 the writer's undo and the
-        # one-schedule cancel; E1 the add-on lookup.
-        self.assertEqual(sum(BROKER_CALLS.values()), 43)
+        # one-schedule cancel; E1 the add-on lookup. Fix round 1 (the auth review's M-3): the refusals the callers'
+        # own mode checks say first are decided by the gateway too (questions.refused, Runtime.spec_for).
+        self.assertEqual(sum(BROKER_CALLS.values()), 45)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 
