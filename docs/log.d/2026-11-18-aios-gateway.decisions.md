@@ -745,3 +745,22 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       answering questions needs a language model: no local model is set up." and compose "Writing that needs a
       language model: no local model is set up."; a request that finds nothing at the send records `denied
       released`, not `changed`.
+50. **Consent M-1: the gateway accepts no consent it did not compute; with it, consent L-5 (the C2 review's M4).**
+    - **Computed by the gateway, accepted by identity, once.** `Gateway(…, consent_policy=)` takes the policy from its
+      composition root (the actor's: `consent.decide`; the tests' `memory_gateway` gives the same); `Gateway.consent`
+      runs it and keeps what it made; `_consented` grants only for a consent that is one of those, by identity, and
+      spends it. A consent made by an alias import, `dataclasses.replace`, `getattr` on `authz`, the type of a real
+      one, or the policy called directly is refused `no_consent`, in ordinary, read-only and dry-run mode alike; so is
+      the gateway's own used a second time. A gateway given no policy (the listen path's, which makes no model
+      request) authorises none.
+    - **The pin, widened.** No module but `authz`, `authgate` and `consent` names `Consent`; none but `authgate`
+      touches `_consents` or `_consent_policy`; no `replace`, `copy` or `deepcopy` of a consent and no computed
+      `getattr` on `authz` anywhere in `src`.
+    - **A model asked directly.** Nothing at the send checks a grant yet (`authgate.MODE` is off; out of scope). Until
+      GATE-3's guard adds `require("cloud_send")` in `CloudModel._ask_model` and `Assistant.ask`, which closes it, a
+      new pin lists every `.ask(` on a model by module and function (20 places) with what decides it: the consent
+      (`Gated`), a routed step's tier, approve and bound route, an I-1 send's binder, or the chain inside a decided
+      send. A new place fails the pin until it is decided and listed.
+    - **L-5.** The task of a consented request is noted under the same lock that checks the Stop count: a Stop that
+      came while its grant was issued or recorded stops the task (and one that came before the grant does too), so
+      the plan's next round is refused even with a fresh token (the reviewer's P9).

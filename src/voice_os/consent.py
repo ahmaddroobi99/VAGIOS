@@ -11,8 +11,11 @@ shared. Free questions keep the configured chain (Ahmad, 2026-11-11).
 ``decide`` is the one policy function (Ahmad's open I-2 decision, whether to ask every time, may replace it): from that
 configuration, at decision time, the consent for one request: its purpose, the concrete route it may reach
 (voice_os.llm.route_label: "local" when nothing leaves this computer, else every cloud model it may reach), the kinds of
-content it sends, and, when one of them may not leave, why not. ``authz.Consent`` is made only here (a static test pins
-it), so no other code can claim one.
+content it sends, and, when one of them may not leave, why not. The gateway computes each request's consent with it,
+given where the gateway is made (``Gateway.consent``), and accepts only a consent it made so, by identity and once
+(the consent review's M-1): one made, copied or renamed anywhere else is refused, in every mode. A static test keeps
+``authz.Consent`` out of every other module. A model asked directly, not through ``Gated``, is not decided at all
+until GATE-3's guard (``require("cloud_send")`` at the send); a pin lists the senders.
 
 ``Gated`` wraps the model a sender asks: the free question, compose, "write … here", the plan request and the
 autopilot's rounds (owner "actor", the pairs of authz.CONSENT_PAIRS, tier 2 from the code). Each ``ask`` is a gateway
@@ -266,10 +269,12 @@ class Gated:
 
             cloud = route_label(self.inner, self.purpose) != LOCAL_ROUTE
             prompt, kinds = _screened(actor, prompt, cloud, load_settings())
-        consent = decide(self.inner, self.purpose, kinds)
+        # The gateway computes the consent with the policy it was given, and accepts only that one (M-1).
+        consent = actor.gateway.consent(self.inner, self.purpose, kinds)
         decision: Decision = actor.gateway.authorise(AuthorisationRequest(
             owner="actor", capability=self.action, tier=owner_tier("actor", self.action), tier_source="code",
-            arguments={"route": consent.route, "sends": ",".join(sorted(kinds)), "purpose": self.purpose},
+            arguments={"route": consent.route if consent is not None else "", "sends": ",".join(sorted(kinds)),
+                       "purpose": self.purpose},
             summary=self.action, seconds=15.0, read_only=actor.runtime.read_only, dry_run=actor.dry_run,
             consent=consent, task_id=_task(actor) if self.kinds is None else ""))
         if decision.grant is None:
@@ -302,13 +307,13 @@ class Gated:
             return Answer(problem=_refused_words(error))
 
 
-def refusal(decision: Decision, consent: Consent) -> str:
+def refusal(decision: Decision, consent: Consent | None) -> str:
     """Why a request the gateway refused sent nothing: the switch that does not let its content go (BC-11), C2's
     sentence when no record can be kept, Stop's when its task was stopped, else UNLISTED."""
     from voice_os.authgate import UNRECORDED
     from voice_os.policy import UNLISTED
 
-    if decision.reason == "no_consent" and consent.refused:
+    if decision.reason == "no_consent" and consent is not None and consent.refused:
         return REFUSED.format(what=SPOKEN.get(consent.refused, consent.refused.replace("_", " ")))
     if decision.reason == "unrecorded":
         return UNRECORDED

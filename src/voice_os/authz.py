@@ -523,7 +523,8 @@ CONSENT_PAIRS: frozenset[tuple[str, str]] = frozenset({
 @dataclass(frozen=True)
 class Consent:
     """The person's configured consent for one model request (GATE-2 step 4), as the policy computed it at decision
-    time (voice_os.consent.decide, made only there): ``purpose``; the concrete ``route`` it may reach (llm.route_label,
+    time (voice_os.consent.decide, made only there, and only through ``Gateway.consent``, which accepts no other: by
+    identity and once, the consent review's M-1): ``purpose``; the concrete ``route`` it may reach (llm.route_label,
     "local" when nothing leaves); the ``kinds`` of content it sends; ``refused``, the kind its switch does not let go
     ("" when every kind may)."""
 

@@ -98,7 +98,7 @@ import time
 import uuid
 import weakref
 from collections import deque
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
@@ -804,11 +804,14 @@ class Gateway:
     does not have, given where the gateway is made, so this module does not import the registry. ``redact``: the audit
     log's secret predicate (voice_os.audit.redact), given the same way, for a default effect log. ``effects``: the effect
     log the composition root gives (state/effects.jsonl; with none, no effect can start); when it has a file, the
-    gateway records the actions a crash left unknown as it starts (``EffectLog.recover``)."""
+    gateway records the actions a crash left unknown as it starts (``EffectLog.recover``). ``consent_policy``: the
+    person's configured consent for a model request (voice_os.consent.decide), given the same way; the gateway computes
+    each request's consent with it (``consent``) and accepts no other (with none, no model request is authorised)."""
 
     def __init__(self, broker: Broker, *, registry_tier: Callable[[str], int | None] | None = None,
                  effects: EffectLog | None = None, redact: Callable[[Any], Any] | None = None,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 clock: Callable[[], float] = time.monotonic,
+                 consent_policy: Callable[..., authz.Consent] | None = None) -> None:
         self.broker = broker
         # A registered capability's base tier; a gateway made with none (the tests') knows no capability until the
         # runtime it is given to sets its own (``registry_given``, voice_os.runtime).
@@ -852,6 +855,11 @@ class Gateway:
         self._stopped_tasks: deque[str] = deque(maxlen=256)
         # The approved actions an undo's grant was derived from (each once, GATE-2's E7).
         self._derived_from: deque[str] = deque(maxlen=256)
+        # The consent policy the composition root gave, and the consents it made here that no request has used yet:
+        # a request's consent is accepted only when it is one of these, by identity, and only once (the consent
+        # review's M-1: a Consent made, copied or renamed anywhere else is refused, in every mode).
+        self._consent_policy = consent_policy
+        self._consents: deque[authz.Consent] = deque(maxlen=64)
         self.effects.recover_once()
 
     # -- reading what waits (the window, hands-free, the actor)
@@ -1228,31 +1236,52 @@ class Gateway:
         decision = Decision(verdict, tier, "ok", decision_id, asked=request)
         return self._ask(request, decision, stops) if request.ask_now else decision
 
+    def consent(self, model: Any, purpose: str, kinds: Iterable[str]) -> authz.Consent | None:
+        """The person's configured consent for one model request of ``purpose`` sending ``kinds`` to ``model``, computed
+        now by the policy the composition root gave (voice_os.consent.decide). Only a consent made here is accepted,
+        by identity and once (``_consented``); None when no policy was given (nothing is authorised)."""
+        policy = self._consent_policy
+        made = policy(model, purpose, kinds) if policy is not None else None
+        if not isinstance(made, authz.Consent):
+            return None
+        with self._lock:
+            self._consents.append(made)
+        return made
+
     def _consented(self, request: AuthorisationRequest, decision_id: str, tier: int, stops: int) -> Decision:
         """A model request the person's configured consent authorises (authz.CONSENT_PAIRS, GATE-2 step 4): granted
-        only for the policy's Consent (authz.Consent) that names this request's route and every kind of content it
-        sends and refuses none; a task Stop ended is refused; never asked, in every mode (the configuration decides).
-        The grant carries the route and the kinds, so the send can be bound to them."""
+        only for a consent this gateway's policy made for it (``consent``: by identity, once; the consent review's M-1)
+        that names this request's route and every kind of content it sends and refuses none; a task Stop ended is
+        refused; never asked, in every mode (the configuration decides). The grant carries the route and the kinds, so
+        the send can be bound to them."""
         consent = request.consent
         sends = frozenset(kind for kind in str(request.arguments.get("sends", "")).split(",") if kind)
+        with self._lock:
+            made_here = any(held is consent for held in self._consents)
+            if made_here:
+                self._consents = deque((held for held in self._consents if held is not consent), maxlen=64)
+            stopped = bool(request.task_id) and request.task_id in self._stopped_tasks
         if tier >= NEVER:
             return Decision(Verdict.BLOCK, tier, "tier4", decision_id, asked=request)
-        with self._lock:
-            stopped = bool(request.task_id) and request.task_id in self._stopped_tasks
         if stopped:
             return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
-        if (not isinstance(consent, authz.Consent) or consent.refused or not consent.route
+        if (not made_here or not isinstance(consent, authz.Consent) or consent.refused or not consent.route
                 or consent.route != request.arguments.get("route") or not sends or not sends <= consent.kinds):
             return Decision(Verdict.BLOCK, tier, "no_consent", decision_id, asked=request)
         if not self.effects.healthy and _needs_record(tier, request.effects):
             return Decision(Verdict.BLOCK, tier, "unrecorded", decision_id, asked=request)
         grant = self._issue(request, decision_id, tier, "consent", _digest(request.arguments), verdict=Verdict.ALLOW,
                             approval="consent", stops=stops)
+        if request.task_id:
+            # Noted with the Stop count checked under the same lock (the consent review's L-5, the C2 review's M4): a
+            # Stop that came while the grant was issued or its record written stops the task as well.
+            with self._lock:
+                if grant is None or self._stops != stops:
+                    self._stopped_tasks.append(request.task_id)
+                else:
+                    self._consented_tasks.add(request.task_id)
         if grant is None:
             return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
-        if request.task_id:
-            with self._lock:
-                self._consented_tasks.add(request.task_id)
         return Decision(Verdict.ALLOW, tier, "consent", decision_id, grant=grant, asked=request)
 
     def _derived(self, request: AuthorisationRequest, decision_id: str, tier: int, stops: int) -> Decision:

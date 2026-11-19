@@ -249,7 +249,7 @@ class Actor:
         # and deciding the actor's own questions (A6); its broker (``approvals``) is read by hands-free and the window.
         self.approvals = Broker(trail=approvals_log)
         self.gateway = Gateway(self.approvals, registry_tier=lambda name: self.runtime.registry_tier(name),
-                               effects=effects)
+                               effects=effects, consent_policy=consent.decide)
         self.page = PageDraft(desktop, screen, gateway=self.gateway, read_only=read_only, dry_run=dry_run)
         self.writer = Writer(desktop, dry_run=dry_run, read_only=read_only, command_line=command_line, reader=reader,
                              clock=clock, cancel=cancel, gateway=self.gateway)

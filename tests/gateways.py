@@ -13,6 +13,7 @@ from typing import Any
 from voice_os.approvals import Broker
 from voice_os.audit import redact
 from voice_os.authgate import EffectLog, Gateway
+from voice_os.consent import decide
 
 
 def memory_log() -> EffectLog:
@@ -20,5 +21,6 @@ def memory_log() -> EffectLog:
 
 
 def memory_gateway(*, effects: EffectLog | None = None, approvals: Broker | None = None, **options: Any) -> Gateway:
+    options.setdefault("consent_policy", decide)  # the product's policy, as the actor's composition root gives it
     return Gateway(approvals if approvals is not None else Broker(), redact=redact,
                    effects=effects if effects is not None else memory_log(), **options)

@@ -247,15 +247,15 @@ class SettingsNowTests(unittest.TestCase):
         sent: list[str] = []
         chain = self._groq(sent)
         now = {"settings": AgentSettings(providers=("groq",))}
-        decide = consent.decide
+        decide = actor.gateway.consent
 
         def edited_after(*args: object, **kwargs: object) -> object:
-            decided = decide(*args, **kwargs)
+            decided = decide(*args, **kwargs)  # type: ignore[arg-type]
             now["settings"] = AgentSettings(providers=("local",))  # the file edited between the decision and the send
             return decided
 
         with mock.patch("voice_os.report.load_settings", side_effect=lambda *_a, **_k: now["settings"]), \
-                mock.patch.object(consent, "decide", side_effect=edited_after):
+                mock.patch.object(actor.gateway, "consent", side_effect=edited_after):
             said = consent.gated(actor, chain, "answer_question").ask("what is the population of lyon")
         self.assertEqual((sent, said.problem), ([], ROUTE_CHANGED))
         self.assertEqual(actor.gateway.effects.events[-1]["reason"], "changed")
@@ -334,6 +334,174 @@ class SettingsNowTests(unittest.TestCase):
         manager = ModelManager(lambda: ("", "http://127.0.0.1:11434"), lambda: 64_000,
                                lambda _u, path, _b, _t: alone if path == "/api/tags" else {"models": []}, metrics=None)
         self.assertEqual(manager.choose().model, "")
+
+
+
+ROUTE = "fake-model at Fake Cloud"
+# Where a model is asked (``.ask(`` on a model, by module and function), each with what decided the request (the consent
+# review's M-1: a model asked directly is decided by nothing until GATE-3's guard, require("cloud_send") at the send).
+MODEL_ASKS = {
+    ("assistant", "_explain"): "routed step (explain_architecture, explain_with_claude): its tier, approve, bound route",
+    ("autopilot", "Autopilot.plan"): "the actor's consent.Gated (autopilot_round)",
+    ("autopilot", "Autopilot._replan"): "the actor's consent.Gated (autopilot_round)",
+    ("autopilot", "Autopilot._check_outcome"): "the actor's consent.Gated (autopilot_round)",
+    ("autopilot", "Autopilot._decide"): "the actor's consent.Gated (autopilot_round)",
+    ("awareness", "run_describe_screen"): "routed step (describe_screen)",
+    ("codehelp", "run_explain_failures"): "routed step (explain_failures)",
+    ("codehelp", "run_summarize_page"): "I-1 send (summarize_page): sends_binder's route and approve",
+    ("codehelp", "run_explain_file"): "routed step (explain_file)",
+    ("consent", "Gated.ask"): "the consent decision itself, inside Gateway.executing",
+    ("fixes", "run_propose_fix"): "routed step (propose_fix)",
+    ("llm", "ModelChain.ask"): "a chain's members, inside the send its caller decided",
+    ("options", "choose"): "I-1 send (choose_option, open_best, find_folder, open_folder_for)",
+    ("patches", "run_propose_change"): "routed step (propose_change)",
+    ("planning", "plan_request"): "the actor's consent.Gated (plan_request)",
+    ("ptt", "Actor._write_into"): "consent.Gated (write_text)",
+    ("ptt", "Actor._compose"): "consent.Gated (compose_text)",
+    ("ptt", "Actor._answer"): "consent.Gated (answer_question)",
+    ("rewrite", "rewriter.rewrite"): "the writer's revision: its route bound and asked (Writer.propose_revision)",
+    ("testgen", "run_propose_tests"): "routed step (propose_tests)",
+}
+
+
+class ForgedConsentTests(unittest.TestCase):
+    """M-1: the gateway computes each request's consent with the policy its composition root gave (Gateway.consent),
+    and accepts a consent only by identity, once; one made, copied or renamed anywhere else is refused, in every mode."""
+
+    @staticmethod
+    def _request(given: object, mode: str):
+        from voice_os.authz import AuthorisationRequest
+
+        kinds = sorted(getattr(given, "kinds", ()) or ())
+        return AuthorisationRequest(
+            owner="actor", capability="autopilot_round", tier=2, tier_source="code",
+            arguments={"route": str(getattr(given, "route", "")), "sends": ",".join(kinds), "purpose": "plan"},
+            summary="round", seconds=15.0, read_only=mode == "read_only", dry_run=mode == "dry_run",
+            consent=given)  # type: ignore[arg-type]
+
+    def test_a_consent_made_copied_or_renamed_anywhere_else_is_refused_in_every_mode(self):
+        import dataclasses
+
+        from tests.gateways import memory_gateway
+        from voice_os import authz
+        from voice_os.authz import Consent as Permit
+
+        for mode in ("", "read_only", "dry_run"):
+            gateway = memory_gateway()
+            with _settings(cloud_screen_text=False):
+                barred = consent.decide(Cloud(), "plan", {"words", "screen_text"})
+                policy_made = consent.decide(Cloud(), "plan", {"words"})
+            self.assertEqual(barred.refused, "screen_text")
+            forged = {
+                "an alias import": Permit("plan", ROUTE, frozenset({"words", "screen_text", "files"})),
+                "dataclasses.replace of a refused one": dataclasses.replace(barred, refused=""),
+                "getattr on the module": getattr(authz, "Con" + "sent")("plan", ROUTE, frozenset({"words"})),
+                "the type of a real one": type(barred)("plan", ROUTE, frozenset({"words", "screen_text"})),
+                "the policy called directly, not by the gateway": policy_made,
+            }
+            for how, given in forged.items():
+                with self.subTest(mode=mode, how=how):
+                    decision = gateway.authorise(self._request(given, mode))
+                    self.assertEqual((decision.grant, decision.reason), (None, "no_consent"))
+
+    def test_the_gateway_s_own_consent_is_accepted_once_in_every_mode(self):
+        from tests.gateways import memory_gateway
+
+        for mode in ("", "read_only", "dry_run"):
+            with self.subTest(mode=mode):
+                gateway = memory_gateway()
+                with _settings():
+                    made = gateway.consent(Cloud(), "plan", {"words"})
+                self.assertIsNotNone(gateway.authorise(self._request(made, mode)).grant)
+                again = gateway.authorise(self._request(made, mode))
+                self.assertEqual((again.grant, again.reason), (None, "no_consent"))
+
+    def test_a_gateway_given_no_policy_authorises_no_model_request(self):
+        actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        actor.gateway._consent_policy = None  # a composition root that gave none
+        model = Cloud()
+        with _settings():
+            answer = consent.gated(actor, model, "answer_question").ask("what is the population of lyon")
+        self.assertEqual(model.sent, [])
+        self.assertTrue(answer.problem)
+        self.assertEqual(actor.gateway.effects.events[-1]["reason"], "no_consent")
+
+    def test_consent_stays_with_the_policy_and_the_gateway(self):
+        import ast
+
+        from tests.test_authgate import SRC
+
+        named, private, copied, looked_up, asks = [], [], [], [], {}
+        for path in sorted(SRC.rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and any(alias.name == "Consent" for alias in node.names):
+                    named.append(path.stem)
+                if isinstance(node, (ast.Name, ast.Attribute)) and getattr(node, "id", getattr(node, "attr", "")) \
+                        == "Consent":
+                    named.append(path.stem)
+                if isinstance(node, ast.Attribute) and node.attr in {"_consents", "_consent_policy"}:
+                    private.append(path.stem)
+                if isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", "")) in {
+                        "replace", "copy", "deepcopy"} and node.args and "consent" in ast.unparse(node.args[0]).lower():
+                    copied.append(f"{path.stem}:{node.lineno}")
+                if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "getattr" and node.args \
+                        and ast.unparse(node.args[0]) == "authz" and not isinstance(node.args[1], ast.Constant):
+                    looked_up.append(f"{path.stem}:{node.lineno}")
+
+            def visit(node: ast.AST, scope: list[str], stem: str = path.stem) -> None:
+                for child in ast.iter_child_nodes(node):
+                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                        visit(child, [*scope, child.name])
+                        continue
+                    if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute) \
+                            and child.func.attr == "ask" and ast.unparse(child.func.value) not in {
+                                "self.broker", "self.hooks", "questions", "self.gateway"}:
+                        asks[(stem, ".".join(scope))] = child.lineno
+                    visit(child, scope)
+
+            visit(tree, [])
+        self.assertEqual(set(named), {"authz", "authgate", "consent"})
+        self.assertEqual(set(private), {"authgate"})
+        self.assertEqual((copied, looked_up), ([], []))
+        # Until GATE-3's guard checks a grant at the send itself, every place a model is asked is listed with what
+        # decided it; a new one fails here until it is decided and listed.
+        self.assertEqual(sorted(asks), sorted(MODEL_ASKS))
+
+
+class StopInsideTheDecisionTests(unittest.TestCase):
+    """L-5 (the C2 review's M4): a Stop that lands while a plan's request is being authorised stops the plan, so its next
+    round is refused, even with a fresh token (the reviewer's P9)."""
+
+    def test_a_stop_while_the_grant_is_written_stops_the_plan(self):
+        from voice_os.cancel import CancelToken
+
+        for land in (False, True):
+            with self.subTest(stop_inside_the_decision=land):
+                actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+                model = Cloud()
+                pilot = consent.gated(actor, model, "autopilot_round", None)
+                gateway = actor.gateway
+                real_write = gateway._grant_write
+                fired: list[int] = []
+
+                def write(event: str, grant: object, reason: str, real_write=real_write, fired=fired, land=land,
+                          actor=actor, **kw: object) -> object:
+                    result = real_write(event, grant, reason, **kw)  # type: ignore[arg-type]
+                    if land and event == "authorized" and not fired:
+                        fired.append(1)
+                        actor.halt()  # Stop lands while the round's grant is recorded
+                    return result
+
+                gateway._grant_write = write  # type: ignore[method-assign]
+                with mock.patch.object(consent, "_task", return_value="plan-9"), _settings():
+                    pilot.ask("round 1")
+                    if not land:
+                        actor.halt()
+                    actor.use_cancel(CancelToken())  # a fresh token, as the stopped-task rule assumes
+                    second = pilot.ask("round 2 of the stopped plan")
+                self.assertEqual(second.problem, consent.STOPPED)
+                self.assertNotIn("round 2 of the stopped plan", [prompt for prompt, _sends in model.sent])
 
 
 if __name__ == "__main__":

@@ -51,7 +51,8 @@ class ThreadTests(unittest.TestCase):
     def test_three_kinds_of_action_at_once_never_cross_and_lose_no_line(self):
         folder = _folder(self)
         log = authgate.EffectLog(folder / authgate.EFFECTS_FILE)
-        gateway = authgate.Gateway(Broker(), registry_tier=lambda name: {"note_it": 1}.get(name), effects=log)
+        gateway = authgate.Gateway(Broker(), registry_tier=lambda name: {"note_it": 1}.get(name), effects=log,
+                                   consent_policy=consent.decide)
         model = Model()
         actor = mock.Mock(gateway=gateway, cancel=mock.Mock(cancelled=False), observed=frozenset(), autopilot=None,
                           runtime=mock.Mock(read_only=False, dry_run=False), dry_run=False)
@@ -96,7 +97,7 @@ class ThreadTests(unittest.TestCase):
         self.assertTrue(all(held is not None for held in model.held))
 
     def test_an_autopilot_round_on_its_own_thread_carries_its_plan_and_holds_its_grant_only_while_it_asks(self):
-        gateway = authgate.Gateway(Broker(), effects=authgate.EffectLog.memory())
+        gateway = authgate.Gateway(Broker(), effects=authgate.EffectLog.memory(), consent_policy=consent.decide)
         model = Model()
         actor = mock.Mock(gateway=gateway, cancel=mock.Mock(cancelled=False), observed=frozenset(), autopilot=None,
                           runtime=mock.Mock(read_only=False, dry_run=False), dry_run=False)
