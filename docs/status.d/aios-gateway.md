@@ -35,5 +35,14 @@ Branch `feat/aios-gateway` (worktree `.claude/worktrees/aios-gateway`), base `36
   lock is tried again. No spoken word changed. Whole suite at `24f5627`: 3277 passed, 0 failed, 9191 subtests, 426 s,
   runner peak RSS 1.25 GB. GATE-2 not started.
 
-Next (second agent): A6 actor (E4 test first; BC-1/BC-2 are F1's words), A7 field, Q2 listen path (BC-5), A8 observe,
-A9 enforce (BC-6, Ahmad's word), A10 fallbacks. Live checks MANUAL-PENDING (testlog). Merge on Ahmad's word only.
+Next: GATE-3 (A8 observe, A9 enforce on Ahmad's word, the coverage report); the open timing failure (testlog).
+
+- [x] GATE-2 (2026-11-18): every remaining acting path through the gateway, one commit per unit, each gated:
+  residuals `34b7061` (a raising drop hook contained, the trail written whole); A6 `1a42803` (the actor's questions
+  and the lease; E4 tested first); A7/A7+ `90808b9` (every typing phrase a decision, typed under its grant; F-2);
+  Q2 `6e011a9` (the listen path's one gateway, BC-5; F-3); step 4 `e2e0597` (the model requests on the configured
+  consent, E2–E6, BC-11); step 5 `aff5186` (E7 the derived undo, BC-9; E8 cancel all asks, BC-10); E1 `b55ab27` (the
+  add-on lookup, BC-8); E9/E10 `09206bb`; M1/M7 `1fabdbf` (M1 partial); C2/concurrency `b97a747`; A10 `3437789`; inventory `72e7456`. T1 and C0's private
+  brokers at zero. `ptt.py` 1,827 lines (budget 1,827). Whole suite at `72e7456`: 1 failed (a timing test, order-dependent, OPEN), 3344 passed, 9269 subtests, 442 s, runner peak RSS 1.32 GB. `authgate.MODE` still "off"
+  (GATE-3). For Ahmad: the decisions marked "decided overnight" (entries 33–45), the BCs' words (BC-1, BC-2,
+  BC-5, BC-8–BC-11), F-2 and F-3, and the open I-2 items (entry 37).
