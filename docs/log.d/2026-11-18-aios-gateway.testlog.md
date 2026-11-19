@@ -254,3 +254,5 @@ the lock itself.
 | fix infos | the new InfoFixTests (2) against `2701eee` | FAIL as meant: the dry-run listen session wrote `session.json` (read-only did not: the control); `effect_log` did not exist (a real `Desktop()` got a memory log, the C2 review's P11b) |
 | fix infos | `pytest` authgate autonomy listen_gateway engine voice_os readonly_strict cli_flags; mypy (3 modules); ruff | PASS, 311 passed, 232 subtests; mypy no issues; all checks passed |
 | fix infos | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |
+| **whole suite at `38dd7f3`** (fix round 1) | `/usr/bin/time -v flock … pytest -q -p no:cacheprovider` | **3403 passed, 0 failed, 9366 subtests, 450.4 s**; peak RSS 1,350,556 KiB, wall 7:46; output `state/backups/program/aios-2026-11-18-phase3/suite-38dd7f3.txt` |
+| fix round 1 records | `scripts/gate.py --targeted` (docs only: the status file, the testlog) | PASS (exit 0, every check) |

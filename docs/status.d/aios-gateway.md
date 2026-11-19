@@ -46,3 +46,18 @@ Next: GATE-3 (A8 observe, A9 enforce on Ahmad's word, the coverage report); the 
   brokers at zero. `ptt.py` 1,827 lines (budget 1,827). Whole suite at `72e7456`: 1 failed (a timing test, order-dependent, OPEN), 3344 passed, 9269 subtests, 442 s, runner peak RSS 1.32 GB. `authgate.MODE` still "off"
   (GATE-3). For Ahmad: the decisions marked "decided overnight" (entries 33–45), the BCs' words (BC-1, BC-2,
   BC-5, BC-8–BC-11), F-2 and F-3, and the open I-2 items (entry 37).
+
+- [x] GATE-2 fix round 1 (2026-11-18): the consent review (FAILED: H-1–H-3, M-1, L-1–L-5, I-1–I-5), the
+  authorisation review (PASS WITH FIXES: M-1–M-4, L-1–L-6, Info) and the C2 review (FAILED: H1, M1–M7, L1–L7, I1, I2)
+  fixed in fifteen commits `d22fec1`..`38dd7f3`, each gated: each reply kept with what it reveals and a request
+  declaring what it carries (H-1); Stop ends every send (H-2); `config/agent.txt` read at each decision, failing closed
+  (H-3, L-2); the gateway accepts only a consent it computed, by identity, once (M-1); the undo names the revision it
+  restores and the original stays recoverable (E7); every schedule asked about recorded with its outcome (E8); paths end
+  with what they proved, Stop's as cancelled (C2 M1); the typing helpers tracked, time-limited and failing the call (C2
+  M2); no window forward for a refused phrase (auth M-1); the callers' mode checks decided by the gateway first (auth
+  M-3); the tests now kill the reviewer's mutants (C2 M5–M7, I1, I2); the lease only inside its block; the approvals
+  trail locked across processes; the route and kinds on a send's record, and read-only sending nothing it cannot type.
+  Entries 37, 42 and 43 corrected (47, 57, 54). `ptt.py` 1,822 lines (budget 1,822). Whole suite at `38dd7f3`: 3403
+  passed, 0 failed, 9366 subtests, 450 s, runner peak RSS 1.35 GB. Report `gate2-fixes.md`. For Ahmad: the new words
+  (BC-10 and BC-11 variants, Stop's "Stopped." for a send, the dictator's helper failure) and the decisions marked
+  "decided overnight" in entries 47–61; open: a model asked directly (GATE-3's `require("cloud_send")`), I-2.
