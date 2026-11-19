@@ -1681,6 +1681,81 @@ class StopNeverWaitsTests(unittest.TestCase):
                 self.assertIn("denied", [event["event"] for event in log.read() if event["correlation_id"] == asked])
 
 
+class StopOrderMarkerTests(unittest.TestCase):
+    """GATE-2 fix round 1, the C2 review's M5: Stop's order is asserted, not bounded in time. Each safety action leaves a
+    marker, and so does every record write (the effect log's ``write``, the approvals trail's ``_append``); every safety
+    marker must come before the first record (its mutations X14, records written inside stop_now, and X18, the listen
+    path's token cancelled after its records, passed the time-bounded tests)."""
+
+    def _marking(self, marks: list[tuple[str, str]]):
+        real_write, real_append = authgate.EffectLog.write, approvals.Broker._append
+
+        def write(log: authgate.EffectLog, event: dict[str, object], *, durable: bool = False) -> bool:
+            marks.append(("record", str(event.get("event"))))
+            return real_write(log, event, durable=durable)
+
+        def append(broker: Broker, line: dict[str, Any]) -> None:
+            marks.append(("record", "trail"))
+            real_append(broker, line)
+
+        return (mock.patch.object(authgate.EffectLog, "write", write),
+                mock.patch.object(approvals.Broker, "_append", append))
+
+    @staticmethod
+    def _marked(token: CancelToken, marks: list[tuple[str, str]]) -> None:
+        real = token.cancel
+
+        def cancel() -> None:
+            marks.append(("safety", "token"))
+            real()
+
+        token.cancel = cancel  # type: ignore[method-assign]
+
+    def _safety_first(self, marks: list[tuple[str, str]], safety: tuple[str, ...]) -> None:
+        first = next((index for index, (kind, _what) in enumerate(marks) if kind == "record"), len(marks))
+        for name in safety:
+            self.assertIn(("safety", name), marks)
+            self.assertLess(marks.index(("safety", name)), first, marks)
+        self.assertLess(first, len(marks), "Stop's records were written too")
+
+    def test_halt_marks_every_safety_action_before_any_record(self):
+        from tests.test_revision import setup
+
+        folder = _folder(self)
+        _desk, _wid, actor = setup(effects=authgate.EffectLog(folder / authgate.EFFECTS_FILE),
+                                   approvals_log=folder / "approvals.jsonl")
+        self.assertIn("Say approve", actor.accept("proofread that"))  # a question waits: Stop drops it
+        marks: list[tuple[str, str]] = []
+        self._marked(actor.cancel, marks)
+        actor.desktop.release_modifiers = lambda: marks.append(("safety", "keys"))
+        write, append = self._marking(marks)
+        with write, append, mock.patch("voice_os.agentpipes.stop_all",
+                                       side_effect=lambda _ctx: marks.append(("safety", "jobs")) or 0):
+            actor.halt()
+        self._safety_first(marks, ("token", "jobs", "keys"))
+
+    def test_the_listen_path_s_stop_cancels_the_step_s_token_before_any_record(self):
+        from tests.test_m1 import Desk
+        from voice_os.engine import Engine
+        from voice_os.session import Session
+
+        folder = _folder(self)
+        log = authgate.EffectLog(folder / authgate.EFFECTS_FILE)
+        engine = Engine(lambda _text: None, desktop=Desk(), session=Session.load(folder / "session.json"),
+                        a11y=None, screen=object(), installer=object(), effects=log)
+        runtime = engine._actions()
+        token = CancelToken()
+        runtime.cancel = token
+        runtime.capabilities = {**runtime.capabilities, "note_it": _capability("note_it", 2, lambda _a, _c: "Noted.")}
+        self.assertEqual(runtime.execute(_task("note_it", 2)), "Say approve to note it.")
+        marks: list[tuple[str, str]] = []
+        self._marked(token, marks)
+        write, append = self._marking(marks)
+        with write, append:
+            self.assertEqual(engine.handle("stop", follow=True).say, "Stopped.")
+        self._safety_first(marks, ("token",))
+
+
 class StopFirstPartTests(unittest.TestCase):
     """Review round 3 (both re-checks at ``d24bb36``): the C2 re-check's R6, Stop's first part writes no file, not even
     the approvals trail, and the trail is never waited on; the auth re-check's R2-1, a dropped question's hook that

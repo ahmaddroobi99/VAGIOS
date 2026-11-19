@@ -504,5 +504,74 @@ class StopInsideTheDecisionTests(unittest.TestCase):
                 self.assertNotIn("round 2 of the stopped plan", [prompt for prompt, _sends in model.sent])
 
 
+
+class TestQualityTests(unittest.TestCase):
+    """GATE-2 fix round 1, the C2 review's M6 (P8's shape), I1 and I2: what the tests patched away or never reached."""
+
+    def test_a_stopped_plan_s_next_round_is_refused_with_the_autopilot_s_own_task(self):
+        from voice_os.autopilot import Session
+        from voice_os.cancel import CancelToken
+
+        model = Cloud()
+        actor = _actor(BrowserDesk(["GitHub"]), agent_model=model,
+                       effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        pilot = actor.autopilot
+        with _settings():
+            pilot.last = Session(goal="tidy the downloads", task_id="plan1")
+            first = pilot.model.for_purpose("plan").ask("round 1")
+            actor.halt()
+            actor.use_cancel(CancelToken())
+            second = pilot.model.for_purpose("plan").ask("round 2 of the stopped plan")
+            pilot.last = Session(goal="a new goal", task_id="plan2")
+            third = pilot.model.for_purpose("plan").ask("round 1 of a new plan")
+        self.assertEqual((first.problem, second.problem, third.problem), ("", consent.STOPPED, ""))
+        self.assertEqual([prompt for prompt, _sends in model.sent], ["round 1", "round 1 of a new plan"])
+
+    def test_a_consent_decision_while_the_log_cannot_keep_a_record_grants_nothing(self):
+        from tests.gateways import memory_gateway
+        from voice_os.authz import AuthorisationRequest
+
+        gateway = memory_gateway()
+        with _settings():
+            made = gateway.consent(Cloud(), "", {"words"})
+        gateway.effects.healthy = False
+        decision = gateway.authorise(AuthorisationRequest(
+            owner="actor", capability="answer_question", tier=2, tier_source="code",
+            arguments={"route": made.route, "sends": "words", "purpose": ""}, summary="q", seconds=15.0,
+            read_only=False, dry_run=False, consent=made))
+        self.assertEqual((decision.grant, decision.reason), (None, "unrecorded"))
+
+    def test_an_actor_question_s_action_does_not_start_once_its_token_is_cancelled(self):
+        actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        ran: list[str] = []
+        actor._ask_confirm("Say approve to resume it, or reject.", lambda: ran.append("ran") or "Resumed.",
+                           "resume_task", {"task": "t1"})
+        real = actor.gateway.executing
+
+        def cancelled_first(grant: object, scope: object = None, *, stopped: object = None) -> object:
+            actor.cancel.cancel()  # the token alone, as Stop's first action; the gateway's Stop count unchanged
+            return real(grant, scope, stopped=stopped)  # type: ignore[arg-type]
+
+        with mock.patch.object(actor.gateway, "executing", side_effect=cancelled_first):
+            said = actor.accept("approve")
+        self.assertEqual((said, ran), ("Stopped.", []))
+
+    def test_the_consent_s_route_and_content_checks_refuse(self):
+        from tests.gateways import memory_gateway
+        from voice_os.authz import AuthorisationRequest
+
+        for arguments in ({"route": ROUTE, "sends": "words,screen_text"}, {"route": "another at Elsewhere",
+                                                                          "sends": "words"}):
+            with self.subTest(arguments=arguments):
+                gateway = memory_gateway()
+                with _settings():
+                    made = gateway.consent(Cloud(), "", {"words"})
+                decision = gateway.authorise(AuthorisationRequest(
+                    owner="actor", capability="answer_question", tier=2, tier_source="code",
+                    arguments={**arguments, "purpose": ""}, summary="q", seconds=15.0, read_only=False,
+                    dry_run=False, consent=made))
+                self.assertEqual((decision.grant, decision.reason), (None, "no_consent"))
+
+
 if __name__ == "__main__":
     unittest.main()

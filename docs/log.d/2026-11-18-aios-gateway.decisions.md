@@ -864,3 +864,25 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     dry run, so I cancelled no schedule. It would cancel <n> schedules: schedule <id>, <name and time>; …; and <m>
     more." (a BC-10 variant; with timers waiting, ", and <k> timer or reminder"); decided overnight, for Ahmad to
     confirm.
+57. **The C2 review's test-quality findings (M5, M6, M7, I1, I2); entry 42 is corrected.**
+    - **Entry 42 corrected (M7).** It said "set_os_setting binds there": `Runtime.spec_for` binds only routed and
+      sending capabilities, so none of the seven binders ran in that test, and its only positive assertion could not
+      fail. `test_non_effects.BindTests` now calls each binder as the runtime does before a step's question
+      (`capability.bind(arguments, runtime)`, `Runtime._bind`'s call) with the arguments its phrase's plan gives
+      (phrases that plan to each of the seven), asserts each ran and raised nothing, and records `os.open`,
+      `os.replace`, `os.rename`, `shutil`'s moves, copies and removals and every `paths.write_private` beside `open` and
+      `Path.write_*`. Sink item M1 is now demonstrated for the seven binders (`gate2.md` §5 is corrected in the report).
+    - **M5.** `StopOrderMarkerTests` assert Stop's order with markers instead of a time bound: every safety action
+      (the token, the jobs, the keys; the listen path's step token) is marked before the first record write (the
+      effect log's `write`, the trail's `_append`).
+    - **M6.** The thread test's bodies overlap (2 ms each) and it asserts each action's exact sequence (requested,
+      authorized, attempted, completed) and one grant per action. The `copy_context` test and a new P8-shaped test use
+      the autopilot's own task (`autopilot.last`), not a patched `consent._task`. Decided overnight, recorded: no
+      production path runs a round on a thread of its own (the consent review's I-4), so the task id stays where the
+      round reads it, the autopilot's last session; a round that ever runs on its own thread should carry it in a
+      `ContextVar`.
+    - **I1.** Tests for the two redundant protections: a consent decision while the log cannot keep a record grants
+      nothing (`unrecorded`), and an actor question's action does not start once its token alone is cancelled.
+    - **I2.** A test that the consent's route and content checks refuse, with a consent the gateway made.
+    - **The reviewer's mutations, run with its runner on this tree (HOME a temporary folder):** X14, X18, X25, X26,
+      X27, X4, X21 and X22 are each killed by the new tests.

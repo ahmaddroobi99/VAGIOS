@@ -2,8 +2,10 @@
 person's (RECONCILIATION §2, M1 and M7).
 
 - M1: binding a step before its question (``start_agent_job``, ``start_agent_pipeline``, move, organise, rename, and
-  set or undo a desktop setting) writes nothing outside Voice OS's state folder and starts only read-only probes: every
-  process it starts and every file it writes is recorded with the primitives patched, in a temporary home.
+  set or undo a desktop setting) writes nothing outside Voice OS's state folder and starts only read-only probes: each of
+  the seven binders is called as the runtime calls it, with its plan's arguments, and shown to have run, while every
+  process it starts, every file it writes (open, os.open, Path, paths.write_private) and every move, rename, copy or
+  removal is recorded with the primitives patched, in a temporary home (fix round 1, the C2 review's M7).
 - M7: no product module imports the developer gate's modules (``devgate``, ``devgit``, ``devlogs``): only the
   developer's typed ``scripts/gate.py`` reaches them.
 
@@ -21,6 +23,7 @@ import tempfile
 import unittest
 from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from tests.test_authgate import SRC
@@ -69,14 +72,17 @@ class Recorder:
         self.allowed = allowed
         self.started: list[list[str]] = []
         self.written: list[str] = []
+        self.moved_files: list[tuple[str, list[str]]] = []
         self._open = builtins.open
+        self._os_open = os.open
 
     def _argv(self, args: object) -> list[str]:
         return [str(part) for part in args] if isinstance(args, (list, tuple)) else [str(args)]
 
-    def run(self, args: object, *_a: object, **_k: object) -> subprocess.CompletedProcess[str]:
+    def run(self, args: object, *_a: object, **k: object) -> subprocess.CompletedProcess[Any]:
         self.started.append(self._argv(args))
-        return subprocess.CompletedProcess(self._argv(args), 0, "", "")
+        empty: Any = "" if k.get("text") or k.get("universal_newlines") or k.get("encoding") else b""
+        return subprocess.CompletedProcess(self._argv(args), 0, empty, empty)
 
     def popen(self, args: object, *_a: object, **_k: object) -> object:
         self.started.append(self._argv(args))
@@ -93,6 +99,30 @@ class Recorder:
                 raise PermissionError(f"a test refuses a write to {file}")  # recorded, never made
         return self._open(file, mode, *a, **k)  # type: ignore[call-overload]
 
+    def os_open(self, file: object, flags: int, *a: object, **k: object) -> int:
+        writing = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+        if flags & writing:
+            self.written.append(str(file))
+            if not self._inside(file):
+                raise PermissionError(f"a test refuses a write to {file}")
+        return self._os_open(file, flags, *a, **k)  # type: ignore[arg-type]
+
+    def moved(self, name: str):
+        def move(*args: object, **_k: object) -> None:
+            self.moved_files.append((name, [str(arg) for arg in args]))
+            raise PermissionError(f"a test refuses {name}")
+
+        return move
+
+    def wrote_private(self, real):
+        def write(path: object, *a: object, **k: object) -> object:
+            self.written.append(str(path))
+            if not self._inside(path):
+                raise PermissionError(f"a test refuses a write to {path}")
+            return real(path, *a, **k)
+
+        return write
+
     def wrote(self, name: str):
         real = getattr(Path, name)
 
@@ -105,11 +135,16 @@ class Recorder:
 
 
 class BindTests(unittest.TestCase):
-    def test_binding_writes_only_voice_os_state_and_starts_only_read_only_probes(self):
+    def test_each_binder_runs_and_writes_only_voice_os_state_and_starts_only_read_only_probes(self):
+        # Fix round 1 (the C2 review's M7): each of the seven binders is called as the runtime calls it before a step's
+        # question (Runtime._bind: ``capability.bind(arguments, runtime)``), with the arguments its phrase's plan
+        # gives, and each is shown to have run; the os-level writes, renames and copies are recorded too.
+        from dataclasses import replace
+
         from tests.test_m1 import Desk
         from voice_os import paths
         from voice_os.cancel import CancelToken
-        from voice_os.runtime import Runtime
+        from voice_os.runtime import Runtime, plan
 
         home = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, home, True)
@@ -119,49 +154,71 @@ class BindTests(unittest.TestCase):
         (home / "Downloads" / "report.pdf").write_text("x")
         (home / "Downloads" / "photo.jpg").write_text("x")
         recorder = Recorder((home,))  # the temporary state folder is inside it
-        # Each step planned from the person's words, so its binder runs with the arguments it really gets
-        # (Runtime.spec_for binds the step before any question, outside Gateway.executing).
         phrases = {
             "start_agent_job": "ask claude code to review the tests of this project",
             "start_agent_pipeline": "ask codex to find why the tests fail, then ask claude code to review that answer",
-            "move_files": "move the pdf files from downloads to documents",
-            "organize_files": "organize my downloads",
-            "rename_files": "rename the photos in downloads",
+            "move_files": "move the pdf files in downloads into a folder called invoices",
+            "organize_files": "organize my robotics notes",
+            "rename_files": "rename the files in my downloads folder consistently",
             "set_os_setting": "turn on dark mode",
-            "undo_os_setting": "undo the last setting change",
+            "undo_os_setting": "undo the system setting",
         }
-        bound: dict[str, str] = {}
-        # Every module that took the state folder by value is pointed at the temporary one too.
         import sys
 
         stated = [mock.patch.object(module, "STATE", state) for name, module in list(sys.modules.items())
                   if name.startswith("voice_os") and getattr(module, "STATE", None) == paths.STATE]
-        for patch in stated:
+        written_privately = [mock.patch.object(module, "write_private", recorder.wrote_private(paths.write_private))
+                             for name, module in list(sys.modules.items())
+                             if name.startswith("voice_os") and getattr(module, "write_private", None)
+                             is paths.write_private]
+        for patch in stated + written_privately:
             patch.start()
             self.addCleanup(patch.stop)
+        ran: dict[str, str] = {}
         with mock.patch.dict(os.environ, {"HOME": str(home)}), mock.patch.object(paths, "STATE", state), \
                 mock.patch("subprocess.run", side_effect=recorder.run), \
-                mock.patch("subprocess.check_output", side_effect=lambda args, *a, **k: recorder.run(args).stdout), \
+                mock.patch("subprocess.check_output", side_effect=lambda args, *a, **k: recorder.run(args, **k).stdout), \
                 mock.patch("subprocess.Popen", side_effect=recorder.popen), \
                 mock.patch("builtins.open", side_effect=recorder.opened), \
+                mock.patch("os.open", side_effect=recorder.os_open), \
+                mock.patch("os.replace", side_effect=recorder.moved("os.replace")), \
+                mock.patch("os.rename", side_effect=recorder.moved("os.rename")), \
+                mock.patch("shutil.move", side_effect=recorder.moved("shutil.move")), \
+                mock.patch("shutil.copy", side_effect=recorder.moved("shutil.copy")), \
+                mock.patch("shutil.copy2", side_effect=recorder.moved("shutil.copy2")), \
+                mock.patch("shutil.copyfile", side_effect=recorder.moved("shutil.copyfile")), \
+                mock.patch("shutil.copytree", side_effect=recorder.moved("shutil.copytree")), \
+                mock.patch("shutil.rmtree", side_effect=recorder.moved("shutil.rmtree")), \
                 mock.patch.object(Path, "write_text", recorder.wrote("write_text")), \
                 mock.patch.object(Path, "write_bytes", recorder.wrote("write_bytes")):
             runtime = Runtime(Desk(), CancelToken(), dry_run=True, gateway=memory_gateway())
             for name, phrase in phrases.items():
+                planned = plan(phrase, runtime.files, here=runtime.project_here)
+                self.assertFalse(planned is None or isinstance(planned, str), f"{phrase!r} planned no step: {planned}")
+                step = planned.steps[0]  # type: ignore[union-attr]
+                self.assertEqual(step.capability, name)
+                capability = runtime.capabilities[name]
+
+                def spy(arguments: dict[str, str], ctx: object, real=capability.bind, name=name) -> str:
+                    ran[name] = "ran"
+                    return real(arguments, ctx)
+
+                runtime.capabilities = {**runtime.capabilities, name: replace(capability, bind=spy)}
                 try:
-                    spec = runtime.spec_for(phrase)
-                    bound[name] = spec if isinstance(spec, str) else f"{getattr(spec, 'capability', spec)} bound"
+                    said = runtime.capabilities[name].bind(dict(step.arguments), runtime)
+                    ran[name] = f"bound: {said or 'ok'}"
                 except Exception as error:  # a binder that cannot bind here still must not act
-                    bound[name] = f"raised {type(error).__name__}"
-        self.bound = bound  # what each binder said, for a reader of a failure
-        self.assertTrue(any(not said.startswith("raised") for said in bound.values()), bound)
+                    ran[name] = f"raised {type(error).__name__}: {error}"
+        self.assertEqual(sorted(ran), sorted(phrases), ran)  # each of the seven ran
+        self.assertEqual([name for name, said in ran.items() if said.startswith("raised")], [], ran)
         outside = [path for path in recorder.written
                    if not any(Path(path).resolve().is_relative_to(root.resolve()) for root in (state, home))]
         self.assertEqual(outside, [], "a binder wrote outside the state folder and the temporary home")
         in_home = [path for path in recorder.written if not Path(path).resolve().is_relative_to(state.resolve())]
         self.assertEqual(in_home, [], "a binder wrote one of the person's files")
+        self.assertEqual(recorder.moved_files, [], "a binder moved, renamed, copied or removed a file")
         acting = [argv for argv in recorder.started if not any(word in argv for word in READ_ONLY)]
-        self.assertEqual(acting, [], f"a binder started a process that is not a read-only probe: {bound}")
+        self.assertEqual(acting, [], f"a binder started a process that is not a read-only probe: {ran}")
 
 
 if __name__ == "__main__":

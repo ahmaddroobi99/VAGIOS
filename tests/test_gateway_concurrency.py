@@ -24,6 +24,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -47,6 +48,7 @@ class Model:
 
     def ask(self, prompt: str, system: str = "", **_options: object) -> Answer:
         self.held.append(authgate.current())
+        time.sleep(0.002)  # the request takes a moment, so the actions' bodies overlap
         return Answer(text="ok", model=self.label)
 
 
@@ -66,7 +68,7 @@ class ThreadTests(unittest.TestCase):
                 owner=owner, capability=capability, tier=tier, tier_source=source, arguments={}, summary="",
                 seconds=15.0, read_only=False, dry_run=False))  # type: ignore[arg-type]
             with gateway.executing(decision.grant):
-                pass
+                time.sleep(0.002)  # the effect takes a moment, so the actions' bodies overlap
 
         work = {
             "runtime step": lambda: step("runtime", "note_it", 1, "registry"),
@@ -98,6 +100,19 @@ class ThreadTests(unittest.TestCase):
         self.assertEqual(len(actions), 6 * ROUNDS)
         self.assertTrue(all(len(pairs) == 1 for pairs in actions.values()))
         self.assertTrue(all(held is not None for held in model.held))
+        # Fix round 1 (the C2 review's M6): each action's own events are exactly its sequence, every one after its
+        # authorisation names its one grant, and no event of it was written with another action's grant.
+        sequences: dict[str, list[str]] = {}
+        grants: dict[str, set[str]] = {}
+        for event in events:
+            sequences.setdefault(str(event["correlation_id"]), []).append(str(event["event"]))
+            if event.get("grant_id"):
+                grants.setdefault(str(event["correlation_id"]), set()).add(str(event["grant_id"]))
+        wrong = {key: found for key, found in sequences.items()
+                 if found != ["requested", "authorized", "attempted", "completed"]}
+        self.assertEqual(wrong, {})
+        self.assertTrue(all(len(found) == 1 for found in grants.values()), grants)
+        self.assertEqual(len({grant for found in grants.values() for grant in found}), 6 * ROUNDS)
 
     def test_an_autopilot_round_on_its_own_thread_carries_its_plan_and_holds_its_grant_only_while_it_asks(self):
         gateway = authgate.Gateway(Broker(), effects=authgate.EffectLog.memory(), consent_policy=consent.decide)
@@ -110,8 +125,9 @@ class ThreadTests(unittest.TestCase):
             consent.gated(actor, model, "autopilot_round", None).for_purpose("plan").ask("round")
             after.append(authgate.current())
 
-        with mock.patch.object(consent, "_task", return_value="plan42"), \
-                mock.patch("voice_os.report.load_settings", return_value=consent_settings()):
+        # The plan's task is the autopilot's own (consent._task reads it), not a patched one (the C2 review's M6).
+        actor.autopilot = mock.Mock(last=mock.Mock(task_id="plan42"))
+        with mock.patch("voice_os.report.load_settings", return_value=consent_settings()):
             thread = threading.Thread(target=contextvars.copy_context().run, args=(round_,))
             thread.start()
             thread.join(30)
