@@ -886,3 +886,10 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     - **I2.** A test that the consent's route and content checks refuse, with a consent the gateway made.
     - **The reviewer's mutations, run with its runner on this tree (HOME a temporary folder):** X14, X18, X25, X26,
       X27, X4, X21 and X22 are each killed by the new tests.
+58. **The auth review's L-1 and the C2 review's L1: the lease lives only inside its question's block.** When the lease
+    question's block ends (`executing`'s exit), a lease opened from its grant ends with it (`lease_ended` in the
+    trail), so a job that forgot `end_lease` leaves none open for its 600 s or its uses. `revoke` now also ends the
+    lease when the revoked scope covers its own question (`owner` actor or none, `capability` lease or none), not only
+    when it covers a leased step. Tests: a job that forgets to end its lease leaves none after its block, and its
+    question's own grant opens none again then (this kills the reviewer's X15); revoking the lease's own scope ends it
+    for the next step; a revoked lease question's refusal is on record (`denied revoked`).

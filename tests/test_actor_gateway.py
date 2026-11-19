@@ -341,6 +341,63 @@ class OutcomeTests(unittest.TestCase):
                                  else ("The tests of calc pass now.", "completed"))
 
 
+class LeaseBlockTests(unittest.TestCase):
+    """GATE-2 fix round 1, the auth review's L-1 and the C2 review's L1: the lease lives only inside its question's
+    block, and revoking its own scope ends it."""
+
+    def _leased_step(self, actor) -> authz.Decision:
+        return actor.gateway.authorise(AuthorisationRequest(
+            owner="runtime", capability="run_tests", tier=2, tier_source="registry", arguments={"project": "calc"},
+            summary="run the tests", seconds=15.0, read_only=False, dry_run=False, project="calc"))
+
+    def test_a_job_that_forgets_to_end_its_lease_leaves_none_open_after_its_block(self):
+        actor, folder = _logged_actor(self)
+        kept: list[object] = []
+
+        def job() -> str:
+            actor.gateway.open_lease(actor.last_granted, project="calc", capabilities=frozenset({"run_tests"}),
+                                     uses=3, seconds=60.0)
+            kept.append(actor.last_granted)
+            return "Leased."  # no end_lease
+
+        actor._ask_confirm("Say approve to let me, or reject.", job, "lease", {"job": "fix", "project": "calc"})
+        self.assertEqual(actor.accept("approve"), "Leased.")
+        self.assertIsNone(actor.approvals.lease)
+        self.assertNotEqual(self._leased_step(actor).reason, "lease")
+        self.assertIn("lease_ended", [line["event"] for line in _trail(folder)])
+        # The lease question's own grant, once its block is over, opens none again.
+        with self.assertRaises(authgate.Unauthorised):
+            actor.gateway.open_lease(kept[0], project="calc", capabilities=frozenset({"run_tests"}), uses=1,  # type: ignore[arg-type]
+                                     seconds=60.0)
+        self.assertIsNone(actor.approvals.lease)
+
+    def test_revoking_the_lease_s_own_scope_ends_it(self):
+        for scope in ({"owner": "actor"}, {"capability": "lease"}, {"owner": "actor", "capability": "lease"}):
+            with self.subTest(scope=scope):
+                actor, _folder_ = _logged_actor(self)
+                seen: list[object] = []
+
+                def job(actor=actor, seen=seen, scope=scope) -> str:
+                    actor.gateway.open_lease(actor.last_granted, project="calc", capabilities=frozenset({"run_tests"}),
+                                             uses=3, seconds=60.0)
+                    actor.gateway.revoke(**scope)
+                    seen.append(self._leased_step(actor))
+                    return "done"
+
+                actor._ask_confirm("Say approve to let me, or reject.", job, "lease", {"job": "fix", "project": "calc"})
+                actor.accept("approve")
+                self.assertNotEqual(seen[0].reason, "lease")  # type: ignore[attr-defined]
+                self.assertIsNone(actor.approvals.lease)
+
+    def test_a_revoked_lease_question_is_refused_on_record(self):
+        actor, _folder_ = _logged_actor(self)
+        actor.gateway.revoke(capability="lease")
+        self.assertEqual(actor._ask_confirm("Say approve to let me, or reject.", lambda: "ran", "lease", {}),
+                         policy.UNLISTED)
+        self.assertEqual([(event["event"], event["reason"]) for event in _actor_events(actor, "lease")],
+                         [("requested", "ok"), ("denied", "revoked")])
+
+
 class StopOrderTests(unittest.TestCase):
     """Every Stop path A6 touches keeps GATE-1's order (safety first, records after) while another process holds the
     effect log's lock: the actor's question and an open lease are gone at once, and their ends are written later."""

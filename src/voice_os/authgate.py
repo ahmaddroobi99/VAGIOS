@@ -1007,7 +1007,11 @@ class Gateway:
                 if on_drop is not None:
                     on_drop()
         lease = self.broker.lease
-        if lease is not None and owner in {None, "runtime"} and (capability is None or capability in lease.capabilities):
+        covered = owner in {None, "runtime"} and (capability is None or capability in lease.capabilities) \
+            if lease is not None else False
+        # Revoking the lease's own scope (the actor's lease question) ends it too (the auth review's L-1).
+        own = owner in {None, "actor"} and capability in {None, "lease"}
+        if lease is not None and (covered or own):
             self.broker.end_lease("revoked")
         self.broker.note("revoked", owner=owner or "", capability=capability or "", tier=0)
         return removed
@@ -1168,6 +1172,18 @@ class Gateway:
         finally:
             active[0] = False
             _CURRENT.reset(token)
+            self._lease_block_ended(grant)
+
+    def _lease_block_ended(self, grant: Grant) -> None:
+        """The lease question's block ended: a lease opened from its grant ends with it, so a job that forgot to end it
+        leaves none open after its block (the auth review's L-1, the C2 review's L1)."""
+        if grant.owner != "actor" or grant.scope.capability != "lease":
+            return
+        with self._lock:
+            request = self._granted.get(grant.grant_id)
+        lease = self.broker.lease
+        if request is not None and lease is not None and lease.lease_id == request.request_id:
+            self.broker.end_lease("ended")
 
     def verified(self, grant: Grant | None, *, ok: bool, level: str) -> None:
         """What the capability's own verify said after its run returned: ``verified`` or ``verification_failed``, with

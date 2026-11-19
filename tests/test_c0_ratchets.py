@@ -65,6 +65,7 @@ BROKER_CALLS = {
     "authgate:Gateway.confirm:reject": 1,
     "authgate:Gateway.end_lease:end_lease": 1,
     "authgate:Gateway.heard:heard": 1,
+    "authgate:Gateway._lease_block_ended:end_lease": 1,
     "authgate:Gateway.open_lease:open_lease": 1,
     "authgate:Gateway.reject:reject": 1,
     "authgate:Gateway.revoke:end_lease": 1,
@@ -623,8 +624,9 @@ class RatchetTests(unittest.TestCase):
         # the gateway (its two calls of the broker, open_lease and end_lease); A7 decides each typing phrase
         # (voice_os.phrases); GATE-2 step 4 each model request (voice_os.consent); step 5 the writer's undo and the
         # one-schedule cancel; E1 the add-on lookup. Fix round 1 (the auth review's M-3): the refusals the callers'
-        # own mode checks say first are decided by the gateway too (questions.refused, Runtime.spec_for).
-        self.assertEqual(sum(BROKER_CALLS.values()), 45)
+        # own mode checks say first are decided by the gateway too (questions.refused, Runtime.spec_for); and the lease
+        # ends with its question's block (the gateway's own call, the auth review's L-1).
+        self.assertEqual(sum(BROKER_CALLS.values()), 46)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 
