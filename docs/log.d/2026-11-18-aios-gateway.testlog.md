@@ -251,3 +251,6 @@ the lock itself.
 | fix consent lows | `pytest` consent_fixes cloud_consent effect_events authgate codehelp review_consent_findings actor_gateway autonomy planning gateway_concurrency readonly_strict; mypy (4 modules); ruff | PASS, 343 passed, 371 subtests; mypy no issues; all checks passed |
 | fix consent lows | `scripts/gate.py --targeted` | FAIL: contracts and 1 targeted test (test_c0_ratchets: the gateway's read-only rule for typed sends is a new mode read), so MODE_CHECKS lists `authgate:Gateway._consented` with why; then c0_ratchets c1_owners c1_contracts PASS. Run again. |
 | fix consent lows | `scripts/gate.py --targeted` (again) | PASS (exit 0, every check, targeted tests included) |
+| fix infos | the new InfoFixTests (2) against `2701eee` | FAIL as meant: the dry-run listen session wrote `session.json` (read-only did not: the control); `effect_log` did not exist (a real `Desktop()` got a memory log, the C2 review's P11b) |
+| fix infos | `pytest` authgate autonomy listen_gateway engine voice_os readonly_strict cli_flags; mypy (3 modules); ruff | PASS, 311 passed, 232 subtests; mypy no issues; all checks passed |
+| fix infos | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |

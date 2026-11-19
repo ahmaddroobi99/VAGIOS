@@ -80,6 +80,10 @@ class Engine:
         self.gateway = Gateway(Broker(trail=approvals_log), registry_tier=self._registered_tier, redact=redact,
                                effects=self.effects)
         self.session = session or Session.load()
+        from voice_os.policy import persists
+
+        # A read-only or dry-run session keeps its writing targets in memory only (the auth review's Info 5).
+        self.session.persist = persists(read_only=read_only, dry_run=dry_run)
         self.desktop = desktop or Desktop()
         self.a11y = a11y if a11y is not None else A11y()
         self.screen = screen

@@ -925,3 +925,16 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       model is `""`) or a router entry, the five senders now skip it: with `providers devdigest`, the free question runs
       on the local model. Safe, and as I-1's rule for routed sends; a reply change where a consent exists, for Ahmad to
       confirm or to have the reply say the provider was skipped.
+61. **The infos (the auth review's Info 2, 4, 5 and 6, its L-6; the C2 review's L5).**
+    - **Info 2, L5.** `__main__.effect_log` gives the command line's actor `state/effects.jsonl` whenever it acts on
+      the real desktop: no desktop given, or the real `Desktop` class itself (a caller passing `Desktop()` got a memory
+      log before); a stand-in desk (a test's, `scripts/acceptance_auto.py`'s) keeps a memory log.
+    - **Info 5.** A read-only or dry-run listen session keeps its writing targets in memory (`Session.persist`, set by
+      the engine from `policy.persists`), so `session.json` is not written (a dry run wrote it on the first phrase;
+      `voice-os listen` has no `--dry-run`, so nobody reached it).
+    - **Info 4** is corrected in the report (`gate2.md` §3: `OWNER_TIERS` holds 25 pairs, not 27).
+    - **Recorded, no code, for Ahmad.** L-6: the single named cancel is decided at tier 1 (the "bulk" reading), below
+      its path's tier 2; Ahmad confirms tier 1, or the pair moves to 2 and is asked. Info 6: `scripts/field_check.py`
+      and `scripts/vscode_a11y_probe.py` build private gateways on the durable log (developer scripts, not product;
+      they break I-A4 there). Info 3 (the exempt reads outside a phrase) is GATE-3's observe mode. Info 7 (the bulk
+      cancel's rows changed shape) and 8 (`spec_for`'s refusal, now decided: entry 56) need nothing more.

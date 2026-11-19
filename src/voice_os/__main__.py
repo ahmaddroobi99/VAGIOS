@@ -250,6 +250,19 @@ class CommandLinePilot(Autopilot):
         return super().continue_plan()
 
 
+def effect_log(desktop: Any) -> Any:
+    """The effect log of an actor on ``desktop``: state/effects.jsonl, the file the window shares, whenever it acts on
+    the real desktop (none given, or the real ``Desktop`` itself; the C2 review's L5, the auth review's Info 2), else a
+    memory log (a test's or a script's stand-in desk)."""
+    from voice_os.audit import redact
+    from voice_os.authgate import EFFECTS_FILE, EffectLog
+    from voice_os.desktop import Desktop
+    from voice_os.paths import STATE
+
+    on_desktop = desktop is None or type(desktop) is Desktop
+    return EffectLog(STATE / EFFECTS_FILE, redact=redact) if on_desktop else EffectLog.memory(redact=redact)
+
+
 def build_actor(
     *,
     dry_run: bool = False,
@@ -261,8 +274,6 @@ def build_actor(
 ) -> Any:
     """The actor the window uses, on the real desktop unless ``desktop`` is given, for typed phrases and scripts."""
     from voice_os.a11y import focused_in
-    from voice_os.audit import redact
-    from voice_os.authgate import EFFECTS_FILE, EffectLog
     from voice_os.cancel import CancelToken
     from voice_os.desktop import Desktop
     from voice_os.assistant import Assistant
@@ -302,7 +313,7 @@ def build_actor(
         local_model=files_model(brain) if brain is not None else None,
         agent_model=brain,
         # On the real desktop its effects are recorded in state/effects.jsonl first, the file the window shares (C2-2).
-        effects=EffectLog(STATE / EFFECTS_FILE, redact=redact) if real else EffectLog.memory(redact=redact),
+        effects=effect_log(desktop),
     )
     actor.runtime.addon_stash = planner.stash
     if real:

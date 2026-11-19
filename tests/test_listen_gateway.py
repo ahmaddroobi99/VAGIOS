@@ -13,8 +13,10 @@ Fakes only: nothing runs on the desktop, temporary folders only.
 from __future__ import annotations
 
 import json
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.test_authgate import _capability, _folder, _task
 from tests.test_voice_os import FakeDesktop, FakeInstaller, NoA11y
@@ -125,6 +127,35 @@ class DictatorTests(unittest.TestCase):
         engine.gateway.effects._sync = broken
         self.assertEqual(engine.handle("good morning", follow=True).say, authgate.UNRECORDED)
         self.assertEqual(desktop.typed, ["Hello."])
+
+
+
+class InfoFixTests(unittest.TestCase):
+    """GATE-2 fix round 1: the auth review's Info 5 (a restricted listen session writes no session file) and its Info 2
+    with the C2 review's L5 (the command line's actor records on state/effects.jsonl whenever it acts on the real
+    desktop)."""
+
+    def test_a_read_only_or_dry_run_listen_session_writes_no_session_file(self):
+        for flags in ({"read_only": True}, {"dry_run": True}):
+            with self.subTest(flags=flags):
+                engine, _desktop, folder = _engine(self, **flags)
+                engine.handle("computer write hello period")
+                engine.handle("stop", follow=True)
+                self.assertFalse((folder / "session.json").exists())
+        engine, _desktop, folder = _engine(self)
+        engine.handle("computer write hello period")
+        self.assertTrue((folder / "session.json").exists())  # an ordinary session keeps its file, as before
+
+    def test_the_command_line_actor_s_log_is_the_state_file_on_the_real_desktop(self):
+        from tests.test_browse import BrowserDesk
+        from voice_os import __main__ as cli
+        from voice_os.desktop import Desktop
+
+        state = Path(tempfile.mkdtemp())
+        with mock.patch("voice_os.paths.STATE", state):
+            self.assertEqual(cli.effect_log(None).path, state / authgate.EFFECTS_FILE)
+            self.assertEqual(cli.effect_log(Desktop()).path, state / authgate.EFFECTS_FILE)
+            self.assertIsNone(cli.effect_log(BrowserDesk(["New Tab"])).path)  # a stand-in desk: in memory
 
 
 if __name__ == "__main__":
