@@ -23,7 +23,7 @@ from typing import Any
 
 from voice_os.approvals import EXPIRED, Request
 from voice_os.authgate import UNRECORDED, Refused, Stopped, Unrecorded
-from voice_os.authz import AuthorisationRequest, Decision, Refusal, owner_tier
+from voice_os.authz import AuthorisationRequest, Decision, Owner, Refusal, owner_tier
 from voice_os.cancel import Ended
 from voice_os.policy import UNLISTED, question_refusal
 
@@ -73,6 +73,19 @@ def refused(actor: Any, capability: str, arguments: dict[str, Any], said: str) -
     decision: Decision = actor.gateway.authorise(AuthorisationRequest(
         owner="actor", capability=capability, tier=owner_tier("actor", capability), tier_source="code",
         arguments=arguments, summary=said, seconds=SECONDS, read_only=actor.runtime.read_only, dry_run=actor.dry_run))
+    actor.gateway.release(decision.grant)
+    return said
+
+
+def typing_refused(actor: Any, said: str) -> str:
+    """"apply the notes" in read-only mode or a dry run (the auth re-check's N-1, M-3's pattern): the gateway decides
+    the typing it would do first, on the typing phrase's own pair (("writer" for Mousepad, else "page", "type_text"),
+    voice_os.phrases), so the refusal is recorded (``requested``, then ``denied read_only`` or ``dry_run``); ``said``,
+    the actor's own sentence, is unchanged. Nothing is typed, and anything the gateway allowed is given up unused."""
+    owner: Owner = "writer" if getattr(actor, "site_mode", "") == "mousepad" else "page"
+    decision: Decision = actor.gateway.authorise(AuthorisationRequest(
+        owner=owner, capability="type_text", tier=owner_tier(owner, "type_text"), tier_source="code", arguments={},
+        summary=said, seconds=SECONDS, read_only=actor.runtime.read_only, dry_run=actor.runtime.dry_run))
     actor.gateway.release(decision.grant)
     return said
 

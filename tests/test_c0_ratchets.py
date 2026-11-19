@@ -89,6 +89,8 @@ BROKER_CALLS = {
     "questions:answer:reject": 2,
     "questions:ask:authorise": 1,
     "questions:refused:authorise": 1,
+    # Fix round 2 (the auth re-check's N-1): "apply the notes" in read-only mode or a dry run is decided first.
+    "questions:typing_refused:authorise": 1,
     "runtime:Runtime._addon_lookup:authorise": 1,
     "runtime:Runtime._begin_step:ask": 1,
     "runtime:Runtime._begin_step:authorise": 1,
@@ -630,7 +632,7 @@ class RatchetTests(unittest.TestCase):
         # one-schedule cancel; E1 the add-on lookup. Fix round 1 (the auth review's M-3): the refusals the callers'
         # own mode checks say first are decided by the gateway too (questions.refused, Runtime.spec_for); and the lease
         # ends with its question's block (the gateway's own call, the auth review's L-1).
-        self.assertEqual(sum(BROKER_CALLS.values()), 46)
+        self.assertEqual(sum(BROKER_CALLS.values()), 47)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 

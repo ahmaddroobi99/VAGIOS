@@ -506,5 +506,32 @@ class PageTests(unittest.TestCase):
         self.assertEqual(desk.pastes, [])
 
 
+
+class NotesRefusalTests(unittest.TestCase):
+    """GATE-2 fix round 2, the auth re-check's N-1: "apply the notes" in read-only mode or a dry run is decided by the
+    gateway first, on the typing phrase's own pair ("writer" for Mousepad, else "page"), so the refusal is recorded;
+    its words are unchanged."""
+
+    def test_read_only_and_dry_run_record_the_typing_they_refuse(self):
+        from tests.gateways import memory_log
+        from tests.test_m1 import Desk
+        from voice_os.cancel import CancelToken
+        from voice_os.ptt import Actor
+
+        for mode, site, said, owner, reason in (
+                ({"read_only": True}, "", "Read only mode will not type the notes.", "page", "read_only"),
+                ({"dry_run": True}, "mousepad", "I would type the notes into Mousepad. I would not press Enter.",
+                 "writer", "dry_run")):
+            with self.subTest(mode=mode):
+                actor = Actor(Desk(), CancelToken(), effects=memory_log(), **mode)
+                actor.ideas.append("one")
+                actor.session = "ideas"
+                actor.site_mode = site
+                self.assertEqual(actor.accept("apply the notes"), said)
+                self.assertEqual([(event["owner"], event["event"], event["reason"])
+                                  for event in actor.gateway.effects.events if event["capability"] == "type_text"],
+                                 [(owner, "requested", "ok"), (owner, "denied", reason)])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -345,6 +345,9 @@ class SettingsNowTests(unittest.TestCase):
 ROUTE = "fake-model at Fake Cloud"
 # Where a model is asked (``.ask(`` on a model, by module and function), each with what decided the request (the consent
 # review's M-1: a model asked directly is decided by nothing until GATE-3's guard, require("cloud_send") at the send).
+# Fix round 2 (the consent re-check's N-5): each function's call sites are counted (``ASK_SITES``), so a second ask inside
+# a listed function fails too; ``getattr(…, "ask")`` and an ask taken as a value (a bound-method alias) are refused; and
+# the sends below ``.ask`` (a cloud model's HTTP request, the Claude SDK's) are pinned by call site (``LOW_SENDS``).
 MODEL_ASKS = {
     ("assistant", "_explain"): "routed step (explain_architecture, explain_with_claude): its tier, approve, bound route",
     ("autopilot", "Autopilot.plan"): "the actor's consent.Gated (autopilot_round)",
@@ -367,6 +370,16 @@ MODEL_ASKS = {
     ("rewrite", "rewriter.rewrite"): "the writer's revision: its route bound and asked (Writer.propose_revision)",
     ("testgen", "run_propose_tests"): "routed step (propose_tests)",
 }
+# Functions with more than one call site; every other listed function has one.
+ASK_SITES = {("assistant", "_explain"): 2,  # Claude with the step's token (N-4), any other model without
+             ("llm", "ModelChain.ask"): 2, ("options", "choose"): 2}
+LOW_SENDS = {
+    ("assistant", "Assistant.ask", "messages.create"): 1,  # the Claude SDK's send, inside the step's decided route
+    ("llm", "CloudModel.ask", "_ask_model"): 2,  # a provider's model, then its fallback model
+    ("llm", "CloudModel._ask_model", "_ask_model"): 1,  # its one retry with fewer tokens
+}
+# The receivers whose ``ask`` is a question, never a model: the broker, the hooks, the questions module, the gateway.
+QUESTION_ASKS = frozenset({"self.broker", "self.hooks", "questions", "self.gateway"})
 
 
 class ForgedConsentTests(unittest.TestCase):
@@ -416,10 +429,34 @@ class ForgedConsentTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 gateway = memory_gateway()
                 with _settings():
-                    made = gateway.consent(Cloud(), "plan", {"words"})
+                    made = gateway.consent(Cloud(), "plan", {"words"}, owner="actor", capability="autopilot_round")
                 self.assertIsNotNone(gateway.authorise(self._request(made, mode)).grant)
                 again = gateway.authorise(self._request(made, mode))
                 self.assertEqual((again.grant, again.reason), (None, "no_consent"))
+
+    def test_a_consent_is_bound_to_the_owner_capability_and_purpose_it_was_made_for(self):
+        # Fix round 2 (the consent re-check's N-6): the probe's free question's consent (purpose "") offered for a plan
+        # round (autopilot_round, purpose "plan", task plan-x, read-only) is refused, and so is any other mismatch.
+        from tests.gateways import memory_gateway
+        from voice_os.authz import AuthorisationRequest
+
+        def asked(made: object, capability: str = "autopilot_round", purpose: str = "plan") -> authz.Decision:
+            return gateway.authorise(AuthorisationRequest(
+                owner="actor", capability=capability, tier=2, tier_source="code",
+                arguments={"route": str(getattr(made, "route", "")), "sends": "words", "purpose": purpose},
+                summary="round", seconds=15.0, read_only=True, dry_run=False, consent=made,  # type: ignore[arg-type]
+                task_id="plan-x"))
+
+        for capability, purpose in (("answer_question", ""), ("autopilot_round", ""), ("compose_text", "plan")):
+            with self.subTest(made_for=(capability, purpose)):
+                gateway = memory_gateway()
+                with _settings():
+                    made = gateway.consent(Cloud(), purpose, {"words"}, owner="actor", capability=capability)
+                self.assertEqual((asked(made).grant, asked(made).reason), (None, "no_consent"))
+        gateway = memory_gateway()
+        with _settings():
+            made = gateway.consent(Cloud(), "plan", {"words"}, owner="actor", capability="autopilot_round")
+        self.assertIsNotNone(asked(made).grant)
 
     def test_a_gateway_given_no_policy_authorises_no_model_request(self):
         actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
@@ -436,7 +473,8 @@ class ForgedConsentTests(unittest.TestCase):
 
         from tests.test_authgate import SRC
 
-        named, private, copied, looked_up, asks = [], [], [], [], {}
+        named, private, copied, looked_up = [], [], [], []
+        found = _Asks()
         for path in sorted(SRC.rglob("*.py")):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
@@ -453,25 +491,90 @@ class ForgedConsentTests(unittest.TestCase):
                 if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "getattr" and node.args \
                         and ast.unparse(node.args[0]) == "authz" and not isinstance(node.args[1], ast.Constant):
                     looked_up.append(f"{path.stem}:{node.lineno}")
-
-            def visit(node: ast.AST, scope: list[str], stem: str = path.stem) -> None:
-                for child in ast.iter_child_nodes(node):
-                    if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-                        visit(child, [*scope, child.name])
-                        continue
-                    if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute) \
-                            and child.func.attr == "ask" and ast.unparse(child.func.value) not in {
-                                "self.broker", "self.hooks", "questions", "self.gateway"}:
-                        asks[(stem, ".".join(scope))] = child.lineno
-                    visit(child, scope)
-
-            visit(tree, [])
+            found.walk(tree, path.stem)
         self.assertEqual(set(named), {"authz", "authgate", "consent"})
         self.assertEqual(set(private), {"authgate"})
         self.assertEqual((copied, looked_up), ([], []))
         # Until GATE-3's guard checks a grant at the send itself, every place a model is asked is listed with what
-        # decided it; a new one fails here until it is decided and listed.
-        self.assertEqual(sorted(asks), sorted(MODEL_ASKS))
+        # decided it, by call site; a new one fails here until it is decided and listed.
+        self.assertEqual(found.problems(), [])
+
+    def test_the_ask_pin_sees_a_second_ask_a_getattr_and_an_alias(self):
+        # Fix round 2 (the consent re-check's N-5): its mutants A (a second ask inside the listed Actor._answer) and B
+        # (getattr(model, "ask")), an alias of a model's ask, and its control C (a new plain ask) each fail the pin.
+        import ast
+
+        mutants = {
+            "A": ("ptt", "class Actor:\n    def _answer(self, question):\n        self.runtime.agent_model.ask(question)\n"
+                         "        return self.model.ask(question)\n"),
+            "B": ("report", "def mutant(model, text):\n    send = getattr(model, 'ask')\n    return send(text)\n"),
+            "alias": ("report", "def mutant(model, text):\n    send = model.ask\n    return send(text)\n"),
+            "C": ("report", "def mutant(model, text):\n    return model.ask(text)\n"),
+        }
+        for name, (stem, source) in mutants.items():
+            with self.subTest(mutant=name):
+                found = _Asks(whole=False)
+                found.walk(ast.parse(source), stem)
+                self.assertTrue(found.problems(), name)
+        found = _Asks(whole=False)
+        found.walk(ast.parse("class Actor:\n    def _answer(self, question):\n        return self.model.ask(question)\n"),
+                   "ptt")
+        self.assertEqual(found.problems(), [])  # the listed function as it is passes
+
+
+class _Asks:
+    """The consent pin's walk of the source (the consent re-check's N-5): each ``.ask(`` on a model counted by call site
+    (module, function), each ask taken as a value and each ``getattr(…, "ask")``, and the sends below ``.ask``.
+    ``problems`` names every difference from MODEL_ASKS, ASK_SITES and LOW_SENDS (``whole``: the walk was of all of src,
+    so a listed site that is gone counts too)."""
+
+    def __init__(self, whole: bool = True) -> None:
+        from collections import Counter
+
+        self.whole = whole
+        self.asks: Counter[tuple[str, str]] = Counter()
+        self.low: Counter[tuple[str, str, str]] = Counter()
+        self.hidden: list[str] = []
+
+    def walk(self, tree: object, stem: str) -> None:
+        import ast
+
+        assert isinstance(tree, ast.AST)
+        called = {id(node.func) for node in ast.walk(tree) if isinstance(node, ast.Call)}
+
+        def visit(node: ast.AST, scope: list[str]) -> None:
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    visit(child, [*scope, child.name])
+                    continue
+                where = (stem, ".".join(scope))
+                if isinstance(child, ast.Attribute) and child.attr == "ask" \
+                        and ast.unparse(child.value) not in QUESTION_ASKS:
+                    if id(child) in called:
+                        self.asks[where] += 1
+                    else:
+                        self.hidden.append(f"{stem}:{child.lineno} {ast.unparse(child)} taken as a value")
+                if isinstance(child, ast.Call) and getattr(child.func, "id", "") == "getattr" \
+                        and len(child.args) >= 2 and isinstance(child.args[1], ast.Constant) \
+                        and child.args[1].value == "ask":
+                    self.hidden.append(f"{stem}:{child.lineno} {ast.unparse(child)}")
+                if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute) and (
+                        child.func.attr == "_ask_model" or ast.unparse(child.func).endswith("messages.create")):
+                    self.low[(*where, "messages.create" if child.func.attr == "create" else "_ask_model")] += 1
+                visit(child, scope)
+
+        visit(tree, [])
+
+    def problems(self) -> list[str]:
+        wanted = {where: ASK_SITES.get(where, 1) for where in MODEL_ASKS}
+        found = [f"{where}: {count} asks, listed {wanted.get(where, 0)}" for where, count in sorted(self.asks.items())
+                 if count != wanted.get(where, 0)]
+        if self.whole:
+            found += [f"{where}: listed, not found" for where in sorted(wanted) if where not in self.asks]
+            found += [f"{where}: {self.low.get(where, 0)} sends, listed {count}"
+                      for where, count in sorted({**LOW_SENDS, **self.low}.items())
+                      if self.low.get(where, 0) != LOW_SENDS.get(where, 0)]
+        return found + self.hidden
 
 
 class StopInsideTheDecisionTests(unittest.TestCase):
@@ -538,7 +641,7 @@ class TestQualityTests(unittest.TestCase):
 
         gateway = memory_gateway()
         with _settings():
-            made = gateway.consent(Cloud(), "", {"words"})
+            made = gateway.consent(Cloud(), "", {"words"}, owner="actor", capability="answer_question")
         gateway.effects.healthy = False
         decision = gateway.authorise(AuthorisationRequest(
             owner="actor", capability="answer_question", tier=2, tier_source="code",
@@ -570,7 +673,7 @@ class TestQualityTests(unittest.TestCase):
             with self.subTest(arguments=arguments):
                 gateway = memory_gateway()
                 with _settings():
-                    made = gateway.consent(Cloud(), "", {"words"})
+                    made = gateway.consent(Cloud(), "", {"words"}, owner="actor", capability="answer_question")
                 decision = gateway.authorise(AuthorisationRequest(
                     owner="actor", capability="answer_question", tier=2, tier_source="code",
                     arguments={**arguments, "purpose": ""}, summary="q", seconds=15.0, read_only=False,

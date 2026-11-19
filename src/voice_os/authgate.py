@@ -792,6 +792,9 @@ class _Live:
     tier: int
     effects: frozenset[str]
     attempts: int = 0
+    # The question its words granted it (its request id; "" for any other grant): the gateway's own copy, so a lease
+    # opened from it is found by its block's end however many grants came since (the auth re-check's N-4).
+    approval: str = ""
 
 
 class Gateway:
@@ -856,12 +859,13 @@ class Gateway:
         # The approved actions an undo's grant was derived from and spent, its draft begun to change (each once,
         # GATE-2's E7), and those an undo's grant holds now, not yet spent: target -> that grant's id (fix round 1).
         self._derived_from: deque[str] = deque(maxlen=256)
-        self._deriving: dict[str, str] = {}
+        self._deriving: dict[str, Grant | None] = {}
         # The consent policy the composition root gave, and the consents it made here that no request has used yet:
         # a request's consent is accepted only when it is one of these, by identity, and only once (the consent
         # review's M-1: a Consent made, copied or renamed anywhere else is refused, in every mode).
         self._consent_policy = consent_policy
-        self._consents: deque[authz.Consent] = deque(maxlen=64)
+        # Each consent with the owner and capability it was made for (the consent re-check's N-6).
+        self._consents: deque[tuple[authz.Consent, str, str]] = deque(maxlen=64)
         # The model that answered each consented send while its block runs, by grant id (``answered``).
         self._answered: dict[str, str] = {}
         self.effects.recover_once()
@@ -1174,17 +1178,16 @@ class Gateway:
         finally:
             active[0] = False
             _CURRENT.reset(token)
-            self._lease_block_ended(grant)
+            self._lease_block_ended(grant, record)
 
-    def _lease_block_ended(self, grant: Grant) -> None:
+    def _lease_block_ended(self, grant: Grant, record: _Live) -> None:
         """The lease question's block ended: a lease opened from its grant ends with it, so a job that forgot to end it
-        leaves none open after its block (the auth review's L-1, the C2 review's L1)."""
+        leaves none open after its block (the auth review's L-1, the C2 review's L1). The question is the one on the
+        grant's own record (the auth re-check's N-4)."""
         if grant.owner != "actor" or grant.scope.capability != "lease":
             return
-        with self._lock:
-            request = self._granted.get(grant.grant_id)
         lease = self.broker.lease
-        if request is not None and lease is not None and lease.lease_id == request.request_id:
+        if record.approval and lease is not None and lease.lease_id == record.approval:
             self.broker.end_lease("ended")
 
     def verified(self, grant: Grant | None, *, ok: bool, level: str) -> None:
@@ -1256,31 +1259,37 @@ class Gateway:
         decision = Decision(verdict, tier, "ok", decision_id, asked=request)
         return self._ask(request, decision, stops) if request.ask_now else decision
 
-    def consent(self, model: Any, purpose: str, kinds: Iterable[str]) -> authz.Consent | None:
+    def consent(self, model: Any, purpose: str, kinds: Iterable[str], *, owner: str,
+                capability: str) -> authz.Consent | None:
         """The person's configured consent for one model request of ``purpose`` sending ``kinds`` to ``model``, computed
-        now by the policy the composition root gave (voice_os.consent.decide). Only a consent made here is accepted,
-        by identity and once (``_consented``); None when no policy was given (nothing is authorised)."""
+        now by the policy the composition root gave (voice_os.consent.decide), for ``owner``'s ``capability``. Only a
+        consent made here is accepted, by identity and once, and only for a request of that owner, capability and
+        purpose (``_consented``; the consent re-check's N-6); None when no policy was given (nothing is authorised)."""
         policy = self._consent_policy
         made = policy(model, purpose, kinds) if policy is not None else None
         if not isinstance(made, authz.Consent):
             return None
         with self._lock:
-            self._consents.append(made)
+            self._consents.append((made, owner, capability))
         return made
 
     def _consented(self, request: AuthorisationRequest, decision_id: str, tier: int, stops: int) -> Decision:
         """A model request the person's configured consent authorises (authz.CONSENT_PAIRS, GATE-2 step 4): granted
-        only for a consent this gateway's policy made for it (``consent``: by identity, once; the consent review's M-1)
-        that names this request's route and every kind of content it sends and refuses none; a task Stop ended is
+        only for a consent this gateway's policy made for it (``consent``: by identity, once; the consent review's M-1),
+        for this request's owner, capability and purpose (the consent re-check's N-6), that names this request's route
+        and every kind of content it sends and refuses none; a task Stop ended is
         refused; never asked, in every mode (the configuration decides). The grant carries the route and the kinds, so
         the send can be bound to them."""
         consent = request.consent
         sends = frozenset(kind for kind in str(request.arguments.get("sends", "")).split(",") if kind)
         with self._lock:
-            made_here = any(held is consent for held in self._consents)
-            if made_here:
-                self._consents = deque((held for held in self._consents if held is not consent), maxlen=64)
+            made = [(owner, capability) for held, owner, capability in self._consents if held is consent]
+            if made:
+                self._consents = deque((entry for entry in self._consents if entry[0] is not consent), maxlen=64)
             stopped = bool(request.task_id) and request.task_id in self._stopped_tasks
+        # Made here for this request: its owner, capability and purpose (the consent re-check's N-6).
+        made_here = bool(made) and made[0] == (request.owner, request.capability) and isinstance(
+            consent, authz.Consent) and consent.purpose == request.arguments.get("purpose")
         if tier >= NEVER:
             return Decision(Verdict.BLOCK, tier, "tier4", decision_id, asked=request)
         if stopped:
@@ -1335,14 +1344,17 @@ class Gateway:
         with self._lock:
             if target in self._derived_from or target in self._deriving:
                 return Decision(Verdict.BLOCK, tier, "used", decision_id, asked=request)
-            self._deriving[target] = ""  # reserved before the grant is issued (L-5)
-        grant = self._issue(request, decision_id, tier, "undo", _digest(request.arguments), verdict=Verdict.ALLOW,
-                            approval=target, stops=stops)
-        with self._lock:
-            if grant is None:
-                self._deriving.pop(target, None)
-            else:
-                self._deriving[target] = grant.grant_id
+            self._deriving[target] = None  # reserved before the grant is issued (L-5)
+        grant: Grant | None = None
+        try:
+            grant = self._issue(request, decision_id, tier, "undo", _digest(request.arguments),
+                                verdict=Verdict.ALLOW, approval=target, stops=stops)
+        finally:
+            with self._lock:
+                if grant is None:
+                    self._deriving.pop(target, None)  # none issued, whatever the reason (the auth re-check's N-3)
+                else:
+                    self._deriving[target] = grant  # the grant itself: spend and give_back match it by identity (N-2)
         if grant is None:
             return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
         return Decision(Verdict.ALLOW, tier, "undo", decision_id, grant=grant, asked=request)
@@ -1362,7 +1374,7 @@ class Gateway:
         if not isinstance(grant, Grant) or not grant.undoes_action:
             return
         with self._lock:
-            if self._deriving.get(grant.undoes_action) == grant.grant_id:
+            if self._deriving.get(grant.undoes_action) is grant:
                 del self._deriving[grant.undoes_action]
                 self._derived_from.append(grant.undoes_action)
 
@@ -1372,7 +1384,7 @@ class Gateway:
         if not isinstance(grant, Grant) or not grant.undoes_action:
             return
         with self._lock:
-            if self._deriving.get(grant.undoes_action) == grant.grant_id:
+            if self._deriving.get(grant.undoes_action) is grant:
                 del self._deriving[grant.undoes_action]
 
     def _ask(self, request: AuthorisationRequest, decision: Decision, stops: int) -> Decision:
@@ -1431,7 +1443,8 @@ class Gateway:
             expired = [live for live in self._live.values() if now > live.expires_at]
             for live in expired:
                 del self._live[live.grant.grant_id]
-            self._live[grant.grant_id] = _Live(grant, uses, grant.expires_at, grant.tier, frozenset(grant.effects))
+            self._live[grant.grant_id] = _Live(grant, uses, grant.expires_at, grant.tier, frozenset(grant.effects),
+                                               approval=approval if via == "spoken" else "")
         for live in expired:
             # Grants nobody used before they ran out (L2): ended, so the table does not grow for the session.
             if live.attempts == 0:

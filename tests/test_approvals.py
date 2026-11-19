@@ -406,5 +406,51 @@ class TrailTwoWritersTests(unittest.TestCase):
         self.assertEqual(json.loads(trail.read_text().splitlines()[-1])["event"], "blocked")
 
 
+
+class TrailKeptTests(unittest.TestCase):
+    """GATE-2 fix round 2, the C2 re-check's N2 and N4: a line whose write finds the trail's lock busy is kept and
+    written, in its order, before the next one, and drops past the bound are counted; a wider lock file is made 600."""
+
+    @staticmethod
+    def _note(broker: Broker, task: str) -> None:
+        broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only", task=task)
+
+    def test_a_line_the_busy_lock_kept_out_is_written_before_the_next_and_drops_are_counted(self):
+        import fcntl
+        import os
+
+        from voice_os import approvals
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        broker = Broker(trail=trail)
+        self._note(broker, "before")
+        held = os.open(trail.with_name(trail.name + ".lock"), os.O_RDWR)
+        fcntl.flock(held, fcntl.LOCK_EX)  # another process holds the trail's lock (a writer stopped part way)
+        try:
+            with mock.patch.object(approvals, "TRAIL_LOCK_WAIT", 0.01), mock.patch.object(approvals, "TRAIL_KEPT", 2):
+                for task in ("while-1", "while-2", "while-3"):
+                    self._note(broker, task)
+                self.assertEqual([json.loads(line)["task"] for line in trail.read_text().splitlines()], ["before"])
+                fcntl.flock(held, fcntl.LOCK_UN)
+                self._note(broker, "after")
+        finally:
+            os.close(held)
+        lines = [json.loads(line) for line in trail.read_text().splitlines()]
+        self.assertEqual([(line["task"], line.get("lost")) for line in lines],
+                         [("before", None), ("while-2", 1), ("while-3", None), ("after", None)])
+
+    def test_a_wider_lock_file_is_made_600(self):
+        import os
+        import stat
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        lock = trail.with_name(trail.name + ".lock")
+        lock.write_text("")
+        os.chmod(lock, 0o644)
+        self._note(Broker(trail=trail), "one")
+        self.assertEqual(stat.S_IMODE(os.stat(lock).st_mode), 0o600)
+        self.assertEqual(len(trail.read_text().splitlines()), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

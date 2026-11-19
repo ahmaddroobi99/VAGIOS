@@ -371,6 +371,21 @@ class LeaseBlockTests(unittest.TestCase):
                                      seconds=60.0)
         self.assertIsNone(actor.approvals.lease)
 
+    def test_the_lease_ends_with_its_block_after_many_other_questions(self):
+        # Fix round 2 (the auth re-check's N-4): the lease's request is found on its grant's own record, not in the
+        # table of the newest 64 spoken grants, which more than 64 questions approved during the job push it out of.
+        actor, _folder_ = _logged_actor(self)
+
+        def job() -> str:
+            actor.gateway.open_lease(actor.last_granted, project="calc", capabilities=frozenset({"run_tests"}),
+                                     uses=3, seconds=60.0)
+            actor.gateway._granted.clear()  # as after 65 other questions approved while the job ran
+            return "Leased."  # no end_lease
+
+        actor._ask_confirm("Say approve to let me, or reject.", job, "lease", {"job": "fix", "project": "calc"})
+        self.assertEqual(actor.accept("approve"), "Leased.")
+        self.assertIsNone(actor.approvals.lease)
+
     def test_revoking_the_lease_s_own_scope_ends_it(self):
         for scope in ({"owner": "actor"}, {"capability": "lease"}, {"owner": "actor", "capability": "lease"}):
             with self.subTest(scope=scope):

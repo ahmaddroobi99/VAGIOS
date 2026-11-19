@@ -108,6 +108,11 @@ class Broker:
         self.history: deque[dict[str, Any]] = deque(maxlen=200)
         # The trail lines a caller holds back on this thread (cancel's ``hold``), else None.
         self._holding = threading.local()
+        # Lines whose write found the trail's lock busy or failed, kept for the next write (the C2 re-check's N2), and
+        # how many were dropped past TRAIL_KEPT since a line was last written, which the next one says (``lost``).
+        self._kept: deque[dict[str, Any]] = deque()
+        self._lost = 0
+        self._kept_lock = threading.Lock()
 
     def ask(
         self,
@@ -288,6 +293,32 @@ class Broker:
             "digest": request.digest,
         }
 
+    def _taken(self, line: dict[str, Any]) -> list[dict[str, Any]]:
+        """The lines kept back, then ``line``; the first says how many were dropped since one was last written."""
+        with self._kept_lock:
+            batch = [*self._kept, line]
+            self._kept.clear()
+            lost, self._lost = self._lost, 0
+        if lost:
+            batch[0] = {**batch[0], "lost": lost}
+        return batch
+
+    def _keep(self, lines: list[dict[str, Any]], *, first: bool = False) -> None:
+        """Keep ``lines`` for the next write that gets the lock (``first``: before those kept since, which are newer), at
+        most TRAIL_KEPT: the oldest past that is dropped and counted."""
+        with self._kept_lock:
+            if lines and "lost" in lines[0]:
+                head = dict(lines[0])
+                self._lost += int(head.pop("lost"))
+                lines = [head, *lines[1:]]
+            if first:
+                self._kept.extendleft(reversed(lines))
+            else:
+                self._kept.extend(lines)
+            while len(self._kept) > TRAIL_KEPT:
+                self._kept.popleft()
+                self._lost += 1
+
     def _write(self, line: dict[str, Any]) -> None:
         self.history.append(line)
         held = getattr(self._holding, "lines", None)
@@ -303,17 +334,22 @@ class Broker:
         the append happen under an exclusive ``flock`` of ``<trail>.lock``, waited for at most TRAIL_LOCK_WAIT (GATE-2
         fix round 1, the C2 review's L3); a short write ends the half line it left and raises, as the effect log's does,
         so no other writer's line lands inside it, and the next line always starts on a line of its own (the C2
-        re-check's L-a, round 3). A trail it cannot write, or whose lock it cannot get in time, is passed over; this
-        never raises."""
+        re-check's L-a, round 3). A line it could not write (the lock busy past TRAIL_LOCK_WAIT, a trail it cannot write)
+        is kept and written, in its order, before the next line that gets the lock (the C2 re-check's N2, as the effect
+        log keeps its events); past TRAIL_KEPT the oldest is dropped, and the next line written says how many
+        (``lost``). This never raises."""
         if self.trail is None:
             return
         try:
             private_dir(self.trail.parent)
             lock = _trail_lock(self.trail, time.monotonic() + TRAIL_LOCK_WAIT)
-            if lock is None:
-                return
         except OSError:
+            lock = None
+        if lock is None:
+            self._keep([line])
             return
+        batch = self._taken(line)
+        written, began = 0, False
         try:
             try:
                 found = os.lstat(self.trail)
@@ -326,17 +362,22 @@ class Broker:
             try:
                 opened = os.fstat(fd)
                 if not stat.S_ISREG(opened.st_mode) or opened.st_uid != os.getuid():
-                    return
+                    raise OSError(errno.EPERM, "the trail is not a regular file of this user")
                 if opened.st_mode & 0o077:
                     os.fchmod(fd, 0o600)
-                data = (json.dumps(line) + "\n").encode("utf-8")
-                if opened.st_size and os.pread(fd, 1, opened.st_size - 1) != b"\n":
-                    data = b"\n" + data  # a half line left before (a write that failed, a kill): this one is whole
-                _write_all(fd, data)
+                for each in batch:
+                    data = (json.dumps(each) + "\n").encode("utf-8")
+                    if not written and opened.st_size and os.pread(fd, 1, opened.st_size - 1) != b"\n":
+                        data = b"\n" + data  # a half line left before (a write that failed, a kill): this one is whole
+                    began = True
+                    _write_all(fd, data)
+                    written, began = written + 1, False
             finally:
                 os.close(fd)
         except OSError:
-            pass
+            # The line whose write failed is passed over, its half line ended (the C2 re-check's L-a); the lines after
+            # it, or all of them when none was begun (a trail that could not be opened), wait for the next write.
+            self._keep(batch[written + (1 if began else 0):], first=True)
         finally:
             with contextlib.suppress(OSError):
                 fcntl.flock(lock, fcntl.LOCK_UN)
@@ -346,6 +387,9 @@ class Broker:
 # How long a writer of the trail waits for another's lock (the effect log's LOCK_WAIT): a writer holds it only for one
 # size check, rotation and append.
 TRAIL_LOCK_WAIT = 0.2
+# How many lines a writer keeps while it cannot write them (the effect log's KEPT): past that the oldest is dropped,
+# and counted on the next line written (the C2 re-check's N2).
+TRAIL_KEPT = 256
 
 
 def _trail_lock(trail: Path, deadline: float) -> int | None:
@@ -357,6 +401,12 @@ def _trail_lock(trail: Path, deadline: float) -> int | None:
     if not stat.S_ISREG(found.st_mode) or found.st_uid != os.getuid():
         os.close(descriptor)
         return None
+    if found.st_mode & 0o077:
+        try:
+            os.fchmod(descriptor, 0o600)  # a wider mode made 600, as effects.jsonl.lock is (the C2 re-check's N4)
+        except OSError:
+            os.close(descriptor)
+            raise
     pause = 0.0001
     for _try in range(1000):  # bounded even if the clock stands still
         try:

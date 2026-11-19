@@ -67,6 +67,8 @@ READERS = frozenset({
     "forms:FormSession.approve_fill",
     # Fix round 1 (the auth review's M-3): a caller's own mode check has the gateway decide the question it would ask.
     "questions:refused",
+    # Fix round 2 (the auth re-check's N-1): "apply the notes" has the gateway decide the typing it refuses.
+    "questions:typing_refused",
     # RFC-01 A7, A7+: each typing phrase reads its pair's tier where it asks (voice_os.phrases).
     "phrases:Phrases.run",
     # GATE-2 step 4: each model request reads its consent pair's tier where it asks (voice_os.consent).
@@ -139,7 +141,7 @@ PATHS: dict[str, OwnerPath] = {
                                "writer-scratch-ctrl-z", "yes", ("writing:Writer.insert",), ("writer", "type_text")),
     # browser input
     "brainstorm-apply-notes": _p("ptt", "text-entry-dictation", 1, TYPED, "none", LOGGED, "", "partial",
-                                 ("ptt:Actor._apply_notes",)),
+                                 ("ptt:Actor._apply_notes", "questions:typing_refused")),
     "form-fill-apply": _p("forms", "browser-interaction", 2, "type", "question", FORM_LOG, "", "partial",
                           ("forms:FormSession.approve_fill",), ("forms", "fill_form")),
     "form-submit-forms-path": _p("forms", "browser-interaction", 3, "network pointer", "question", FORM_LOG, "", "no",

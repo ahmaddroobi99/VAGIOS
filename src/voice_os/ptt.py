@@ -1729,7 +1729,7 @@ class Actor:
         if not self.ideas and not self.requirements:
             return self._say("There are no notes yet. Say start a brainstorm.")
         if self.runtime.read_only:
-            return self._say("Read only mode will not type the notes.")
+            return self._say(questions.typing_refused(self, "Read only mode will not type the notes."))
         parts: list[str] = []
         if self.ideas:
             parts.append("Ideas. " + ". ".join(self.ideas))
@@ -1751,8 +1751,8 @@ class Actor:
         }
         if target == "mousepad" or compose or has_text_field(target):
             if self.runtime.dry_run:
-                where = names.get(target, "the page")
-                return self._say(f"I would type the notes into {where}. I would not press Enter.")
+                said = f"I would type the notes into {names.get(target, 'the page')}. I would not press Enter."
+                return self._say(questions.typing_refused(self, said))
             return self._type_follow(body)
         shown = body if len(body) <= 240 else body[:237].rstrip() + "..."
         return self._say(

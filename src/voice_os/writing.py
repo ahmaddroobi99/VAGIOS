@@ -26,6 +26,10 @@ _DAILY_MARK = "stage-desk/index.html"
 _SENTINEL = "\u2063voice-os\u2063"
 # What replacing the draft does (the gateway holds it while it acts; voice_os.authz.OWNER_CONTRACTS).
 _REPLACE_EFFECTS = frozenset({"clipboard", "keys", "pointer", "type"})
+# BC-9 said again once the clipboard no longer holds the original it named (GATE-2 fix round 2, the C2 re-check's N3;
+# new words, for Ahmad to confirm).
+CLIPBOARD_CHANGED = ("The undo did not finish, so the draft may be partly changed. I put the original draft on the "
+                     "clipboard, but it holds something else now. Check Mousepad before retrying.")
 
 
 # The words that resume paused writing (voice_os.ptt), "continue writing" too (review re-check of 0139db7: hands-free
@@ -351,7 +355,7 @@ class Writer:
                 return WriteResult("Stopped." if decision.reason == "stopped" else UNRECORDED, False,
                                    f"undo {decision.reason}", "restore_text", tier=2)
             if decision.reason == "used" and self.unfinished is not None:
-                return self.unfinished  # the undo began and did not finish: BC-9's words again, not "unchanged" (L-4)
+                return self._unfinished_again()  # the undo began and did not finish: BC-9's words again (L-4, N3)
             return WriteResult("That approval is no longer valid. The draft is unchanged.", False,
                                f"undo {decision.reason}", "restore_text", tier=2)
         changed: list[bool] = []
@@ -386,6 +390,23 @@ class Writer:
         elif changed:
             self.unfinished = result
         return result
+
+    def _unfinished_again(self) -> WriteResult:
+        """The undo that began and did not finish, said again: BC-9's sentence only while the clipboard still holds the
+        original it names; otherwise that it was put there and the clipboard holds something else now (the C2
+        re-check's N3; new words, for Ahmad). The clipboard is only read, and the original stays in ``recovery``."""
+        said, revision = self.unfinished, self.recovery
+        if said is None or revision is None or not said.evidence.endswith("original on the clipboard"):
+            return said if said is not None else WriteResult("There is no revision to undo.", False, "no recovery",
+                                                             "restore_text", log=False)
+        try:
+            held = self.desktop.clipboard_text()
+        except Exception:
+            held = None
+        if held == revision.original:
+            return said
+        return WriteResult(CLIPBOARD_CHANGED, False, f"{said.evidence}; the clipboard holds other text now",
+                           "restore_text", tier=2)
 
     def _original_kept(self, revision: Revision, failed: WriteResult) -> WriteResult:
         """An undo that failed part way (BC-9): the original stays in ``recovery`` and goes on the clipboard, under the
@@ -429,13 +450,16 @@ class Writer:
             return failure("The editor is not in focus.", "focus refused")
         if before_change is not None:
             before_change()
-        if not self._deliver(revision.window_id, replacement):
-            return failure("Replacement did not finish. Check the editor before retrying.", "paste failed")
-        # Keep recovery even on read-back failure: report uncertainty, never retry blindly. A replacement's recovery
-        # carries the decision it came from (the auth review's M-2, the C2 review's H1).
+        delivered = self._deliver(revision.window_id, replacement)
+        # Keep recovery even on read-back failure, and when the paste reported a failure (a helper that hung after its
+        # ctrl+v reports one though the text may have landed; the auth re-check's N-6): report uncertainty, never retry
+        # blindly; the undo acts only on exactly the proposed text. A replacement's recovery carries the decision it
+        # came from (the auth review's M-2, the C2 review's H1).
         if not undo:
             self.recovery = replace(revision, decision_id=decision_id)
             self.unfinished = None
+        if not delivered:
+            return failure("Replacement did not finish. Check the editor before retrying.", "paste failed")
         copied = self._copy(revision.window_id)
         if copied != replacement:
             return failure("I could not verify the replacement. Check the editor; do not retry blindly.", "read-back differed")

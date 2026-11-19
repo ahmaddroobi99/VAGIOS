@@ -115,6 +115,9 @@ class UndoTests(unittest.TestCase):
 
 BC9 = "The undo did not finish, so the draft may be partly changed. The original draft is on the clipboard: paste it " \
       "into Mousepad."
+# Fix round 2 (the C2 re-check's N3; new words, for Ahmad): BC-9 said again after the clipboard changed.
+CLIPBOARD_CHANGED = ("The undo did not finish, so the draft may be partly changed. I put the original draft on the "
+                     "clipboard, but it holds something else now. Check Mousepad before retrying.")
 
 
 def _approve_unverified(case: unittest.TestCase, actor, desk, wid: int, draft: str) -> str:
@@ -226,6 +229,26 @@ class UndoFixTests(unittest.TestCase):
         self.assertEqual(actor.accept("undo last action"), BC9)  # not "The draft is unchanged."
         self.assertEqual(_events(actor, "restore_text")[-2:], [("requested", "ok"), ("denied", "used")])
 
+    def test_bc9_is_said_again_only_while_the_clipboard_still_holds_the_original(self):
+        # Fix round 2 (the C2 re-check's N3): the person copied something since, so the repeated reply says so; the
+        # clipboard is left as it is, and the original stays held (recovery).
+        desk, wid, actor, original = _revised(self)
+        copy = actor.writer._copy
+        reads = {"n": 0}
+
+        def wrong_after_paste(window: int):
+            reads["n"] += 1
+            return copy(window) if reads["n"] == 1 else "a half-pasted draft"
+
+        with mock.patch.object(actor.writer, "_copy", side_effect=wrong_after_paste):
+            self.assertEqual(actor.accept("undo last action"), BC9)
+        desk.set_clipboard_text("a link the person copied since")
+        self.assertEqual(actor.accept("undo last action"), CLIPBOARD_CHANGED)
+        self.assertEqual(desk.clipboard_text(), "a link the person copied since")
+        self.assertEqual(actor.writer.recovery.original, original)
+        desk.set_clipboard_text(original)
+        self.assertEqual(actor.accept("undo last action"), BC9)
+
     def test_two_undos_derived_at_once_get_one_grant(self):
         desk, wid, actor, _original = _revised(self)
         gateway = actor.gateway
@@ -247,6 +270,53 @@ class UndoFixTests(unittest.TestCase):
         first = gateway.authorise(made)
         self.assertIsNotNone(first.grant)
         self.assertEqual((second[0].grant, second[0].reason), (None, "used"))  # type: ignore[attr-defined]
+
+    def _undo_request(self, actor):
+        revision = actor.writer.recovery
+        return authz.AuthorisationRequest(
+            owner="writer", capability="restore_text", tier=authz.owner_tier("writer", "restore_text"),
+            tier_source="code", arguments={"window": str(revision.window_id)}, summary="restore", seconds=15.0,
+            read_only=False, dry_run=False, undoes_action=revision.decision_id)
+
+    def test_spend_and_give_back_take_only_the_grant_itself(self):
+        # Fix round 2 (the auth re-check's N-2): matched by identity, as every other use of a grant is.
+        _desk, _wid, actor, _original = _revised(self)
+        gateway, made = actor.gateway, self._undo_request(actor)
+        first = gateway.authorise(made)
+        assert first.grant is not None
+        copy = replace(first.grant)
+        gateway.give_back(copy)
+        self.assertEqual(gateway.authorise(made).reason, "used")  # the live grant still holds the derivation
+        gateway.spend(copy)
+        gateway.give_back(first.grant)
+        self.assertEqual(gateway.authorise(made).reason, "undo")  # given back by the grant itself, and never spent
+
+    def test_a_derivation_whose_grant_could_not_be_issued_is_not_reserved_for_good(self):
+        # Fix round 2 (the auth re-check's N-3): the reservation ends when no grant is issued, whatever the reason.
+        _desk, _wid, actor, _original = _revised(self)
+        gateway, made = actor.gateway, self._undo_request(actor)
+        with mock.patch.object(gateway, "_issue", side_effect=RuntimeError("could not issue")):
+            refused = gateway.authorise(made)
+        self.assertIsNone(refused.grant)
+        self.assertEqual(gateway.authorise(made).reason, "undo")
+
+    def test_a_replacement_whose_paste_reported_a_failure_can_still_be_undone(self):
+        # Fix round 2 (the auth re-check's N-6): the paste helper may hang after its ctrl+v and report a failure while
+        # the text landed, so the replacement keeps the original; the undo still acts only on exactly the proposed text.
+        desk, wid, actor = setup(effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        original = desk.body[wid]
+        actor.accept("proofread that")
+        deliver = actor.writer._deliver
+
+        def landed_but_failed(window: int, text: str) -> bool:
+            deliver(window, text)
+            return False
+
+        with mock.patch.object(actor.writer, "_deliver", side_effect=landed_but_failed):
+            self.assertEqual(actor.accept("approve"), "Replacement did not finish. Check the editor before retrying.")
+        self.assertNotEqual(desk.body[wid], original)
+        self.assertEqual(actor.accept("undo last action"), "Restored the original draft.")
+        self.assertEqual(desk.body[wid], original)
 
     def test_an_undo_is_derived_only_from_the_writer_s_own_replacement(self):
         desk, wid, actor, _original = _revised(self)

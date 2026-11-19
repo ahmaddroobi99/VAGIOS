@@ -528,7 +528,7 @@ class Gated:
             cloud = route_label(self.inner, self.purpose) != LOCAL_ROUTE
             prompt, kinds = _screened(actor, prompt, cloud, load_settings())
         # The gateway computes the consent with the policy it was given, and accepts only that one (M-1).
-        consent = actor.gateway.consent(self.inner, self.purpose, kinds)
+        consent = actor.gateway.consent(self.inner, self.purpose, kinds, owner="actor", capability=self.action)
         decision: Decision = actor.gateway.authorise(AuthorisationRequest(
             owner="actor", capability=self.action, tier=owner_tier("actor", self.action), tier_source="code",
             arguments={"route": consent.route if consent is not None else "", "sends": ",".join(sorted(kinds)),

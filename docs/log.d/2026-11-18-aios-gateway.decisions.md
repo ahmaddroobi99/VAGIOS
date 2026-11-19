@@ -1077,3 +1077,61 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     carries it as `model` (authz.CONSENT_FIELDS, shaped as a route is, at most 200 characters; absent from every other
     event, so the schema stays 2), in every mode. A send no model answered ends `failed` (entry 69) and names none.
     Tests: `ClosedFileTests.test_a_consented_send_s_completed_names_the_model_that_answered_in_every_mode`.
+75. **The C2 re-check's N2: a trail line the busy lock kept out is kept, not lost.** When another writer held
+    `approvals.jsonl.lock` past `TRAIL_LOCK_WAIT` (0.2 s), the line was passed over, kept only in the broker's memory.
+    Now (`Broker._keep`, `_taken`) it is kept and written, in its order, before the next line that gets the lock, as
+    the effect log keeps its events (`TRAIL_KEPT`, 256, as `authgate.KEPT`); past that the oldest is dropped and the
+    next line written says how many (`"lost": n`, a key added, as the effect log's `lost`). A line whose own write
+    failed part way is still passed over, its half line ended (the C2 re-check's L-a, which `test_authgate` pins); the
+    lines after it, and a batch none of which was begun (a trail that could not be opened), wait for the next write.
+    Tests: `TrailKeptTests.test_a_line_the_busy_lock_kept_out_is_written_before_the_next_and_drops_are_counted`.
+76. **The C2 re-check's N3: BC-9 is said again only while it is true.** A second "undo last action" after an undo that
+    did not finish repeated "The original draft is on the clipboard: paste it into Mousepad." though the person had
+    copied something since. Now (`Writer._unfinished_again`) the clipboard is read (never written) first: still the
+    original, BC-9's words again; otherwise **new words, for Ahmad to confirm** (`writing.CLIPBOARD_CHANGED`): "The undo
+    did not finish, so the draft may be partly changed. I put the original draft on the clipboard, but it holds
+    something else now. Check Mousepad before retrying." The original stays in `recovery`. Tests:
+    `UndoFixTests.test_bc9_is_said_again_only_while_the_clipboard_still_holds_the_original`.
+77. **The C2 re-check's N4: `approvals.jsonl.lock` follows `effects.jsonl.lock`'s mode rule.** A lock file with a wider
+    mode is made 600 when it is opened (`_trail_lock`), as `authgate._own_regular` does; a link or anything but a
+    regular file of this user is still refused. Tests: `TrailKeptTests.test_a_wider_lock_file_is_made_600`. (The C2
+    re-check's M1 residual, `create_schedule`'s failed write, is entry 71.)
+78. **The auth re-check's N-1: "apply the notes" in read-only mode or a dry run is decided before it is refused.** Its
+    two refusals (ptt.py's `_apply_notes`) answered before the gateway, with no record. Now `questions.typing_refused`
+    has the gateway decide the typing it would do first, on the typing phrase's own pair (("writer" for Mousepad, else
+    "page"), "type_text"), recording `requested` then `denied read_only` or `dry_run`, and gives anything allowed back;
+    the words are unchanged and ptt.py keeps its 1,822 lines. The ratchets list the new decision site:
+    `test_c0_ratchets.BROKER_CALLS` gains `questions:typing_refused:authorise` (46 calls → 47) and `test_c1_owners`'s
+    READERS and the `brainstorm-apply-notes` path name it. ("save resume draft", the same pattern, is row 32, A8's.)
+    Tests: `NotesRefusalTests.test_read_only_and_dry_run_record_the_typing_they_refuse`.
+79. **The auth re-check's N-2: an undo's derivation is spent and given back by the grant itself.** `spend` and
+    `give_back` matched the grant by id, so a copy (`dataclasses.replace(grant)`) freed the live undo's reservation and
+    a second undo could be derived from one approval. Now `_deriving` keeps the issued grant and both compare it with
+    `is`, as every other use of a grant does. Tests: `UndoFixTests.test_spend_and_give_back_take_only_the_grant_itself`.
+80. **The auth re-check's N-3: a reservation is never kept for good.** `_derived` reserved before `_issue` with no
+    `finally`, so an `_issue` that raised left every later undo of that revision refused `used`. Now the reservation ends
+    in a `finally` whenever no grant was issued. Tests:
+    `UndoFixTests.test_a_derivation_whose_grant_could_not_be_issued_is_not_reserved_for_good`.
+81. **The auth re-check's N-4: the lease's question is on its grant's own record.** `_lease_block_ended` found it in
+    `_granted`, which holds the newest 64 spoken grants only. Now `_Live.approval` keeps the question a spoken grant was
+    given for, the gateway's own copy made when it is issued, and the block's end reads it from the record `executing`
+    holds. Tests: `LeaseBlockTests.test_the_lease_ends_with_its_block_after_many_other_questions`.
+82. **The auth re-check's N-6: a replacement whose paste reported a failure keeps the original.** A paste helper that
+    hung after its ctrl+v reports a failure though the text may have landed, and the replacement kept no `recovery`, so
+    "undo last action" could not reach the original. Now `_replace_revision` keeps it whatever the paste reported; the
+    reply is unchanged ("Replacement did not finish. Check the editor before retrying."), and the undo still acts only
+    when the editor holds exactly the proposed text (else "The draft changed. …"). Tests:
+    `UndoFixTests.test_a_replacement_whose_paste_reported_a_failure_can_still_be_undone`.
+83. **The consent re-check's N-5: the model-ask pin counts call sites and sees the hidden shapes.** It was keyed by
+    function and skipped calls through a name. Now (`test_consent_fixes._Asks`) each function's `.ask(` calls on a model
+    are counted (`ASK_SITES`: `assistant._explain` 2 since N-4, `llm.ModelChain.ask` 2, `options.choose` 2, every
+    other 1), an ask taken as a value (a bound-method alias) and `getattr(…, "ask")` are refused, and the sends below
+    `.ask` are pinned by call site (`LOW_SENDS`: `messages.create` in `Assistant.ask`, `_ask_model` twice in
+    `CloudModel.ask` and once in itself). GATE-3's `require("cloud_send")` stays the real fix. Tests: the pin, and
+    `test_the_ask_pin_sees_a_second_ask_a_getattr_and_an_alias` (the reviewer's mutants A and B, an alias, control C).
+84. **The consent re-check's N-6: a consent is bound to the request it was made for.** `_consented` checked identity,
+    route and kinds, so a consent made for a free question was accepted for a plan round. Now `Gateway.consent` takes
+    the `owner` and `capability` it is made for (keyword-only; `consent.Gated` passes "actor" and its action) and keeps
+    them with it, and `_consented` grants only a request of that owner and capability whose purpose is the consent's.
+    My three tests that made a consent directly now name them. Tests:
+    `ForgedConsentTests.test_a_consent_is_bound_to_the_owner_capability_and_purpose_it_was_made_for`.
