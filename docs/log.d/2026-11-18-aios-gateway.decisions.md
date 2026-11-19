@@ -1135,3 +1135,15 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     them with it, and `_consented` grants only a request of that owner and capability whose purpose is the consent's.
     My three tests that made a consent directly now name them. Tests:
     `ForgedConsentTests.test_a_consent_is_bound_to_the_owner_capability_and_purpose_it_was_made_for`.
+85. **Recorded, not done in this round (the coordinator's list), with where each stands.** (1) Helpers started outside a
+    phrase, and the clipboard helpers (`set_clipboard_text`, `clipboard_text`, `_paste`'s `xclip`), stay untracked:
+    bounded at 2 s, and the next tracked helper refuses to start after Stop (the C2 re-check's information). (2) Typing's
+    time limit has no ceiling (2 + 2·n·delay/1000 s). (3) The `EXEMPT` helpers stay out of `tracking` (GATE-3 keeps it
+    so). (4) A model asked directly, outside `consent.Gated`, is decided by nothing until GATE-3's
+    `require("cloud_send")`; entry 83's pin lists every ask and every send below it meanwhile. (5) A fix job that fixed
+    nothing still reads `completed`; a consented send with no answer now ends `failed` (entry 69), so that part of the
+    item is closed. (6) The router ids the senders skip (consent L-1, entry 60). (7) I-2's dry-run sends (the free
+    question is still sent in a dry run). Also the auth re-check's N-5: besides "cancel all" and now making a schedule
+    (entry 71), the actor's questions (`forget_tasks`, `resume_task`, the lease job, `run_plan`, `resume_plan`,
+    `rewrite_draft`) still end at a bare `completed`. And its N-7: a refused writer phrase is no longer an audit row;
+    its decision is in `effects.jsonl`, as the reviewer found.

@@ -61,3 +61,16 @@ Next: GATE-3 (A8 observe, A9 enforce on Ahmad's word, the coverage report); the 
   passed, 0 failed, 9366 subtests, 450 s, runner peak RSS 1.35 GB. Report `gate2-fixes.md`. For Ahmad: the new words
   (BC-10 and BC-11 variants, Stop's "Stopped." for a send, the dictator's helper failure) and the decisions marked
   "decided overnight" in entries 47–61; open: a model asked directly (GATE-3's `require("cloud_send")`), I-2.
+
+- [x] GATE-2 fix round 2 (2026-11-18 to 19): the consent re-check (FAIL: N-1 High, N-2–N-4; lows N-5, N-6), the C2
+  re-check (FAIL: N1; lows N2–N4) and the authorisation re-check (PASS; lows N-1–N-7), and the independent tests B1
+  and B2 (`tests/test_autopilot_private_text.py`, 33, and `tests/test_single_schedule_cancel.py`, 13, committed
+  unchanged; 12 failed at `397af7b`), fixed in six commits `5adad87`..`b384d78`, each gated: kinds travel with every
+  text the autopilot keeps and its requests are built from parts, each step's reply on its own, the person's words sent
+  whole (H-1 redesigned; D1–D6); nothing goes to the Claude API after Stop (N-4); Stop while a model answers said as
+  Stop (D7); a send no model answered, and a schedule write that raised, end `failed` (D8, D10); a single cancel matched
+  again inside its grant, and ended `cancelled` by Stop (D9, D11); the page draft's aim records only what it proved
+  (C2 N1); the lows. For Ahmad (decided, to confirm): a missing or doubtful `config/agent.txt` sends nothing (entry
+  73, replacing entry 49's default) and a consented send's `completed` names the model that answered (74). `ptt.py`
+  1,822 lines (budget 1,822). Whole suite at `b384d78`: 3480 passed, 0 failed, 9412 subtests, 463 s, runner peak RSS 1.36 GB. Report `gate2-fixes.md` (round 2). New words: entry
+  76's BC-9 repeat, `voice-os check`'s "Sharing" line; open: entry 85.

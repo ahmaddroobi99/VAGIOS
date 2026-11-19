@@ -283,3 +283,4 @@ the lock itself.
 | fix round 2: the lows | `pytest` the 27 suites near them (gateway, approvals, writer, typing, consent, schedules, ratchets, owners) | after the torn trail line was passed over again (L-a, `test_authgate`) and the ratchets listed the new decision site: PASS, 662 passed, 1947 subtests |
 | fix round 2: the lows | mypy (6 modules); ruff (src, 8 test files) | no issues; all checks passed |
 | fix round 2: the lows | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |
+| fix round 2: the whole suite | `pytest -q -p no:cacheprovider` at `b384d78`, under the lock, HOME a temporary folder (`suite-b384d78.txt` in the evidence folder) | PASS, 3480 passed, 0 failed, 9412 subtests, 462.9 s (wall 7:59), runner peak RSS 1,357,308 KiB, exit 0 (B1 and B2 included) |
