@@ -58,6 +58,9 @@ class Answer:
     # N5). False only where none provably left: nothing was ready, no time or key, a refused connection, a name that
     # did not resolve. An HTTP error, a time-out and a reply that could not be read may have reached it.
     sent: bool = True
+    # The model Voice OS asked, by its configured name ("<provider>:<model>"), set by the model that answered; never
+    # anything the provider's reply says (the C2 re-check 3's info on N7). A consented send's record names it.
+    asked: str = ""
 
 
 def _client(key: str) -> Any:
@@ -164,6 +167,7 @@ class Assistant:
         usage = response.usage
         meta = Answer(
             model=str(response.model),
+            asked=f"anthropic:{MODEL}",
             stop_reason=stop,
             input_tokens=int(usage.input_tokens or 0),
             output_tokens=int(usage.output_tokens or 0),
@@ -323,6 +327,7 @@ class LocalModel:
         text = speakable(str((reply.get("message") or {}).get("content") or ""))
         meta = Answer(
             model=str(reply.get("model") or choice.model),
+            asked=f"local:{choice.model}",
             stop_reason="end_turn" if reply.get("done_reason") == "stop" else str(reply.get("done_reason") or ""),
             input_tokens=int(reply.get("prompt_eval_count") or 0),
             output_tokens=int(reply.get("eval_count") or 0),

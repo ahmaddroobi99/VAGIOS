@@ -369,6 +369,7 @@ class CloudModel:
             if name == "openrouter/free" and answer.problem.endswith("returned no answer."):
                 # OpenRouter's free router picks another free model on the next request: one more try.
                 answer, code = self._ask_model(name, key, messages, tokens, word, budget=budget)
+                sent = sent or answer.sent
             if code in _FALL_THROUGH and number + 1 < len(names):
                 # No credit, gone or busy: the same provider's next model is asked instead.
                 continue
@@ -380,7 +381,9 @@ class CloudModel:
             self.no_credit_models.update({name: until for name, code in zip(names, codes, strict=False) if code == 402})
             if set(codes) == {402}:
                 self.no_credit_until = until
-        return replace(answer, sent=sent) if answer.problem else answer  # any try may have reached it (N5)
+        if not answer.problem:
+            return replace(answer, asked=f"{self.provider.name}:{name}")  # the configured model asked, not the reply's
+        return replace(answer, sent=sent)  # any try may have reached it (N5)
 
     def _ask_model(self, name: str, key: str, messages: list[dict[str, str]], tokens: int,
                    purpose: str = "other", again: bool = True, budget: Budget = UNBOUNDED) -> tuple[Answer, int]:
@@ -468,7 +471,10 @@ class CloudModel:
             later = Budget(budget.deadline - CLOUD_TIMEOUT, budget.cancel) if budget.deadline else budget
             if again and room > int(body["max_tokens"]) and later.left(self.clock) >= MIN_REQUEST_SECONDS:
                 budget.check()
-                return self._ask_model(name, key, messages, room, purpose, again=False, budget=later)
+                retry, code = self._ask_model(name, key, messages, room, purpose, again=False, budget=later)
+                # This request reached the provider (it answered): the send has left, whatever its retry did (the C2
+                # re-check 3's N8).
+                return (replace(retry, sent=True) if retry.problem else retry), code
             return Answer(model=f"{self.provider.name}:{reply.get('model') or name}", stop_reason="length",
                           problem=f"{self.provider.label} spent its whole answer on reasoning and gave none."), 0
         meta = Answer(

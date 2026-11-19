@@ -242,8 +242,9 @@ LOST = "lost"
 # ``route`` and ``sends``: a consented model request's, on its ``authorized`` and ``attempted`` only (GATE-2 fix round 1,
 # the consent review's L-3): where it may go (llm.route_label: the concrete cloud models, or "local") and the kinds of
 # content it carries (SENT_KINDS, voice_os.consent's). ``model``, on its ``completed`` only (fix round 2, for Ahmad to
-# confirm): the model that answered it (assistant.Answer.model), in every mode, kept only in an id's shape (fix round
-# 3, N7: the provider writes it). Like ``lost`` they are not in
+# confirm): the model that answered it, in every mode: since fix round 4 the configured name the chain asked
+# (assistant.Answer.asked, "<provider>:<model>"), never the provider's reply, and kept only in an id's shape (fix round
+# 3, N7). Like ``lost`` they are not in
 # EVENT_FIELDS: absent from every other event, so a reader that does not know them reads every event and every outcome
 # as before, and the schema stays 2.
 CONSENT_FIELDS = ("route", "sends", "model")

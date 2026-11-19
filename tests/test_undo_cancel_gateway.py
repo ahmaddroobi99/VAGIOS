@@ -341,6 +341,42 @@ class UndoFixTests(unittest.TestCase):
                     self.assertEqual(actor.accept("undo last action"), "Restored the original draft.")
                     self.assertEqual(desk.body[wid], original)
 
+    def test_focus_lost_before_the_later_paste_keeps_the_earlier_revision_s_original(self):
+        # Fix round 4 (the auth re-check 3's R2-1 leftover): revision A was verified; while B is applied, focus moves to
+        # another window after the select-all and before the paste, so no Ctrl+V is pressed and nothing lands. A's
+        # original stays held: with Mousepad in front again, "undo last action" restores it.
+        desk, wid, actor, original = _revised(self)
+        revised = desk.body[wid]
+        other = desk.add("firefox", "Other - Mozilla Firefox")
+        actor.writer.start(wid)
+        self.assertIn("approve", actor.accept("replace work with live"))  # revision B
+        real_key, real_clip, real_active = desk.key, desk.set_clipboard_text, desk.active_window
+        selected = {"all": False}
+
+        def key(combo: str) -> None:
+            real_key(combo)
+            selected["all"] = combo == "ctrl+a"
+
+        def clip(text: str) -> None:
+            selected["all"] = False  # the read-back's own select-all, which a copy follows
+            real_clip(text)
+
+        def active() -> object:
+            if selected["all"]:
+                selected["all"] = False
+                desk.focus(other)  # the person clicked another window after the select-all, before the paste
+            return real_active()
+
+        pastes = len(desk.pastes)
+        with mock.patch.object(desk, "key", side_effect=key), \
+                mock.patch.object(desk, "set_clipboard_text", side_effect=clip), \
+                mock.patch.object(desk, "active_window", side_effect=active):
+            self.assertEqual(actor.accept("approve"), "Replacement did not finish. Check the editor before retrying.")
+        self.assertEqual((desk.body[wid], len(desk.pastes)), (revised, pastes))  # nothing was pasted
+        desk.focus(wid)
+        self.assertEqual(actor.accept("undo last action"), "Restored the original draft.")
+        self.assertEqual(desk.body[wid], original)
+
     def test_an_undo_is_derived_only_from_the_writer_s_own_replacement(self):
         desk, wid, actor, _original = _revised(self)
         target = actor.writer.recovery.decision_id
@@ -463,6 +499,39 @@ class CancelAllTests(unittest.TestCase):
             second.join(5)
         self.assertEqual(sum(reply.startswith("Cancelled schedule 1") for reply in replies), 1, replies)
         self.assertEqual([row for row in self._rows(box) if row[2]], [("1", "Cancelled.", True)])
+
+    def test_cancel_all_and_a_single_cancel_at_the_same_moment_cancel_schedule_1_once(self):
+        # Fix round 4 (the auth re-check 3's R2-2 leftover, its r3_bulk_race): "cancel all" matches and removes in one
+        # hold of the book's lock, so the single cancel that comes while it removes finds schedule 1 gone.
+        import threading
+
+        box = self._four()
+        box.say("cancel all reminders")
+        scheduler = box.actor.schedules.scheduler
+        remove = scheduler.cancel
+        entered, release = threading.Event(), threading.Event()
+
+        def held(ids: list[str]) -> None:
+            if not entered.is_set():
+                entered.set()
+                release.wait(5)  # "cancel all" has matched its schedules and has not removed them yet
+            remove(ids)
+
+        said: dict[str, str] = {}
+        with mock.patch.object(scheduler, "cancel", side_effect=held):
+            bulk = threading.Thread(target=lambda: said.setdefault("all", box.say("approve")))
+            bulk.start()
+            self.assertTrue(entered.wait(5))
+            single = threading.Thread(target=lambda: said.setdefault(
+                "one", box.actor.schedules._cancel(scheduler, "number", "1")))
+            single.start()
+            single.join(0.3)
+            release.set()
+            bulk.join(5)
+            single.join(5)
+        self.assertEqual(said["all"], "Cancelled 4 schedules.")
+        self.assertFalse(said["one"].startswith("Cancelled"), said["one"])
+        self.assertEqual([row for row in self._rows(box) if row[0] == "1" and row[2]], [("1", "Cancelled.", True)])
 
     def test_stop_after_approve_but_before_the_write_cancels_nothing_and_is_recorded_cancelled(self):
         # Fix round 2 (B2's D11): Stop is honoured as late as is safe, just before the file is written.

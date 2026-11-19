@@ -446,8 +446,9 @@ class ActorSchedules:
         the decision, with its outcome (cancelled, not cancelled, no longer kept; the auth review's M-4); a schedule
         gone since the question is said, never counted as cancelled. The timers the question named that still wait are
         cancelled too. What was proved goes to the gateway (questions.Outcome)."""
-        kept = [item for item in scheduler.book.enabled() if item.id in ids]
-        said, verified = self._drop(scheduler, kept, ids)
+        with scheduler.book.lock:  # matched and removed in one hold of the book's lock (the auth re-check 3's R2-2)
+            kept = [item for item in scheduler.book.enabled() if item.id in ids]
+            said, verified = self._drop(scheduler, kept, ids)
         cancelled = self.actor.reminders.cancel_these(timers) if timers else ""
         return Outcome(f"{said} {cancelled}".strip(), verified)
 

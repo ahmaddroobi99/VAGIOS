@@ -57,7 +57,9 @@ ALL_KINDS = frozenset({SCREEN, OUTPUT, RESULTS, PAGE, FILES, CHOICES})
 # titles and numbers code computes; tests/test_consent_fixes.py's REVEALS_NOTHING keeps that evidence for each, so a new
 # one needs a reviewed reason. Every other capability names what its replies were found to quote: a window's class name
 # (WM_CLASS, which is not its title) counts as screen text; process names, version output and system errors as command
-# output; folder, project, app, extension and setting names as choices (fail closed).
+# output; folder, project, app, extension and setting names as choices (fail closed). Fix round 4 (the consent
+# re-check 3's R3-1): summarize_it is summarize_page on the page opened last, so page text; a pin
+# (tests/test_consent_fixes.DelegationTests) keeps every capability whose handler runs another's at least as wide.
 _CONFIRMS = """focus_application hide_details hide_hints media_seek nudge_pointer open_coding_agent open_editor_settings
 open_library open_readme open_section open_site page_control search_github search_maps search_research search_site
 search_web search_web_site set_volume show_details switch_tab volume_status""".split()
@@ -67,7 +69,8 @@ read_explorer read_options read_status_bar read_window_tabs screen_report where_
 click_pointer close_window install_option key_action launch_application list_windows media_control media_status
 menu_key move_pointer open_own_repository open_repository open_web_place press_keys scroll_pointer send_message
 show_hints submit_form use_option window_control"""),
-                      (PAGE, "find_on_page read_page read_selection summarize_page click_control open_again open_web_place"),
+                      (PAGE, "find_on_page read_page read_selection summarize_page summarize_it click_control open_again "
+                             "open_web_place"),
                       (OUTPUT, """cli_answer run_command run_tests test_results app_status force_stop_app restart_app
 stop_app system_status open_console install_extension forget_context set_editor_setting set_os_setting start_agent_job
 start_agent_pipeline undo_editor_setting undo_os_setting"""),
@@ -86,7 +89,7 @@ start_agent_pipeline theme_status undo_editor_setting undo_os_setting use_option
                       (FILES, """agent_answer apply_change compare_agent_answers explain_architecture explain_file
 explain_project explain_with_claude find_in_files pipeline_answer plan_change project_changes project_summary
 project_tech propose_change propose_fix propose_tests read_document read_report search_approved_files show_change
-summarize_it discard_change search_docs undo_change""")):
+discard_change search_docs undo_change""")):
     for _name in _names.split():
         REPLY_KINDS[_name] = REPLY_KINDS.get(_name, frozenset()) | {_kind}
 # What is remembered, said back when it is forgotten: file and folder names, results, page addresses, errors.
@@ -568,7 +571,8 @@ class Gated:
                 if isinstance(answer, Answer) and answer.problem and not answer.text:
                     raise _Unanswered(answer)  # no model answered: the send ends failed, not completed (B1's D8)
                 # The model that answered goes on the send's ``completed`` event, in every mode (fix round 2).
-                actor.gateway.answered(decision.grant, str(getattr(answer, "model", "") or ""))
+                # The model the chain asked, by its configured name; never the provider's own words (fix round 4).
+                actor.gateway.answered(decision.grant, str(getattr(answer, "asked", "") or ""))
                 # The answer carries the kinds of the request it answered, on a local route too (N-3).
                 return replace(answer, kinds=kinds) if isinstance(answer, Answer) else answer
         except Cancelled:

@@ -126,6 +126,92 @@ class RevealsNothingTests(unittest.TestCase):
         self.assertEqual(leaked, [])
 
 
+class DelegationTests(unittest.TestCase):
+    """GATE-2 fix round 4 (the consent re-check 3's R3-1, its p22 sweep): a capability whose handler runs another
+    capability's handler, directly or through helpers of its own module, says what that handler's reply says, so it
+    carries at least that handler's kinds; capabilities that share one handler carry the same kinds."""
+
+    @staticmethod
+    def _runs() -> tuple[dict[str, object], dict[int, list[str]]]:
+        import inspect
+
+        from voice_os import packs
+        from voice_os.installcap import browser_capabilities
+
+        capabilities = {**packs.capabilities(), **browser_capabilities()}
+        runs: dict[int, list[str]] = {}
+        for name, capability in capabilities.items():
+            run = getattr(capability, "run", None)
+            if callable(run):
+                runs.setdefault(id(inspect.unwrap(run)), []).append(name)
+        return capabilities, runs
+
+    @staticmethod
+    def _delegates(run: object, runs: dict[int, list[str]]) -> set[int]:
+        """The other capabilities' handlers ``run`` calls: by name, a local import or a module's attribute, and through
+        functions of its own module."""
+        import ast
+        import importlib
+        import inspect
+        import textwrap
+
+        def resolve(module: object, tree: ast.AST, node: ast.expr) -> object:
+            if isinstance(node, ast.Name):
+                for found in ast.walk(tree):
+                    if isinstance(found, ast.ImportFrom) and found.module:
+                        for alias in found.names:
+                            if (alias.asname or alias.name) == node.id:
+                                return getattr(importlib.import_module(found.module), alias.name, None)
+                return getattr(module, node.id, None)
+            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+                base = resolve(module, tree, node.value)
+                return getattr(base, node.attr, None) if inspect.ismodule(base) else None
+            return None
+
+        first = inspect.unwrap(run)  # type: ignore[arg-type]
+        home = inspect.getmodule(first)
+        seen, found, todo = {id(first)}, set(), [first]
+        while todo:
+            function = todo.pop()
+            try:
+                tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
+            except (OSError, TypeError, SyntaxError):
+                continue
+            for call in ast.walk(tree):
+                if not isinstance(call, ast.Call):
+                    continue
+                target = resolve(inspect.getmodule(function), tree, call.func)
+                if not inspect.isfunction(target) or id(inspect.unwrap(target)) in seen:
+                    continue
+                target = inspect.unwrap(target)
+                seen.add(id(target))
+                if id(target) in runs:
+                    found.add(id(target))
+                elif home is not None and target.__module__ == home.__name__:
+                    todo.append(target)
+        return found
+
+    def test_a_capability_that_runs_another_s_handler_carries_at_least_its_kinds(self):
+        capabilities, runs = self._runs()
+        narrower, seen = [], []
+        for name, capability in sorted(capabilities.items()):
+            run = getattr(capability, "run", None)
+            if not callable(run):
+                continue
+            mine = consent.REPLY_KINDS.get(name, consent.ALL_KINDS)
+            for target in self._delegates(run, runs):
+                for other in runs[target]:
+                    seen.append((name, other))
+                    if not consent.REPLY_KINDS.get(other, consent.ALL_KINDS) <= mine:
+                        narrower.append((name, other))
+        self.assertEqual(narrower, [])
+        self.assertIn(("summarize_it", "summarize_page"), seen)  # the sweep sees the delegation it was made for
+        for names in runs.values():
+            with self.subTest(shared=names):
+                self.assertEqual(len({consent.REPLY_KINDS.get(name, consent.ALL_KINDS) for name in names}), 1)
+        self.assertEqual(consent.REPLY_KINDS["summarize_it"], consent.REPLY_KINDS["summarize_page"])
+
+
 class ReplyKindsTests(unittest.TestCase):
     def test_every_registered_and_pack_capability_says_what_its_reply_reveals(self):
         self.assertEqual(sorted(set(browser_capabilities()) - set(consent.REPLY_KINDS)), [])
@@ -1127,13 +1213,14 @@ class ClosedFileTests(unittest.TestCase):
 
             def ask(self, prompt: str, system: str = "", **_options: object) -> Answer:
                 super().ask(prompt, system)
-                return Answer(text="ok", model=self.model)
+                return Answer(text="ok", model=self.model, asked="fake:fake-model")
 
-        # Fix round 3 (the C2 re-check 2's N7): the provider writes the model's name, so only an id's shape is kept: a
-        # sentence (here with a card-like number) is recorded as "", and its words reach no field of the file.
+        # Fix round 3 (the C2 re-check 2's N7) kept only an id's shape; fix round 4 (the C2 re-check 3's information)
+        # records the model the chain asked, by its configured name, never the provider's reply: neither a sentence
+        # nor an id-shaped digit string the provider wrote reaches the file.
         sentence = "the person asked about the clinic at 12 Rue Royale. card 4111 1111 1111 1111"
         for mode in ({}, {"read_only": True}, {"dry_run": True}):
-            for answered, recorded in (("fake:fake-model", "fake:fake-model"), (f"fake:{sentence}", "")):
+            for answered in ("fake:fake-model", f"fake:{sentence}", "alpha:4111111111111111"):
                 with self.subTest(mode=mode, answered=answered[:20]):
                     path = _folder(self) / authgate.EFFECTS_FILE
                     actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(path), **mode)
@@ -1142,10 +1229,40 @@ class ClosedFileTests(unittest.TestCase):
                         actor._answer("what is the population of lyon")
                     ended = [event for event in actor.gateway.effects.read()
                              if event["capability"] == "answer_question" and event["event"] == "completed"]
-                    self.assertEqual([event.get("model") for event in ended], [recorded])
+                    self.assertEqual([event.get("model") for event in ended], ["fake:fake-model"])
                     others = [event for event in actor.gateway.effects.read() if event["event"] != "completed"]
                     self.assertTrue(all("model" not in event for event in others))
                     self.assertNotIn("4111", path.read_text())
+
+    def test_a_cloud_model_names_the_model_it_asked_not_the_one_its_reply_names(self):
+        import io
+        import json
+        from pathlib import Path
+
+        from voice_os.llm import CloudModel, ModelChain, Provider
+
+        class Reply(io.BytesIO):
+            def __enter__(self) -> object:
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                self.close()
+
+        def opener(_request: object, _timeout: float) -> object:
+            return Reply(json.dumps({"model": "4111111111111111", "choices": [
+                {"message": {"content": "Lima."}, "finish_reason": "stop"}]}).encode("utf-8"))
+
+        alpha = Provider("alpha", "https://alpha.invalid/v1", "alpha-large", "ALPHA_TEST_KEY", "Alpha Cloud")
+        path = _folder(self) / authgate.EFFECTS_FILE
+        actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(path))
+        chain = ModelChain([CloudModel(alpha, environ={alpha.key_env: "k"}, key_file=Path("/nonexistent"), opener=opener,
+                                       usage=None)])
+        with _settings(providers=("alpha",)):
+            answer = consent.gated(actor, chain, "answer_question").ask("what is the capital of peru")
+        self.assertEqual((answer.text, answer.asked), ("Lima.", "alpha:alpha-large"))
+        [ended] = [event for event in actor.gateway.effects.read() if event["event"] == "completed"]
+        self.assertEqual(ended["model"], "alpha:alpha-large")
+        self.assertNotIn("4111", path.read_text())
 
 
 class SendFailureTests(unittest.TestCase):
@@ -1190,6 +1307,103 @@ class SendFailureTests(unittest.TestCase):
                 ended = [(event["event"], event["reason"]) for event in actor.gateway.effects.read()
                          if event["capability"] == "answer_question" and event["event"] in {"completed", "failed"}]
                 self.assertEqual(ended, [("failed", reason)])
+
+
+class RetrySentTests(unittest.TestCase):
+    """GATE-2 fix round 4, the C2 re-check 3's N8: once any request of a send has left, its answer says so (``sent``),
+    whatever a later try of the same model or provider did: a reasoning model's retry, OpenRouter's free router's one
+    more try, the prompt-style API's next model, Claude's own retry."""
+
+    @staticmethod
+    def _model(provider: object, replies: list[object]) -> object:
+        import io
+        import json
+        from pathlib import Path
+
+        from voice_os.llm import CloudModel
+
+        class Reply(io.BytesIO):
+            def __enter__(self) -> object:
+                return self
+
+            def __exit__(self, *_args: object) -> None:
+                self.close()
+
+        def opener(_request: object, _timeout: float) -> object:
+            reply = replies.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return Reply(json.dumps(reply).encode("utf-8"))
+
+        return CloudModel(provider, environ={provider.key_env: "test-key"}, key_file=Path("/nonexistent"),  # type: ignore[attr-defined]
+                          opener=opener, usage=None)
+
+    def test_a_retry_that_never_left_does_not_unsay_a_request_that_did(self):
+        import socket
+        import urllib.error
+
+        from voice_os.llm import ModelChain, Provider
+
+        refused = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
+        unknown = urllib.error.URLError(socket.gaierror(-2, "Name or service not known"))
+        busy = urllib.error.HTTPError("https://x.invalid", 429, "busy", {}, None)  # type: ignore[arg-type]
+        thinking = {"model": "m", "choices": [{"message": {"content": "", "reasoning": "still thinking"},
+                                               "finish_reason": "length"}]}
+        empty = {"model": "m", "choices": [{"message": {"content": ""}, "finish_reason": "stop"}]}
+        alpha = Provider("alpha", "https://alpha.invalid/v1", "alpha-large", "ALPHA_TEST_KEY", "Alpha Cloud")
+        router = Provider("openrouter", "https://router.invalid/v1", "openrouter/free", "ROUTER_TEST_KEY",
+                          "OpenRouter")
+        prompt = Provider("digest", "https://digest.invalid", "digest-1", "DIGEST_TEST_KEY", "Digest",
+                          ("digest-2",), style="prompt")
+        # OpenRouter's free router is a router id, which a consented send never names (consent L-1, entry 60): its
+        # one more try is checked on the model itself.
+        free = self._model(router, [empty, refused]).ask("what is the capital of peru")  # type: ignore[attr-defined]
+        self.assertEqual((bool(free.problem), free.sent), (True, True))
+        cases = (("a reasoning reply cut short, then its retry refused", alpha, [thinking, refused]),
+                 ("a reasoning reply cut short, then its retry unresolved", alpha, [thinking, unknown]),
+                 ("the prompt API's busy model, then its next model refused", prompt, [busy, refused]))
+        for name, provider, replies in cases:
+            with self.subTest(case=name):
+                actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+                chain = ModelChain([self._model(provider, list(replies))])
+                with _settings(providers=(provider.name,)):
+                    answer = consent.gated(actor, chain, "answer_question").ask("what is the capital of peru")
+                self.assertTrue(answer.problem)
+                self.assertTrue(answer.sent)
+                ended = [(event["event"], event["reason"]) for event in actor.gateway.effects.read()
+                         if event["capability"] == "answer_question" and event["event"] in {"completed", "failed"}]
+                self.assertEqual(ended, [("failed", "sent_no_answer")])
+        # The control: refused at once, nothing left.
+        actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        with _settings(providers=("alpha",)):
+            answer = consent.gated(actor, ModelChain([self._model(alpha, [refused])]), "answer_question").ask("q")
+        self.assertFalse(answer.sent)
+
+    def test_claude_s_own_retry_keeps_a_request_that_left(self):
+        from pathlib import Path
+
+        import anthropic
+        import httpx2
+
+        from voice_os import assistant
+
+        calls: list[int] = []
+
+        def handler(request: httpx2.Request) -> httpx2.Response:
+            calls.append(1)
+            if len(calls) == 1:  # it reached the API, which was busy
+                return httpx2.Response(529, json={"type": "error", "error": {"type": "overloaded_error",
+                                                                              "message": "busy"}})
+            raise httpx2.ConnectError("Connection refused", request=request)
+
+        def client(key: str) -> object:
+            return anthropic.Anthropic(api_key=key, max_retries=0,
+                                       http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
+
+        claude = assistant.Assistant(environ={"ANTHROPIC_API_KEY": "k"}, client=client, key_file=Path("/nonexistent"))
+        with mock.patch.object(assistant, "RETRY_SECONDS", 0.0):
+            answer = claude.ask("explain")
+        self.assertEqual((len(calls), bool(answer.problem), answer.sent), (2, True, True))
 
 
 class ClaudeStopTests(unittest.TestCase):

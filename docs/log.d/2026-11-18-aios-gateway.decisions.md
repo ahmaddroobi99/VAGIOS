@@ -1245,3 +1245,43 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     `[A-Za-z0-9._:/@+-]`; anything else is recorded as "". Tests:
     `ClosedFileTests.test_a_consented_send_s_completed_names_the_model_that_answered_in_every_mode` (an id, and a
     sentence holding a card-like number, in every mode; no digit of it in the file).
+
+## GATE-2 fix round 4 (2026-11-19): the consent re-check 3 (FAIL: R3-1), the C2 re-check 3 (FAIL: N8), the leftovers
+
+94. **The consent re-check 3's R3-1 (Medium, blocking): `summarize_it` is page text.** It was classed project files
+    since round 1, but its handler is `codehelp.run_summarize_page` on the page opened last (`remember.py:556-559`),
+    which reads the page in Firefox and nothing else (no file or document: `codehelp.py:211-286`), so its reply is the
+    page's summary or its key sentences. It is now `{page_text}`, as `summarize_page`. **A pin closes this class of
+    mistake** (`DelegationTests`): every capability whose handler calls another capability's handler, by name, by a
+    local import or by a module's attribute, directly or through functions of its own module, must carry at least that
+    handler's kinds, and capabilities that share one handler carry the same kinds. Its sweep finds eight delegations
+    today: summarize_it → summarize_page (the defect), choose_option → list_results, cli_answer → run_command,
+    correct_wrong_memory → forget_last, list_first_results → list_results, open_best → choose_option and open_option,
+    search_docs → search_web; and one shared handler (organize_files, move_files, rename_files: choices). Only R3-1 was
+    narrower. Tests: the reviewer's `tests/test_recheck3_consent_findings.py` (copied in unchanged), `DelegationTests`.
+95. **The C2 re-check 3's N8 (Medium, blocking, opened by entry 92): once a request of a send has left, the send says
+    so.** A reasoning-only reply cut at its limit (a 200) was retried, and only the retry's answer was returned: a retry
+    refused or unresolved made the send `failed unreached`. Now the retry's answer is returned with `sent` True when it
+    has a problem (`CloudModel._ask_model`), and OpenRouter's free router's one more try carries `sent` too
+    (`CloudModel.ask`). The other tries inside one model were read: the prompt-style API (`_ask_prompt`) has no retry of
+    its own and its next models are carried by `CloudModel.ask`'s loop; Claude's own retry (`Assistant.ask`) says
+    `sent=False` only before any request (`ready()`). Tests: `RetrySentTests` (a reasoning retry refused, and
+    unresolved; the prompt API's busy model then its next model refused; the free router's one more try, on the model;
+    Claude's 529 then a refused connection; the control: refused at once, `unreached`).
+96. **The auth re-check 3's R2-1 leftover: a paste not attempted keeps the earlier revision's original.** When focus
+    moved to another window before the paste, the extra read could not read the editor and B's recovery replaced A's.
+    Now `Writer._deliver` says None when the editor was no longer in front, so no Ctrl+V was pressed ("not attempted"),
+    False when the paste reported a failure (it may have landed), True when it was delivered; a replacement not
+    attempted keeps the earlier recovery without reading. Tests:
+    `UndoFixTests.test_focus_lost_before_the_later_paste_keeps_the_earlier_revision_s_original` (focus really moved to
+    another window after the select-all and before the paste; no paste happens; with Mousepad in front again the undo
+    restores A's original).
+97. **The auth re-check 3's R2-2 leftover: "cancel all" matches and removes in one hold of the book's lock**, as the
+    single cancel does (entry 90), so a single cancel approved at the same moment finds schedule 1 gone, and schedule 1
+    gets one verified row. Tests: `CancelAllTests.test_cancel_all_and_a_single_cancel_at_the_same_moment_cancel_schedule_1_once`.
+98. **The C2 re-check 3's information on N7: the record names the model the chain asked.** An id-shaped string the
+    provider wrote (`alpha:4111111111111111`) still reached the file. Now each model sets `Answer.asked`, the model it
+    asked by its configured name ("<provider>:<model>": a cloud model's configured name, `local:<model>`,
+    `anthropic:<model>`), and `consent.Gated` hands that to the gateway; the provider's reply is never recorded. The id
+    shape check of entry 93 stays as a second guard. Tests: `ClosedFileTests` (a sentence, an id-shaped digit string:
+    the configured name recorded in every mode), `test_a_cloud_model_names_the_model_it_asked_not_the_one_its_reply_names`.
