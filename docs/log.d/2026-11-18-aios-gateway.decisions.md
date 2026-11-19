@@ -893,3 +893,12 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     when it covers a leased step. Tests: a job that forgets to end its lease leaves none after its block, and its
     question's own grant opens none again then (this kills the reviewer's X15); revoking the lease's own scope ends it
     for the next step; a revoked lease question's refusal is on record (`denied revoked`).
+59. **The C2 review's L3: the approvals trail has an inter-process lock, and a short write no longer continues.** Since
+    BC-5 the window and `voice-os listen` both write `state/approvals.jsonl`. Each append now holds an exclusive
+    `flock` of `approvals.jsonl.lock` (mode 600, never through a link, only a regular file of this user; waited for at
+    most `TRAIL_LOCK_WAIT`, 0.2 s, the effect log's `LOCK_WAIT`, then passed over) across its size check, rotation and
+    write, so two writers rotating at once lose no line (the reviewer's P6: the lines kept before are in the old file
+    or the new one, and both writers' lines are written). A short write ends its half line and raises (passed over), as
+    the effect log's does, instead of finishing the line with more writes another writer's line could land between
+    (P4c). This changes the round-3 L-a test, which asserted the old continuation: the half line is now ended and the
+    next line whole. Stop's first part still writes nothing (R6), and the trail is read by nothing in `src`.

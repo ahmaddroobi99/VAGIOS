@@ -1878,8 +1878,11 @@ class StopFirstPartTests(unittest.TestCase):
         self.assertEqual([line["event"] for line in broker.history if line["event"] == "drop_hook_failed"],
                          ["drop_hook_failed", "drop_hook_failed"])
 
-    def test_l_a_a_short_write_leaves_a_whole_line_in_the_trail(self):
-        # The C2 re-check's L-a (round 3): the trail took one os.write and ignored its count.
+    def test_l_a_a_short_write_ends_its_half_line_and_the_next_line_is_whole(self):
+        # The C2 re-check's L-a (round 3): the trail took one os.write and ignored its count, so the next line was glued
+        # to the half one. GATE-2 fix round 1 (the C2 review's L3): a short write is no longer finished by more writes
+        # (another writer's line could land between them); it ends its half line and raises, as the effect log's
+        # does, and the line is passed over.
         trail = _folder(self) / "approvals.jsonl"
         broker = Broker(trail=trail)
         real = os.write
@@ -1892,9 +1895,11 @@ class StopFirstPartTests(unittest.TestCase):
         with mock.patch("voice_os.approvals.os.write", side_effect=short):
             broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only")
         broker.note("previewed", owner="forms", capability="fill_form", tier=2, reason="dry_run")
-        self.assertGreater(len(calls), 10)
-        self.assertEqual([json.loads(line)["event"] for line in trail.read_text().splitlines()],
-                         ["blocked", "previewed"])
+        self.assertEqual(len(calls), 2)  # the one write, then the end of its half line
+        lines = trail.read_text().splitlines()
+        with self.assertRaises(ValueError):
+            json.loads(lines[0])
+        self.assertEqual([json.loads(line)["event"] for line in lines[1:]], ["previewed"])
 
     def test_l_a_a_write_that_fails_part_way_ends_its_half_line_and_never_raises(self):
         trail = _folder(self) / "approvals.jsonl"

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import contextlib
 import errno
+import fcntl
 import hashlib
 import json
 import os
@@ -298,14 +299,22 @@ class Broker:
     def _append(self, line: dict[str, Any]) -> None:
         """One whole line at the end of the trail, and only into a regular file of this user: never through a link,
         never waiting on a FIFO or a device put in its place, a wider mode made 600 (the C2 re-check's R6, as C2-11 for
-        the effect log). A short write is followed by the rest of the line until all of it is written, as the buffered
-        stream before did; a write that fails raises there, after ending the half line it left as best it can, and the
-        next line always starts on a line of its own (the C2 re-check's L-a, round 3). A trail it cannot write is
-        passed over; this never raises."""
+        the effect log). The window and ``voice-os listen`` both write it (BC-5), so the size check, the rotation and
+        the append happen under an exclusive ``flock`` of ``<trail>.lock``, waited for at most TRAIL_LOCK_WAIT (GATE-2
+        fix round 1, the C2 review's L3); a short write ends the half line it left and raises, as the effect log's does,
+        so no other writer's line lands inside it, and the next line always starts on a line of its own (the C2
+        re-check's L-a, round 3). A trail it cannot write, or whose lock it cannot get in time, is passed over; this
+        never raises."""
         if self.trail is None:
             return
         try:
             private_dir(self.trail.parent)
+            lock = _trail_lock(self.trail, time.monotonic() + TRAIL_LOCK_WAIT)
+            if lock is None:
+                return
+        except OSError:
+            return
+        try:
             try:
                 found = os.lstat(self.trail)
             except FileNotFoundError:
@@ -328,20 +337,52 @@ class Broker:
                 os.close(fd)
         except OSError:
             pass
+        finally:
+            with contextlib.suppress(OSError):
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            os.close(lock)
+
+
+# How long a writer of the trail waits for another's lock (the effect log's LOCK_WAIT): a writer holds it only for one
+# size check, rotation and append.
+TRAIL_LOCK_WAIT = 0.2
+
+
+def _trail_lock(trail: Path, deadline: float) -> int | None:
+    """An exclusive ``flock`` of ``<trail>.lock`` (mode 600, never through a link, only a regular file of this user),
+    tried without blocking until ``deadline``; its descriptor, or None when it was not free in time."""
+    lock_path = trail.with_name(trail.name + ".lock")
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    found = os.fstat(descriptor)
+    if not stat.S_ISREG(found.st_mode) or found.st_uid != os.getuid():
+        os.close(descriptor)
+        return None
+    pause = 0.0001
+    for _try in range(1000):  # bounded even if the clock stands still
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return descriptor
+        except BlockingIOError:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(pause, left))
+            pause = min(pause * 1.25, 0.002)
+    os.close(descriptor)
+    return None
 
 
 def _write_all(fd: int, data: bytes) -> None:
-    """Write all of ``data`` to ``fd``, a short write followed by the rest; a write that fails, or takes none of it,
-    raises OSError after ending the half line it left (best effort), so the next line is not glued to it."""
-    view = memoryview(data)
+    """Write ``data`` to ``fd`` in one write; one that fails, takes none of it, or takes only part of it raises OSError
+    after ending the half line it left (best effort), so no other writer's line lands inside it and the next line is
+    not glued to it (GATE-2 fix round 1, the C2 review's L3: a short write is no longer finished by a second one)."""
+    written = 0
     try:
-        while view:
-            written = os.write(fd, view)
-            if written <= 0:
-                raise OSError(errno.EIO, "the trail took none of the line")
-            view = view[written:]
+        written = os.write(fd, data)
+        if written != len(data):
+            raise OSError(errno.EIO, "the trail took only part of the line")
     except OSError:
-        if len(view) < len(data):
+        if 0 < written < len(data):
             with contextlib.suppress(OSError):
                 os.write(fd, b"\n")
         raise

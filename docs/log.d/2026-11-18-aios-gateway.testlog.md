@@ -243,3 +243,7 @@ the lock itself.
 | fix lease L-1 | `pytest` actor_gateway autofix authgate; ruff | PASS, 154 passed, 92 subtests; all checks passed |
 | fix lease L-1 | `scripts/gate.py --targeted` | FAIL: contracts and 1 targeted test (test_c0_ratchets: the gateway's new `end_lease` call is a broker change site), so BROKER_CALLS lists it (46); then c0_ratchets c1_owners c1_contracts PASS. Run again. |
 | fix lease L-1 | `scripts/gate.py --targeted` (again) | PASS (exit 0, every check, targeted tests included) |
+| fix trail L3 | the new TrailTwoWritersTests (P6 and P4c shapes, with a second broker as the other writer) and the changed L-a test against `2701eee` | FAIL as meant: 2 of 2 new (kept3-kept5 lost when two writers rotated; the other writer's line landed inside a continued one); the changed L-a test fails there too (the line was continued); the new tests pass 3 times in a row here (1.4 s) |
+| fix trail L3 | `pytest` approvals authgate actor_gateway listen_gateway engine effect_events private_state; mypy approvals; ruff | PASS, 262 passed, 163 subtests; mypy no issues; all checks passed |
+| fix trail L3 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included); then the trail's lock file is named among the restricted modes' audit sinks (`policy.AUDIT_SINKS`, `approvals.jsonl.lock`) and the two pins of that list are updated: c0_ratchets readonly_strict effect_events approvals PASS. Run again. |
+| fix trail L3 | `scripts/gate.py --targeted` (again) | PASS (exit 0, every check, targeted tests included) |

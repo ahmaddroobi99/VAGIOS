@@ -329,5 +329,82 @@ class SpokenAgentPlanTests(agentjob_tests.Fixture):
         self.assertEqual(self.board.latest("codex").agent, "codex")
 
 
+
+class TrailTwoWritersTests(unittest.TestCase):
+    """GATE-2 fix round 1, the C2 review's L3: the window and ``voice-os listen`` both write state/approvals.jsonl
+    (BC-5). Its size check, rotation and append happen under one inter-process lock, so two writers rotating at once
+    lose nothing (its P6); and a short write ends its half line and raises instead of finishing after another writer's
+    line (its P4c)."""
+
+    def test_two_writers_rotating_at_once_lose_no_line(self):
+        import os
+
+        from voice_os import approvals
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        window, listen = Broker(trail=trail), Broker(trail=trail)
+        with mock.patch.object(approvals, "TRAIL_LIMIT", 400):
+            for number in range(6):  # the trail just past its limit, with lines worth keeping
+                window.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only",
+                            task=f"kept{number}")
+            before = [json.loads(line)["task"] for line in trail.read_text().splitlines()]
+            real_lstat = os.lstat
+            other: list[threading.Thread] = []
+
+            def interleaved(path, *args, **kwargs):
+                found = real_lstat(path, *args, **kwargs)
+                if not other and Path(path) == trail:
+                    # The other process writes now, between this writer's size check and its rotation.
+                    other.append(threading.Thread(target=lambda: listen.note(
+                        "previewed", owner="forms", capability="fill_form", tier=2, reason="dry_run", task="listen")))
+                    other[0].start()
+                    other[0].join(0.05)  # it waits for the lock this writer holds
+                return found
+
+            with mock.patch("voice_os.approvals.os.lstat", side_effect=interleaved):
+                window.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only", task="window")
+            other[0].join(5)
+        old = trail.with_suffix(".old.jsonl")
+        kept = [json.loads(line)["task"] for line in old.read_text().splitlines()] if old.exists() else []
+        now = [json.loads(line)["task"] for line in trail.read_text().splitlines()]
+        self.assertEqual([task for task in before if task not in kept + now], [])
+        self.assertIn("window", now)
+        self.assertIn("listen", now)
+
+    def test_a_short_write_ends_its_line_and_another_writer_s_line_stays_whole(self):
+        import os
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        broker, other = Broker(trail=trail), Broker(trail=trail)  # the window's and the listen path's
+        real_write = os.write
+        state = {"n": 0}
+        writer: list[threading.Thread] = []
+
+        def short_then_other(fd: int, data) -> int:
+            state["n"] += 1
+            if state["n"] == 1:
+                written = real_write(fd, bytes(data[:20]))
+                # The other writer writes now, between this line's first part and the rest of it.
+                writer.append(threading.Thread(target=lambda: other.note(
+                    "previewed", owner="forms", capability="fill_form", tier=2, reason="dry_run")))
+                writer[0].start()
+                writer[0].join(0.05)
+                return written
+            return real_write(fd, data)
+
+        with mock.patch("voice_os.approvals.os.write", side_effect=short_then_other):
+            broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only")
+            writer[0].join(5)
+        whole = []
+        for line in trail.read_text().splitlines():
+            try:
+                whole.append(json.loads(line)["event"])
+            except ValueError:
+                whole.append("torn")
+        self.assertEqual(whole, ["torn", "previewed"])  # the half line is ended; the other writer's line is whole
+        broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only")
+        self.assertEqual(json.loads(trail.read_text().splitlines()[-1])["event"], "blocked")
+
+
 if __name__ == "__main__":
     unittest.main()

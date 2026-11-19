@@ -554,7 +554,8 @@ class PolicyTableTests(unittest.TestCase):
 
     def test_the_audit_sinks_are_the_trail_files(self):
         self.assertEqual(policy.AUDIT_SINKS, ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl",
-                                             "effects.jsonl", "effects.jsonl.1", "effects.jsonl.lock"))
+                                             "effects.jsonl", "effects.jsonl.1", "effects.jsonl.lock",
+                                             "approvals.jsonl.lock"))
 
     def test_the_actor_questions_and_their_classes_are_as_at_the_baseline(self):
         self.assertEqual(policy.ACTOR_QUESTIONS, {
