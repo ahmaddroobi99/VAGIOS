@@ -39,11 +39,18 @@ class Cancelled(Exception):
 class Ended(Cancelled):
     """An action Stop ended while it ran, which turned the Stop into its own result (a phrase's "Stopped.", a job's
     last words): raised inside its grant's block, so the gateway records it ``cancelled`` (GATE-2 fix round 1, the C2
-    review's M1), and caught by its caller, which says ``result``."""
+    review's M1), and caught by its caller, which says ``result``. Fix round 4 (the coordinator's N6 decision): the
+    action says what Stop met, and the gateway never infers it. ``started`` False: it did nothing (it looked for Stop
+    before its effect), so the record says ``not_started``. ``returned`` True: its effect ran to its end and its proof
+    follows (``proved``, which its caller reports with ``Gateway.verified``), so the record says ``returned`` and then
+    the proof."""
 
-    def __init__(self, result: object) -> None:
+    def __init__(self, result: object, *, started: bool = True, returned: bool = False, proved: bool = False) -> None:
         super().__init__()
         self.result = result
+        self.started = started
+        self.returned = returned
+        self.proved = proved
 
 
 @dataclass(frozen=True)

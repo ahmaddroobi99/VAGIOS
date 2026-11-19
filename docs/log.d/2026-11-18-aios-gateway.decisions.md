@@ -1285,3 +1285,31 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     `anthropic:<model>`), and `consent.Gated` hands that to the gateway; the provider's reply is never recorded. The id
     shape check of entry 93 stays as a second guard. Tests: `ClosedFileTests` (a sentence, an id-shaped digit string:
     the configured name recorded in every mode), `test_a_cloud_model_names_the_model_it_asked_not_the_one_its_reply_names`.
+99. **The independent test author's second files are in (round 4, step 6), and B2 #13's old assertion is retired.**
+    `tests/test_autopilot_private_text_sweep.py` (sha256 9dec229f…55bb8b) and `tests/test_single_schedule_cancel_more.py`
+    (9dcf0741…5e65c27) are the author's byte for byte, in `scripts/test_report.py`'s safety category; B2,
+    `tests/test_single_schedule_cancel.py`, is the author's revision (b1e69e13…ecec36) with only #13 changed: its old
+    assertion (`requested, authorized, attempted, cancelled` whichever way the write went) is retired by the
+    coordinator's N6 decision, which the author agrees with: when the write landed, `… cancelled, verified`, read
+    "verified"; when it did not, `… cancelled`, read "cancelled". At `9308cae` (and at `0286c01`) 6 failed: D1, D2 and
+    D3 (four tests that wait on N6). None seemed wrong; none was changed.
+100. **B1 sweep's D1 (H-1, medium): a window named by its class name is screen text in every request.** The
+    observation's "Open windows" line named an unknown app's untitled window by its WM_CLASS word with kinds
+    {TITLE}, against round 3's rule (entry 86). Now `awareness.open_window_labels` says which entries are class names,
+    and `consent.observe` builds the line from parts: those carry {TITLE, SCREEN}, so on a cloud route with
+    `cloud_screen_text` off each is withheld whole (the placeholder), the titled ones go as before. `open_windows`
+    returns the same names as before. Tests: the sweep's `ObservationTests`.
+101. **B1 sweep's D2 (H-1, medium): an empty kinds list read back from the plan file is every kind.** `all()` over `[]`
+    was True, so `[]` read as revealing nothing; no step Voice OS writes has no kinds. Now `restored_kinds` reads an
+    empty list as None (every kind). Tests: the sweep's `RestartTests` (the `[]` subtest),
+    `IndependentFindingsTests.test_kinds_read_back_that_say_nothing_or_are_unknown_are_every_kind`.
+102. **D3, the coordinator's N6 decision: what Stop met is recorded as the action says it.** `cancel.Ended` gains
+    `started` and `returned` (with `proved`), and `Gateway.executing` writes them; it never infers either. Stop seen just
+    before the schedule file's write (the single cancel and "cancel all", `_drop`) raises `Ended("Stopped.",
+    started=False)`: `cancelled`, execution `not_started`. Stop seen after the write ran to its end (`_decided`, and a
+    question's action that returns what it proved, `questions.answer`) raises `Ended(…, returned=True, proved=…)`:
+    `cancelled`, execution `returned` (never `not_started`), then the write's proof (`verified` or
+    `verification_failed`) through `Gateway.verified`, so `authz.outcomes` reads the proof with no conflict. The replies
+    are unchanged. **Changed:** my round-2 test of Stop before "cancel all"'s write expected execution `cancelled`; it
+    now expects `not_started`. Tests: B2 #12 and #13 (revised), the three Stop timings of
+    `test_single_schedule_cancel_more`, the changed cancel-all test.

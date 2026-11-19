@@ -468,9 +468,12 @@ class ActorSchedules:
                 said, verified = work()
                 if getattr(actor.cancel, "cancelled", False) is True:
                     # Stop came while it ran: recorded cancelled, as a question's action is (cancel.Ended, the C2
-                    # review's M1); the words and the audit row say what the file holds (B2's D11).
-                    raise Ended(said)
+                    # review's M1); the words and the audit row say what the file holds (B2's D11). Its write ran to its
+                    # end, so its proof follows the cancelled (the coordinator's N6 decision).
+                    raise Ended(said, returned=True, proved=verified)
         except Ended as ended:
+            if ended.returned:
+                actor.gateway.verified(decision.grant, ok=ended.proved, level="effect")
             return str(ended.result)
         except Failed as failed:
             return failed.said  # the write raised: recorded failed (B2's D10)
@@ -494,7 +497,9 @@ class ActorSchedules:
         verified, evidence = False, "no longer kept"
         if ids:
             if getattr(self.actor.cancel, "cancelled", False) is True:
-                raise Ended("Stopped.")  # Stop came before the write, as late as is safe: nothing is written (D11)
+                # Stop came before the write, as late as is safe: nothing is written (D11), so the record says it never
+                # started (the coordinator's N6 decision).
+                raise Ended("Stopped.", started=False)
             try:
                 scheduler.cancel(ids)
             except OSError as error:

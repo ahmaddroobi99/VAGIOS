@@ -550,8 +550,9 @@ class CancelAllTests(unittest.TestCase):
         self.assertEqual(len(_book(box.folder)), 4)
         self.assertEqual(self._rows(box), [])
         events = [event for event in box.actor.gateway.effects.events if event["capability"] == "cancel_schedules"]
+        # Fix round 4 (the coordinator's N6 decision): the action said it did nothing, so the record says not_started.
         self.assertEqual([(event["event"], event["execution"]) for event in events][-2:],
-                         [("attempted", "started"), ("cancelled", "cancelled")])
+                         [("attempted", "started"), ("cancelled", "not_started")])
 
     def test_the_question_names_the_timers_its_approve_cancels_and_only_those(self):
         box = Scheduled()

@@ -295,3 +295,8 @@ the lock itself.
 | fix round 4 | `pytest` the 36 suites near the changes | PASS, 870 passed, 2367 subtests |
 | fix round 4 | mypy (6 modules); ruff (src, 3 test files) | no issues; all checks passed |
 | fix round 4 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |
+| fix round 4, step 6: the independent tests arrive | B1 sweep `tests/test_autopilot_private_text_sweep.py` (14 tests, sha256 9dec229f…), B2 additions `tests/test_single_schedule_cancel_more.py` (8, 9dcf0741…), B2 revised with only #13 changed (b1e69e13…), copied byte for byte; the two new files added to `scripts/test_report.py` (safety) | at `0286c01`: 6 failed, 30 passed, 51 subtests (the author's count at `9308cae` is the same): the sweep's window class (D1) and the `[]` doctored kinds (D2); the three Stop timings of cancel_more and the revised #13 (D3, N6) |
+| fix round 4, step 6 (entries 99–102) | `pytest` the three files with the cancel and gateway suites | after D3: 264 passed, 166 subtests, and 1 failed: my round-2 cancel-all Stop-before-the-write test, which expected execution `cancelled` (changed to `not_started`, entry 102) |
+| fix round 4, step 6 | `pytest` the sweep with the consent, autopilot, ratchet and hints suites (19 files) | PASS, 413 passed, 946 subtests |
+| fix round 4, step 6 | mypy (6 modules); ruff (src, 2 test files, test_report) | no issues; all checks passed |
+| fix round 4, step 6 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |

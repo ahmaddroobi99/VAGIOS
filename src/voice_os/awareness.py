@@ -34,7 +34,13 @@ SCREEN_SYSTEM = (
 
 def open_windows(desktop: Any) -> list[str]:
     """Labels of the ordinary windows, front first, without Voice OS."""
-    names: list[str] = []
+    return [name for name, _by_class in open_window_labels(desktop)]
+
+
+def open_window_labels(desktop: Any) -> list[tuple[str, bool]]:
+    """``open_windows``' labels, each with whether it is the window's class name (WM_CLASS: an app Voice OS does not
+    know, whose title gives no page name), which is not its title (GATE-2 fix round 4, B1 sweep's D1)."""
+    names: list[tuple[str, bool]] = []
     try:
         order = list(desktop.stacking())
     except Exception:
@@ -47,9 +53,10 @@ def open_windows(desktop: Any) -> list[str]:
             target = describe(desktop, wid)
         except Exception:
             continue
-        shown = target.label if target.kind != "other" else (page_name(title) or target.label)
-        if shown not in names:
-            names.append(shown)
+        named = page_name(title) if target.kind == "other" else ""
+        shown = named or target.label
+        if shown not in [name for name, _by_class in names]:
+            names.append((shown, target.kind == "other" and not named))
     return names
 
 

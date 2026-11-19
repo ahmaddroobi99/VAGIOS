@@ -252,8 +252,9 @@ def saved_kinds(kinds: frozenset[str] | None) -> list[str] | None:
 def restored_kinds(saved: Any) -> frozenset[str] | None:
     """Kinds read back from the plan file; None (every kind) when absent (a file written before them) or not all
     known."""
-    if not isinstance(saved, list) or not all(isinstance(kind, str) and kind in FREE | ALL_KINDS for kind in saved):
-        return None
+    if not isinstance(saved, list) or not saved or not all(isinstance(kind, str) and kind in FREE | ALL_KINDS
+                                                           for kind in saved):
+        return None  # an empty list too: no step Voice OS writes reveals nothing (B1 sweep's D2)
     return frozenset(saved)
 
 
@@ -631,7 +632,7 @@ def observe(actor: Any) -> Prompt:
     (contextstore.planner_notes, the command output and the screen text switches). Each line is a Part with the kinds it
     reveals (fix round 2), and is kept for the second check (``disclose``); the kinds are on the actor too
     (``observed``)."""
-    from voice_os.awareness import open_windows
+    from voice_os.awareness import open_window_labels
     from voice_os.contextstore import planner_notes
     from voice_os.report import is_cloud, load_settings
 
@@ -641,11 +642,17 @@ def observe(actor: Any) -> Prompt:
     front = actor._screen_note()
     lines.append(Part(f"Front window: {front or 'unknown'}", {TITLE}))
     try:
-        listed = open_windows(actor.desktop)
+        listed = open_window_labels(actor.desktop)[:12]
     except Exception:
         listed = []
     if listed:
-        lines.append(Part("Open windows: " + ", ".join(listed[:12]), {TITLE}))
+        # A window named by its class name (WM_CLASS), not its title, is screen text, as round 3 counts it (fix round
+        # 4, B1 sweep's D1): its part is withheld whole while cloud_screen_text is off.
+        named: list[Part] = [own("Open windows: ")]
+        for number, (name, by_class) in enumerate(listed):
+            named += [own(", ")] if number else []
+            named.append(Part(name, {TITLE, SCREEN} if by_class else {TITLE}))
+        lines.append(Prompt(named))
     notes = actor.runtime.notes
     for line in planner_notes(notes, actor.memory, cloud=cloud, settings=settings):
         lines.append(Part(line, {PAGE} if "summary" in line.split(":")[0].lower() else {RESULTS}))
@@ -659,8 +666,9 @@ def observe(actor: Any) -> Prompt:
             lines.append(Part(text, {SCREEN}))
     actor.observed = frozenset().union(*(line.kinds - FREE for line in lines))
     for line in lines:
-        if line.kinds - FREE:
-            disclose(actor, line, line.kinds)
+        for piece in flatten([line]):
+            if piece.kinds - FREE:
+                disclose(actor, piece, piece.kinds)
     parts: list[Part] = []
     for number, line in enumerate(lines):
         parts += [own("\n"), line] if number else [line]

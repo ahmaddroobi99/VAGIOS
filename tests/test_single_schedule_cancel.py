@@ -420,10 +420,11 @@ class StopTests(unittest.TestCase):
         self.assertEqual(box.audit_rows(), [])
 
     def test_stop_while_the_schedule_file_is_written_is_recorded_cancelled(self):
-        """6. Stop during the effect: the store's write is held while Stop is said, then finishes. Stop ended the action
-        while it ran, so its record ends "cancelled" after its attempted (as an action Stop ends while it runs is,
-        voice_os.cancel.Ended, the C2 review's M1), never completed and verified as if no Stop had come; what the
-        reply and the audit row say agrees with the file."""
+        """6. Stop during the effect: the store's write is held while Stop is said, then finishes. Stop came while the
+        action ran, so its record says so ("cancelled" after its attempted, as an action Stop ends while it runs is,
+        voice_os.cancel.Ended, the C2 review's M1), and the write that then landed is proved by its read-back
+        ("verified" after it: the coordinator's N6 decision), so the log tells it apart from a cancel that never ran
+        and reads "verified"; what the reply and the audit row say agrees with the file."""
         box = Box(self)
         box.seed()
         book = _store(box)
@@ -441,8 +442,10 @@ class StopTests(unittest.TestCase):
                          result["said"])
         if not gone:
             self.assertFalse(result["said"].startswith("Cancelled"), result["said"])
-        [(_correlation, events)] = box.cancels().items()
-        self.assertEqual(events, ["requested", "authorized", "attempted", "cancelled"])
+        [(correlation, events)] = box.cancels().items()
+        self.assertEqual(events, ["requested", "authorized", "attempted", "cancelled", "verified"] if gone
+                         else ["requested", "authorized", "attempted", "cancelled"])
+        self.assertEqual(authz.outcomes(box.log.read())[0][correlation], "verified" if gone else "cancelled")
 
 
 if __name__ == "__main__":

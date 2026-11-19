@@ -1110,6 +1110,13 @@ class IndependentFindingsTests(unittest.TestCase):
                                    consent.Part("two", {consent.PAGE})], True, off)
         self.assertEqual(sent, consent.PRIVATE)
 
+    def test_kinds_read_back_that_say_nothing_or_are_unknown_are_every_kind(self):
+        # Fix round 4 (B1 sweep's D2): an empty list read back from the plan file is no proof a step reveals nothing.
+        for saved in ([], None, "page_text", ["not_a_kind"], 7):
+            with self.subTest(saved=saved):
+                self.assertIsNone(consent.restored_kinds(saved))
+        self.assertEqual(consent.restored_kinds(["words", "page_text"]), frozenset({"words", "page_text"}))
+
     def test_stop_while_the_model_replans_ends_the_plan_with_stop_s_words(self):
         from tests.test_autonomy import Scripted, _plan
         from tests.test_engine import Runs

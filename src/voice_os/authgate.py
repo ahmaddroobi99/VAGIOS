@@ -1158,9 +1158,20 @@ class Gateway:
                 # Its work may have been done after its time limit (runtime.NotesRevoked): unknown, not cancelled.
                 self._grant_write("cancelled", grant, "after_limit", execution="unknown", attempt=attempt)
             else:
+                # What Stop met, as the action itself says it (cancel.Ended; the coordinator's N6 decision): nothing
+                # done (not_started), or its effect done with its proof to follow (returned).
+                execution = "cancelled" if cancelled else "raised"
+                if cancelled and getattr(error, "started", True) is False:
+                    execution = "not_started"
+                elif cancelled and getattr(error, "returned", False) is True:
+                    execution = "returned"
                 self._grant_write("cancelled" if cancelled else "failed", grant,
-                                  "cancelled" if cancelled else _failed_reason(error),
-                                  execution="cancelled" if cancelled else "raised", attempt=attempt)
+                                  "cancelled" if cancelled else _failed_reason(error), execution=execution,
+                                  attempt=attempt)
+                if execution == "returned":
+                    with self._lock:  # its proof may follow (verified), as after a run that completed
+                        self._ran[grant.grant_id] = grant
+                        self._attempt_ran[grant.grant_id] = attempt
             self._undo_ended(grant, proved=False, reason="cancelled" if cancelled else "raised", attempt=attempt)
             raise
         else:

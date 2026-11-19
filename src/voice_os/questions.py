@@ -124,9 +124,14 @@ def answer(actor: Any, held: tuple[Request, str, dict[str, Any]], said: str, act
         with gateway.executing(grant, stopped=lambda: actor.cancel.cancelled):
             done = action()
             if getattr(actor.cancel, "cancelled", False) is True:
-                raise Ended(done)  # Stop ended the action while it ran: recorded cancelled (the C2 review's M1)
+                # Stop came while the action ran: recorded cancelled (the C2 review's M1); an action that returned what
+                # it proved has that proof recorded after it (the coordinator's N6 decision).
+                proof = isinstance(done, Outcome)
+                raise Ended(done, returned=proof, proved=proof and bool(getattr(done, "verified", False)))
     except Ended as ended:
         stopped = ended.result
+        if ended.returned and isinstance(stopped, Outcome):
+            gateway.verified(grant, ok=stopped.verified, level=stopped.level)
         return stopped.said if isinstance(stopped, Outcome) else str(stopped)
     except Failed as failed:
         return failed.said
