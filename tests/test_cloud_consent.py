@@ -112,9 +112,12 @@ class RefusalTests(unittest.TestCase):
     def test_content_a_switch_does_not_let_go_is_not_sent_and_says_why(self):
         actor = _logged_actor(self)
         model = Model()
-        actor.observed = frozenset({consent.SCREEN})
-        with _settings(cloud_screen_text=False):
-            answer = consent.gated(actor, model, "autopilot_round", None).ask("round", system="")
+        # Fix round 1 (H-1): what a request declares is what its prompt carries; a kept screen text that could not be
+        # taken out is declared, and refused.
+        screen = "Text read on the front window: account 1234 5678 at the bank"
+        consent.disclose(actor, screen, {consent.SCREEN})
+        with _settings(cloud_screen_text=False), mock.patch.object(consent, "_taken_out", lambda prompt, _text: prompt):
+            answer = consent.gated(actor, model, "autopilot_round", None).ask(screen, system="")
         self.assertEqual(answer.problem, "config/agent.txt does not let screen text go to cloud models, so I sent "
                                          "nothing.")
         self.assertEqual(model.asked, [])

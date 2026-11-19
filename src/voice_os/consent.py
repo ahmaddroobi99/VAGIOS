@@ -26,6 +26,7 @@ The reply is the model's answer, or one whose ``problem`` says why nothing was s
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -41,6 +42,48 @@ SWITCHES: dict[str, tuple[str, ...]] = {SCREEN: ("cloud_screen_text",), OUTPUT: 
 SPOKEN = {SCREEN: "screen text", OUTPUT: "command output", RESULTS: "search results", PAGE: "page text",
           FILES: "project files"}
 FREE = frozenset({WORDS, TITLE})
+CHOICES = "choices"
+SWITCHES[CHOICES] = ("cloud_choice_text",)
+SPOKEN[CHOICES] = "lists of your files, folders and choices"
+ALL_KINDS = frozenset({SCREEN, OUTPUT, RESULTS, PAGE, FILES, CHOICES})
+# What a step's spoken reply may reveal beyond the person's words and window titles, by its capability (GATE-2 fix
+# round 1, H-1): the autopilot puts earlier replies into its next requests, so each reply goes with its kinds. A
+# capability this table does not name counts as revealing every kind (fail closed); a pin keeps every registered and
+# pack capability named.
+_CONFIRMS = """app_status cancel_agent_job cancel_agent_pipeline clear_task_context click_control click_hint
+click_pointer close_window correct_remembered_place correct_wrong_memory discard_change focus_application
+force_stop_app forget_context forget_last forget_project_context hide_details hide_hints install_extension
+install_option key_action launch_application list_windows media_control media_seek media_status menu_key
+move_pointer nudge_pointer open_again open_coding_agent open_console open_editor_settings open_extension_page
+open_installed_app open_library open_own_repositories open_own_repository open_project open_readme open_repository
+open_section open_site open_web_place page_control press_keys restart_app scroll_pointer search_docs search_github
+search_maps search_research search_site search_web search_web_site send_message set_editor_setting set_os_setting
+set_volume show_details show_hints start_agent_job start_agent_pipeline stop_app submit_form switch_tab
+system_status theme_status undo_change undo_editor_setting undo_os_setting use_option volume_status
+window_control""".split()
+REPLY_KINDS: dict[str, frozenset[str]] = {name: frozenset() for name in _CONFIRMS}
+for _kind, _names in ((SCREEN, """copy_selection describe_screen inspect_active_window list_controls locate_control
+read_explorer read_options read_status_bar read_window_tabs screen_report where_am_i"""),
+                      (PAGE, "find_on_page read_page read_selection summarize_page"),
+                      (OUTPUT, "cli_answer run_command run_tests test_results"),
+                      (RESULTS, "choose_option find_repository list_first_results list_results open_best open_option "
+                                "pick_result search_here"),
+                      (CHOICES, """agent_board create_file create_folder describe_editor_extension
+editor_extension_commands editor_extension_settings file_changes find_folder find_home_file latest_file list_desktop
+list_editor_extensions list_files list_here list_key_actions list_os_settings list_subfolders main_file move_back
+move_download move_files open_desktop_folder open_file open_file_here open_folder open_folder_for open_here
+organize_files read_editor_setting read_os_setting recall_activity recall_context recent_downloads rename_files
+save_report save_summary_file undo_files"""),
+                      (FILES, """agent_answer apply_change compare_agent_answers explain_architecture explain_file
+explain_project explain_with_claude find_in_files pipeline_answer plan_change project_changes project_summary
+project_tech propose_change propose_fix propose_tests read_document read_report search_approved_files show_change
+summarize_it""")):
+    for _name in _names.split():
+        REPLY_KINDS[_name] = REPLY_KINDS.get(_name, frozenset()) | {_kind}
+REPLY_KINDS["explain_failures"] = frozenset({OUTPUT, FILES})
+# What stands in a request for a reply whose content the switches keep on this computer (never spoken).
+PRIVATE = "[checked on this computer; the details stay private]"
+WINDOW = 4
 # BC-11: why a request sent nothing, as each sender's reply goes on after its colon ("The model could not answer: …").
 REFUSED = "config/agent.txt does not let {what} go to cloud models, so I sent nothing."
 STOPPED = "it was stopped, so I sent nothing."
@@ -59,6 +102,104 @@ def decide(model: Any, purpose: str, kinds: Iterable[str], settings: Any = None)
     barred = sorted(kind for kind in sent - FREE
                     if not any(getattr(settings, switch, False) for switch in SWITCHES.get(kind, ())))
     return Consent(purpose, route, sent, refused=barred[0] if barred else "")
+
+
+def reply_kinds(capabilities: Iterable[str]) -> frozenset[str]:
+    """What the replies of steps of these capabilities may reveal (REPLY_KINDS; every kind for one it does not name)."""
+    found: frozenset[str] = frozenset()
+    for name in capabilities:
+        found |= REPLY_KINDS.get(name, ALL_KINDS)
+    return found
+
+
+def disclose(actor: Any, text: str, kinds: Iterable[str]) -> None:
+    """Keep ``text`` (a round's reply, a line of the observation) with what it reveals, so a request that carries it
+    later declares its kinds, or leaves it out (``_screened``)."""
+    if not text or not str(text).strip():
+        return
+    held = getattr(actor, "disclosed", None)
+    if not isinstance(held, list):
+        held = []
+        actor.disclosed = held
+    held.append((str(text), frozenset(kinds)))
+    del held[:-64]
+
+
+def run_round(actor: Any, goal: str, phrases: list[str], tiers: list[int], task_id: str) -> tuple[str, str]:
+    """One round of autopilot steps through the orchestrator (Actor._autopilot_round): its spoken summary, kept with
+    what its steps' replies reveal (the round's audit records name their capabilities), and the task's final state."""
+    before = actor.runtime.audit.mark()
+    said = actor._orchestrated(lambda: actor.orchestrator.start(
+        goal, phrases, tiers, source="autopilot", task_id=task_id, specs=actor.autopilot.specs(task_id)), phrases)
+    ran = [str(record.get("capability", "")) for record in actor.runtime.audit.since(before)]
+    disclose(actor, said, reply_kinds(name for name in ran if name))
+    stored = actor.tasks.get(task_id)
+    if stored is None:
+        return said, "cancelled" if actor.cancel.cancelled else "failed"
+    return said, stored.status
+
+
+def _allowed(kind: str, settings: Any) -> bool:
+    return kind in FREE or any(getattr(settings, switch, False) is True for switch in SWITCHES.get(kind, ()))
+
+
+def _screened(actor: Any, prompt: str, cloud: bool, settings: Any) -> tuple[str, frozenset[str]]:
+    """``prompt`` with every kept text it carries that the switches keep here replaced by PRIVATE (on a cloud route),
+    and the kinds of what it still carries: FREE, and each kept text found in it (by any WINDOW words in a row). A
+    text that could not be taken out whole is declared, so the gateway refuses it (BC-11)."""
+    declared = set(FREE)
+    held = getattr(actor, "disclosed", None)
+    for text, kinds in sorted(held if isinstance(held, list) else [], key=lambda item: -len(item[0])):
+        if not kinds:
+            continue
+        if cloud and not all(_allowed(kind, settings) for kind in kinds):
+            prompt = _taken_out(prompt, text)
+        if _carries(prompt, text):
+            declared |= kinds
+    return prompt, frozenset(declared)
+
+
+def _grams(text: str) -> set[tuple[str, ...]]:
+    words = text.split()
+    return {tuple(words[i:i + WINDOW]) for i in range(max(0, len(words) - WINDOW + 1))}
+
+
+def _carries(prompt: str, text: str) -> bool:
+    words = prompt.split()
+    if len(text.split()) < WINDOW:
+        return text.strip() in prompt
+    grams = _grams(text)
+    return any(tuple(words[i:i + WINDOW]) in grams for i in range(max(0, len(words) - WINDOW + 1)))
+
+
+def _taken_out(prompt: str, text: str) -> str:
+    """``prompt`` with each run of ``text``'s words (WINDOW or more in a row, and a cut word at either end) replaced
+    by PRIVATE."""
+    if len(text.split()) < WINDOW:
+        return prompt.replace(text.strip(), PRIVATE) if text.strip() else prompt
+    grams, pieces = _grams(text), set(text.split())
+    tokens = list(re.finditer(r"\S+", prompt))
+    values = [token.group() for token in tokens]
+    covered = [False] * len(tokens)
+    for i in range(max(0, len(tokens) - WINDOW + 1)):
+        if tuple(values[i:i + WINDOW]) in grams:
+            covered[i:i + WINDOW] = [True] * WINDOW
+    for i in range(len(tokens)):
+        # A word cut at the edge of a data block ("[cut] ient record ...") goes with the run it touches.
+        if not covered[i] and ((i + 1 < len(tokens) and covered[i + 1] and any(word.endswith(values[i])
+                               for word in pieces)) or (i > 0 and covered[i - 1] and any(
+                               word.startswith(values[i]) for word in pieces))):
+            covered[i] = True
+    spans: list[tuple[int, int]] = []
+    for i in range(len(tokens)):
+        if covered[i]:
+            if spans and spans[-1][1] == i - 1:
+                spans[-1] = (spans[-1][0], i)
+            else:
+                spans.append((i, i))
+    for first, last in reversed(spans):
+        prompt = prompt[:tokens[first].start()] + PRIVATE + prompt[tokens[last].end():]
+    return prompt
 
 
 def gated(actor: Any, model: Any, action: str, kinds: Iterable[str] | None = (WORDS,)) -> Any:
@@ -98,7 +239,14 @@ class Gated:
         from voice_os.llm import ROUTE_CHANGED, bound_model
 
         actor = self.actor
-        kinds = self.kinds if self.kinds is not None else FREE | frozenset(getattr(actor, "observed", ()))
+        kinds = self.kinds
+        if kinds is None:
+            # The autopilot's: what the prompt really carries (H-1), with what the switches keep here taken out.
+            from voice_os.llm import LOCAL_ROUTE, route_label
+            from voice_os.report import load_settings
+
+            cloud = route_label(self.inner, self.purpose) != LOCAL_ROUTE
+            prompt, kinds = _screened(actor, prompt, cloud, load_settings())
         consent = decide(self.inner, self.purpose, kinds)
         decision: Decision = actor.gateway.authorise(AuthorisationRequest(
             owner="actor", capability=self.action, tier=owner_tier("actor", self.action), tier_source="code",
@@ -187,6 +335,13 @@ def observe(actor: Any) -> str:
             lines.append(text)
             kinds.add(SCREEN)
     actor.observed = frozenset(kinds)
+    for line in noted:
+        disclose(actor, line, {PAGE} if "summary" in line.split(":")[0].lower() else {RESULTS})
+    for line in lines:
+        if line.startswith("Last command, "):
+            disclose(actor, line, {OUTPUT})
+        elif line.startswith("Text read on the front window: "):
+            disclose(actor, line, {SCREEN})
     return "\n".join(line for line in lines if line)
 
 

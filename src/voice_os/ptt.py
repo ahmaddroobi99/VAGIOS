@@ -958,13 +958,8 @@ class Actor:
         return self.autopilot.start(goal)
 
     def _autopilot_round(self, goal: str, phrases: list[str], tiers: list[int], task_id: str) -> tuple[str, str]:
-        """One round of autopilot steps through the orchestrator; its spoken summary and the task's final state."""
-        said = self._orchestrated(lambda: self.orchestrator.start(
-            goal, phrases, tiers, source="autopilot", task_id=task_id, specs=self.autopilot.specs(task_id)), phrases)
-        stored = self.tasks.get(task_id)
-        if stored is None:
-            return said, "cancelled" if self.cancel.cancelled else "failed"
-        return said, stored.status
+        """One round of autopilot steps, its replies kept with what they reveal (voice_os.consent.run_round, H-1)."""
+        return consent.run_round(self, goal, phrases, tiers, task_id)
 
     def _run_state(self, task_id: str) -> tuple[str, list[str]]:
         """A stored run's status and the state of each of its steps, for the autopilot's checks."""

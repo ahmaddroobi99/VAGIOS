@@ -692,3 +692,22 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     - **Alternatives:** freezing the collector's heap after collection (`gc.freeze()` in `conftest.py`), or parsing
       the trees in `test_authgate` lazily. Both change the whole run for two tests' slack. Left as a low item: the
       module's 1.04 M objects make every collection in the whole suite slower.
+
+## GATE-2 fix round 1 (2026-11-18): the consent, authorisation and C2 reviews' findings
+
+47. **Consent H-1: the autopilot's requests carried earlier replies of kinds their grant did not declare; entry 37 is
+    corrected.** Entry 37 said "In practice the content check refuses nothing today: the senders already leave out what
+    the switches forbid". That was wrong: every round's spoken reply went into the next plan, check, replan and decide
+    requests (autopilot.py `_progress`, `_replan`, `_check_outcome`, `_decide`), unfiltered, under a grant declaring
+    only words and titles: page text with `cloud_page_text no`, screen text (the shipped default `cloud_screen_text no`),
+    command output, folder and choice lists. The fix:
+    - every capability says what its reply may reveal (`consent.REPLY_KINDS`: screen text, page text, command output,
+      search results, lists of files, folders and choices, project files; a capability it does not name counts as
+      every kind, and a pin keeps all 160 registered and pack capabilities named);
+    - each round's reply is kept with its kinds (`consent.run_round`, from the round's audit records; the observation's
+      content lines too, `consent.observe`), what the person hears unchanged;
+    - each autopilot request declares what its prompt really carries (any four words in a row of a kept text), and on
+      a cloud route a kept text a switch keeps here is replaced by "[checked on this computer; the details stay
+      private]" (never spoken); a text that could not be taken out whole is declared, so the gateway refuses it with
+      BC-11. `AUTONOMY.md` and `gate2.md` §7 are corrected. Decided overnight, for Ahmad to confirm: the table's
+      classes (read in the code by each capability's reply, the uncertain ones as revealing), the placeholder's words.
