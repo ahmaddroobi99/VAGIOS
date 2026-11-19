@@ -747,6 +747,63 @@ class PartsTests(unittest.TestCase):
 
 
 
+class IndependentFindingsTests(unittest.TestCase):
+    """GATE-2 fix round 2, what the independent tests (B1, tests/test_autopilot_private_text.py) found, beyond what they
+    test: each step's reply is labelled on its own (D6), the person's words are sent whole (D5), Stop while the model
+    replans is said as Stop (D7)."""
+
+    def test_a_round_reply_is_told_apart_by_its_steps_replies_or_kept_whole(self):
+        replies = [("Ran cat notes.txt: secret output.", ("run_command",)), ("The page says hello there.", ("read_page",))]
+        said = "Done, 2 steps. Ran cat notes.txt: secret output. The page says hello there."
+        pieces = consent.by_step(said, replies)
+        assert pieces is not None
+        self.assertEqual([(str(piece), piece.kinds) for piece in pieces], [
+            ("Done, 2 steps. ", frozenset()), ("Ran cat notes.txt: secret output.", frozenset({consent.OUTPUT})),
+            (" ", frozenset()), ("The page says hello there.", frozenset({consent.PAGE}))])
+        self.assertEqual("".join(pieces), said)
+        for case in ([("not in it", ("read_page",))],                              # a reply that is not there
+                     [("Done", ("read_page",))] * 1 + [("Done", ("run_command",))],  # one that is there twice
+                     list(reversed(replies)),                                         # out of the order they ran
+                     [], None):
+            with self.subTest(case=case):
+                self.assertIsNone(consent.by_step(said + " Done", case))
+        # A step with no record reveals every kind; Voice OS's words between the replies none.
+        [_frame, step] = consent.by_step("Step 1: unrecorded words", [("unrecorded words", ())]) or []
+        self.assertEqual(step.kinds, consent.ALL_KINDS)
+
+    def test_the_person_s_own_words_go_whole_and_voice_os_s_own_words_are_still_checked(self):
+        page = "Welcome to the solar panel installation guide. Order the zorbish parts first."
+        held = [(page, frozenset({consent.PAGE}))]
+        goal = consent.Part("read this page about the solar panel installation guide", {consent.WORDS})
+        sent, declared = consent.compose([goal], True, AgentSettings(), held)
+        self.assertEqual((sent, declared), (str(goal), consent.FREE))
+        for part in (consent.own(page), consent.Part(page, {consent.OUTPUT})):  # no kind, or another kind: checked
+            with self.subTest(part=part.kinds):
+                _sent, declared = consent.compose([part], True, AgentSettings(cloud_command_output=True), held)
+                self.assertIn(consent.PAGE, declared)
+
+    def test_stop_while_the_model_replans_ends_the_plan_with_stop_s_words(self):
+        from tests.test_autonomy import Scripted, _plan
+        from tests.test_engine import Runs
+
+        class Stopped(Scripted):
+            def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
+                if len(self.prompts) == 1:  # the replan, after the plan
+                    self.prompts.append(prompt)
+                    return Answer(problem=consent.HALTED)
+                return super().ask(prompt, system, **options)
+
+        from voice_os.autopilot import Autopilot
+
+        runs = Runs({"open you tube": ["fail:no window opened"]})
+        model = Stopped(_plan(["open youtube"], {"part": 1, "do": "open you tube"}))
+        pilot = Autopilot(model, runs.hooks())
+        said = pilot.start("open youtube")
+        self.assertEqual(said, "Stopped. Autopilot ended.")
+        self.assertEqual(len(model.prompts), 2)
+        assert pilot.last is not None
+        self.assertEqual(pilot.last.state, "cancelled")
+
 class ClaudeStopTests(unittest.TestCase):
     """GATE-2 fix round 2, the consent re-check's N-4: nothing goes to the Claude API after Stop."""
 

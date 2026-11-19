@@ -44,6 +44,17 @@ class Outcome:
     level: str = "effect"
 
 
+class Failed(Exception):
+    """An action whose effect did not happen because its write raised (a schedule file that could not be written):
+    raised inside its grant's block with what is said, so the gateway records it ``failed``, never ``completed`` then
+    ``verification_failed`` (GATE-2 fix round 2, B2's D10; a write that returned but was not read back stays that);
+    ``answer`` says ``said``."""
+
+    def __init__(self, said: str) -> None:
+        super().__init__(said)
+        self.said = said
+
+
 def ask(actor: Any, question: str, capability: str, arguments: dict[str, Any]) -> Decision:
     """The gateway's decision on the actor's question for ``capability``, bound to ``arguments`` and asked now when
     it asks (the broker's request is the decision's ``request``); its owner forgets it when it is dropped."""
@@ -104,6 +115,8 @@ def answer(actor: Any, held: tuple[Request, str, dict[str, Any]], said: str, act
     except Ended as ended:
         stopped = ended.result
         return stopped.said if isinstance(stopped, Outcome) else str(stopped)
+    except Failed as failed:
+        return failed.said
     except Refused as error:
         if error.part_way:
             raise

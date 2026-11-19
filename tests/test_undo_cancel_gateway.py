@@ -322,7 +322,8 @@ class CancelAllTests(unittest.TestCase):
         with mock.patch("voice_os.schedules.write_private", side_effect=OSError(28, "No space left on device")):
             box.say("approve")
         self.assertEqual(self._rows(box), [(number, "It was not cancelled.", False) for number in "1234"])
-        self.assertEqual(self._decided_outcome(box), ("verification_failed", set()))
+        # Fix round 2 (B2's D10): a write that raised ends "failed", never "completed" then "verification_failed".
+        self.assertEqual(self._decided_outcome(box), ("failed", set()))
 
         box = self._four()
         box.say("cancel all reminders")
@@ -340,6 +341,26 @@ class CancelAllTests(unittest.TestCase):
                                            ("3", "Cancelled.", True), ("4", "Cancelled.", True)])
         self.assertEqual(self._decided_outcome(box), ("verified", set()))
 
+    def test_stop_after_approve_but_before_the_write_cancels_nothing_and_is_recorded_cancelled(self):
+        # Fix round 2 (B2's D11): Stop is honoured as late as is safe, just before the file is written.
+        box = self._four()
+        box.say("cancel all reminders")
+        book = box.actor.schedules.scheduler.book
+        kept = book.enabled
+
+        def stopping() -> list[object]:
+            box.actor.cancel.cancel()  # Stop, after the grant's attempted and before the write
+            return kept()
+
+        with mock.patch.object(book, "enabled", side_effect=stopping):
+            said = box.say("approve")
+        self.assertEqual(said, "Stopped.")
+        self.assertEqual(len(_book(box.folder)), 4)
+        self.assertEqual(self._rows(box), [])
+        events = [event for event in box.actor.gateway.effects.events if event["capability"] == "cancel_schedules"]
+        self.assertEqual([(event["event"], event["execution"]) for event in events][-2:],
+                         [("attempted", "started"), ("cancelled", "cancelled")])
+
     def test_the_question_names_the_timers_its_approve_cancels_and_only_those(self):
         box = Scheduled()
         box.say("remind me in twenty minutes to stretch", "approve")
@@ -350,6 +371,28 @@ class CancelAllTests(unittest.TestCase):
         self.assertEqual(box.say("approve"), "Cancelled 1 schedule. Cancelled 1 timer or reminder.")
         self.assertEqual(len(box.actor.reminders.waiting), 1)
         box.actor.reminders.cancel_all()
+
+    def test_making_a_schedule_records_what_was_proved(self):
+        # Fix round 2 (the C2 re-check's M1 residual, B2's D10): read back, verified; written but not read back,
+        # verification_failed; a write that raised, failed. The words are unchanged.
+        from voice_os import schedules
+
+        box = Scheduled()
+        box.say("remind me in twenty minutes to stretch")
+        self.assertTrue(box.say("approve").startswith("Scheduled. Schedule 1:"))
+        box.say("remind me in thirty minutes to drink water")
+        with mock.patch("voice_os.schedules.write_private", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(box.say("approve"), "I could not save the schedule: No space left on device.")
+        box.say("remind me in forty minutes to call home")
+        lost = replace(schedules.CREATE, verify=lambda _path, ids: (False, f"schedules.json does not hold {ids[0]}"))
+        with mock.patch("voice_os.schedules.CREATE", lost):
+            self.assertEqual(box.say("approve"), "I could not confirm the schedule: schedules.json does not hold 2.")
+        decisions: dict[str, list[str]] = {}
+        for event in box.actor.gateway.effects.events:
+            if event["capability"] == "create_schedule":
+                decisions.setdefault(str(event["correlation_id"]), []).append(str(event["event"]))
+        self.assertEqual([events[3:] for events in decisions.values()],
+                         [["completed", "verified"], ["failed"], ["completed", "verification_failed"]])
 
     def test_read_only_and_dry_run_keep_their_words_and_the_gateway_records_the_refusal(self):
         # Fix round 1 (the auth review's M-3): the gateway decides and records each refusal; a dry run of "cancel all"

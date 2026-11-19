@@ -293,8 +293,10 @@ def compose(parts: Iterable[object], cloud: bool, settings: Any, held: Iterable[
     """What leaves this computer for a request built from ``parts``, and the kinds it carries. On a cloud route a part
     whose kinds a switch keeps here is replaced whole by PRIVATE, so nothing of it is sent and its kinds are not
     declared (N-1, N-2); the request declares FREE and the kinds of every part it includes. A second check, which never
-    decides what is included: a part that holds a kept text (``disclose``) of kinds it does not claim declares them too,
-    so the gateway refuses it (BC-11)."""
+    decides what is included: a part that holds a kept text (``disclose``) of kinds it does not claim declares them
+    too, so the gateway refuses it (BC-11). Not a part that claims only the person's own words or window titles (the
+    goal, the plan's parts, a step a model wrote from those): it is sent whole, as docs/AUTONOMY.md promises, since what
+    it shares with a private text is the person's words, never the private text (B1's D5)."""
     kept = [(text, kinds) for text, kinds in held if kinds and len(text.split()) >= WINDOW]
     declared: set[str] = set(FREE)
     out: list[str] = []
@@ -307,7 +309,7 @@ def compose(parts: Iterable[object], cloud: bool, settings: Any, held: Iterable[
             continue  # the space between two withheld parts: one placeholder stands for both
         out.append(str(part))
         declared |= part.kinds
-        for text, kinds in kept:
+        for text, kinds in kept if part.kinds - FREE or not part.kinds else ():
             if kinds - part.kinds and _carries(str(part), text):
                 declared |= kinds
     return "".join(out), frozenset(declared)
@@ -323,6 +325,11 @@ NOTHING_READY = "no local model is set up."
 # Said when read-only mode refuses a send whose answer would only be typed (authz.TYPED_SENDS, I-1): the typing's own
 # refusal (voice_os.phrases.READ_ONLY), said bare, as it was when the typing refused it.
 TYPING_REFUSED = "Read only mode will not type."
+
+
+def halted(answer: object) -> bool:
+    """Whether Stop ended the send that ``answer`` answers (``Gated.ask`` says HALTED then, and only then)."""
+    return getattr(answer, "problem", "") == HALTED
 
 
 def unanswered(problem: str) -> str:
@@ -400,9 +407,46 @@ def resumed(actor: Any, said: str) -> Part:
 
 
 def _labelled(actor: Any, said: str, mark: int) -> Part:
-    kinds = reply_kinds(str(record.get("capability", "")) for record in actor.runtime.audit.since(mark))
-    disclose(actor, said, kinds)
-    return Part(said, kinds)
+    """``said`` step by step (``by_step``), each step's reply kept with what it reveals; when its steps cannot be told
+    apart, as one text with every kind its records reveal (fail closed)."""
+    pieces = by_step(said, getattr(getattr(actor, "orchestrator", None), "replies", None))
+    if pieces is None:
+        kinds = reply_kinds(str(record.get("capability", "")) for record in actor.runtime.audit.since(mark))
+        disclose(actor, said, kinds)
+        return Part(said, kinds)
+    for piece in pieces:
+        disclose(actor, piece, piece.kinds)
+    return Prompt(pieces)
+
+
+def by_step(said: str, replies: Any) -> list[Part] | None:
+    """A round's reply as its steps' replies (voice_os.orchestrator's ``replies``), each with the kinds its own records
+    reveal, and the orchestrator's words between them (none here; the autopilot adds its steps' own, ``widened``):
+    docs/AUTONOMY.md's rule applies to each step's result, so one barred step keeps only its own reply here (B1's D6).
+    None when a step's reply is not in ``said`` exactly once, after the one before it: then nothing tells the steps
+    apart."""
+    if not isinstance(replies, list) or not replies:
+        return None
+    pieces: list[Part] = []
+    at = 0
+    for text, capabilities in replies:
+        text = str(text)
+        if not text.strip():
+            continue
+        found = said.find(text, at)
+        if found < 0 or said.count(text) != 1:
+            return None
+        pieces += [own(said[at:found]), Part(text, reply_kinds(capabilities))]
+        at = found + len(text)
+    pieces.append(own(said[at:]))
+    return [piece for piece in pieces if str(piece)]
+
+
+def widened(text: Any, kinds: frozenset[str]) -> Part:
+    """``text`` with ``kinds`` added to each of its parts (a round's reply with its steps' own words' kinds, N-3)."""
+    if isinstance(text, Prompt):
+        return Prompt([Part(part, part.kinds | kinds) for part in text.parts])
+    return Part(text, kinds_of(text) | kinds)
 
 
 def _allowed(kind: str, settings: Any) -> bool:
@@ -512,14 +556,27 @@ class Gated:
                 answer = chain.ask(prompt, system=system, **options)
                 if getattr(cancel, "cancelled", False):
                     raise Cancelled()
+                if isinstance(answer, Answer) and answer.problem and not answer.text:
+                    raise _Unanswered(answer)  # no model answered: the send ends failed, not completed (B1's D8)
                 # The answer carries the kinds of the request it answered, on a local route too (N-3).
                 return replace(answer, kinds=kinds) if isinstance(answer, Answer) else answer
         except Cancelled:
             return Answer(problem=HALTED)
+        except _Unanswered as error:
+            return error.answer  # its problem names each provider's error, which the sender says
         except Refused as error:
             if error.part_way:
                 raise
             return Answer(problem=_refused_words(error))
+
+
+class _Unanswered(Exception):
+    """Raised inside a send's grant when no model answered it, so the gateway records it ``failed`` (it was sent, and
+    may have reached a provider) with the error its senders say (RFC-01 C2: outcomes are what was proved)."""
+
+    def __init__(self, answer: Any) -> None:
+        super().__init__(str(getattr(answer, "problem", "")))
+        self.answer = answer
 
 
 def refusal(decision: Decision, consent: Consent | None) -> str:

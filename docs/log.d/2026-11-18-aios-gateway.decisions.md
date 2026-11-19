@@ -982,3 +982,72 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     phrase reads `completed`, "returned"). Drafting starts in each case, as before, so the words and what follows are
     unchanged; the audit row of a failed click now says it is not verified. Tests: `PageAimRecordTests` (3, the
     reviewer's P2d and the landed click).
+65. **The independent tests B1 and B2 are in, unchanged (step 6), and each defect they found is fixed below.** B1
+    (`tests/test_autopilot_private_text.py`, 33 tests) and B2 (`tests/test_single_schedule_cancel.py`, 13 tests) are
+    the test author's files byte for byte (sha256 71daf4ee…250dfb and 6ac837ea…2fb049e), in `scripts/test_report.py`'s
+    safety category. D1–D4 (the approval path, B1 #9 and #30; the cut reply, #10; overlapping replies, #11; model-written
+    text, #12) were the H-1 gaps entry 62 redesigned: they pass at `0647d51`, before any of the fixes below. Every one of
+    the 46 passes after entries 66–72; no test was changed or thought wrong.
+66. **B1's D5 (#20), and a regression of entry 62 it shares a cause with (#7): the person's own words go whole.** Entry
+    62's second check declared a kept text's kinds for any part that held four of its words in a row, so the goal
+    ("Request (the person's own words)"), the plan's parts and a step's own phrase, which a private page or a reply
+    can repeat word for word, made the gateway refuse the whole request (#20: the check never went; #7: the replan of a
+    failed `cat` was refused `no_consent`, because the round's reply repeats the step's phrase). Now (`consent.compose`)
+    the second check passes over a part whose kinds are only FREE ones (the person's words, window titles, a model's
+    answer to a request of those), which docs/AUTONOMY.md promises always go; it still checks Voice OS's own words (no
+    kind) and every part that claims a private kind. Tests: B1 #7 and #20, and
+    `IndependentFindingsTests.test_the_person_s_own_words_go_whole_and_voice_os_s_own_words_are_still_checked`.
+67. **B1's D6 (#19): the rule applies to each step's result.** A round's reply was one text with the kinds of all its
+    steps, so one barred step kept every step's reply here. Now the orchestrator keeps each step's reply and the
+    capabilities its records name (`Orchestrator.replies`, since the last start or approve), and `consent.by_step`
+    splits the round's reply into them: each step's reply with its own step's kinds (a step with no record, every
+    kind), the orchestrator's words between them with none, to which the autopilot adds its steps' own kinds
+    (`consent.widened`, N-3). When a reply is not found in the round's words exactly once and in order, nothing tells
+    the steps apart and the whole reply keeps every kind its records reveal, as before (fail closed). The same split
+    serves what is said after `approve`. Tests: B1 #18 and #19, and
+    `IndependentFindingsTests.test_a_round_reply_is_told_apart_by_its_steps_replies_or_kept_whole`.
+68. **B1's D7 (#25): Stop during a model's answer is said as Stop.** `consent.halted(answer)` is true exactly when
+    `Gated.ask` ended the send for Stop. Then: the plan says "Stopped." (consent.HALTED; it said "I could not plan that:
+    the model could not answer: Stopped.."); a decision, a replan and the final check end the plan as Stop between rounds
+    does, "Stopped. Autopilot ended." (`Autopilot._ended`, the loop's own branch moved there; they said "Failed: …", "I
+    could not replan: …" or "Every part of the request was carried out and checked …"), with the plan's state
+    `cancelled`. The request's record already ended `cancelled` (B1 #24). **Words:** no new sentence; these situations
+    now say Stop's existing words. Tests: B1 #24 and #25, and
+    `IndependentFindingsTests.test_stop_while_the_model_replans_ends_the_plan_with_stop_s_words` (the replan, which B1
+    does not reach).
+69. **B1's D8 (#32): a consented send no model answered ends `failed`.** `Gated.ask` returned the chain's `Answer` with
+    its `problem` from inside `executing`, so the gateway wrote `completed`. Now an answer with a problem and no text is
+    raised inside the block (`consent._Unanswered`), so the record ends `failed` (reason `raised`, execution `raised`: it
+    was sent and may have reached a provider), and the sender is given the same answer, whose problem names each
+    provider's error, as before. This covers every consented sender (the free question, compose, "write … here", the
+    autopilot), so the gap recorded for later in step 1 ("a consented send with no answer reads `completed`") is closed
+    for them. The effect log holds no error text by design (authz: no field holds an evidence string); the reply does.
+    Tests: B1 #31 and #32.
+70. **B2's D9 (#4): a single cancel matches its schedule again inside its grant.** It was matched before the decision
+    only, so a second cancel of the same schedule also said "Cancelled schedule 1: …", wrote a verified audit row and
+    read "verified". Now (`ActorSchedules._drop_one`) it is matched again inside the grant, as "cancel all" matches its
+    own (the auth review's M-4): one gone since changes nothing, says what a schedule no longer kept gets
+    (`schedules.NO_MATCH`, "No schedule matches that. Say what is scheduled to hear them."), writes the audit row "It was
+    no longer kept." (not verified) and ends `completed` then `verification_failed`, never "Cancelled", never verified.
+    "Cancel all" keeps BC-10's words when every schedule it asked about is gone ("Cancelled 0 of 4 schedules; I could not
+    cancel schedule 1, 2, 3, 4: they were no longer kept.", `verification_failed`); for the coordinator: those words
+    begin "Cancelled" though they cancel nothing. Tests: B2 #3 and #4.
+71. **B2's D10 (#6): a write that raised ends `failed`, for each schedule write.** The single cancel, "cancel all" (E8)
+    and making a schedule (`create_schedule`, the C2 re-check's M1 residual) now raise `questions.Failed` with their
+    words inside the grant when the file's write raises, after the audit rows, so the gateway writes `failed`; their
+    callers (`_decided`, `questions.answer`) say the words, unchanged ("I could not change the schedules: …", "I could not
+    save the schedule: …"). A write that returned but whose read-back shows it did not take stays `completed` then
+    `verification_failed` (B2 #7). Making a schedule now reports what it proved (`questions.Outcome`): read back,
+    `verified`; not read back, `verification_failed`; it read `completed` in every case. **Changed:** my round-1 E8 test
+    (`CancelAllTests.test_every_schedule_asked_about_gets_a_row_with_its_outcome_and_the_decision_its_result`) expected
+    `verification_failed` for the failed write; it now expects `failed`. **Behaviour:** when "cancel all"'s write
+    raises, the timers its question named are no longer cancelled either (they were, and the reply added "Cancelled 1
+    timer or reminder."): the action failed, so nothing of it is done. Tests: B2 #5, #6 and #7, the changed E8 test, and
+    `CancelAllTests.test_making_a_schedule_records_what_was_proved`.
+72. **B2's D11 (#13): Stop while a single cancel runs ends `cancelled`.** `_decided` now ends the action as a question's
+    action ends (`cancel.Ended`, the C2 review's M1): when the token is cancelled after the work, the record ends
+    `cancelled`, and the reply and the audit row say what the file holds (written and read back: "Cancelled schedule 1:
+    …" and a verified row). Stop is also looked for as late as is safe, just before the file is written (`_drop`, for the
+    single cancel and "cancel all"): then nothing is written, no row claims a cancellation, the reply is "Stopped." and
+    the record ends `cancelled`. Tests: B2 #12 and #13, and
+    `CancelAllTests.test_stop_after_approve_but_before_the_write_cancels_nothing_and_is_recorded_cancelled`.

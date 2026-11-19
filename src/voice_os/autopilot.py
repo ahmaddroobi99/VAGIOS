@@ -53,28 +53,15 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from voice_os.consent import (WORDS, Part, Prompt, answer_kinds, block, goal_words, joined, kinds_of, label_plan,
-                              labelled, observed_lines, own, plan_request, progress_lines, request, restored_kinds,
-                              saved_kinds, step_kinds, steps_kinds)
+from voice_os.consent import (HALTED, WORDS, Part, Prompt, answer_kinds, block, goal_words, halted, joined, kinds_of,
+                              label_plan, labelled, observed_lines, own, plan_request, progress_lines, request,
+                              restored_kinds, saved_kinds, step_kinds, steps_kinds, widened)
 from voice_os.contracts import ActionSpec
 from voice_os.llm import for_purpose, scrub
 # A model's step checked into its phrase, tier, tool and ActionSpec; imported from here by older callers and tests.
 from voice_os.stepcheck import Checked, check_step
-from voice_os.taskplan import (
-    CHECK_SYSTEM,
-    DECIDE_SYSTEM,
-    PLAN_SYSTEM,
-    REPLAN_SYSTEM,
-    PlanStep,
-    TaskPlan,
-    build_plan,
-    checker_words,
-    depends_on,
-    goal_problems,
-    parse_json,
-    read_steps,
-    summary_file_problems,
-)
+from voice_os.taskplan import (CHECK_SYSTEM, DECIDE_SYSTEM, PLAN_SYSTEM, REPLAN_SYSTEM, PlanStep, TaskPlan, build_plan,
+                               checker_words, depends_on, goal_problems, parse_json, read_steps, summary_file_problems)
 from voice_os.paths import write_private
 
 MAX_TOTAL_STEPS = 30
@@ -581,7 +568,7 @@ class Autopilot:
         for _try in range(MAX_PLAN_TRIES):
             answer = for_purpose(self.model, "plan").ask(plan_prompt(goal, observation, problems), system=PLAN_SYSTEM)
             if getattr(answer, "problem", ""):
-                return f"the model could not answer: {answer.problem}"
+                return HALTED if halted(answer) else f"the model could not answer: {answer.problem}"
             # Everything the answer wrote may reveal what its request carried (N-3).
             kinds = answer_kinds(answer)
             data = parse_json(str(getattr(answer, "text", "")))
@@ -602,7 +589,8 @@ class Autopilot:
         self.last = session
         plan = self.plan(session.goal, session.task_id)
         if isinstance(plan, str):
-            return f"I could not plan that: {plan}."
+            # Stop while the model planned is said as Stop says it, never as a failure (B1's D7).
+            return HALTED if plan == HALTED else f"I could not plan that: {plan}."
         session.plan = plan
         session.state = "planned"
         if not plan.steps:
@@ -627,9 +615,9 @@ class Autopilot:
         session.waiting = None
         status, states = self.hooks.inspect(run_id)
         segment = session.plan.steps[first : first + count]
-        known = result if status else f"{result} I have no record of what that run did."  # unknown, never "completed"
-        # What the round said after approve, with what its records and its steps' own words reveal (N-1, N-3).
-        known = Part(known, kinds_of(result) | steps_kinds(segment))
+        known = result if status else Prompt([result, own(" I have no record of what that run did.")])  # unknown
+        # What the round said after approve, with what its records and its steps' own words reveal (N-1, N-3, D6).
+        known = widened(known, steps_kinds(segment))
         stop = self._absorb(session, segment, first, known, status, states)
         return stop if stop is not None else self._run(session)
 
@@ -641,9 +629,7 @@ class Autopilot:
         session.state = "running"
         while session.position < len(plan.steps):
             if self.hooks.cancelled():
-                session.state = "cancelled"
-                self.save(session)
-                return "Stopped. Autopilot ended."
+                return self._ended(session)
             if self.hooks.paused():
                 return self._hold(session)
             step = plan.steps[session.position]
@@ -672,7 +658,7 @@ class Autopilot:
             self.save(session)
             said, status = self.hooks.run_round(session.goal, [item.phrase for item in segment],
                                                 [item.tier for item in segment], run_id)
-            said = Part(said, kinds_of(said) | steps_kinds(segment))  # its replies' kinds and its steps' (N-3)
+            said = widened(said, steps_kinds(segment))  # each step's reply's kinds and its steps' (N-3, D6)
             if status == "awaiting_approval":
                 session.waiting = (run_id, first, len(segment))
                 session.results.append(said)
@@ -775,6 +761,8 @@ class Autopilot:
         if session.replans < MAX_REPLANS and not self.ready():
             session.replans += 1
             replaced = self._replan(session, step, said)
+            if replaced == HALTED:
+                return self._ended(session)
             if isinstance(replaced, list):
                 plan.steps = plan.steps[: session.position] + replaced
                 self.hooks.announce("New plan for the rest: " + "; ".join(item.phrase or item.text for item in replaced) + ".")
@@ -811,7 +799,7 @@ class Autopilot:
             answer = for_purpose(self.model, "plan").ask(request(lines + (again if problems else [])),
                                                          system=REPLAN_SYSTEM)
             if getattr(answer, "problem", ""):
-                return f"the model could not answer: {answer.problem}"
+                return HALTED if halted(answer) else f"the model could not answer: {answer.problem}"
             kinds = answer_kinds(answer)
             data = parse_json(str(getattr(answer, "text", "")))
             if isinstance(data, str):
@@ -843,6 +831,7 @@ class Autopilot:
             return {}, ""
         answer = for_purpose(self.model, "check").ask(request(self._asked(session)), system=CHECK_SYSTEM)
         if getattr(answer, "problem", ""):
+            session.state = "cancelled" if halted(answer) else session.state  # _finish_line says Stop's words (D7)
             return {}, ""
         kinds = answer_kinds(answer)
         data = parse_json(str(getattr(answer, "text", "")))
@@ -890,6 +879,8 @@ class Autopilot:
             answer = for_purpose(self.model, "plan").ask(request(lines + (again if problems else [])),
                                                          system=DECIDE_SYSTEM)
             kinds = answer_kinds(answer)
+            if halted(answer):
+                return self._ended(session)  # Stop while the model decided: not a failed step (B1's D7)
             if getattr(answer, "problem", ""):
                 problems = [Part(str(answer.problem), kinds)]
                 break
@@ -922,6 +913,12 @@ class Autopilot:
         first = (problems or [own("no usable steps")])[0]
         return self._recover(session, step, "failed", Part("could not decide: " + first, kinds_of(first)))
 
+    def _ended(self, session: Session) -> str:
+        """Stop ended the plan (between rounds, or while its model planned, decided or checked): Stop's own words."""
+        session.state = "cancelled"
+        self.save(session)
+        return "Stopped. Autopilot ended."
+
     def _finish(self, session: Session, tail: str = "") -> str:
         said = self._finish_line(session, tail)
         # A replan inside the final check may have run on to an approval, a pause or a stop: that state stands.
@@ -938,6 +935,8 @@ class Autopilot:
         assert plan is not None
         last = session.results[-1] if session.results else ""
         judged, answer = ({}, "") if tail else self._check_outcome(session)
+        if session.state == "cancelled" and not tail:
+            return self._ended(session)
         # Code's own count first: a part that asks for N summaries is not done with fewer, whatever the check says.
         for number in range(1, len(plan.parts) + 1):
             if _steps_done(session, number) and _short_of(session, number):
