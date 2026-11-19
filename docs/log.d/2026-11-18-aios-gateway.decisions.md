@@ -817,3 +817,29 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       paste ran, now read `cancelled`.
     - **E8** reports through `questions.Outcome` (entry 52); the dictator's phrases return words only and keep
       `completed` until M2's helpers can fail them (entry 54). No spoken word changed.
+54. **The C2 review's M2 and L6: the typing paths' helper processes are tracked, time-limited and fail the call;
+    entry 43 is corrected.** Entry 43 said "Child processes: none of these paths starts one of its own". That was
+    wrong: the field phrases, the writer's typing, replacement and undo, the page draft and the listen dictator run
+    `xdotool` and `xclip` through the desktop layer. Now:
+    - **Tracked by the part's token.** A phrase sets `cancel.tracking(part.cancel)` while it runs (the writer's
+      replacement and undo too); inside it `Desktop._run` starts each helper in a session of its own, tracked by that
+      token, so Stop ends its process group (`CancelToken.cancel`: SIGTERM, then SIGKILL after 0.3 s) and the call raises
+      `Cancelled`; the phrase records `cancelled` and says "Stopped.".
+    - **A time limit.** `HELPER_SECONDS` (5 s) for a key or a window query, `CLIPBOARD_SECONDS` (2 s) for the clipboard
+      reads and writes, and for `xdotool type` twice the time its delay asks for plus 2 s (`typing_seconds`). Past it,
+      the helper's group is ended (`cancel.end_group`) and waited for.
+    - **A helper that does not finish fails the call.** Past its time, or killed from outside, it raises `HelperFailed`
+      (an `OSError`); `type_text` also fails on any exit that is not 0. The field, the writer and the page already turn
+      a failed paste into their own failure words ("That did not land in Firefox.", "The editor is not in focus."), so
+      the phrase reads `verification_failed`; the dictator, which did not catch it, records `failed` and says "That did
+      not land in the field." (new words, the field's own sentence with the default place; decided overnight, for
+      Ahmad to confirm). Outside a phrase (a runtime step, a window query) a helper past its time reads as an exit that
+      is not 0, as a failed one did.
+    - **L6.** The page draft takes the actor's token (`PageDraft(cancel=)`, `Actor.use_cancel`); the listen dictator
+      has its engine's (`Engine` makes it; "stop" cancels it and the next phrase gets a fresh one). The listen loop
+      stays sequential, so a spoken Stop still cannot reach a phrase while it types; the time limit does.
+    - **Tests** (`test_typing_gateway.HelperTests`): on each of the four paths, Stop, the time limit and SIGKILL end a
+      real stand-in helper (`sleep 30`) early, it is reaped, the phrase records `cancelled` or a failure (never
+      `completed`), and its grant cannot be used again. Test fakes that replace `Desktop._run` take its time limit.
+      The listings in `test_typing_gateway` and `test_gateway_concurrency` are corrected, and `gate2.md` §8 in the
+      report's corrections.

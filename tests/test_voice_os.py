@@ -300,7 +300,7 @@ class EngineTests(unittest.TestCase):
                    "WM_CLASS": b'WM_CLASS(STRING) = "Navigator", "firefox"\n'}
 
         class Recorded(Desktop):
-            def _run(self, args):
+            def _run(self, args, **_kw):
                 calls.append(args)
                 out = next((value for key, value in replies.items() if key in args), b"")
                 return subprocess.CompletedProcess(args, 0, out, b"")

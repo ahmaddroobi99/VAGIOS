@@ -12,6 +12,7 @@ from voice_os import authz
 from voice_os.approvals import EXPIRED, Request
 from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Refusal, Verdict
+from voice_os.cancel import tracking
 from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
 from voice_os.revision import Revision, cleanup, replace_words
@@ -294,7 +295,8 @@ class Writer:
             # The replacement, holding its grant (RFC-01 A5; attempted recorded first, C2); a Stop that came while
             # that record was written means the draft is not touched.
             with self.gateway.executing(granted, _REPLACE_EFFECTS,
-                                        stopped=lambda: self.cancel is not None and self.cancel.cancelled):
+                                        stopped=lambda: self.cancel is not None and self.cancel.cancelled), \
+                    tracking(self.cancel):
                 result = self._replace_revision(revision, undo=False, decision_id=granted.decision_id)
         except Stopped:
             return WriteResult("Stopped.", False, "cancelled", "replace_text", tier=2)
@@ -360,7 +362,8 @@ class Writer:
 
         try:
             with self.gateway.executing(grant, _REPLACE_EFFECTS,
-                                        stopped=lambda: self.cancel is not None and self.cancel.cancelled):
+                                        stopped=lambda: self.cancel is not None and self.cancel.cancelled), \
+                    tracking(self.cancel):
                 result = self._replace_revision(revision, undo=True, before_change=changing)
                 if not result.verified and changed:
                     result = self._original_kept(revision, result)

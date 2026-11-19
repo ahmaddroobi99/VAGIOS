@@ -21,6 +21,9 @@ import signal
 import subprocess
 import threading
 import weakref
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 # How long a signalled helper has to end on SIGTERM before its process group gets SIGKILL: Stop -> last side effect
@@ -164,6 +167,28 @@ def _kill(helper: Helper) -> None:
         os.killpg(helper.pgid, signal.SIGKILL)
     except OSError:
         pass
+
+
+# The cancel token of the typing part whose phrase runs now (voice_os.phrases, the writer's replacement and undo): the
+# desktop helpers started meanwhile (voice_os.desktop: xdotool, xclip) are tracked by it, so Stop ends them (GATE-2 fix
+# round 1, the C2 review's M2). None outside such a phrase.
+_HELPERS: ContextVar[CancelToken | None] = ContextVar("voice_os_helpers", default=None)
+
+
+def helpers() -> CancelToken | None:
+    """The token that tracks the desktop helpers started now (``tracking``), or None."""
+    return _HELPERS.get()
+
+
+@contextmanager
+def tracking(token: object) -> Iterator[None]:
+    """While the body runs, the desktop helpers it starts are tracked by ``token`` (a part's cancel token; anything
+    else tracks nothing)."""
+    reset = _HELPERS.set(token if isinstance(token, CancelToken) else None)
+    try:
+        yield
+    finally:
+        _HELPERS.reset(reset)
 
 
 def end_group(process: subprocess.Popen[bytes], seconds: float) -> tuple[bytes, bool]:

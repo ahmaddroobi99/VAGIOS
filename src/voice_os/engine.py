@@ -92,6 +92,11 @@ class Engine:
         self._action_runtime: Runtime | None = None
         self.dictator = Dictator(self.desktop, self.a11y, self.screen, self.session, gateway=self.gateway,
                                  read_only=read_only, dry_run=dry_run)
+        from voice_os.cancel import CancelToken
+
+        # The dictator's token (the C2 review's L6): a phrase's helpers are tracked by it; "stop" cancels it, and the
+        # next phrase gets a fresh one.
+        self.dictator.cancel = CancelToken()
         if installer is not None:
             self.installer = installer
         elif dry_run:
@@ -169,6 +174,10 @@ class Engine:
         if name == "open_app":
             return self._open_app(command)
         if name == "stop":
+            from voice_os.cancel import CancelToken
+
+            self.dictator.cancel.cancel()
+            self.dictator.cancel = CancelToken()
             return self.dictator.stop()
         if name == "newline":
             return self.dictator.newline()

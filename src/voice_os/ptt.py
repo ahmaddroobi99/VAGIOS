@@ -250,7 +250,7 @@ class Actor:
         self.approvals = Broker(trail=approvals_log)
         self.gateway = Gateway(self.approvals, registry_tier=lambda name: self.runtime.registry_tier(name),
                                effects=effects, consent_policy=consent.decide)
-        self.page = PageDraft(desktop, screen, gateway=self.gateway, read_only=read_only, dry_run=dry_run)
+        self.page = PageDraft(desktop, screen, gateway=self.gateway, read_only=read_only, dry_run=dry_run, cancel=cancel)
         self.writer = Writer(desktop, dry_run=dry_run, read_only=read_only, command_line=command_line, reader=reader,
                              clock=clock, cancel=cancel, gateway=self.gateway)
         self.field = FieldDictation(
@@ -370,7 +370,7 @@ class Actor:
     def use_cancel(self, cancel: CancelToken) -> None:
         self.cancel = cancel
         self.runtime.cancel = cancel
-        self.writer.cancel = cancel
+        self.writer.cancel = self.page.cancel = cancel
         self.field.cancel = self.forms.cancel = cancel
 
     def accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:

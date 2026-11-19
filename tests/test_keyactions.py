@@ -1384,7 +1384,7 @@ class DesktopMethodTests(unittest.TestCase):
         calls = []
 
         class Fake(Desktop):
-            def _run(self, args):
+            def _run(self, args, **_kw):
                 calls.append(args)
                 out = next((value for key, value in outputs.items() if key in args), b"")
                 return subprocess.CompletedProcess(args, 0, out, b"")

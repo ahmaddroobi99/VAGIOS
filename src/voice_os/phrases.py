@@ -29,7 +29,8 @@ from typing import Any, TypeVar
 
 from voice_os.authgate import UNRECORDED, Refused, Stopped, Unauthorised, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Owner, owner_tier
-from voice_os.cancel import Ended
+from voice_os.desktop import HelperFailed
+from voice_os.cancel import Cancelled, Ended, tracking
 from voice_os.policy import UNLISTED
 
 Method = TypeVar("Method", bound=Callable[..., Any])
@@ -71,13 +72,24 @@ class Phrases:
         now = _Phrase(decision)
         self._now.phrase = now
         try:
-            with now.stack:
+            # The desktop helpers the phrase starts are tracked by its part's cancel token (the C2 review's M2).
+            with now.stack, tracking(getattr(part, "cancel", None)):
                 result = work()
                 cancel = getattr(part, "cancel", None)
                 if now.entered and cancel is not None and getattr(cancel, "cancelled", False) is True:
                     raise Ended(result)  # Stop ended the phrase while it acted: recorded cancelled (the C2 review's M1)
         except Ended as ended:
             return ended.result
+        except (Cancelled, HelperFailed) as error:
+            # A helper Stop ended, or one that did not finish (voice_os.desktop): its block recorded cancelled or
+            # failed; said with Stop's words, or that nothing landed (the field's own sentence).
+            said = "Stopped." if isinstance(error, Cancelled) else f"That did not land in {_place(part)}."
+            plain = getattr(part, "phrase_refused", None)
+            if callable(plain):
+                return plain(said)
+            from voice_os.writing import WriteResult
+
+            return WriteResult(said, False, "cancelled" if isinstance(error, Cancelled) else "helper failed", action)
         except Refused as error:
             if error.part_way:
                 raise

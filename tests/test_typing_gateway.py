@@ -7,15 +7,25 @@
 - Read-only and dry-run keep each part's own words and type nothing, and the refusal is recorded; a typing effect
   reached without a grant is refused and never runs. A revoked owner, and an ``attempted`` that cannot be written,
   type nothing. T4: the field and the page hold the actor's gateway.
-- None of these paths starts a child process of its own: keys, pastes and the clipboard go through the desktop layer's
-  helpers, the means of those kinds (voice_os.authz).
+- Their keys, typing, pastes and the clipboard run the desktop layer's helper processes (xdotool, xclip). Inside a
+  phrase each is tracked by the part's cancel token, has a time limit (typing's from its length), and fails the call
+  when it does not finish; Stop, the time limit and SIGKILL each end it, reaped, on every path, and the phrase records
+  it (fix round 1, the C2 review's M2; this listing said before that these paths start no child process).
+- What a phrase proved follows ``completed``: verified, or verification_failed; one Stop ended reads cancelled (M1).
 
 Fakes only: nothing runs on the desktop, temporary folders only.
 """
 
 from __future__ import annotations
 
+import os
+import signal
+import subprocess
+import threading
+import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from tests.test_authgate import _folder
 from tests.test_dictation import _actor as _field_actor
@@ -166,6 +176,137 @@ class OutcomeTests(unittest.TestCase):
                 desk.paste_text = paste_then_stop
                 actor.accept("hello world period")
                 self.assertEqual(self._phrase_outcome(actor), "cancelled")
+
+
+class _Helpers:
+    """Real helper processes, a harmless ``sleep 30`` standing in for a slow or hung ``xdotool type`` or paste, started
+    by the real ``Desktop._run`` inside a phrase (so tracked by its part's token, voice_os.cancel.helpers), recorded with
+    the grant held while each ran."""
+
+    def __init__(self, limit: float = 10.0) -> None:
+        self.limit = limit
+        self.started: list[subprocess.Popen[bytes]] = []
+        self.held: list[object] = []
+        from voice_os import desktop as desktop_module
+
+        real = desktop_module.end_group
+
+        def recorded(process: subprocess.Popen[bytes], seconds: float) -> tuple[bytes, bool]:
+            self.started.append(process)
+            return real(process, seconds)
+
+        self.patch = mock.patch.object(desktop_module, "end_group", side_effect=recorded)
+
+    def paste(self, _text: str, **_kw: object) -> bool:
+        from voice_os.desktop import Desktop
+
+        held = authgate.current()
+        self.held.append(held[0] if held else None)
+        return Desktop._run(self, ["sleep", "30"], seconds=self.limit).returncode == 0  # type: ignore[arg-type]
+
+    def type_text(self, _text: str) -> None:
+        self.paste(_text)
+
+
+class HelperTests(unittest.TestCase):
+    """GATE-2 fix round 1, the C2 review's M2: on every typing path a desktop helper is tracked by the part's cancel
+    token, has a time limit, and fails the call when it does not finish. For each path, the three ways a helper ends
+    early: Stop, its time limit, and SIGKILL from outside. Each time the helper is ended and waited for (reaped), the
+    phrase records it (cancelled for Stop, a failure otherwise, never completed), and its grant cannot be used again."""
+
+    PATHS = ("field", "writer", "page", "listen")
+
+    def _path(self, path: str, helpers: _Helpers):
+        """(start the phrase, Stop it, the gateway, the phrase's owner and capability) for one typing path."""
+        if path == "field":
+            desk, _wid, _panel, _box = _firefox()
+            actor = _field_actor(desk, effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+            actor.accept("start dictation")
+            desk.paste_text = helpers.paste
+            return (lambda: actor.accept("hello world period")), actor.halt, actor.gateway, "field", "dictate_text"
+        if path == "writer":
+            desk, wid, actor = _mousepad(effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+            actor.writer.start(window=wid)
+            desk.paste_text = helpers.paste
+            return (lambda: actor.writer.insert("good night").said), actor.halt, actor.gateway, "writer", "type_text"
+        if path == "page":
+            from voice_os.cancel import CancelToken
+
+            desk = DraftDesk()
+            gateway = authgate.Gateway(Broker(), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+            draft = PageDraft(desk, Pages(_page("https://claude.ai/new", FIELD)), gateway=gateway,
+                              cancel=CancelToken())
+            draft.start_on("claude")
+            desk.paste_text = helpers.paste
+            return (lambda: draft.insert("hello there").said), draft.cancel.cancel, gateway, "page", "type_text"
+        from tests.test_voice_os import FakeDesktop, FakeInstaller, NoA11y
+        from voice_os.engine import Engine
+        from voice_os.session import Session
+
+        folder = _folder(self)
+        fake = FakeDesktop()
+        fake.type_text = helpers.type_text  # type: ignore[method-assign]
+        engine = Engine(lambda _text: None, desktop=fake, session=Session.load(folder / "session.json"),
+                        installer=FakeInstaller(), a11y=NoA11y(), screen=None,
+                        effects=authgate.EffectLog(folder / authgate.EFFECTS_FILE),
+                        approvals_log=folder / "approvals.jsonl")
+        return ((lambda: engine.handle("computer write hello period").say), lambda: engine.dictator.cancel.cancel(),
+                engine.gateway, "engine", "dictate_text")
+
+    def _ended(self, path: str, how: str) -> None:
+        helpers = _Helpers(limit=0.3 if how == "time limit" else 10.0)
+        start, stop, gateway, owner, capability = self._path(path, helpers)
+        said: list[object] = []
+        with helpers.patch:
+            began = time.monotonic()
+            worker = threading.Thread(target=lambda: said.append(start()))
+            worker.start()
+            while not helpers.started and time.monotonic() - began < 5:
+                time.sleep(0.01)
+            self.assertTrue(helpers.started, "no helper started")
+            process = helpers.started[0]
+            if how == "stop":
+                stop()
+            elif how == "killed":
+                os.kill(process.pid, signal.SIGKILL)
+            worker.join(10)
+        self.assertFalse(worker.is_alive())
+        self.assertLess(time.monotonic() - began, 5.0)  # ended early, never the helper's 30 s
+        self.assertIsNotNone(process.returncode)  # waited for: no zombie left
+        self.assertFalse(Path(f"/proc/{process.pid}").exists())
+        last = [event for event in gateway.effects.events
+                if event["owner"] == owner and event["capability"] == capability][-1]
+        outcome = authz.outcomes(gateway.effects.events)[0][str(last["correlation_id"])]
+        if how == "stop":
+            self.assertEqual(outcome, "cancelled")
+        else:
+            self.assertIn(outcome, {"failed", "verification_failed"})
+        grant = helpers.held[0]
+        self.assertIsNotNone(grant)
+        with self.assertRaises(authgate.Refused):
+            with gateway.executing(grant):  # type: ignore[arg-type]
+                self.fail("a used grant ran again")
+
+    def test_stop_ends_the_helper_and_the_phrase_reads_cancelled(self):
+        for path in self.PATHS:
+            with self.subTest(path=path):
+                self._ended(path, "stop")
+
+    def test_a_helper_past_its_time_limit_is_ended_and_the_phrase_fails(self):
+        for path in self.PATHS:
+            with self.subTest(path=path):
+                self._ended(path, "time limit")
+
+    def test_a_helper_killed_from_outside_fails_the_phrase(self):
+        for path in self.PATHS:
+            with self.subTest(path=path):
+                self._ended(path, "killed")
+
+    def test_typing_is_given_a_time_limit_from_its_length(self):
+        from voice_os.desktop import TYPE_MARGIN, typing_seconds
+
+        self.assertEqual(typing_seconds("", 28), TYPE_MARGIN)
+        self.assertAlmostEqual(typing_seconds("x" * 1000, 28), TYPE_MARGIN + 56.0)
 
 
 class WriterTests(unittest.TestCase):

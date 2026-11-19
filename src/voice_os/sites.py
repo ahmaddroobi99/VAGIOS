@@ -2098,9 +2098,11 @@ class PageDraft:
     """
 
     def __init__(self, desktop: Any, screen: Any = None, *, gateway: Any, read_only: bool = False,
-                 dry_run: bool = False) -> None:
+                 dry_run: bool = False, cancel: Any = None) -> None:
         self.desktop = desktop
         self.screen = screen
+        # The actor's cancel token (Actor.use_cancel): Stop ends the page's phrase and its helpers (the C2 review's L6).
+        self.cancel = cancel
         # The actor's gateway (GATE-2's A7+): one decision per phrase, ("page", "aim_field") or ("page", "type_text").
         self.gateway = gateway
         self.read_only, self.dry_run = read_only, dry_run

@@ -39,6 +39,9 @@ class Dictator:
         # under its grant (voice_os.phrases).
         self.gateway = gateway
         self.phrases = Phrases(gateway, "engine", self)
+        # The listen path's cancel token (Engine.cancel): it tracks the phrase's helpers, which it ends when cancelled
+        # (the C2 review's L6 and M2).
+        self.cancel: Any = None
 
     @staticmethod
     def phrase_refused(said: str) -> str:

@@ -6,9 +6,12 @@
   task, its grant is held while the model is asked, and nothing of it is held after.
 - Two processes appending to one ``effects.jsonl`` never interleave lines, and the reader reads both.
 
-The paths GATE-2 migrated start no child process of their own (an actor question's action, a typing phrase, the
-listen path's dictator, a model request, the writer's undo, a schedule's cancel, the add-on lookup); the fix job's leased
-steps are runtime steps, whose children GATE-1's ChildProcessTests cover.
+Child processes (corrected in fix round 1, the C2 review's M2): the typing paths (a field phrase, the writer's typing,
+replacement and undo, the page draft, the listen path's dictator) start the desktop layer's helpers (xdotool, xclip),
+which inside a phrase are tracked by the part's cancel token, have a time limit and fail the call when they do not
+finish (test_typing_gateway.HelperTests: Stop, the time limit and SIGKILL on each path). An actor question's action, a
+model request, a schedule's cancel and the add-on lookup start none of their own; the fix job's leased steps are runtime
+steps, whose children GATE-1's ChildProcessTests cover.
 
 Fakes only: temporary folders, stand-in models, child processes of the test's own.
 """
