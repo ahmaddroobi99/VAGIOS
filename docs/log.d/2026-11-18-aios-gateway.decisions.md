@@ -786,3 +786,23 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       `b9c1201`); at `2701eee` it was refused. No new words. Left open: after a replacement the effect guard ended
       part way (A9; unreachable while `authgate.MODE` is off) the replacement never completed, so no undo can be
       derived from it and the undo is refused; GATE-3's guard work should give it a scoped question.
+52. **E8 (the auth review's M-4, L-2 and L-3; the C2 review's L7, and its M1 for E8): every schedule asked about is
+    recorded with its outcome, and the decision's record says what was proved.**
+    - **One row per schedule asked about**, naming the decision whose grant it ran in, with its own outcome:
+      "Cancelled." (verified by reading the file back), "It was not cancelled." (the atomic write failed or was not
+      read back) or "It was no longer kept." The single named cancel writes its row the same way (with its own
+      decision; its approval stays `not_required`).
+    - **The result goes to the gateway.** A question's action may return `questions.Outcome(said, verified, level)`;
+      `questions.answer` then reports it (`Gateway.verified`) after the action's block, so the bulk cancel's record ends
+      `verified` or `verification_failed` (a failed write, or nothing left to cancel), never at a bare `completed`. The
+      single cancel does the same in `_decided`.
+    - **L-3.** With every schedule asked about gone, the reply is BC-10's own form with k = 0 and the right number:
+      "Cancelled 0 of 2 schedules; I could not cancel schedule 1, 2: they were no longer kept." (it was "I could not
+      cancel schedule 1, 2: it was no longer kept.", which no BC lists).
+    - **L-2: the timers are named, and only those are cancelled.** Chosen over leaving the timers out, so "cancel all
+      reminders" still ends them: the question adds ", and <k> timer or reminder" ("timers and reminders" for more than
+      one; the nouns the cancel reply already uses) and says "them"; its arguments carry the timers' numbers, and the
+      approve cancels only those that still wait (`Reminders.cancel_these`), with the existing reply ("Cancelled 1 timer
+      or reminder."). A timer set after the question is not cancelled. New words, a BC-10 variant decided overnight,
+      for Ahmad to confirm: "That cancels <n> schedules: schedule <id>, <name and time>; …, and <k> timer or reminder.
+      Say approve to cancel them, or reject."

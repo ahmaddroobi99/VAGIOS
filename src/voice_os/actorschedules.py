@@ -37,6 +37,7 @@ from voice_os.approvals import Request as Question
 from voice_os.authgate import UNRECORDED, Refused, Unrecorded, current
 from voice_os.authz import AuthorisationRequest, owner_tier
 from voice_os.policy import persists
+from voice_os.questions import Outcome
 from voice_os.runtime import Unattended
 from voice_os.schedules import Clock, Request, Schedule, ScheduleBook, Scheduler
 
@@ -381,36 +382,41 @@ class ActorSchedules:
         [one] = chosen
         # One named schedule stays unasked, but is a gateway decision of its own (GATE-2's E8, the coordinator's
         # reading of Ahmad's "bulk" rule, for him to confirm): ("actor", "cancel_schedule") at tier 1.
-        said = self._decided(lambda: self._drop(scheduler, chosen))
+        said = self._decided(lambda: self._drop(scheduler, chosen, [one.id], approval="not_required"))
         if not said.startswith("Cancelled"):
             return said
         return f"Cancelled schedule {one.id}: {sched.item(one, now, clock, upcoming=False)}."
 
     def _ask_all(self, scheduler: Scheduler, chosen: list[Schedule]) -> str:
         """"cancel all schedules" (GATE-2's E8, BC-10; Ahmad: "Require confirmation"): the actor's question names the
-        schedules it cancels (the first three and how many more) and waits for approve; the in-memory timers go with
-        them only then."""
+        schedules it cancels (the first three and how many more) and the in-memory timers waiting now (fix round 1,
+        the auth review's L-2), and waits for approve; then those, and only those, are cancelled."""
         now, clock = scheduler.clock.now(), scheduler.clock
         shown = "; ".join(f"schedule {item.id}, {sched.item(item, now, clock)}" for item in chosen[:3])
         more = f"; and {len(chosen) - 3} more" if len(chosen) > 3 else ""
         count = f"{len(chosen)} schedule{'s' if len(chosen) != 1 else ''}"
         ids = [item.id for item in chosen]
+        timers = sorted(self.actor.reminders.waiting)
+        named = f", and {len(timers)} {'timer or reminder' if len(timers) == 1 else 'timers and reminders'}" \
+            if timers else ""
         return self.actor._ask_confirm(
-            f"That cancels {count}: {shown}{more}. Say approve to cancel {'them' if len(chosen) != 1 else 'it'}, or "
-            "reject.", lambda: self._cancel_all(scheduler, ids), "cancel_schedules", {"schedules": ids})
+            f"That cancels {count}: {shown}{more}{named}. Say approve to cancel "
+            f"{'them' if len(chosen) + len(timers) != 1 else 'it'}, or reject.",
+            lambda: self._cancel_all(scheduler, ids, timers), "cancel_schedules",
+            {"schedules": ids, **({"timers": [str(number) for number in timers]} if timers else {})})
 
-    def _cancel_all(self, scheduler: Scheduler, ids: list[str]) -> str:
+    def _cancel_all(self, scheduler: Scheduler, ids: list[str], timers: list[int]) -> Outcome:
         """After approve, inside the question's grant: the schedules asked about that are still kept, in one atomic
-        write of the file (paths.write_private: all or none), each with its own audit row naming the decision; a
-        schedule gone since the question is said, never counted as cancelled."""
-        reminders = self.actor.reminders
+        write of the file (paths.write_private: all or none), and one audit row for each schedule asked about, naming
+        the decision, with its outcome (cancelled, not cancelled, no longer kept; the auth review's M-4); a schedule
+        gone since the question is said, never counted as cancelled. The timers the question named that still wait are
+        cancelled too. What was proved goes to the gateway (questions.Outcome)."""
         kept = [item for item in scheduler.book.enabled() if item.id in ids]
-        said = self._drop(scheduler, kept, ids) if kept else f"I could not cancel schedule {', '.join(ids)}: it was " \
-            "no longer kept."
-        timers = reminders.cancel_all() if reminders.waiting else ""
-        return f"{said} {timers}".strip()
+        said, verified = self._drop(scheduler, kept, ids)
+        cancelled = self.actor.reminders.cancel_these(timers) if timers else ""
+        return Outcome(f"{said} {cancelled}".strip(), verified)
 
-    def _decided(self, work: Callable[[], str]) -> str:
+    def _decided(self, work: Callable[[], tuple[str, bool]]) -> str:
         """``work`` (one schedule's cancel) under its gateway decision, ("actor", "cancel_schedule") at tier 1: recorded,
         and run inside its grant; refused with C2's words when no record can be kept."""
         actor = self.actor
@@ -423,33 +429,49 @@ class ActorSchedules:
                 else "I cannot do that."
         try:
             with actor.gateway.executing(decision.grant, stopped=lambda: actor.cancel.cancelled):
-                return work()
+                said, verified = work()
         except Refused as refused:
             if refused.part_way:
                 raise
             return UNRECORDED if isinstance(refused, Unrecorded) else "Stopped."
+        actor.gateway.verified(decision.grant, ok=verified, level="effect")  # what was proved, not only "completed"
+        return said
 
-    def _drop(self, scheduler: Scheduler, chosen: list[Schedule], asked: list[str] | None = None) -> str:
-        """Cancel ``chosen`` in one atomic write of the file (all or none). With ``asked`` (the bulk cancel's question,
-        E8): one audit row per schedule naming the approved decision, and a schedule asked about but gone since is
-        said ("Cancelled 3 of 4 schedules; I could not cancel schedule 2: it was no longer kept.")."""
+    def _drop(self, scheduler: Scheduler, chosen: list[Schedule], asked: list[str], *,
+              approval: str = "spoken") -> tuple[str, bool]:
+        """Cancel ``chosen`` in one atomic write of the file (all or none), and whether that was proved. One audit row
+        for each schedule ``asked`` about, naming the decision whose grant this runs in, with its own outcome:
+        cancelled, not cancelled (the write failed or was not read back), or no longer kept (GATE-2 fix round 1, the
+        auth review's M-4); one gone since is said with BC-10's words ("Cancelled 3 of 4 schedules; I could not cancel
+        schedule 2: it was no longer kept.")."""
         step = sched.CANCEL
         ids = [item.id for item in chosen]
-        try:
-            scheduler.cancel(ids)
-        except OSError as error:
-            return f"I could not change the schedules: {error.strerror or error}."
-        verified, evidence = step.verify(scheduler.book.path, ids)
-        said = f"Cancelled {len(ids)} schedule{'s' if len(ids) != 1 else ''}."
+        failed = ""
+        verified, evidence = False, "no longer kept"
+        if ids:
+            try:
+                scheduler.cancel(ids)
+            except OSError as error:
+                failed = str(error.strerror or error)
+                evidence = f"write failed: {failed}"
+            else:
+                verified, evidence = step.verify(scheduler.book.path, ids)
         held = current()
-        rows = [{"schedules": " ".join(ids)}] if asked is None else [
-            {"schedule": schedule, "decision": held[0].decision_id if held is not None else ""} for schedule in ids]
-        for arguments in rows:
-            self.actor.runtime.audit.append({"capability": step.name, "arguments": arguments, "tier": step.tier,
-                                             "approval": "not_required" if asked is None else "spoken",
-                                             "outcome": said, "verified": verified, "evidence": evidence})
-        gone = [schedule for schedule in (asked or []) if schedule not in ids]
-        if gone and verified:
-            said = (f"Cancelled {len(ids)} of {len(asked or [])} schedules; I could not cancel schedule "
-                    f"{', '.join(gone)}: {'it was' if len(gone) == 1 else 'they were'} no longer kept.")
-        return said if verified else f"I could not confirm that: {evidence}."
+        decision = held[0].decision_id if held is not None else ""
+        for schedule in asked:
+            lost = schedule not in ids
+            outcome = "It was no longer kept." if lost else "Cancelled." if verified else "It was not cancelled."
+            self.actor.runtime.audit.append({
+                "capability": step.name, "arguments": {"schedule": schedule, "decision": decision},
+                "tier": step.tier, "approval": approval,
+                "outcome": outcome, "verified": verified and not lost,
+                "evidence": "no longer kept" if lost else evidence})
+        if failed:
+            return f"I could not change the schedules: {failed}.", False
+        if ids and not verified:
+            return f"I could not confirm that: {evidence}.", False
+        gone = [schedule for schedule in asked if schedule not in ids]
+        if gone:
+            return (f"Cancelled {len(ids)} of {len(asked)} schedules; I could not cancel schedule {', '.join(gone)}: "
+                    f"{'it was' if len(gone) == 1 else 'they were'} no longer kept.", bool(ids))
+        return f"Cancelled {len(ids)} schedule{'s' if len(ids) != 1 else ''}.", True

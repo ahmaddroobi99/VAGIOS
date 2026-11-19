@@ -18,6 +18,7 @@ Moved out of voice_os.ptt (Actor._ask_confirm, _answer_confirm), which must not 
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 from voice_os.approvals import EXPIRED, Request
@@ -29,6 +30,17 @@ from voice_os.policy import UNLISTED, question_refusal
 SECONDS = 30.0
 NO_LONGER = "That approval is no longer valid. Nothing ran."
 EXPIRED_LINE = "That question expired. Ask again."
+
+
+@dataclass(frozen=True)
+class Outcome:
+    """What a question's action did, when it knows (GATE-2 fix round 1, the auth review's M-4): its words, and whether
+    its effect was proved (``verified``, at ``level``), which ``answer`` reports to the gateway after the action's block
+    so its record does not end at "completed"."""
+
+    said: str
+    verified: bool
+    level: str = "effect"
 
 
 def ask(actor: Any, question: str, capability: str, arguments: dict[str, Any]) -> Decision:
@@ -73,10 +85,14 @@ def answer(actor: Any, held: tuple[Request, str, dict[str, Any]], said: str, act
     actor.last_granted = grant
     try:
         with gateway.executing(grant, stopped=lambda: actor.cancel.cancelled):
-            return str(action())
+            done = action()
     except Refused as error:
         if error.part_way:
             raise
         return UNRECORDED if isinstance(error, Unrecorded) else "Stopped." if isinstance(error, Stopped) else NO_LONGER
     finally:
         actor.last_granted = None
+    if isinstance(done, Outcome):
+        gateway.verified(grant, ok=done.verified, level=done.level)
+        return done.said
+    return str(done)

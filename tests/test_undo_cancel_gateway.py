@@ -302,7 +302,54 @@ class CancelAllTests(unittest.TestCase):
         self.assertTrue(box.say("cancel schedule two").startswith("Cancelled schedule 2"))
         events = [event["event"] for event in box.actor.gateway.effects.events
                   if event["capability"] == "cancel_schedule"]
-        self.assertEqual(events, ["requested", "authorized", "attempted", "completed"])
+        # Fix round 1 (the auth review's M-4, the C2 review's M1): what was proved follows "completed".
+        self.assertEqual(events, ["requested", "authorized", "attempted", "completed", "verified"])
+
+    def _rows(self, box: Scheduled) -> list[tuple[str, str, bool]]:
+        return [(row["arguments"]["schedule"], row["outcome"], row["verified"]) for row in box.actor.runtime.audit.records
+                if row["capability"] == "cancel_schedule"]
+
+    def _decided_outcome(self, box: Scheduled) -> tuple[str, set[str]]:
+        events = [event for event in box.actor.gateway.effects.events if event["capability"] == "cancel_schedules"]
+        decision = events[-1]["correlation_id"]
+        rows = {row["arguments"]["decision"] for row in box.actor.runtime.audit.records
+                if row["capability"] == "cancel_schedule"}
+        return authz.outcomes(box.actor.gateway.effects.events)[0][decision], rows - {decision}
+
+    def test_every_schedule_asked_about_gets_a_row_with_its_outcome_and_the_decision_its_result(self):
+        box = self._four()
+        box.say("cancel all reminders")
+        with mock.patch("voice_os.schedules.write_private", side_effect=OSError(28, "No space left on device")):
+            box.say("approve")
+        self.assertEqual(self._rows(box), [(number, "It was not cancelled.", False) for number in "1234"])
+        self.assertEqual(self._decided_outcome(box), ("verification_failed", set()))
+
+        box = self._four()
+        box.say("cancel all reminders")
+        box.actor.schedules.scheduler.book.remove(["1", "2", "3", "4"])  # every one gone before the approve
+        self.assertEqual(box.say("approve"), "Cancelled 0 of 4 schedules; I could not cancel schedule 1, 2, 3, 4: they "
+                                             "were no longer kept.")
+        self.assertEqual(self._rows(box), [(number, "It was no longer kept.", False) for number in "1234"])
+        self.assertEqual(self._decided_outcome(box), ("verification_failed", set()))
+
+        box = self._four()
+        box.say("cancel all reminders")
+        box.actor.schedules.scheduler.book.remove(["2"])
+        box.say("approve")
+        self.assertEqual(self._rows(box), [("1", "Cancelled.", True), ("2", "It was no longer kept.", False),
+                                           ("3", "Cancelled.", True), ("4", "Cancelled.", True)])
+        self.assertEqual(self._decided_outcome(box), ("verified", set()))
+
+    def test_the_question_names_the_timers_its_approve_cancels_and_only_those(self):
+        box = Scheduled()
+        box.say("remind me in twenty minutes to stretch", "approve")
+        box.say("set a timer for five minutes")
+        asked = box.say("cancel all reminders")
+        self.assertTrue(asked.endswith(", and 1 timer or reminder. Say approve to cancel them, or reject."), asked)
+        box.say("set a timer for ten minutes")  # set after the question: not named, so not cancelled
+        self.assertEqual(box.say("approve"), "Cancelled 1 schedule. Cancelled 1 timer or reminder.")
+        self.assertEqual(len(box.actor.reminders.waiting), 1)
+        box.actor.reminders.cancel_all()
 
     def test_read_only_and_dry_run_keep_their_words(self):
         for flags, words in (({"read_only": True}, "Read only mode will not cancel schedules."),
