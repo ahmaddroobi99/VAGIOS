@@ -8,7 +8,8 @@ Three kinds of memory, kept apart:
   and file in use, the last web search and its result titles, the page and the file last opened, the page summaries,
   and the file or folder last made. After every step the runtime runs, each item whose notes changed is cleaned by
   one sanitizer and written through to ``state/context.sqlite3`` with the task it belongs to, when it was remembered
-  and when it expires (RETENTION_SECONDS after its last change). The window restores them at start (a search made
+  and when it expires (RETENTION_SECONDS after its last change; each page summary RETENTION_SECONDS after it was
+  made, by a time kept with it in the file only). The window restores them at start (a search made
   before the restart only as information, which never chooses a pick); the command line keeps them in memory, as it
   keeps tasks.
 - Execution history: ``state/audit.jsonl`` (voice_os.audit, voice_os.recall). It is read, never copied here.
@@ -37,17 +38,23 @@ import re
 import sqlite3
 import time
 import urllib.parse
-from collections.abc import Callable, Iterator
+from datetime import datetime, timezone
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from voice_os.paths import open_private, private_dir, set_aside
+from voice_os.paths import SET_ASIDE_SECONDS, open_private, prune_set_aside, set_aside, set_aside_copies, write_private
+from voice_os.sessiononly import session_copy
+
+if TYPE_CHECKING:
+    from voice_os.files import ApprovedRoot
+    from voice_os.report import AgentSettings
 
 # How long a remembered item is kept after its last change. A week covers "yesterday's task" and the weekend.
 RETENTION_SECONDS = 7 * 24 * 3600.0
 RETENTION_SAID = "7 days"
-SCHEMA = 1
+SCHEMA = 2
 # Notes this module adds: the page and the file last opened, for "open it again".
 OPENED_PAGE = "opened_page"
 OPENED_FILE = "opened_file"
@@ -239,10 +246,18 @@ def _clean_summaries(raw: dict[str, Any]) -> dict[str, Any] | None:
         link = clean_link(raw.get("summary_url"))
         if link:
             kept["summary_url"] = link
+        stamp = _time(raw.get("summary_time"))
+        if stamp is not None:
+            kept["summary_time"] = stamp
     reports = raw.get("reports")
     if isinstance(reports, list):
-        entries = []
-        for entry in reports[-MAX_REPORTS:]:
+        # Each entry's time, as the file keeps it (_stamped): only when there is one for every entry.
+        stamps = raw.get("report_times")
+        times = stamps if isinstance(stamps, list) and len(stamps) == len(reports) else []
+        entries: list[list[str]] = []
+        kept_times: list[float | None] = []
+        first = max(0, len(reports) - MAX_REPORTS)
+        for index, entry in enumerate(reports[first:], first):
             if not isinstance(entry, (tuple, list)) or len(entry) < 2:
                 continue
             name, text = clean_text(entry[0]), clean_text(entry[1], MAX_SUMMARY)
@@ -254,9 +269,58 @@ def _clean_summaries(raw: dict[str, Any]) -> dict[str, Any] | None:
                 if len(entry) > 3 and isinstance(entry[3], str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}", entry[3]):
                     kept_entry.append(entry[3])
                 entries.append(kept_entry)
+                kept_times.append(_time(times[index]) if times else None)
         if entries:
             kept["reports"] = entries
+            if all(stamp is not None for stamp in kept_times):
+                kept["report_times"] = kept_times
     return kept or None
+
+
+# The times _stamped adds to the summaries item: on disk only, never in the session's notes.
+_SUMMARY_TIMES = ("report_times", "summary_time")
+
+
+def _time(value: Any) -> float | None:
+    """A time as the file keeps one: a finite number of seconds; None for anything else."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value or abs(value) == float("inf"):
+        return None
+    return float(value)
+
+
+def _without_times(values: dict[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in values.items() if key not in _SUMMARY_TIMES}
+
+
+def _stamped(values: dict[str, Any], before: dict[str, Any] | None, now: float) -> dict[str, Any]:
+    """The summaries item's values with the time of each page summary (REQ-P8-005.8, S3 2026-11-11
+    memory/report-summaries-outlive-retention): a summary ``before`` held keeps its time, a new one gets ``now``. Each
+    expires RETENTION_SECONDS after its own time (ContextStore._expire_reports), not after the newest one's."""
+    held: dict[str, float] = {}
+    if before is not None:
+        for entry, stamp in zip(before.get("reports") or [], before.get("report_times") or [], strict=False):
+            held.setdefault(json.dumps(entry), float(stamp))
+    stamped = _without_times(values)
+    if "reports" in stamped:
+        stamped["report_times"] = [held.get(json.dumps(entry), now) for entry in stamped["reports"]]
+    if "summary" in stamped:
+        same = before is not None and before.get("summary") == stamped["summary"] and "summary_time" in before
+        stamped["summary_time"] = float(before["summary_time"]) if same and before is not None else now
+    return stamped
+
+
+def _fresh(values: dict[str, Any], since: float) -> dict[str, Any] | None:
+    """The summaries item's values without the page summaries whose time is ``since`` or earlier; None when none is
+    left."""
+    kept = dict(values)
+    reports, times = list(kept.pop("reports", [])), list(kept.pop("report_times", []))
+    pairs = [(entry, stamp) for entry, stamp in zip(reports, times, strict=False) if stamp > since]
+    if pairs:
+        kept["reports"], kept["report_times"] = [entry for entry, _ in pairs], [stamp for _, stamp in pairs]
+    if "summary" in kept and float(kept.get("summary_time", since)) <= since:
+        for key in ("summary", "summary_url", "summary_time"):
+            kept.pop(key, None)
+    return kept if _without_times(kept) else None
 
 
 def _load_summaries(values: dict[str, Any]) -> dict[str, Any]:
@@ -333,7 +397,47 @@ ITEMS: tuple[Item, ...] = (
     Item("made", ("made", "made_folder"), _clean_made, _load_made, _said_made, "the file or folder I made last"),
 )
 BY_NAME = {item.name: item for item in ITEMS}
+# In a change to the file (ContextStore._apply_scopes): every item of a scope, or every scope.
+ALL = "*"
 NOTE_KEYS = frozenset(key for item in ITEMS for key in item.keys)
+
+
+# The longest forgets file read (context-forgets.json holds scope and item names only).
+MAX_FORGETS_BYTES = 64 * 1024
+
+
+def _read_forgets(where: Path) -> tuple[bool, set[str], set[tuple[str, str]]] | None:
+    """What a forgets file asks: (clear every row, the scopes to clear, the (scope, item) rows to delete); None when
+    it is too long, not JSON, or not exactly of that shape."""
+    try:
+        with open(where, "rb") as handle:
+            data = handle.read(MAX_FORGETS_BYTES + 1)
+        if len(data) > MAX_FORGETS_BYTES:
+            return None
+        kept = json.loads(data.decode("utf-8"))
+    except (OSError, ValueError, RecursionError):
+        return None
+    if not isinstance(kept, dict) or set(kept) != {"all", "scopes", "items"}:
+        return None
+    clear_all, scopes, items = kept["all"], kept["scopes"], kept["items"]
+    if not isinstance(clear_all, bool) or not isinstance(scopes, list) or not isinstance(items, list):
+        return None
+    if not all(isinstance(scope, str) and scope for scope in scopes):
+        return None
+    if not all(isinstance(pair, list) and len(pair) == 2 and isinstance(pair[0], str) and pair[0]
+               and isinstance(pair[1], str) and pair[1] in BY_NAME for pair in items):
+        return None
+    return clear_all, set(scopes), {(pair[0], pair[1]) for pair in items}
+
+
+def refused(item: Item, raw: dict[str, Any]) -> str:
+    """Why what the session holds of ``item`` is not kept on disk, as said: a page whose address was not read cannot be
+    opened again after a restart; for anything else the sanitizer refused (a secret, or text too long), "it may hold a
+    secret", as before."""
+    page = raw.get(OPENED_PAGE)
+    if item.name == "page" and isinstance(page, dict) and clean_text(page.get("title")) and not page.get("url"):
+        return "I did not read its address, so it could not be opened again after a restart"
+    return "it may hold a secret"
 
 
 def _raw(item: Item, notes: dict[str, Any]) -> dict[str, Any]:
@@ -364,6 +468,25 @@ def named_paths(name: str, notes: dict[str, Any]) -> set[str]:
             found.add(_path_key(made[1]))
         found.add(_path_key(notes.get("made_folder")))
     return found - {""}
+
+
+def _legacy_scope(name: str, value: str, roots: list[tuple[str, Path]]) -> str:
+    """A schema 1 row's scope: the approved project whose folder holds a path the item names (REQ-P8-005.1), else
+    "session:legacy"."""
+    item = BY_NAME.get(name)
+    try:
+        values = json.loads(value)
+        notes = item.load(values) if item is not None and isinstance(values, dict) else {}
+    except (ValueError, TypeError, KeyError):
+        return "session:legacy"
+    paths = named_paths(name, notes)
+    for root_name, folder in roots:
+        try:
+            if any(Path(path).resolve().is_relative_to(folder) for path in paths):
+                return root_name
+        except (OSError, ValueError):
+            continue
+    return "session:legacy"
 
 
 def opened_page(capability: str, verified: bool, said: str, notes: dict[str, Any],
@@ -404,6 +527,13 @@ class Entry:
     # The cleaned values kept on disk; None when the sanitizer refused them (kept in the session only).
     values: dict[str, Any] | None
     order: int
+    scope: str = ""
+    capability: str = ""
+    action_id: str = ""
+    audit_task_id: str = ""
+    verified: bool = False
+    # Why the sanitizer refused it, as said ("" when kept): refused().
+    refused: str = ""
 
     @property
     def kept(self) -> bool:
@@ -415,30 +545,107 @@ class Entry:
         return BY_NAME[self.item].said(self.values)
 
 
-_CREATE = ("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, created REAL NOT NULL, "
-           "updated REAL NOT NULL, expires REAL NOT NULL)")
+_CREATE = ("CREATE TABLE items (scope TEXT NOT NULL, item TEXT NOT NULL, task TEXT NOT NULL, value TEXT NOT NULL, "
+           "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL, capability TEXT NOT NULL, "
+           "action_id TEXT NOT NULL, audit_task_id TEXT NOT NULL, verified INTEGER NOT NULL, "
+           "PRIMARY KEY (scope, item))")
+
+
+def _create(db: sqlite3.Connection) -> None:
+    """The table, in an empty file, and its schema version."""
+    db.execute(_CREATE.replace("CREATE TABLE items", "CREATE TABLE IF NOT EXISTS items", 1))
+    db.execute(f"PRAGMA user_version = {SCHEMA}")
+
+
+# The rows _read deletes before it reads any: a column not of the type the table was made with.
+_DAMAGED = ("DELETE FROM items WHERE typeof(created) NOT IN ('integer', 'real') "
+            "OR typeof(updated) NOT IN ('integer', 'real') OR typeof(expires) NOT IN ('integer', 'real') "
+            "OR typeof(verified) != 'integer' OR typeof(scope) != 'text' OR typeof(item) != 'text' "
+            "OR typeof(task) != 'text' OR typeof(value) != 'text' OR typeof(capability) != 'text' "
+            "OR typeof(action_id) != 'text' OR typeof(audit_task_id) != 'text'")
+
+
+def _cleaned(item: Item, value: str) -> dict[str, Any] | None:
+    """What may be kept of a row's value: the item's sanitizer over it when it is a JSON object, else None. A value of
+    any other shape (a list, a string, an object whose parts are not what the item writes) is None, never an error."""
+    try:
+        stored = json.loads(value)
+        return item.clean(stored) if isinstance(stored, dict) else None
+    except Exception:
+        return None
+
+
+def approved_roots() -> tuple[ApprovedRoot, ...]:
+    """The approved project folders (config/approved-roots.txt, voice_os.files), read only to migrate a schema 1
+    file."""
+    from voice_os.files import load_library
+
+    return load_library().roots
 
 
 class ContextStore:
-    """The task context, in ``path`` (state/context.sqlite3, for the window) or in memory (``path`` None)."""
+    """The task context, in ``path`` (state/context.sqlite3, for the window) or in memory (``path`` None).
+
+    ``roots`` gives the approved project folders a schema 1 file's rows are assigned to when it is migrated (given in
+    tests, as the clock is); it is called once, and only then.
+
+    ``persist`` False (read-only and dry-run mode, voice_os.policy.persists): the file and its forgets file are read
+    once (voice_os.sessiononly.session_copy) and never written, made, set aside or pruned, so nothing seen is recorded
+    and no row is expired or evicted there; what is remembered then lives in memory for the session (``restricted``).
+    """
 
     def __init__(self, path: Path | None, *, clock: Callable[[], float] = time.time,
-                 task: Callable[[], str] | None = None, retention: float = RETENTION_SECONDS) -> None:
-        self.path = path
+                 task: Callable[[], str] | None = None, retention: float = RETENTION_SECONDS,
+                 roots: Callable[[], Iterable[ApprovedRoot]] = approved_roots, persist: bool = True) -> None:
+        self.path = path if persist else None
+        # Read-only or dry run with a file: the file is read into memory below and left as it is.
+        self.source = path
+        self.restricted = path is not None and not persist
         self.clock = clock
+        self.roots = roots
         # The task in progress: the id of a task of several steps or an autopilot plan, "" for single commands.
         self.task_source: Callable[[], str] = task or (lambda: "")
         self.retention = retention
         # Said once by the actor: the file could not be read and was set aside.
         self.problem = ""
-        # The last write that failed ("" when none): what is remembered is then in the session only.
+        # The last write that failed ("" when none): what is remembered is then in the session only, and the changes
+        # the file refused wait, merged (the last write of each item, its delete, a scope's or the whole file's
+        # clearing), to be made first in the next transaction (_apply_scopes). The forgets among them are also kept
+        # in a private file beside it (forgets_path, keys only), made at the next start before anything is read, so
+        # a crash does not bring a forgotten item back.
         self.failed = ""
-        self.entries: dict[str, Entry] = {}
+        self._pending: dict[tuple[str, str], Entry | None] = {}
+        self._clear_scopes: set[str] = set()
+        self._clear_all = False
+        # Every (scope, item) a forget that waits must delete or rewrite: kept in forgets_path until a transaction
+        # that makes it succeeds, even when a later write to the same item waits behind it (at a start the row is
+        # deleted whole, before anything is read). ``_partial``: those a forget rewrote (a file name taken out of
+        # another item), whose rest goes with them at a start, as the reply says (not_removed).
+        self._forgets: set[tuple[str, str]] = set()
+        self._partial: set[tuple[str, str]] = set()
+        # The forgets that wait are in forgets_path.
+        self.forgets_kept = False
+        # How many files of damaged copies set aside the last forget_all deleted (said by "forget the context").
+        self.copies_removed = 0
+        # What is remembered, and what expired, by scope (scope_of): ``entries`` and ``expired`` are the current
+        # scope's, the one the session's notes hold (enter).
+        self._scoped: dict[str, dict[str, Entry]] = {}
+        self._expired: dict[str, dict[str, str]] = {}
+        # The files and folders each expired item named, by (scope, item): a file forgotten anywhere takes its
+        # expired names with it (forget).
+        self._expired_paths: dict[tuple[str, str], set[str]] = {}
+        self._active_scope = self.scope_of({})
+        self.entries: dict[str, Entry] = self._scoped.setdefault(self._active_scope, {})
         # Items that expired, by what they were, for "open it again" after a week.
-        self.expired: dict[str, str] = {}
-        self._seen: dict[str, str] = {}
+        self.expired: dict[str, str] = self._expired.setdefault(self._active_scope, {})
+        self._seen: dict[tuple[str, str], str] = {}
+        # What each item was when it was loaded from the file (restore, enter), by scope: while the session still
+        # holds that, it is remembered, not seen in this session (planner_notes).
+        self._loaded: dict[tuple[str, str], str] = {}
         self._order = 0
         self._memory: sqlite3.Connection | None = None
+        if path is not None and not persist:
+            self._read_only_copy(path)
         self._open()
 
     # -- the file ---------------------------------------------------------------------------------------------------
@@ -449,10 +656,24 @@ class ContextStore:
                 self._memory = sqlite3.connect(":memory:", check_same_thread=False)
                 self._memory.execute("PRAGMA secure_delete=ON")
             return self._memory
-        private_dir(self.path.parent)
+        # Made 600 (in a 700 folder) before SQLite opens it, at every connection: a file deleted while Voice OS runs
+        # is made again private, not with the umask's mode as SQLite would make it. An empty file (new, or made again
+        # here) gets the table, so the next write goes in; what the deleted file held is not written back.
+        descriptor = open_private(self.path, os.O_WRONLY)
+        try:
+            empty = os.fstat(descriptor).st_size == 0
+        finally:
+            os.close(descriptor)
         db = sqlite3.connect(self.path, timeout=5)
         # Per connection: a deleted or replaced row's bytes are overwritten with zeros in the file.
         db.execute("PRAGMA secure_delete=ON")
+        if empty:
+            try:
+                with db:
+                    _create(db)
+            except BaseException:
+                db.close()
+                raise
         return db
 
     @contextlib.contextmanager
@@ -466,33 +687,195 @@ class ContextStore:
             if self.path is not None:
                 db.close()
 
+    @property
+    def forgets_path(self) -> Path | None:
+        """state/context-forgets.json beside the file: the forgets the file refused, by scope and item name only."""
+        return None if self.path is None else self.path.with_name(f"{self.path.stem}-forgets.json")
+
+    def _moment(self) -> datetime:
+        return datetime.fromtimestamp(self.clock(), timezone.utc)
+
+    def _copied(self) -> list[Path]:
+        """The files whose damaged copies voice_os.paths.set_aside keeps beside them: the memory file and the forgets
+        file."""
+        return [] if self.path is None or self.forgets_path is None else [self.path, self.forgets_path]
+
+    def set_aside_left(self) -> list[Path]:
+        """The damaged copies of the memory file and the forgets file still on disk."""
+        return [copy for copied in self._copied() for copy in set_aside_copies(copied)]
+
+    def _tell(self, problem: str) -> None:
+        """One more thing to say once at start (problem): each is kept, none replaces another."""
+        self.problem = f"{self.problem} {problem}" if self.problem else problem
+
+    def _load_forgets(self) -> None:
+        """The forgets a session could not make before it ended, made to wait as its own did. A file that is too
+        long, not JSON, or not exactly {"all": bool, "scopes": [str], "items": [[str, item name]]} is set aside and
+        nothing of it is used (memory is never cleared on a guess), and the person is told once (problem)."""
+        where = self.forgets_path
+        if where is None or not (where.exists() or where.is_symlink()):
+            return
+        found = _read_forgets(where)
+        if found is None:
+            with contextlib.suppress(OSError):
+                set_aside(where, self._moment(), max_age=SET_ASIDE_SECONDS)
+            self._tell(f"I could not read {where.name}, so I set it aside: something you asked me to forget may "
+                       "still be remembered. Say forget the context to be sure.")
+            return
+        clear_all, scopes, items = found
+        self._clear_all, self._clear_scopes = clear_all, scopes
+        self._forgets = items
+        self._pending = {key: None for key in items}
+        self.forgets_kept = True
+
+    def _keep_forgets(self) -> None:
+        """The forgets that wait, in forgets_path (mode 600, written whole); the file removed when none wait."""
+        where = self.forgets_path
+        if where is None:
+            return
+        items = sorted(self._forgets)
+        try:
+            if self._clear_all or self._clear_scopes or items:
+                write_private(where, json.dumps({"all": self._clear_all, "scopes": sorted(self._clear_scopes),
+                                                 "items": items}))
+                self.forgets_kept = True
+            else:
+                where.unlink(missing_ok=True)
+                self.forgets_kept = False
+        except OSError:
+            self.forgets_kept = False
+
+    def _forgotten_row(self, scope: str, item: str) -> bool:
+        """A row a forget that waits still has to delete."""
+        return self._clear_all or scope in self._clear_scopes or (scope, item) in self._forgets
+
     def _open(self) -> None:
         if self.path is not None:
-            # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
-            os.close(open_private(self.path, os.O_WRONLY))
+            # Copies of a damaged file set aside earlier are kept SET_ASIDE_SECONDS, as long as what they held.
+            for copied in self._copied():
+                prune_set_aside(copied, now=self.clock(), max_age=SET_ASIDE_SECONDS)
+            try:
+                # Made 600 before SQLite opens it (SQLite would make it 644); its journal takes the same mode.
+                os.close(open_private(self.path, os.O_WRONLY))
+            except OSError as error:
+                self._session_only(error)
+            else:
+                self._load_forgets()
+                if self.waiting():
+                    # Before anything is read: what was forgotten is not read back.
+                    self._apply_scopes([])
         try:
-            rows = self._read()
-        except sqlite3.OperationalError as error:
-            if self.path is None:
+            self._take_rows(self._read())
+        except sqlite3.DatabaseError as error:
+            if self.path is None and not self.restricted:
                 raise
-            # Locked, or not openable: that is not a damaged file, so it is left as it is, and this session remembers
-            # in memory only.
-            self.problem = (f"I could not open {self.path.name} ({error}), so what I remember now is kept for this "
-                            "session only.")
-            self.path = None
-            rows = self._read()
-        except sqlite3.DatabaseError:
             if self.path is None:
+                self._unread(error)
+            elif isinstance(error, sqlite3.OperationalError):
+                # Locked, or not openable: that is not a damaged file.
+                self._session_only(error)
+            else:
+                # Damage SQLite itself reports (not a database, a failed quick_check, an unknown schema): the file is
+                # set aside and nothing taken from it is kept. Rows of another shape never get here: _read deletes
+                # them (_DAMAGED) and _cleaned ignores a value of another shape.
+                try:
+                    self._set_aside_damaged()
+                except OSError as failed:
+                    # The file could not be moved, or a new one made: it is left, and memory is this session's only.
+                    self._session_only(failed)
+            self._take_rows(self._read())
+        except Exception as error:
+            # Not damage SQLite reports (an OSError such as EMFILE, EACCES or ENOSPC, a ValueError, TypeError, KeyError
+            # or AttributeError, an error in this code): the file is left as it is, as a locked one is.
+            if self.path is None and not self.restricted:
                 raise
-            aside = set_aside(self.path)
-            self.problem = (f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
-                            f"{aside.name} and started with nothing remembered.")
-            os.close(open_private(self.path, os.O_WRONLY))
-            rows = self._read()
-        for item, task, value, created, updated, expires in rows:
-            self._take(item, task, value, created, updated, expires)
+            if self.path is None:
+                self._unread(error)
+            else:
+                self._session_only(error)
+            self._take_rows(self._read())
+        for scope, gone in self._expired.items():
+            for item in [item for item in gone if self._forgotten_row(scope, item)]:
+                gone.pop(item)
+        if self.waiting():
+            self._apply_scopes([])
 
-    def _read(self) -> list[tuple[str, str, str, float, float, float]]:
+    def _read_only_copy(self, path: Path) -> None:
+        """The file and the forgets that wait for it, read into memory without changing either (``restricted``)."""
+        self._memory, why = session_copy(path)
+        self._memory.execute("PRAGMA secure_delete=ON")
+        if why:
+            self._unread(why)
+        where = path.with_name(f"{path.stem}-forgets.json")
+        found = _read_forgets(where) if where.exists() else None
+        if found is not None:
+            self._clear_all, self._clear_scopes, self._forgets = found
+            self._pending = {key: None for key in self._forgets}
+
+    def _unread(self, why: object) -> None:
+        """Read-only or dry run: the file could not be read, so it is left as it is and memory starts empty."""
+        assert self.source is not None
+        self._tell(f"I could not read what I remembered in {self.source.name} ({why}). This session changes no "
+                   "files, so I left it as it is and remember in memory only.")
+        self._let_go_held()
+        self._memory = sqlite3.connect(":memory:", check_same_thread=False)
+        self._memory.execute("PRAGMA secure_delete=ON")
+
+    def _session_only(self, error: BaseException) -> None:
+        """The file could not be opened or read for a reason that is not damage: it is left as it is, and this session
+        remembers in memory only, saying why once."""
+        assert self.path is not None
+        self._tell(f"I could not open {self.path.name} ({error}), so what I remember now is kept for this session "
+                   "only.")
+        self.path = None
+        self._let_go_held()
+
+    def _set_aside_damaged(self) -> None:
+        """A damaged file is set aside and an empty one started. When a forget still waited for it, the copy holds what
+        the person asked to forget, and a damaged file cannot be edited: the copy is deleted instead, and said."""
+        assert self.path is not None
+        self._let_go_held()
+        forgets = bool(self._clear_all or self._clear_scopes or self._forgets)
+        aside = set_aside(self.path, self._moment(), max_age=SET_ASIDE_SECONDS)
+        if forgets:
+            failed: OSError | None = None
+            for copy in [aside, *(aside.with_name(aside.name + suffix) for suffix in ("-journal", "-wal", "-shm"))]:
+                try:
+                    copy.unlink()
+                except FileNotFoundError:
+                    continue
+                except OSError as error:
+                    failed = failed or error
+            if failed is None:
+                self._tell(f"I could not read what I remembered in {self.path.name}, and it still held something you "
+                           "asked me to forget, so I deleted it and started with nothing remembered.")
+            else:
+                self._tell(f"I could not read what I remembered in {self.path.name}, so I started with nothing "
+                           f"remembered; it still held something you asked me to forget, and I could not delete it: "
+                           f"{aside.name} is left ({failed}). Delete it yourself to forget what it holds.")
+        else:
+            self._tell(f"I could not read what I remembered in {self.path.name}, so I set the file aside as "
+                       f"{aside.name} and started with nothing remembered.")
+        os.close(open_private(self.path, os.O_WRONLY))
+
+    def _take_rows(self, rows: list[tuple[str, str, str, str, float, float, float, str, str, str, int]]) -> None:
+        for scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id, verified in rows:
+            if self._forgotten_row(scope, item):
+                continue
+            self._take(scope, item, task, value, created, updated, expires, capability, action_id, audit_task_id,
+                       verified)
+
+    def _let_go_held(self) -> None:
+        """Nothing read from a file that failed half way is kept: what was taken, the names of what expired, and the
+        rewrites of rows that wait (the forgets that wait stay)."""
+        for remembered in self._scoped.values():
+            remembered.clear()
+        for gone in self._expired.values():
+            gone.clear()
+        self._expired_paths.clear()
+        self._pending = {key: entry for key, entry in self._pending.items() if entry is None}
+
+    def _read(self) -> list[tuple[str, str, str, str, float, float, float, str, str, str, int]]:
         """The rows that have not expired, after checking the file; expired rows are deleted first."""
         with self._db() as db:
             checked = db.execute("PRAGMA quick_check").fetchone()
@@ -501,67 +884,163 @@ class ContextStore:
             version = int(db.execute("PRAGMA user_version").fetchone()[0])
             tables = {str(row[0]) for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
             if version == 0 and not tables:
+                _create(db)
+            elif version == 1 and "items" in tables:
+                # One transaction: a migration cut short leaves the file at version 1, as it was.
+                db.execute("BEGIN IMMEDIATE")
+                legacy = db.execute("SELECT item, task, value, created, updated, expires FROM items").fetchall()
+                db.execute("ALTER TABLE items RENAME TO items_v1")
                 db.execute(_CREATE)
+                roots = self._approved_roots()
+                for item, task, value, created, updated, expires in legacy:
+                    scope = _legacy_scope(str(item), str(value), roots)
+                    db.execute("INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                               (scope, item, task, value, created, updated, expires, "", "", "", 0))
+                db.execute("DROP TABLE items_v1")
                 db.execute(f"PRAGMA user_version = {SCHEMA}")
             elif version != SCHEMA or "items" not in tables:
                 raise sqlite3.DatabaseError(f"unknown schema {version}")
+            # A row of another shape (a time or a flag that is not a number, a column that is not text, as an edit by
+            # hand or another program may leave) is deleted, as a value that does not clean is (_take).
+            db.execute(_DAMAGED)
             now = self.clock()
-            for item, value in db.execute("SELECT item, value FROM items WHERE expires <= ?", (now,)).fetchall():
-                self.expired[str(item)] = self._said_raw(str(item), str(value))
+            for scope, item, value in db.execute("SELECT scope, item, value FROM items WHERE expires <= ?",
+                                                 (now,)).fetchall():
+                self._expired.setdefault(str(scope), {})[str(item)] = self._said_raw(str(item), str(value))
+                self._expired_paths[(str(scope), str(item))] = self._paths_raw(str(item), str(value))
             db.execute("DELETE FROM items WHERE expires <= ?", (now,))
-            return [(str(row[0]), str(row[1]), str(row[2]), float(row[3]), float(row[4]), float(row[5]))
-                    for row in db.execute("SELECT item, task, value, created, updated, expires FROM items "
-                                          "ORDER BY updated").fetchall()]
+            return [(str(row[0]), str(row[1]), str(row[2]), str(row[3]), float(row[4]), float(row[5]),
+                     float(row[6]), str(row[7]), str(row[8]), str(row[9]), int(row[10]))
+                    for row in db.execute("SELECT scope, item, task, value, created, updated, expires, capability, "
+                                          "action_id, audit_task_id, verified FROM items ORDER BY updated").fetchall()]
+
+    def _approved_roots(self) -> list[tuple[str, Path]]:
+        """The approved roots, by name and resolved folder; none when they cannot be read."""
+        try:
+            return [(str(root.name), Path(root.path).resolve()) for root in self.roots()]
+        except Exception:
+            return []
 
     def _said_raw(self, name: str, value: str) -> str:
         item = BY_NAME.get(name)
         if item is None:
             return ""
-        try:
-            values = item.clean(json.loads(value))
-        except (ValueError, TypeError, KeyError):
-            values = None
+        values = _cleaned(item, value)
         return item.said(values) if values is not None else item.label
 
-    def _take(self, name: str, task: str, value: str, created: float, updated: float, expires: float) -> None:
+    def _paths_raw(self, name: str, value: str) -> set[str]:
+        item = BY_NAME.get(name)
+        values = _cleaned(item, value) if item is not None else None
+        return named_paths(name, item.load(values)) if item is not None and values is not None else set()
+
+    def _take(self, scope: str, name: str, task: str, value: str, created: float, updated: float,
+              expires: float, capability: str, action_id: str, audit_task_id: str, verified: int) -> None:
         """One row read at start: cleaned again (a row that no longer passes is deleted, one that changed is written
         back cleaned), then held as remembered."""
         item = BY_NAME.get(name)
         try:
             stored = json.loads(value)
-            values = item.clean(stored) if item is not None and isinstance(stored, dict) else None
-        except (ValueError, TypeError, KeyError):
-            values = None
+        except (ValueError, RecursionError):
+            stored = None
+        values = _cleaned(item, value) if item is not None else None
+        if item is not None and item.name == "summaries" and values is not None:
+            # A row written before each summary had its time: every summary takes the row's first time (the oldest
+            # it can be), so none is kept longer than it was said. Those whose time is up are let go here.
+            if not all(key in values for key, part in (("report_times", "reports"), ("summary_time", "summary"))
+                       if part in values):
+                values = _stamped(values, None, created)
+            values = _fresh(values, self.clock() - self.retention)
         if item is None or values is None:
-            self._apply([], [name])
+            self._apply([], [name], scope=scope)
             return
         self._order += 1
-        entry = Entry(name, task, created, updated, expires, values, self._order)
-        self.entries[name] = entry
+        entry = Entry(name, task, created, updated, expires, values, self._order, scope, capability, action_id,
+                  audit_task_id, bool(verified))
+        self._scoped.setdefault(scope, {})[name] = entry
         if values != stored:
-            self._apply([entry], [])
+            self._apply([entry], [], scope=scope)
 
-    def _apply(self, writes: list[Entry], deletes: list[str]) -> None:
+    def scope_of(self, notes: dict[str, Any]) -> str:
+        """What a memory row belongs to: the current project name or a session scope for everything else."""
+        project = notes.get("project")
+        text = str(project).strip() if isinstance(project, str) else ""
+        return text or "session:legacy"
+
+    def _apply(self, writes: list[Entry], deletes: list[str], *, scope: str | None = None) -> None:
         """Write and delete rows in one transaction. A failure keeps the session as it is and says why later."""
-        if not writes and not deletes:
+        self._apply_scopes([(scope or self._active_scope, writes, deletes)])
+
+    def _merge(self, changes: list[tuple[str, list[Entry], list[str]]],
+               rewritten: Iterable[tuple[str, str]] = ()) -> None:
+        """These changes join the ones that wait, merged: a scope's (or the file's) clearing drops what waited for it
+        and is made before the rest; of each item only its last write or its delete is left. Each delete, and each
+        item a forget ``rewritten``, is also a forget that waits (_forgets)."""
+        for key in rewritten:
+            self._forgets.add(key)
+            self._partial.add(key)
+        for scope, writes, deletes in changes:
+            for name in deletes:
+                if scope == ALL:
+                    self._clear_all = True
+                    self._clear_scopes.clear()
+                    self._pending.clear()
+                    self._forgets.clear()
+                    self._partial.clear()
+                elif name == ALL:
+                    self._clear_scopes.add(scope)
+                    self._pending = {key: entry for key, entry in self._pending.items() if key[0] != scope}
+                    self._forgets = {key for key in self._forgets if key[0] != scope}
+                    self._partial = {key for key in self._partial if key[0] != scope}
+                else:
+                    self._pending[(scope, name)] = None
+                    self._forgets.add((scope, name))
+            for entry in writes:
+                self._pending[(entry.scope, entry.item)] = entry
+
+    def waiting(self) -> int:
+        """How many changes wait for the file: one per item, scope cleared, or the whole file."""
+        return len(self._pending) + len(self._clear_scopes) + int(self._clear_all)
+
+    def _apply_scopes(self, changes: list[tuple[str, list[Entry], list[str]]],
+                      rewritten: Iterable[tuple[str, str]] = ()) -> None:
+        """For each scope, its rows to write and the items to delete, all in one transaction with the changes that
+        wait (_merge). ALL as an item deletes every row of the scope, ALL as the scope every row of the file. When the
+        file refuses, all of them wait for the next transaction, and the forgets among them are kept (_keep_forgets)."""
+        forgets = self.forgets_path
+        # The file may be there although forgets_kept is not (a rewrite of it failed): a success removes it anyway.
+        had_forgets = self.forgets_kept or (forgets is not None and (forgets.exists() or forgets.is_symlink()))
+        self._merge(changes, rewritten)
+        if not self.waiting():
             return
         try:
             with self._db() as db:
-                for name in deletes:
-                    db.execute("DELETE FROM items WHERE item = ?", (name,))
-                for entry in writes:
-                    db.execute("INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?)",
-                               (entry.item, entry.task, json.dumps(entry.values, sort_keys=True), entry.created,
-                                entry.updated, entry.expires))
+                if self._clear_all:
+                    db.execute("DELETE FROM items")
+                for scope in sorted(self._clear_scopes):
+                    db.execute("DELETE FROM items WHERE scope = ?", (scope,))
+                for (scope, name), entry in self._pending.items():
+                    if entry is None:
+                        db.execute("DELETE FROM items WHERE scope = ? AND item = ?", (scope, name))
+                    else:
+                        db.execute("INSERT OR REPLACE INTO items VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                   (entry.scope, entry.item, entry.task, json.dumps(entry.values, sort_keys=True),
+                                    entry.created, entry.updated, entry.expires, entry.capability, entry.action_id,
+                                    entry.audit_task_id, int(entry.verified)))
             self.failed = ""
+            self._pending, self._clear_scopes, self._clear_all = {}, set(), False
+            self._forgets, self._partial = set(), set()
+            if had_forgets:
+                self._keep_forgets()
         except (sqlite3.Error, OSError) as error:
             self.failed = f"{type(error).__name__}: {error}"[:200]
+            self._keep_forgets()
 
-    def stored(self) -> dict[str, tuple[str, dict[str, Any]]]:
+    def stored(self, *, scope: str | None = None) -> dict[str, tuple[str, dict[str, Any]]]:
         """What the file holds now, by item: (task, values). Read from the file itself, for "what do you remember"."""
         try:
             with self._db() as db:
-                rows = db.execute("SELECT item, task, value FROM items").fetchall()
+                rows = db.execute("SELECT item, task, value FROM items WHERE scope = ?",
+                                  (scope or self._active_scope,)).fetchall()
         except (sqlite3.Error, OSError) as error:
             self.failed = f"{type(error).__name__}: {error}"[:200]
             return {}
@@ -577,43 +1056,85 @@ class ContextStore:
 
     # -- the session ------------------------------------------------------------------------------------------------
 
+    def _point(self, scope: str) -> None:
+        self._active_scope = scope
+        self.entries = self._scoped.setdefault(scope, {})
+        self.expired = self._expired.setdefault(scope, {})
+
     def restore(self, notes: dict[str, Any]) -> int:
         """Put what the file kept back into the session's notes; how many items."""
+        self._point(self.scope_of(notes))
         for entry in self.entries.values():
             if entry.values is not None:
                 item = BY_NAME[entry.item]
                 notes.update(item.load(entry.values))
-                self._seen[entry.item] = _mark(_raw(item, notes))
+                self._seen[(self._active_scope, entry.item)] = _mark(_raw(item, notes))
+                self._loaded[(self._active_scope, entry.item)] = _mark(_raw(item, notes))
         return sum(1 for entry in self.entries.values() if entry.kept)
+
+    def enter(self, notes: dict[str, Any]) -> None:
+        """The scope ``notes`` name (scope_of) becomes the current one. When it is another project, the notes no longer
+        hold what was remembered for the scope they leave (it stays remembered there, in the file), and they get the new
+        scope's remembered items, loaded as at start (restore: a search is information only), each item at most once:
+        so an item is never offered or written in another project than its own (REQ-P8-005.5). An item that changed
+        since it was last seen, as one the step that brought the project into use opened, stays: it is the new
+        project's, and the step's own write-through (sync) writes it there. What the sanitizer refused is in no file,
+        so it does not come back. Nothing is written here; the runtime enters before every command, and sync does."""
+        scope = self.scope_of(notes)
+        old = self._active_scope
+        if scope == old:
+            return
+        self._point(scope)
+        for item in ITEMS:
+            raw = _raw(item, notes)
+            if raw and _mark(raw) != self._seen.get((old, item.name), ""):
+                continue
+            for key in item.keys:
+                notes.pop(key, None)
+            entry = self.entries.get(item.name)
+            if entry is not None and entry.values is not None:
+                notes.update(item.load(entry.values))
+                self._loaded[(scope, item.name)] = _mark(_raw(item, notes))
+            elif entry is not None:
+                self.entries.pop(item.name)
+            self._seen[(scope, item.name)] = _mark(_raw(item, notes))
+        self.expire(notes)
 
     def before(self, notes: dict[str, Any]) -> dict[str, Any]:
         """What a step is compared with afterwards (opened_page)."""
         return {"pick": notes.get("pick")}
 
-    def after(self, capability: str, verified: bool, said: str, notes: dict[str, Any], before: dict[str, Any]) -> None:
+    def after(self, capability: str, verified: bool, said: str, notes: dict[str, Any], before: dict[str, Any], *,
+              audit_task_id: str = "", action_id: str = "") -> None:
         """After a step: the page it opened is noted, then every changed item is written through. Never raises: what
         cannot be remembered on disk stays in the session, and ``failed`` says why."""
         try:
             page = opened_page(capability, verified, said, notes, before)
             if page is not None:
                 notes[OPENED_PAGE] = page
-            self.sync(notes)
+            self.sync(notes, capability=capability, verified=verified, audit_task_id=audit_task_id,
+                      action_id=action_id)
         except Exception as error:  # the step's own result must reach the person whatever happens here
             self.failed = f"{type(error).__name__}: {error}"[:200]
 
-    def sync(self, notes: dict[str, Any]) -> int:
-        """Write through every item whose notes changed since they were last seen; how many changed."""
+    def sync(self, notes: dict[str, Any], *, capability: str = "", verified: bool = False, action_id: str = "",
+             audit_task_id: str = "") -> int:
+        """Write through every item whose notes changed since they were last seen, into the current scope (enter: a
+        project brought into use by this step is entered first); how many changed."""
         now = self.clock()
+        self.enter(notes)
         self.expire(notes, now)
+        scope = self._active_scope
         writes: list[Entry] = []
         deletes: list[str] = []
         task: str | None = None
         for item in ITEMS:
             raw = _raw(item, notes)
             mark = _mark(raw)
-            if mark == self._seen.get(item.name, ""):
+            seen_key = (scope, item.name)
+            if mark == self._seen.get(seen_key, ""):
                 continue
-            self._seen[item.name] = mark
+            self._seen[seen_key] = mark
             if not raw:
                 # The session let it go: so does the file.
                 if self.entries.pop(item.name, None) is not None:
@@ -623,16 +1144,20 @@ class ContextStore:
                 task = self.current_task(active_only=True)
             values = item.clean(raw)
             old = self.entries.get(item.name)
+            if values is not None and item.name == "summaries":
+                values = _stamped(values, old.values if old is not None else None, now)
             created = old.created if old is not None and old.task == task else now
             self._order += 1
-            entry = Entry(item.name, task, created, now, now + self.retention, values, self._order)
+            entry = Entry(item.name, task, created, now, now + self.retention, values, self._order, scope,
+                          capability, action_id, audit_task_id, verified, refused(item, raw) if values is None else "")
             self.entries[item.name] = entry
             self.expired.pop(item.name, None)
+            self._expired_paths.pop((scope, item.name), None)
             if values is None:
                 deletes.append(item.name)
             else:
                 writes.append(entry)
-        self._apply(writes, deletes)
+        self._apply(writes, deletes, scope=scope)
         return len(writes) + len(deletes)
 
     def expire(self, notes: dict[str, Any], now: float | None = None) -> list[str]:
@@ -641,8 +1166,36 @@ class ContextStore:
         gone = [entry for entry in self.entries.values() if entry.expires <= moment]
         for entry in gone:
             self.expired[entry.item] = entry.said()
+            values = entry.values
+            self._expired_paths[(self._active_scope, entry.item)] = (
+                named_paths(entry.item, BY_NAME[entry.item].load(values)) if values is not None else set())
         self._drop([entry.item for entry in gone], notes)
+        self._expire_reports(notes, moment)
         return [entry.item for entry in gone]
+
+    def _expire_reports(self, notes: dict[str, Any], moment: float) -> None:
+        """The page summaries whose own time is up leave the session's report and the file; the rest stay, with their
+        times (_stamped). A summary the session holds that the file does not (refused, or not written yet) is left."""
+        entry = self.entries.get("summaries")
+        if entry is None or entry.values is None:
+            return
+        fresh = _fresh(entry.values, moment - self.retention)
+        if fresh == entry.values:
+            return
+        gone = [part for part in entry.values.get("reports") or [] if part not in (fresh or {}).get("reports", [])]
+        reports = notes.get("reports")
+        if gone and isinstance(reports, list):
+            left = [part for part in reports if (_clean_summaries({"reports": [part]}) or {}).get("reports", [None])[0]
+                    not in gone]
+            if left:
+                notes["reports"] = left
+            else:
+                notes.pop("reports", None)
+        if "summary" in entry.values and (fresh is None or "summary" not in fresh):
+            notes.pop("summary", None)
+            notes.pop("summary_url", None)
+        writes, deletes = self._rewritten(["summaries"], notes)
+        self._apply(writes, deletes)
 
     def _let_go(self, names: list[str], notes: dict[str, Any]) -> None:
         """These items leave the session's notes and what is remembered (the file is changed by the caller)."""
@@ -650,7 +1203,7 @@ class ContextStore:
             for key in BY_NAME[name].keys:
                 notes.pop(key, None)
             self.entries.pop(name, None)
-            self._seen[name] = ""
+            self._seen[(self._active_scope, name)] = ""
 
     def _drop(self, names: list[str], notes: dict[str, Any]) -> None:
         self._let_go(names, notes)
@@ -667,8 +1220,11 @@ class ContextStore:
                 # Not written through yet: the step's own sync writes what is left.
                 continue
             raw = _raw(item, notes)
-            self._seen[name] = _mark(raw)
+            self._seen[(self._active_scope, name)] = _mark(raw)
+            before = entry.values
             entry.values = item.clean(raw) if raw else None
+            if entry.values is not None and name == "summaries":
+                entry.values = _stamped(entry.values, before, self.clock())
             if not raw:
                 self.entries.pop(name, None)
             if entry.values is None:
@@ -721,9 +1277,36 @@ class ContextStore:
         known = [name for name in names if name in BY_NAME]
         paths = {path for name in known for path in named_paths(name, notes)}
         self._let_go(known, notes)
+        for name in known:
+            self.expired.pop(name, None)
+        for (scope, name), named in list(self._expired_paths.items()):
+            if named & paths:
+                self._expired.get(scope, {}).pop(name, None)
+                self._expired_paths.pop((scope, name))
         taken, writes, deletes = self._unname(paths, notes) if paths else ([], [], [])
-        self._apply(writes, [*known, *deletes])
+        elsewhere = self._unname_elsewhere(paths) if paths else []
+        changes = [(self._active_scope, writes, [*known, *deletes]), *elsewhere]
+        self._apply_scopes(changes, [(entry.scope, entry.item) for _scope, rows, _deletes in changes for entry in rows])
         return said + [f"also {part}" for part in taken]
+
+    def _unname_elsewhere(self, paths: set[str]) -> list[tuple[str, list[Entry], list[str]]]:
+        """These files and folders taken out of every other scope's items too, as _unname takes them out of the
+        session's (Phase 7: a forgotten file is forgotten wherever it is remembered): each scope's rows to write and
+        delete. Those scopes' items are changed in the session's memory of them, so entering one later finds none."""
+        active = self._active_scope
+        changes: list[tuple[str, list[Entry], list[str]]] = []
+        try:
+            for scope in [name for name in self._scoped if name != active]:
+                self._point(scope)
+                held: dict[str, Any] = {}
+                for entry in self.entries.values():
+                    if entry.values is not None:
+                        held.update(BY_NAME[entry.item].load(entry.values))
+                _taken, writes, deletes = self._unname(paths, held)
+                changes.append((scope, writes, deletes))
+        finally:
+            self._point(active)
+        return changes
 
     def forget_summary(self, notes: dict[str, Any]) -> list[str]:
         """The newest page summary only, in the session and in the file: the summary said last when the report does
@@ -751,7 +1334,7 @@ class ContextStore:
         notes.pop("summary_url", None)
         kept = _clean_summaries(part)
         writes, deletes = self._rewritten(["summaries"], notes)
-        self._apply(writes, deletes)
+        self._apply_scopes([(self._active_scope, writes, deletes)], [(entry.scope, entry.item) for entry in writes])
         return [_said_summaries(kept) if kept else "the last page summary"]
 
     def written(self, name: str, notes: dict[str, Any]) -> bool:
@@ -760,9 +1343,10 @@ class ContextStore:
         item = BY_NAME[name]
         raw = _raw(item, notes)
         values = item.clean(raw) if raw else None
-        held = self.stored().get(name)
+        held = self.stored(scope=self._active_scope).get(name)
         expected = None if values is None else json.loads(json.dumps(values, sort_keys=True))
-        return not self.failed and (held[1] if held is not None else None) == expected
+        found = _without_times(held[1]) if held is not None else None
+        return not self.failed and found == expected
 
     def forget_all(self, notes: dict[str, Any]) -> list[str]:
         """Forget every item, in the session and in the file (rows of any item, known or not)."""
@@ -771,26 +1355,95 @@ class ContextStore:
         for name in names:
             for key in BY_NAME[name].keys:
                 notes.pop(key, None)
-            self._seen[name] = ""
-        self.entries.clear()
+            self._seen[(self._active_scope, name)] = ""
+        # Every scope's, and the names of what expired: the current one's dicts stay the ones ``entries`` and
+        # ``expired`` are.
+        for remembered in self._scoped.values():
+            remembered.clear()
+        for gone in self._expired.values():
+            gone.clear()
+        self._expired_paths.clear()
+        self._apply_scopes([(ALL, [], [ALL])])
+        # The copies of a damaged memory file set aside hold remembered items too: they go with the rest.
+        self.copies_removed = sum(prune_set_aside(copied, keep=0) for copied in self._copied())
+        return said
+
+    def remembered_only(self, name: str, notes: dict[str, Any]) -> bool:
+        """True while the session holds an item exactly as it was loaded from the file: it was remembered, not seen
+        or made in this session (or in this project since it was entered)."""
+        loaded = self._loaded.get((self._active_scope, name), "")
+        return bool(loaded) and loaded == _mark(_raw(BY_NAME[name], notes))
+
+    def not_removed(self, *, one: bool) -> str:
+        """After a forget: "" when the file holds none of it, else what a reply says instead of "Forgotten" (the
+        session let it go; the file refused, and the next write-through tries again, _apply_scopes)."""
+        if not self.failed:
+            return ""
+        them, they = ("it", "it") if one else ("them", "they")
+        where = self.path.name if self.path is not None else "memory"
+        if self.forgets_kept:
+            whole = sorted({BY_NAME[name].label + self._in_scope(scope) for scope, name in self._partial
+                            if name in BY_NAME})
+            rest = (f" If that has to wait for the start, I will forget all of {' and '.join(whole)} then."
+                    if whole else "")
+            return (f"here, but I could not remove {them} from {where} ({self.failed}) yet. I will remove {them} after "
+                    f"your next command, or when I start again.{rest}")
+        return (f"here, but I could not remove {them} from {where} ({self.failed}), so {they} may come back after a "
+                "restart. I will try again after your next command.")
+
+    def _in_scope(self, scope: str) -> str:
+        """Where an item is, said after its label when it is not the current scope's."""
+        if scope == self._active_scope:
+            return ""
+        return " outside any project" if scope.startswith("session:") else f" in project {scope}"
+
+    def holds_nothing(self) -> bool:
+        """True when the file holds no row of any scope, read from the file itself, and nothing waits to be written
+        (for "forget the context")."""
         try:
             with self._db() as db:
-                db.execute("DELETE FROM items")
-            self.failed = ""
+                count = int(db.execute("SELECT COUNT(*) FROM items").fetchone()[0])
         except (sqlite3.Error, OSError) as error:
             self.failed = f"{type(error).__name__}: {error}"[:200]
-        return said
+            return False
+        return count == 0 and not self.waiting() and not any(self._scoped.values()) and not self.set_aside_left()
+
+    def run_only(self) -> bool:
+        """True when nothing is kept on disk: the command line's memory, or the window's when its file could not be
+        opened. What it forgets is forgotten for this run only, and the memory file is not changed."""
+        return self.path is None
 
     # -- questions --------------------------------------------------------------------------------------------------
 
-    def ordered(self, task: str | None = None) -> list[Entry]:
-        """What is remembered, newest first; only the items of ``task`` when one is given."""
-        found = [entry for entry in self.entries.values() if task is None or entry.task == task]
+    def ordered(self, task: str | None = None, *, scope: str | None = None) -> list[Entry]:
+        """What is remembered, newest first; only the items of ``task`` and/or ``scope`` when given."""
+        if scope is None:
+            found = [entry for entry in self.entries.values() if task is None or entry.task == task]
+        else:
+            buckets = self._scoped.get(scope, {})
+            found = [entry for entry in buckets.values() if task is None or entry.task == task]
         return sorted(found, key=lambda entry: (entry.updated, entry.order), reverse=True)
 
-    def newest(self) -> Entry | None:
-        found = self.ordered()
+    def newest(self, *, scope: str | None = None) -> Entry | None:
+        found = self.ordered(scope=scope)
         return found[0] if found else None
+
+    def forget_scope(self, scope: str, notes: dict[str, Any]) -> list[str]:
+        """Forget every item of one scope (REQ-P8-005.4), in the session when it is the current one and in the file
+        (every row of that scope, known item or not), and the names of its expired items; other scopes are left as
+        they are. What was forgotten, as said, newest first."""
+        remembered = self._scoped.get(scope, {})
+        said = [entry.said() for entry in self.ordered(scope=scope)]
+        for name in list(remembered):
+            if scope == self._active_scope:
+                for key in BY_NAME[name].keys:
+                    notes.pop(key, None)
+            self._seen[(scope, name)] = ""
+        remembered.clear()
+        self._expired.get(scope, {}).clear()
+        self._expired_paths = {key: named for key, named in self._expired_paths.items() if key[0] != scope}
+        self._apply_scopes([(scope, [], [ALL])])
+        return said
 
     def current_task(self, *, active_only: bool = False) -> str:
         """"This task": the task of several steps or plan in progress; with none, the task of the newest item."""
@@ -802,3 +1455,26 @@ class ContextStore:
             return active
         newest = self.newest()
         return newest.task if newest is not None else ""
+
+
+def planner_notes(notes: dict[str, Any], memory: ContextStore | None, *, cloud: bool,
+                  settings: AgentSettings) -> list[str]:
+    """The result titles and the page summary as the autopilot's observation gives them (voice_os.ptt Actor._observe):
+    what was loaded from the file and not seen again is labelled remembered, not on the screen (it may be a week old).
+    For a ``cloud`` planner, the titles only with cloud_choice_text or cloud_page_text (as voice_os.choose gives search
+    results to a cloud model) and the summary, derived from page text, only with cloud_page_text."""
+    titles = not cloud or settings.cloud_choice_text or settings.cloud_page_text
+    page_text = not cloud or settings.cloud_page_text
+    lines: list[str] = []
+    results = notes.get("results")
+    if titles and isinstance(results, list) and results:
+        listed = " | ".join(f"{number}. {title}" for number, title in enumerate(results[:10], 1))
+        old = memory is not None and memory.remembered_only("search", notes)
+        lines.append(("Results remembered from earlier, not on the screen: " if old else "Video results seen: ")
+                     + listed)
+    summary = notes.get("summary")
+    if page_text and isinstance(summary, str) and summary:
+        old = memory is not None and memory.remembered_only("summaries", notes)
+        lines.append(("Page summary remembered from earlier, not on the screen: " if old else "Last page summary: ")
+                     + summary)
+    return lines

@@ -9,12 +9,15 @@ is called "a private file". "why did the tests fail" explains the last
 failing run: with the local model, from the failure lines and the files the
 failures name (sent as data, never as instructions); without a model, by
 saying the first failure lines themselves. "summarize this page" gives the
-local model the words read from the page in front, as data, and speaks its
-summary. Nothing is written and nothing leaves the computer; answers are
-spoken and the audit log keeps only their length. Each summary keeps the
-page's web address too (voice_os.pagecontrol.read_address: the bridge add-on,
-or the address bar with the clipboard put back), so a saved summary names its
-source; an address that cannot be read stays unknown, never guessed.
+model of the "summary" route the words read from the page in front, as data,
+and speaks its summary. On a cloud route the page's title and text leave this
+computer only after "approve" to a question naming the models (tier 2,
+voice_os.cloudsend.SENDS); with cloud_page_text off they never do. Nothing is
+written; answers are spoken and the audit log keeps only their length. Each
+summary keeps the page's web address too (voice_os.pagecontrol.read_address:
+the bridge add-on, or the address bar with the clipboard put back), so a saved
+summary names its source; an address that cannot be read stays unknown, never
+guessed.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from voice_os import readgit
 from voice_os.assistant import speakable
 from voice_os.extract import key_sentences
 from voice_os.files import is_secret
@@ -59,12 +63,19 @@ _STATES = {"M": "modified", "A": "added", "D": "deleted", "R": "renamed", "C": "
 
 
 def _git(root: Path, *arguments: str) -> tuple[int, str]:
-    environment = {name: value for name, value in os.environ.items()
-                   if not any(word in name.upper() for word in ("TOKEN", "SECRET", "PASSWORD", "KEY", "AUTH"))}
-    environment.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "LC_ALL": "C"})
+    """git, read only, in ``root``: nothing its .git/config, .gitattributes or the inherited environment names runs
+    (voice_os.readgit), and secret-looking variables left out. (-1, why) when readgit refused to run it."""
+    environment = readgit.environment({name: value for name, value in os.environ.items()
+                                       if not any(word in name.upper()
+                                                  for word in ("TOKEN", "SECRET", "PASSWORD", "KEY", "AUTH"))})
+    environment["LC_ALL"] = "C"
+    prepared = readgit.prepare(root, arguments, environment)
+    if isinstance(prepared, str):
+        # Fails closed: -1 with why, said instead of a guess (run_project_changes).
+        return -1, prepared
     try:
-        done = subprocess.run(["git", "-C", str(root), *arguments], capture_output=True, timeout=GIT_SECONDS,
-                              env=environment, stdin=subprocess.DEVNULL, check=False)
+        done = subprocess.run(prepared.argv, capture_output=True, timeout=GIT_SECONDS, env=prepared.env,
+                              stdin=subprocess.DEVNULL, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return -1, ""
     return done.returncode, done.stdout.decode("utf-8", errors="replace")
@@ -117,6 +128,8 @@ def run_project_changes(arguments: dict[str, str], ctx: Any) -> str:
         return f"{root.name} is not a git repository, so I cannot say what changed."
     ctx.cancel.check()
     code, status = _git(root.path, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
+    if code == -1 and status:
+        return status
     if code != 0:
         return f"git could not read {root.name}."
     ctx.cancel.check()
@@ -132,7 +145,7 @@ def verify_project_changes(_arguments: dict[str, str], ctx: Any, said: str) -> t
     return isinstance(count, int) and said.startswith("In "), f"git status read; {count} changed files"
 
 
-def run_explain_failures(_arguments: dict[str, str], ctx: Any) -> str:
+def run_explain_failures(arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.devtools import TestRun
     from voice_os.fixes import failing_files, failure_lines
 
@@ -146,10 +159,14 @@ def run_explain_failures(_arguments: dict[str, str], ctx: Any) -> str:
         log_text = Path(run.log).read_text(encoding="utf-8", errors="replace")
     except OSError:
         return "I could not read the last test output. Run the tests again."
-    from voice_os.llm import for_purpose
+    from voice_os.llm import model_words, routed
 
     reasons = failure_lines(log_text)
-    model: Any = for_purpose(getattr(ctx, "local_model", None), "code")
+    # The chain's "code" route; its local models alone unless a cloud route was approved (registry.ROUTED).
+    model, changed = routed(getattr(ctx, "local_model", None), arguments, "code")
+    if changed:
+        return changed
+    model = _stoppable(model, ctx)
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         errors = [line.removeprefix("E").strip() for line in reasons if line.startswith("E")]
@@ -157,7 +174,7 @@ def run_explain_failures(_arguments: dict[str, str], ctx: Any) -> str:
         ctx.notes["explained"] = "failure lines"
         count = len(run.failed) or "Some"
         return (f"{count} tests failed in {run.project}. The output says: {first or 'nothing I can read'}. "
-                f"For an explanation I need the local model: {problem}")
+                f"For an explanation I need {model_words(arguments)}: {problem}")
     root = ctx.files.named(run.project)
     shown: list[str] = []
     total = 0
@@ -191,7 +208,7 @@ def verify_explain_failures(_arguments: dict[str, str], ctx: Any, said: str) -> 
     return isinstance(how, str) and bool(said), f"explained from {how}" if how else said
 
 
-def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
+def run_summarize_page(arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.browse import _browser
     from voice_os.pagecontrol import page_name
 
@@ -199,16 +216,26 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop("summary_url", None)
     if ctx.screen is None:
         return "I cannot read the page."
-    from voice_os.llm import for_purpose
+    from voice_os.llm import bound_model, for_purpose
     from voice_os.report import is_cloud, load_settings
 
     agent: Any = getattr(ctx, "agent_model", None)
+    base: Any = agent if agent is not None else getattr(ctx, "local_model", None)
     # The "summary" route of config/agent.txt; whether it is a cloud model is asked of that route itself.
-    model: Any = for_purpose(agent if agent is not None else getattr(ctx, "local_model", None), "summary")
+    model: Any = for_purpose(base, "summary")
     unready = str(model.ready() or "") if model is not None else "no language model is set up."
-    if not unready and is_cloud(model) and not load_settings().cloud_page_text:
+    allowed = load_settings().cloud_page_text
+    if not unready and is_cloud(model) and not allowed:
         # Page text may not leave this computer (config/agent.txt): key sentences instead, nothing sent.
         unready = "sending page text to a cloud model is off in config/agent.txt (cloud_page_text)."
+    if not unready:
+        # Only the models the step's question named (cloudsend.SENDS, I-1); with no bound route, only local ones.
+        model, problem = bound_model(base, arguments, "summary", allowed)
+        if problem:
+            return problem
+        model = _stoppable(model, ctx)
+        if model is None or str(model.ready() or ""):
+            unready = "no model on this computer is ready, and no question let a cloud model read this page."
     wid, title, problem = _browser(ctx)
     if problem or wid is None:
         return problem
@@ -216,7 +243,11 @@ def run_summarize_page(_arguments: dict[str, str], ctx: Any) -> str:
 
     if robot_check(title):
         return "This page is a robot check, which I do not answer, so there is nothing to summarize."
-    text = _page_screens(ctx, wid)
+    from voice_os.files import _withhold
+
+    # A line shaped like a key, a token or a password reaches neither the model nor the key sentences said aloud
+    # (voice_os.files._withhold, as every other page, file and screen text a model is shown).
+    text = _withhold(_page_screens(ctx, wid))[0]
     if not text:
         return "I could not read any text on this page."
     if robot_check(title, text):
@@ -288,7 +319,8 @@ FILE_SYSTEM = (
 
 
 def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
-    """The file open in VS Code (or a named one), explained by the local model; secret lines withheld."""
+    """The file open in VS Code (or a named one), explained by the chain's "code" route: the local model, or a
+    cloud model after "approve" (registry.ROUTED); secret lines withheld."""
     from voice_os.files import WITHHELD, _withhold
     from voice_os.patches import _target_file
     from voice_os.projects import resolve
@@ -303,12 +335,15 @@ def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
     relative = str(path.relative_to(root.path))
     if is_secret(path):
         return f"{relative} looks like a secret file, so I will not read it."
-    from voice_os.llm import for_purpose
+    from voice_os.llm import model_words, routed
 
-    model: Any = for_purpose(getattr(ctx, "local_model", None), "code")
+    model, changed = routed(getattr(ctx, "local_model", None), arguments, "code")
+    if changed:
+        return changed
+    model = _stoppable(model, ctx)
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
-        return f"Explaining a file needs the local model: {problem}"
+        return f"Explaining a file needs {model_words(arguments)}: {problem}"
     try:
         text = path.read_text(encoding="utf-8")
     except (OSError, UnicodeError):
@@ -332,3 +367,11 @@ def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
 def verify_explain_file(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     relative = ctx.notes.get("explained_file")
     return isinstance(relative, str) and said.startswith(f"About {relative}."), f"explained {relative}"
+
+
+def _stoppable(model: Any, ctx: Any) -> Any:
+    """``model`` bounded by the running step's token (llm.within_step): Stop ends the send before each provider, model
+    and retry (GATE-2 fix round 1, H-2)."""
+    from voice_os.llm import within_step
+
+    return within_step(model, ctx, "")

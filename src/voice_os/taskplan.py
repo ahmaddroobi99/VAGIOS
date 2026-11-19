@@ -18,7 +18,7 @@ Code then decides everything that matters for safety and completeness:
   on 2026-11-01; now that plan is sent back once with the gap named.
 - **Steps:** each ``do`` must become exactly one registered capability through
   the fixed planner, each ``run`` must pass the command allowlist
-  (voice_os.commands), and nothing tier 4 is accepted (voice_os.autopilot.check_step).
+  (voice_os.commands), and nothing tier 4 is accepted (voice_os.stepcheck.check_step).
 - **Dependencies:** ids are unique, ``needs`` name real steps, there is no
   cycle, and steps run in an order that respects them (a stable topological
   sort, Kahn 1962, keeps the model's order where it already does).
@@ -37,6 +37,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
+from voice_os.contracts import ActionSpec
 from voice_os.packs import planner_commands
 
 MAX_PARTS = 12
@@ -103,6 +104,12 @@ class PlanStep:
     capability: str = ""
     tier: int = 0
     idempotent: bool = False
+    # The ActionSpec the step runs from, made when it was checked (voice_os.stepcheck); None for the actor's own
+    # phrases and for decide steps.
+    spec: ActionSpec | None = None
+    # What its words may reveal: the kinds of the request the model answer that wrote them answered (voice_os.consent,
+    # GATE-2 fix round 2); None when unknown, read as every kind.
+    kinds: frozenset[str] | None = None
 
     @property
     def approval(self) -> str:
@@ -135,6 +142,8 @@ class TaskPlan:
     say: str = ""
     # Parts that no command can do, by number, with the reason the model gave.
     cannot: dict[int, str] = field(default_factory=dict)
+    # What its parts' words may reveal, as PlanStep.kinds (None: unknown, every kind).
+    kinds: frozenset[str] | None = None
 
     def preview(self) -> str:
         """The plan as it is said before it runs."""
@@ -302,6 +311,7 @@ def read_steps(raw: Any, check: Callable[[Any], Any], part_count: int, allow_dec
         step.tier = checked.tier
         step.capability = getattr(checked, "capability", "")
         step.idempotent = bool(getattr(checked, "idempotent", False))
+        step.spec = getattr(checked, "spec", None)
         steps.append(step)
     return steps, problems
 
@@ -471,6 +481,21 @@ REPLAN_SYSTEM = PLAN_SYSTEM + (
     "\nThis is a replan: some steps already ran. Plan only the parts that are not done, using their numbers "
     'from the list you are given, and answer {"steps": [...], "cannot": [...], "say": "..."} without parts.'
 )
+
+# A sentence of the check model's that has the shape of Layla's own account of a run (voice_os.autopilot
+# outcome_lines and its closing line): it is dropped, so the model's words never read as that record.
+_RECORD_SHAPED = re.compile(r"(?i)carried out and checked|done and checked|\bnot done:|\bfailed:|not confirmed, so|"
+                            r"blocked, (?:not approved|no command)|skipped, because|\bnot run:|resume the task|"
+                            r"autopilot ended|no record of what|checking model")
+
+
+def checker_words(text: str, most: int, label: str = "") -> str:
+    """The check model's free text as it may be said: one line, without sentences shaped like the record, at most
+    ``most`` characters, after ``label`` ("" when nothing is left)."""
+    sentences = re.split(r"(?<=[.!?])\s+", " ".join(text.split()))
+    kept = " ".join(sentence for sentence in sentences if sentence and not _RECORD_SHAPED.search(sentence))[:most]
+    return f"{label}{kept}" if kept else ""
+
 
 CHECK_SYSTEM = (
     "You check, for the person, whether a Voice OS run did what they asked. You get the parts of the request, "

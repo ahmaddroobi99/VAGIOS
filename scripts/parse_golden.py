@@ -120,6 +120,11 @@ PROBES = (
     "ask claude code to explain the failing tests",
     "stop codex",
     "stop claude code",
+    # Coding-agent pipelines (Phase 10): requests to agents joined by "then" are one pipeline of read-only jobs, never
+    # one Codex request holding the rest; "stop the pipeline" cancels only the pipeline.
+    "ask codex to find why the tests fail then ask claude code to review that answer",
+    "ask codex to explain the failing tests and then tell claude code to check it",
+    "stop the pipeline",
 )
 
 

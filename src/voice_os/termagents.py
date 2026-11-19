@@ -14,7 +14,8 @@ shows its message box. Three checks come first, and again before every phrase an
   memory or a file picker.
 
 Words are pasted with Ctrl+Shift+V, Xfce Terminal's paste, so the agent gets them as one bracketed paste (no key in
-them acts), and each paste is read back on the screen. The screen text is read here and never logged, saved or sent.
+them acts), and each paste is read back on the screen: the whole box must be the words (holds), when each phrase is
+kept and again right before Enter. The screen text is read here and never logged, saved or sent.
 """
 
 from __future__ import annotations
@@ -141,11 +142,78 @@ def squeezed(text: str) -> str:
     return re.sub(r"\s+", "", _BOX.sub("", text)).casefold()
 
 
-def shows(screen: str, written: str) -> bool:
-    """The last lines of the screen show what was written (its last 60 characters, or the agent's paste marker)."""
-    bottom = squeezed(tail(screen))
-    wanted = squeezed(written)[-60:]
-    return bool(wanted) and (wanted in bottom or "[pastedtext" in bottom)
+@dataclass(frozen=True)
+class Frame:
+    """Where the agent's box sits on its screen, read when the box held only the marker: the lines just above it
+    and every line below it. The agent waits at its prompt all through dictation, so neither changes, and what lies
+    between them is the whole box: blank lines and lines that look like a prompt are in it too."""
+
+    above: tuple[str, ...]
+    below: tuple[str, ...]
+
+
+# How many lines above the box mark its top edge. They must show exactly once over the box.
+_ABOVE_LINES = 3
+
+
+def _lines(screen: str) -> list[str]:
+    lines = [line.rstrip() for line in screen.splitlines()]
+    while lines and not lines[-1]:
+        lines.pop()
+    return lines
+
+
+def frame(screen: str, agent: str, written: str) -> Frame | None:
+    """The Frame of the box when one line of the screen is the prompt holding ``written`` and nothing else (the
+    marker, at the start of dictation); None when no line, or more than one, does."""
+    pattern = _PROMPTS.get(agent)
+    wanted = squeezed(written)
+    if pattern is None or not wanted:
+        return None
+    lines = _lines(screen)
+    found = []
+    for index, line in enumerate(lines):
+        match = pattern.match(line)
+        if match is not None and squeezed(line[match.end():]) == wanted:
+            found.append(index)
+    if len(found) != 1:
+        return None
+    first = found[0]
+    return Frame(tuple(lines[max(0, first - _ABOVE_LINES):first]), tuple(lines[first + 1:]))
+
+
+def box(screen: str, agent: str, edges: Frame) -> str | None:
+    """The whole of the agent's box, squeezed: every line between the lines above it and the lines below it, from its
+    prompt on. None when an edge is not found as it was (the lines below changed, or the lines above show other than
+    once) or the box does not start with the prompt: fail closed."""
+    pattern = _PROMPTS.get(agent)
+    if pattern is None:
+        return None
+    lines = _lines(screen)
+    under = len(edges.below)
+    if under and tuple(lines[-under:]) != edges.below:
+        return None
+    body = lines[:len(lines) - under]
+    start = 0
+    over = len(edges.above)
+    if over:
+        hits = [index for index in range(len(body) - over + 1) if tuple(body[index:index + over]) == edges.above]
+        if len(hits) != 1:
+            return None
+        start = hits[0] + over
+    inside = body[start:]
+    match = pattern.match(inside[0]) if inside else None
+    if match is None:
+        return None
+    return squeezed(inside[0][match.end():] + "".join(inside[1:]))
+
+
+def holds(screen: str, agent: str, edges: Frame, written: str) -> bool:
+    """The agent's box holds exactly what was written, all of it and nothing else. A paste marker ("[Pasted text #1
+    +3 lines]") hides what it stands for, so a box showing one does not hold the words; neither does one whose last
+    characters match but that holds more, on any of its lines."""
+    shown = box(screen, agent, edges)
+    return shown is not None and bool(squeezed(written)) and shown == squeezed(written)
 
 
 def refused_words(text: str) -> str:
@@ -284,10 +352,26 @@ def _pack() -> Any:
     return Pack(
         name="coding agents in a terminal",
         capabilities=(
-            PackCapability("agent_answer", 0, frozenset({"agent"}), run_agent_answer, verify_agent_answer,
-                           lambda arguments: set(arguments) == {"agent"} and arguments.get("agent") in AGENTS,
-                           lambda arguments: f"Read {AGENTS.get(arguments.get('agent', ''), 'the agent')}'s last "
-                                             "answer.", timeout_s=8.0, private=True),
+            PackCapability(
+                name="agent_answer",
+                tier=0,
+                arguments=frozenset({"agent"}),
+                run=run_agent_answer,
+                verify=verify_agent_answer,
+                valid=lambda arguments: set(arguments) == {"agent"} and arguments.get("agent") in AGENTS,
+                goal=lambda arguments: f"Read {AGENTS.get(arguments.get('agent', ''), 'the agent')}'s last "
+                                             "answer.",
+                timeout_s=8.0,
+                private=True,
+                idempotent=True,
+                verify_level="self_reported",
+                method="read",
+                target_kind="job",
+                expects="The agent's last answer is said, or that it has none yet.",
+                retry_limit=0,
+                effects=frozenset(),
+                category="agent-orchestration", rollback="", reversible="yes",
+            ),
         ),
         match=match,
         phrases=lambda: ("what did claude say", "what did codex say", "is claude done"),

@@ -122,9 +122,9 @@ def focus_or_launch(
     found = _candidates(desktop, app)
     if not found and app.launch:
         cancel.check()
-        process = _spawn(app, spawn)
-        if process is not None:
-            cancel.track(process)
+        # Not on the cancel token: the program is yours once started, and Stop, a timeout or quitting Voice OS
+        # never ends it (voice_os.cancel). Stop still keeps its window from being brought forward.
+        _spawn(app, spawn)
         deadline = time.monotonic() + app.start_seconds
         while time.monotonic() < deadline:
             cancel.check()

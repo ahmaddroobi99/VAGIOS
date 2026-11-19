@@ -36,6 +36,19 @@ PHRASES: dict[str, tuple[str, dict[str, str]]] = {
     "save that summary": ("save_summary_file", {"name": "summary", "where": "documents"}),
     "cancel the codex job": ("cancel_agent_job", {"agent": "codex"}),
     "cancel the claude job": ("cancel_agent_job", {"agent": "claude"}),
+    # Schedules (voice_os.schedules): the actor makes, lists and cancels them itself.
+    "remind me in twenty minutes to stretch": ("", {}),
+    "every weekday at nine read my notes": ("", {}),
+    "when my download finishes tell me": ("", {}),
+    "what is scheduled": ("", {}),
+    "cancel the nine o clock reminder": ("", {}),
+    "cancel schedule two": ("", {}),
+    "cancel all reminders": ("", {}),
+    # Coding-agent pipelines and the board of jobs (voice_os.agentpipes, Phase 10).
+    "what are the agents doing": ("agent_board", {}),
+    "what did the pipeline find": ("pipeline_answer", {}),
+    "compare the answers": ("compare_agent_answers", {}),
+    "cancel the pipeline": ("cancel_agent_pipeline", {}),
 }
 ACTOR_PHRASES = ("stop", "approve", "approve submit", "model status")
 

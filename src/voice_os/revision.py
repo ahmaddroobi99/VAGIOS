@@ -15,6 +15,9 @@ class Revision:
     original: str
     proposed: str
     expires: float
+    # The approved replace_text decision whose replacement this revision is, once it was made (GATE-2's E7): the undo
+    # names it and its grant is derived from it, so what is restored and what is named cannot diverge (fix round 1).
+    decision_id: str = ""
 
 
 def cleanup(text: str) -> str:

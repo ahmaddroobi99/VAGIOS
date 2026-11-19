@@ -48,19 +48,26 @@ def _cloud(name: str, log: Path, seen: list[str]) -> CloudModel:
 
 
 class SettingsTests(unittest.TestCase):
-    def test_route_lines_are_read_per_purpose_and_odd_ones_are_ignored(self):
+    def test_route_lines_are_read_per_purpose_and_odd_ones_send_nothing(self):
+        from voice_os.report import CLOSED, settings_problem
+
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "agent.txt"
             path.write_text("providers groq gemini openrouter\n"
                             "route plan groq gemini   # fast first\n"
                             "route Code OpenRouter groq\n"
-                            "route secrets groq\n"
-                            "route check\n"
                             "route plan gemini\n", encoding="utf-8")
             settings = load_settings(path)
-        # A later line for a purpose wins; an unknown purpose and a route with no provider are ignored.
-        self.assertEqual(settings.routes, (("plan", ("gemini",)), ("code", ("openrouter", "groq"))))
-        self.assertEqual(settings.providers, ("groq", "gemini", "openrouter"))
+            # A later line for a purpose wins.
+            self.assertEqual(settings.routes, (("plan", ("gemini",)), ("code", ("openrouter", "groq"))))
+            self.assertEqual(settings.providers, ("groq", "gemini", "openrouter"))
+            # GATE-2 fix round 3 (the consent re-check 2's R2-2): an unknown purpose and a route with no provider were
+            # passed over; they now make the file send nothing, and say which line.
+            for odd in ("route secrets groq", "route check"):
+                with self.subTest(line=odd):
+                    path.write_text(f"providers groq gemini openrouter\n{odd}\n", encoding="utf-8")
+                    self.assertEqual(load_settings(path), CLOSED)
+                    self.assertIn(f"line 2 ('{odd}') is not a setting I can read", settings_problem(path))
         self.assertEqual(load_settings(Path(folder) / "none").routes, ())
 
     def test_the_shipped_routes_name_only_providers_on_the_providers_line(self):
@@ -118,7 +125,7 @@ class ChainTests(unittest.TestCase):
             # What may be shown to the planner is decided on the whole chain (voice_os.ptt), so it must say cloud.
             self.assertTrue(chain.cloud)
             self.assertFalse(ModelChain([local]).cloud)
-            self.assertIn("Routes: plan Groq.", chain.status())
+            self.assertIn("Routes: plan Groq openai/gpt-oss-120b.", chain.status())
 
 
 class PurposeTests(unittest.TestCase):

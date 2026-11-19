@@ -6,14 +6,20 @@ and refused values are looked for in the raw bytes of the file, not only through
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import stat
 import statistics
 import tempfile
 import time
+import contextlib
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Iterator
+from unittest import mock
 
 from tests.test_fileagent import _home
 from tests.test_m1 import Desk
@@ -22,8 +28,11 @@ from voice_os.cancel import CancelToken
 from voice_os.contextstore import (
     OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, clean_link, clean_path, clean_text, opened_page,
 )
+from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
+from voice_os.remember import bind_open_again, run_correct_wrong, run_forget_last, run_recall_context
+from voice_os.report import AgentSettings, add_to_report
 
 WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
 
@@ -48,7 +57,8 @@ class Base(unittest.TestCase):
         self.clock = Clock()
 
     def store(self, task: str = "") -> ContextStore:
-        return ContextStore(self.path, clock=self.clock, task=lambda: task)
+        # No approved roots: a schema 1 file migrated here never reads this machine's config/approved-roots.txt.
+        return ContextStore(self.path, clock=self.clock, task=lambda: task, roots=lambda: ())
 
     def raw(self) -> bytes:
         """The file's bytes, with any journal beside it: nothing forgotten may be in either."""
@@ -79,6 +89,25 @@ class SanitizerTests(unittest.TestCase):
         self.assertEqual(clean_link("javascript:alert(1)"), "")
         self.assertEqual(clean_link("https://example.org/a?q=password:hunter2"), "")
         self.assertEqual(clean_link(WIKI), WIKI)
+        # S3 2026-11-11 memory/sanitizer-blocklist-gaps: an address that is a credential is not kept at all.
+        for secret in ("https://hooks.slack.com/services/T0000AAAA/B0000BBBB/XXXXxxxxXXXXxxxxXXXXxxxx",
+                       "https://example.org/reset-password/0123456789abcdef0123456789abcdef"):
+            with self.subTest(secret=secret):
+                self.assertEqual(clean_link(secret), "")
+
+    def test_the_named_key_shapes_of_the_shared_secret_predicate_are_refused(self):
+        """memory/sanitizer-blocklist-gaps' text part: closed before this batch by the shared predicate
+        (voice_os.files.SECRET_SHAPE through llm.scrub); kept here so it stays closed."""
+        for secret in ("Your secret key: sk_live_51HxAbCdEfGhIjKlMnOpQr", "Secret key: AbCdEfGh12345678IjKl",
+                       "Token glpat-AbCdEfGh1234567890xy", "Use hf_AbCdEfGhIjKlMnOpQrStUvWxYz0123",
+                       "npm_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789 is the publish token",
+                       "the secret key = rk_live_abcdefghijklmnop1234", "ya29.a0AfH6SMBabcdefghijklmnop"):
+            with self.subTest(secret=secret):
+                self.assertEqual(clean_text(secret), "")
+        for plain in ("How to reset your password - Google Help", "API key management best practices",
+                      "Session tokens explained"):
+            with self.subTest(plain=plain):
+                self.assertEqual(clean_text(plain), plain)
 
     def test_paths_through_hidden_or_secret_looking_parts_are_refused(self):
         for path in ("/home/a/.ssh/id_rsa", "/home/a/secrets/plan.txt", "/home/a/Documents/passwords.txt",
@@ -93,7 +122,72 @@ class StoreTests(Base):
         self.store()
         self.assertEqual((_mode(self.state), _mode(self.path)), (0o700, 0o600))
         with sqlite3.connect(self.path) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 1)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+
+    def test_schema_one_rows_migrate_to_scope_keys(self):
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, "
+                       "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL)")
+            db.execute("INSERT INTO items VALUES ('page', '', '{\"opened_page\": {\"title\": \"Legacy page\", "
+                       "\"url\": \"https://example.org/legacy\"}}', "
+                       "1, ?, ?)", (self.clock.now, self.clock.now + 60))
+            db.execute("PRAGMA user_version = 1")
+        store = self.store()
+        self.assertEqual(store.restore({}), 1)
+        self.assertEqual(store.entries["page"].scope, "session:legacy")
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("SELECT scope, item FROM items").fetchone(), ("session:legacy", "page"))
+
+    def test_schema_one_rows_take_the_project_their_path_is_in_and_keep_it_after_a_restart(self):
+        # The approved roots are given, as the clock is: the migration never reads config/approved-roots.txt.
+        from voice_os.files import ApprovedRoot
+
+        sim = self.base / "Projects" / "Sim"
+        sim.mkdir(parents=True)
+        asked: list[str] = []
+
+        def roots() -> tuple[ApprovedRoot, ...]:
+            asked.append("roots")
+            return (ApprovedRoot("sim", sim),)
+
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, "
+                       "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL)")
+            rows = [("file", json.dumps({OPENED_FILE: str(sim / "main.py")})),
+                    ("place", json.dumps({"place": {"folder": "/home/a/Documents"}})),
+                    ("page", json.dumps({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}))]
+            for item, value in rows:
+                db.execute("INSERT INTO items VALUES (?, 'plan-1', ?, 1, ?, ?)",
+                           (item, value, self.clock.now, self.clock.now + 60))
+            db.execute("PRAGMA user_version = 1")
+        store = ContextStore(self.path, clock=self.clock, roots=roots)
+        self.assertEqual(asked, ["roots"])
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(sorted(db.execute("SELECT scope, item, task FROM items").fetchall()),
+                             [("session:legacy", "page", "plan-1"), ("session:legacy", "place", "plan-1"),
+                              ("sim", "file", "plan-1")])
+            self.assertEqual(db.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall(), [("items",)])
+        notes: dict[str, object] = {}
+        self.assertEqual(store.restore(notes), 2)
+        self.assertEqual(set(notes), {OPENED_PAGE, "place"})
+        # A restart reads the file as it is: nothing is migrated again, and each row keeps its scope.
+        again = ContextStore(self.path, clock=self.clock, roots=roots)
+        self.assertEqual(asked, ["roots"])
+        self.assertEqual([entry.item for entry in again.ordered(scope="sim")], ["file"])
+        self.assertEqual(again.stored(scope="sim"), {"file": ("plan-1", {OPENED_FILE: str(sim / "main.py")})})
+        self.assertEqual(sorted(again.stored(scope="session:legacy")), ["page", "place"])
+
+    def test_a_new_file_never_reads_the_approved_roots(self):
+        def roots() -> tuple[()]:
+            raise AssertionError("the approved roots were read")
+
+        store = ContextStore(self.path, clock=self.clock, roots=roots)
+        store.sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        self.assertEqual(ContextStore(self.path, clock=self.clock, roots=roots).restore({}), 1)
 
     def test_an_item_written_through_comes_back_after_a_restart_in_its_shape(self):
         notes: dict[str, object] = {
@@ -125,6 +219,15 @@ class StoreTests(Base):
         self.assertEqual(again.sync(restored), 0)
         self.assertIn(b"kalman filter", self.raw())
         self.assertNotIn(b"the text", self.raw())
+
+    def test_action_and_verification_provenance_survive_a_restart(self):
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt"}
+        self.store().sync(notes, capability="open_file", action_id="action-1", audit_task_id="task-1",
+                          verified=True)
+
+        entry = self.store().entries["file"]
+        self.assertEqual((entry.capability, entry.action_id, entry.audit_task_id, entry.verified),
+                         ("open_file", "action-1", "task-1", True))
 
     def test_a_key_the_session_drops_is_deleted_from_the_file(self):
         notes: dict[str, object] = {"summary": "It explains the filter.", "summary_url": WIKI}
@@ -246,6 +349,100 @@ class ForgetTests(Base):
         self.assertEqual(store.current_task(), "plan-1")
 
 
+class ScopeTests(Base):
+    """Project scopes (REQ-P8-005.5): an item remembered while one project is in use is never offered, or written,
+    while another is. Found in review of 887215c: a switch wrote the old project's notes into the new scope."""
+
+    ALPHA = {"place": {"folder": "/home/a/alpha"}, OPENED_FILE: "/home/a/alpha/plan.txt",
+             OPENED_PAGE: {"title": "Alpha secret plan", "url": "https://alpha.example.org/plan"}}
+
+    def rows(self) -> list[tuple[str, str, str]]:
+        with sqlite3.connect(self.path) as db:
+            return sorted(db.execute("SELECT scope, item, value FROM items").fetchall())
+
+    def test_a_switch_from_one_project_to_another_copies_nothing_into_the_new_scope(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", **self.ALPHA}
+        self.assertEqual(store.sync(notes), 3)
+        # The step that brought project beta into use changed nothing else.
+        notes["project"] = "beta"
+        self.assertEqual(store.sync(notes), 0)
+        self.assertEqual(notes, {"project": "beta"})
+        self.assertEqual((store.ordered(), store.ordered(scope="beta"), store.stored(scope="beta")), ([], [], {}))
+        self.assertEqual({scope for scope, _item, _value in self.rows()}, {"alpha"})
+        # What beta's own steps leave is beta's alone.
+        notes["place"] = {"folder": "/home/a/beta"}
+        self.assertEqual(store.sync(notes), 1)
+        beta = [(item, value) for scope, item, value in self.rows() if scope == "beta"]
+        self.assertEqual(beta, [("place", json.dumps({"place": {"folder": "/home/a/beta"}}))])
+        self.assertEqual(sorted(store.stored(scope="alpha")), ["file", "page", "place"])
+
+    def test_an_item_the_switching_step_changed_is_the_new_projects(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", **self.ALPHA}
+        store.sync(notes)
+        # "open plan.txt in the beta project" opens a file of beta and brings beta into use in one step.
+        notes["project"] = "beta"
+        notes[OPENED_FILE] = "/home/a/beta/plan.txt"
+        self.assertEqual(store.sync(notes), 1)
+        self.assertEqual(notes, {"project": "beta", OPENED_FILE: "/home/a/beta/plan.txt"})
+        self.assertEqual(store.stored(scope="beta"), {"file": ("", {OPENED_FILE: "/home/a/beta/plan.txt"})})
+        self.assertEqual(store.stored(scope="alpha")["file"], ("", {OPENED_FILE: "/home/a/alpha/plan.txt"}))
+
+    def test_back_in_a_project_its_items_return_and_the_other_ones_leave(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", **self.ALPHA}
+        store.sync(notes)
+        notes["project"] = "beta"
+        store.sync(notes)
+        notes["place"] = {"folder": "/home/a/beta"}
+        store.sync(notes)
+        notes["project"] = "alpha"
+        store.enter(notes)
+        self.assertEqual(notes, {"project": "alpha", **self.ALPHA})
+        # Written in one step, they are said in the order they were written, the last first.
+        self.assertEqual([entry.item for entry in store.ordered()], ["file", "page", "place"])
+        self.assertEqual(store.sync(notes), 0)
+
+    def test_a_migrated_projects_items_come_back_after_a_restart_once_it_is_in_use(self):
+        from voice_os.files import ApprovedRoot
+
+        sim = self.base / "Projects" / "Sim"
+        sim.mkdir(parents=True)
+        self.state.mkdir(mode=0o700)
+        with sqlite3.connect(self.path) as db:
+            db.execute("CREATE TABLE items (item TEXT PRIMARY KEY, task TEXT NOT NULL, value TEXT NOT NULL, "
+                       "created REAL NOT NULL, updated REAL NOT NULL, expires REAL NOT NULL)")
+            for item, value in (("file", {OPENED_FILE: str(sim / "main.py")}), ("page", {OPENED_PAGE: self.ALPHA[OPENED_PAGE]})):
+                db.execute("INSERT INTO items VALUES (?, '', ?, 1, ?, ?)",
+                           (item, json.dumps(value), self.clock.now, self.clock.now + 60))
+            db.execute("PRAGMA user_version = 1")
+        ContextStore(self.path, clock=self.clock, roots=lambda: (ApprovedRoot("sim", sim),))
+        # The restart after the upgrade: the window restores before any project is in use.
+        again = ContextStore(self.path, clock=self.clock, roots=lambda: ())
+        notes: dict[str, object] = {}
+        self.assertEqual(again.restore(notes), 1)
+        self.assertEqual(notes, {OPENED_PAGE: self.ALPHA[OPENED_PAGE]})
+        notes["project"] = "sim"
+        again.enter(notes)
+        self.assertEqual(notes, {"project": "sim", OPENED_FILE: str(sim / "main.py")})
+        self.assertEqual([entry.item for entry in again.ordered()], ["file"])
+
+    def test_an_expired_item_is_named_only_in_its_own_project(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha", OPENED_PAGE: self.ALPHA[OPENED_PAGE]}
+        store.sync(notes)
+        self.clock.now += RETENTION_SECONDS + 1
+        again = self.store()
+        self.assertEqual(again.expired, {})
+        later: dict[str, object] = {"project": "beta"}
+        again.enter(later)
+        self.assertEqual(again.expired, {})
+        later["project"] = "alpha"
+        again.enter(later)
+        self.assertEqual(again.expired, {"page": "the page Alpha secret plan, at alpha.example.org"})
+
+
 class ExpiryTests(Base):
     def test_items_older_than_the_retention_are_purged_on_load_and_named_as_expired(self):
         notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
@@ -264,6 +461,109 @@ class ExpiryTests(Base):
         self.assertEqual(store.expire(notes), ["file"])
         self.assertEqual(notes, {})
         self.assertNotIn(b"notes.txt", self.raw())
+
+
+class ReportRetentionTests(Base):
+    """S3 2026-11-11 memory/report-summaries-outlive-retention: every page summary was kept 7 days after the newest
+    one, because the report is one item whose time renewed with each change."""
+
+    DAY = 24 * 3600.0
+
+    def two_pages(self) -> tuple[ContextStore, dict[str, object]]:
+        notes: dict[str, object] = {}
+        store = self.store()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 6 * self.DAY
+        add_to_report(notes, "Newer page", "Newer summary text.", "https://en.wikipedia.org/wiki/New")
+        store.sync(notes)
+        return store, notes
+
+    def test_each_page_summary_expires_seven_days_after_its_own_time(self):
+        store, notes = self.two_pages()
+        self.clock.now += 1 * self.DAY - 1
+        store.expire(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Old page", "Newer page"])
+        self.clock.now += 1
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Newer page"])
+        self.assertNotIn(b"Old summary", self.raw())
+        self.assertEqual(store.entries["summaries"].said(), "the summary of Newer page")
+        again = self.store()
+        restored: dict[str, object] = {}
+        again.restore(restored)
+        self.assertEqual([entry[0] for entry in restored["reports"]], ["Newer page"])
+        self.clock.now += 6 * self.DAY
+        self.assertEqual(self.store().restore({}), 0)
+        self.assertNotIn(b"Newer summary", self.raw())
+
+    def test_an_old_summary_is_dropped_at_start_too(self):
+        self.two_pages()
+        self.clock.now += 1 * self.DAY
+        restored: dict[str, object] = {}
+        self.store().restore(restored)
+        self.assertEqual([entry[0] for entry in restored["reports"]], ["Newer page"])
+        self.assertNotIn(b"Old summary", self.raw())
+
+    def test_what_do_you_remember_no_longer_names_an_expired_summary(self):
+        store, notes = self.two_pages()
+        self.clock.now += 1 * self.DAY
+        said = run_recall_context({"scope": "all"}, SimpleNamespace(notes=notes, memory=store))
+        self.assertIn("the summary of Newer page", said)
+        self.assertNotIn("Old page", said)
+
+    def test_a_row_written_before_summaries_had_times_takes_the_rows_first_time(self):
+        store, notes = self.two_pages()
+        with sqlite3.connect(self.path) as db:
+            value = json.loads(db.execute("SELECT value FROM items WHERE item = 'summaries'").fetchone()[0])
+            value.pop("report_times")
+            db.execute("UPDATE items SET value = ?", (json.dumps(value),))
+        self.clock.now += 1 * self.DAY
+        # Both summaries take the row's first time, six days before the newer one was made: both are let go.
+        self.assertEqual(self.store().restore({}), 0)
+        self.assertNotIn(b"summary text", self.raw())
+
+    def test_a_summary_summarized_again_takes_the_new_time(self):
+        store, notes = self.two_pages()
+        add_to_report(notes, "Old page", "Old summary, again.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 1 * self.DAY
+        store.expire(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Newer page", "Old page"])
+
+
+class TwoProjectReportTests(Base):
+    """memory/memory-test-gaps (S3 2026-11-11): per-summary retention with two projects in one session."""
+
+    DAY = 24 * 3600.0
+
+    def test_a_projects_old_summary_expires_while_another_project_is_in_use_and_the_other_keeps_its_own(self):
+        store = self.store()
+        notes: dict[str, object] = {"project": "alpha"}
+        add_to_report(notes, "Alpha old", "Alpha old summary.", "https://alpha.example.org/old")
+        store.sync(notes)
+        self.clock.now += 3 * self.DAY
+        add_to_report(notes, "Alpha new", "Alpha new summary.", "https://alpha.example.org/new")
+        store.sync(notes)
+        notes["project"] = "beta"
+        store.sync(notes)
+        self.assertNotIn("reports", notes)
+        add_to_report(notes, "Beta page", "Beta summary.", "https://beta.example.org/page")
+        store.sync(notes)
+        self.clock.now += 4 * self.DAY
+        # Day 7: alpha's first summary is a week old; beta, in use, is not touched by it.
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Beta page"])
+        notes["project"] = "alpha"
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Alpha new"])
+        self.assertNotIn(b"Alpha old", self.raw())
+        self.assertIn(b"Beta summary", self.raw())
+        # After a restart each project has what it still keeps, and only its own.
+        again = self.store()
+        restored: dict[str, object] = {"project": "beta"}
+        again.enter(restored)
+        self.assertEqual([entry[0] for entry in restored["reports"]], ["Beta page"])
 
 
 class DamageTests(Base):
@@ -291,13 +591,217 @@ class DamageTests(Base):
         self.assertIn("set the file aside", self.store().problem)
         store = self.store()
         with sqlite3.connect(self.path) as db:
-            db.execute("INSERT INTO items VALUES ('page', '', 'not json', 1, ?, ?)",
+            db.execute("INSERT INTO items VALUES ('session:legacy', 'page', '', 'not json', 1, ?, ?, '', '', '', 0)",
                        (self.clock.now, self.clock.now + 60))
-            db.execute("INSERT INTO items VALUES ('nonsense', '', '{}', 1, ?, ?)", (self.clock.now, self.clock.now + 60))
+            db.execute("INSERT INTO items VALUES ('session:legacy', 'nonsense', '', '{}', 1, ?, ?, '', '', '', 0)",
+                       (self.clock.now, self.clock.now + 60))
         store = self.store()
         self.assertEqual((store.entries, store.problem), ({}, ""))
         with sqlite3.connect(self.path) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM items").fetchone()[0], 0)
+
+    def _damaged_rows(self, *rows: tuple[object, ...]) -> None:
+        """A readable file with these rows (scope, item, value, created, updated, expires, verified) beside one good
+        row, the file opened."""
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt"}
+        self.store().sync(notes)
+        with sqlite3.connect(self.path) as db:
+            for scope, item, value, created, updated, expires, verified in rows:
+                db.execute("INSERT INTO items VALUES (?, ?, '', ?, ?, ?, ?, '', '', '', ?)",
+                           (scope, item, value, created, updated, expires, verified))
+
+    def test_damaged_rows_in_a_readable_file_are_dropped_and_the_rest_is_remembered(self):
+        """S3 2026-11-11 memory/damaged-row-stops-window-start: a row whose value is JSON but not an object, or whose
+        times or flag are text, once stopped the store from starting (AttributeError, ValueError)."""
+        now = self.clock.now
+        self._damaged_rows(("session:legacy", "page", "[1, 2]", 1.0, 1.0, 5.0, 0),
+                           ("session:legacy", "made", "{}", 1.0, 1.0, "soon", 0),
+                           ("session:legacy", "summaries", '{"summary": "x"}', "then", now, now + 60, 0),
+                           ("session:legacy", "search", '{"results": ["A"]}', now, now, now + 60, "yes"),
+                           ("p2", "place", '"just text"', now, now, now + 60, 0),
+                           ("p3", "place", '{"place": [1]}', now, now, now - 1, 0))
+        store = self.store()
+        self.assertEqual(store.problem, "")
+        self.assertEqual(sorted(store.entries), ["file"])
+        notes: dict[str, object] = {}
+        self.assertEqual(store.restore(notes), 1)
+        self.assertEqual(notes, {OPENED_FILE: "/home/a/Documents/notes.txt"})
+        with sqlite3.connect(self.path) as db:
+            self.assertEqual(db.execute("SELECT scope, item FROM items").fetchall(), [("session:legacy", "file")])
+
+    def test_the_window_starts_over_a_damaged_row(self):
+        self._damaged_rows(("session:legacy", "page", "[1, 2]", 1.0, 1.0, 5.0, 0),
+                           ("session:legacy", "made", "{}", 1.0, 1.0, "soon", 0))
+        actor = Actor(Desk(), CancelToken(), spawn=lambda _argv: None, audit=AuditLog(self.state / "audit.jsonl"),
+                      tasks=self.state / "tasks.sqlite3", context=self.path, effects=memory_log())
+        self.assertEqual(actor.runtime.notes.get(OPENED_FILE), "/home/a/Documents/notes.txt")
+        self.assertIn("the file notes.txt you opened", actor.accept("what do you remember"))
+
+    def test_a_file_deleted_while_running_is_made_again_private_and_written(self):
+        """S3 2026-11-11 memory/deleted-file-recreated-644: SQLite made the file again with the umask's mode (644) and
+        no table, so every later write failed."""
+        old = os.umask(0o022)
+        try:
+            store = self.store()
+            store.sync({OPENED_FILE: "/home/a/Documents/old.txt"})
+            self.path.unlink()
+            notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt"}
+            store.sync(notes)
+        finally:
+            os.umask(old)
+        self.assertEqual((store.failed, _mode(self.path)), ("", 0o600))
+        again = self.store()
+        self.assertEqual(again.problem, "")
+        restored: dict[str, object] = {}
+        again.restore(restored)
+        self.assertEqual(restored, {OPENED_FILE: "/home/a/Documents/notes.txt"})
+        # What the file held before it was deleted is not written back.
+        self.assertNotIn(b"old.txt", self.raw())
+
+    def _garbage(self) -> None:
+        self.state.mkdir(mode=0o700, exist_ok=True)
+        self.path.write_bytes(os.urandom(4096))
+
+    def copies(self) -> list[str]:
+        return sorted(path.name for path in self.state.iterdir() if ".corrupt-" in path.name)
+
+    def test_a_copy_set_aside_is_kept_as_long_as_what_it_held_and_then_deleted(self):
+        """S3 2026-11-11 memory/corrupt-copies-kept-forever: a set-aside copy of the memory file stayed for ever."""
+        self._garbage()
+        self.store()
+        self.assertEqual(len(self.copies()), 1)
+        self.clock.now += RETENTION_SECONDS - 1
+        self.store()
+        self.assertEqual(len(self.copies()), 1)
+        self.clock.now += 1
+        self.store()
+        self.assertEqual(self.copies(), [])
+
+    def test_forget_the_context_deletes_the_set_aside_copies_says_so_and_is_verified(self):
+        self._garbage()
+        store = self.store()
+        (self.state / "context-forgets.json.corrupt-20261101T000000Z").write_text("{}", encoding="utf-8")
+        self.assertEqual(len(self.copies()), 2)
+        ctx = SimpleNamespace(notes={}, memory=store)
+        said = run_forget_context({}, ctx)
+        self.assertIn("and the damaged copies of the memory file I had set aside", said)
+        self.assertEqual(self.copies(), [])
+        self.assertEqual(verify_forget_context({}, ctx, said)[0], True)
+        # With none left, nothing about them is said.
+        self.assertNotIn("set aside", run_forget_context({}, SimpleNamespace(notes={}, memory=self.store())))
+
+    def test_a_copy_that_could_not_be_deleted_fails_the_check_of_forget_the_context(self):
+        self._garbage()
+        store = self.store()
+        ctx = SimpleNamespace(notes={}, memory=store)
+        with mock.patch("voice_os.paths.Path.unlink", side_effect=PermissionError("read-only")):
+            said = run_forget_context({}, ctx)
+        self.assertEqual(len(self.copies()), 1)
+        self.assertEqual(verify_forget_context({}, ctx, said), (False, said))
+        # Review 2026-11-11: the reply does not say "Forgotten" while a copy is left, and names it.
+        self.assertFalse(said.startswith("Forgotten"), said)
+        self.assertIn(f"but I could not delete {self.copies()[0]}", said)
+        self.assertNotIn("file_done", ctx.notes)
+
+    def test_the_reply_of_forget_the_context_with_an_undeletable_copy(self):
+        """Review round 2: the whole reply, word for word: no "Forgotten" while a copy is left."""
+        self._garbage()
+        ctx = SimpleNamespace(notes={}, memory=self.store())
+        with mock.patch("voice_os.paths.Path.unlink", side_effect=PermissionError("read-only")):
+            said = run_forget_context({}, ctx)
+        self.assertEqual(said, "I forgot the folder, file, options and likes I was keeping for this task, and the "
+                               "pages, summaries and files I remembered in the memory file, but I could not delete "
+                               f"{self.copies()[0]}: delete it yourself to forget what it holds. The log of past "
+                               "actions is kept.")
+        self.assertNotIn("Forgotten", said)
+
+    def test_a_file_set_aside_while_a_forget_waited_is_deleted_and_said(self):
+        """Review 2026-11-11 (Kalman probe): the copy of a damaged file still held the item the person had asked to
+        forget, and the waiting forget was then dropped as done."""
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store = self.store()
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+        self.assertTrue(store.forgets_kept)
+        with open(self.path, "r+b") as handle:
+            handle.write(b"garbage!" * 16)
+        again = self.store()
+        self.assertIn("I could not read what I remembered in context.sqlite3, and it still held something you asked "
+                      "me to forget, so I deleted it and started with nothing remembered.", again.problem)
+        self.assertEqual(self.copies(), [])
+        for path in self.state.iterdir():
+            self.assertNotIn(b"Kalman", path.read_bytes(), path.name)
+
+    def test_an_error_that_is_not_damage_leaves_the_file_and_remembers_for_this_session_only(self):
+        """Review 2026-11-11: an OSError (EMFILE, EACCES, ENOSPC) or an unforeseen error at start set a good file
+        aside; now it is left as it is, as a locked one is."""
+        self.store().sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        good = self.path.read_bytes()
+        real = ContextStore._read
+        calls: list[int] = []
+
+        def once(store: ContextStore) -> object:
+            calls.append(1)
+            if len(calls) == 1:
+                raise OSError(24, "Too many open files")
+            return real(store)
+
+        for patch in (mock.patch.object(ContextStore, "_read", once),
+                      mock.patch.object(ContextStore, "_take", side_effect=RuntimeError("unexpected"))):
+            calls.clear()
+            with self.subTest(patch=patch), patch:
+                store = self.store()
+            self.assertIn("so what I remember now is kept for this session only", store.problem)
+            self.assertTrue(store.run_only())
+            self.assertEqual((self.copies(), self.path.read_bytes()), ([], good))
+        with mock.patch("voice_os.contextstore.open_private", side_effect=PermissionError(13, "Permission denied")):
+            store = self.store()
+        self.assertIn("I could not open context.sqlite3 ([Errno 13] Permission denied)", store.problem)
+        self.assertEqual((store.run_only(), self.copies()), (True, []))
+        self.assertEqual(self.store().restore({}), 1)
+
+    def test_a_row_shape_error_at_start_leaves_the_file_and_says_so(self):
+        """Review round 2: only damage SQLite reports sets the file aside; a ValueError, TypeError, KeyError or
+        AttributeError at start leaves the file as it is and remembers for this session only, said once."""
+        self.store().sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        good = self.path.read_bytes()
+        for error in (ValueError("x"), TypeError("x"), KeyError("x"), AttributeError("x")):
+            with self.subTest(error=type(error).__name__):
+                with mock.patch.object(ContextStore, "_take", side_effect=error):
+                    store = self.store()
+                self.assertIn("so what I remember now is kept for this session only", store.problem)
+                self.assertTrue(store.run_only())
+                self.assertEqual((self.copies(), self.path.read_bytes()), ([], good))
+        self.assertEqual(self.store().restore({}), 1)
+
+    def test_a_copy_that_cannot_be_deleted_after_a_waiting_forget_is_named_and_the_store_still_starts(self):
+        """Review round 2: an unlink that fails (PermissionError) on the copy that held a waiting forget never stops
+        ContextStore() and the copy left is named."""
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store = self.store()
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+        with open(self.path, "r+b") as handle:
+            handle.write(b"garbage!" * 16)
+        with mock.patch("voice_os.contextstore.Path.unlink", side_effect=PermissionError(13, "Permission denied")):
+            again = self.store()
+        left = [name for name in self.copies() if not name.endswith(("-journal", "-wal", "-shm"))]
+        self.assertEqual(len(left), 1)
+        self.assertIn(f"it still held something you asked me to forget, and I could not delete it: {left[0]} is left "
+                      "([Errno 13] Permission denied). Delete it yourself to forget what it holds.", again.problem)
+        self.assertEqual(again.entries, {})
+        again.sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        self.assertEqual(again.failed, "")
+
+    def test_a_damaged_file_that_cannot_be_moved_leaves_the_store_in_memory_and_says_why(self):
+        self._garbage()
+        with mock.patch("voice_os.contextstore.set_aside", side_effect=PermissionError(13, "Permission denied")):
+            store = self.store()
+        self.assertIn("I could not open context.sqlite3 ([Errno 13] Permission denied), so what I remember now is "
+                      "kept for this session only.", store.problem)
+        self.assertTrue(store.run_only())
 
 
 class SaidTests(unittest.TestCase):
@@ -355,7 +859,7 @@ class ActorTests(unittest.TestCase):
             desk.add("code", f"{Path(argv[-1]).name} - Visual Studio Code")
 
         actor = Actor(desk, CancelToken(), spawn=spawn, audit=AuditLog(self.state / "audit.jsonl"),
-                      tasks=self.state / "tasks.sqlite3", context=self.state / "context.sqlite3")
+                      tasks=self.state / "tasks.sqlite3", context=self.state / "context.sqlite3", effects=memory_log())
         actor.runtime.home = self.home
         return actor
 
@@ -437,7 +941,7 @@ class RestoredSearchTests(unittest.TestCase):
 
         actor = Actor(desk, CancelToken(), screen=BrowserScreen(desk, {}), spawn=spawn,
                       audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
-                      context=self.state / "context.sqlite3")
+                      context=self.state / "context.sqlite3", effects=memory_log())
         actor.runtime.fetch = fetch
         return actor
 
@@ -485,6 +989,348 @@ class CostTests(Base):
         # Bounds far above what was measured (docs/phase7/memory.md), so a slow disk does not fail the test.
         self.assertLess(self.changed_ms, 100.0)
         self.assertLess(self.unchanged_ms, 5.0)
+
+
+@contextlib.contextmanager
+def _locked(path: Path) -> Iterator[None]:
+    """Another connection holds the file exclusively, and the store waits 0.2 s instead of 5 s before it gives up."""
+    real = sqlite3.connect
+
+    def connect(target: object, timeout: float = 5.0, **kwargs: object) -> sqlite3.Connection:
+        return real(target, timeout=0.2, **kwargs)  # type: ignore[arg-type]
+
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN EXCLUSIVE")
+    try:
+        with mock.patch("voice_os.contextstore.sqlite3.connect", connect):
+            yield
+    finally:
+        holder.rollback()
+        holder.close()
+
+
+class WriteFailureTests(Base):
+    """A write or a forget the file refused (S2 2026-11-11, memory/failed-write-not-retried-forget-claims-success): it
+    is tried again with the next step's write-through, and no reply says "Forgotten" while the rows are still there."""
+
+    PAGE = {"title": "Kalman filter - Wikipedia", "url": WIKI}
+
+    def test_a_write_the_file_refused_is_written_by_the_next_sync(self):
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        with _locked(self.path):
+            store.sync(notes)
+        self.assertIn("database is locked", store.failed)
+        self.assertEqual(store.stored(), {})
+        # Nothing changed in the session since: the next step's write-through still writes it.
+        store.sync(notes)
+        self.assertEqual((store.failed, list(store.stored())), ("", ["page"]))
+        self.assertEqual(self.store().restore({}), 1)
+
+    def test_a_forget_the_file_refused_is_done_by_the_next_sync(self):
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE), OPENED_FILE: "/home/a/Documents/notes.txt"}
+        store = self.store()
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+        self.assertIn("page", store.stored())
+        store.sync(notes)
+        self.assertEqual(list(store.stored()), ["file"])
+        self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
+        with _locked(self.path):
+            store.forget_all(notes)
+        self.assertIn("file", store.stored())
+        store.sync(notes)
+        self.assertEqual((store.failed, store.stored()), ("", {}))
+
+    def test_forget_the_context_under_a_lock_says_the_file_kept_it_and_is_not_verified(self):
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        store.sync(notes)
+        ctx = SimpleNamespace(notes=notes, memory=store)
+        with _locked(self.path):
+            said = run_forget_context({}, ctx)
+            verified, _detail = verify_forget_context({}, ctx, said)
+        self.assertIn("page", store.stored())
+        self.assertFalse(said.startswith("Forgotten"), said)
+        self.assertIn("could not remove them from context.sqlite3", said)
+        self.assertIn("database is locked", said)
+        self.assertFalse(verified)
+        # The next step's write-through finishes the forget.
+        store.sync(notes)
+        self.assertEqual(store.stored(), {})
+
+    def test_changes_the_file_refuses_are_merged_to_one_per_item(self):
+        # Review should-fix 3: twenty refused syncs wait as one write, not twenty.
+        notes: dict[str, object] = {}
+        store = self.store()
+        with _locked(self.path):
+            for number in range(20):
+                notes[OPENED_FILE] = f"/home/a/Documents/notes-{number}.txt"
+                store.sync(notes)
+            self.assertEqual(store.waiting(), 1)
+        store.sync(notes)
+        self.assertEqual((store.waiting(), store.stored()["file"][1]), (0, {OPENED_FILE: "/home/a/Documents/notes-19.txt"}))
+
+    def test_a_refused_forget_is_done_at_the_next_start_after_a_crash(self):
+        # Review should-fix 3: the forget is kept in a private file (keys only) and made before the file is read.
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE), OPENED_FILE: "/home/a/Documents/notes.txt"}
+        self.store().sync(notes)
+        store = self.store()
+        store.restore(notes)
+        forgets = self.path.with_name("context-forgets.json")
+        with _locked(self.path):
+            said = run_forget_context({}, SimpleNamespace(notes=notes, memory=store))
+            self.assertEqual(_mode(forgets), 0o600)
+            kept = forgets.read_text()
+        self.assertNotIn("Kalman", kept)
+        self.assertNotIn("notes.txt", kept)
+        self.assertIn("I will remove them after your next command, or when I start again.", said)
+        self.assertNotIn("may come back", said)
+        # The window is killed before the next command: the next start makes the forget first.
+        del store
+        again: dict[str, object] = {}
+        self.assertEqual(self.store().restore(again), 0)
+        self.assertEqual((again, forgets.exists()), ({}, False))
+        self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
+
+    def test_a_forget_with_a_newer_write_behind_it_is_still_done_after_a_crash(self):
+        # Round-2 review must-fix 1: the new page's write waits behind the forget; the forget stays in the file.
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+            notes[OPENED_PAGE] = {"title": "Particle filter - Wikipedia",
+                                  "url": "https://en.wikipedia.org/wiki/Particle_filter"}
+            store.sync(notes)
+            self.assertIn('"page"', self.path.with_name("context-forgets.json").read_text())
+        del store
+        again: dict[str, object] = {}
+        self.store().restore(again)
+        self.assertNotIn(OPENED_PAGE, again)
+        self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
+
+    def test_a_forget_that_rewrote_other_items_is_done_after_a_crash_and_says_what_goes_with_it(self):
+        # Round-2 review must-fix 2: the file in use (here and in project b) named the forgotten file.
+        resume = "/home/a/Documents/Resume_2026.pdf"
+        other: dict[str, object] = {"project": "b", "place": {"folder": "/home/a/Documents", "file": resume}}
+        self.store().sync(other)
+        self.clock.now += 5
+        notes: dict[str, object] = {OPENED_FILE: resume, "place": {"folder": "/home/a/Documents", "file": resume}}
+        store = self.store()
+        store.restore(notes)
+        store.sync(notes)
+        store.enter({"project": "b"})
+        store.enter(notes)
+        with _locked(self.path):
+            said = run_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+        del store
+        restored: dict[str, object] = {}
+        self.store().restore(restored)
+        self.assertEqual(restored, {})
+        self.assertNotIn(b"Resume_2026", self.raw())
+        self.assertIn("also Resume_2026.pdf as the file in use", said)
+        self.assertIn("I will remove it after your next command, or when I start again. If that has to wait for the "
+                      "start, I will forget all of the folder and file in use and the folder and file in use in "
+                      "project b then.", said)
+
+    def test_a_rewrite_in_another_project_is_named_in_the_reply(self):
+        # Round-3 review should-fix 2: only project b's file in use names the file; project a has no folder in use.
+        resume = "/home/a/Documents/Resume_2026.pdf"
+        self.store().sync({"project": "b", "place": {"folder": "/home/a/Documents", "file": resume}})
+        self.clock.now += 5
+        notes: dict[str, object] = {"project": "a", OPENED_FILE: resume}
+        store = self.store()
+        store.restore(notes)
+        store.sync(notes)
+        with _locked(self.path):
+            said = run_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+        self.assertIn("If that has to wait for the start, I will forget all of the folder and file in use in project "
+                      "b then.", said)
+
+    def test_a_stale_forgets_file_is_removed_by_the_next_transaction_that_succeeds(self):
+        # Round-3 review should-fix 1: the forgets file could not be rewritten once, then a transaction succeeds.
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        store.sync(notes)
+        forgets = self.path.with_name("context-forgets.json")
+        newer = {"title": "Particle filter - Wikipedia", "url": "https://en.wikipedia.org/wiki/Particle_filter"}
+        with _locked(self.path):
+            store.forget(["page"], notes)
+            self.assertTrue(forgets.exists())
+            notes[OPENED_PAGE] = newer
+            with mock.patch("voice_os.contextstore.write_private", side_effect=OSError("disk full")):
+                store.sync(notes)
+        store.sync(notes)
+        self.assertEqual(list(store.stored()), ["page"])
+        self.assertFalse(forgets.exists())
+        again: dict[str, object] = {}
+        self.assertEqual(self.store().restore(again), 1)
+        self.assertEqual(again[OPENED_PAGE], newer)
+
+    def test_forget_the_context_is_verified_from_the_file_itself(self):
+        notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
+        store = self.store()
+        store.sync(notes)
+        ctx = SimpleNamespace(notes=notes, memory=store)
+        said = run_forget_context({}, ctx)
+        self.assertEqual(verify_forget_context({}, ctx, said), (True, "nothing remembered in the session or the file"))
+        # A row the file still holds (another scope's, written behind the store's back) fails the check.
+        with sqlite3.connect(self.path) as db:
+            db.execute("INSERT INTO items VALUES ('two', 'page', '', '{}', 0, 0, 9e12, '', '', '', 0)")
+        self.assertFalse(verify_forget_context({}, ctx, said)[0])
+
+
+class ForgetsFileTests(Base):
+    """Round-2 review should-fix: a damaged context-forgets.json is set aside, never guessed at; memory stays and the
+    store is made."""
+
+    def test_a_damaged_forgets_file_is_set_aside_and_memory_stays(self):
+        forgets = self.path.with_name("context-forgets.json")
+        for name, text in (("scopes not a list", '{"all": true, "scopes": 5, "items": []}'),
+                           ("all not a bool", '{"all": "no", "scopes": [], "items": []}'),
+                           ("unknown item", '{"all": false, "scopes": [], "items": [["session:legacy", "x"]]}'),
+                           ("deep nesting", "[" * 200000 + "]" * 200000),
+                           ("too long", '{"all": false, "scopes": [], "items": []' + " " * 70000 + "}")):
+            with self.subTest(name=name):
+                self.path.unlink(missing_ok=True)
+                self.store().sync({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}})
+                forgets.write_text(text)
+                store = self.store()
+                restored: dict[str, object] = {}
+                self.assertEqual(store.restore(restored), 1)
+                self.assertFalse(forgets.exists())
+                self.assertIn("context-forgets.json", store.problem)
+
+    def test_the_forgets_notice_is_kept_when_the_database_fails_at_the_same_start(self):
+        # Round-3 review should-fix 3.
+        self.store().sync({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}})
+        self.path.with_name("context-forgets.json").write_text("junk")
+        with _locked(self.path):
+            store = self.store()
+        self.assertIn("I could not read context-forgets.json", store.problem)
+        self.assertIn("I could not open context.sqlite3", store.problem)
+
+
+class ExpiredNameTests(Base):
+    """S2 2026-11-11, memory/expired-names-survive-forget: "forget the context" also forgets the names of what expired,
+    so "open it again" no longer speaks a forgotten page's title."""
+
+    def test_forget_all_and_forget_let_go_of_the_names_of_expired_items(self):
+        for forget in ("all", "page"):
+            with self.subTest(forget=forget):
+                self.path.unlink(missing_ok=True)
+                self.store().sync({OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}})
+                self.clock.now += RETENTION_SECONDS + 1
+                store = self.store()
+                self.assertIn("page", store.expired)
+                notes: dict[str, object] = {}
+                if forget == "all":
+                    store.forget_all(notes)
+                else:
+                    store.forget(["page"], notes)
+                self.assertEqual(store.expired, {})
+                said = bind_open_again({"what": "it"}, SimpleNamespace(notes=notes, memory=store))
+                self.assertNotIn("Kalman", said)
+                self.assertEqual(said, "I remember no page or file that I opened, so there is nothing to open again.")
+
+
+class ExpiredElsewhereTests(Base):
+    def test_a_forgotten_file_leaves_the_expired_names_of_other_projects(self):
+        # Review should-fix 1: notes.txt was opened in project b (now expired) and in project a; "forget that" in a.
+        notes: dict[str, object] = {"project": "b", OPENED_FILE: "/home/a/Documents/notes.txt"}
+        self.store().sync(notes)
+        self.clock.now += RETENTION_SECONDS - 100
+        store = self.store()
+        notes = {"project": "a"}
+        store.restore(notes)
+        notes[OPENED_FILE] = "/home/a/Documents/notes.txt"
+        store.sync(notes)
+        self.clock.now += 200
+        store = self.store()
+        notes = {"project": "a"}
+        store.restore(notes)
+        self.assertIn("file", store._expired["b"])
+        self.assertEqual(store.forget(["file"], notes), ["the file notes.txt you opened, in Documents"])
+        self.assertEqual(store._expired.get("b", {}), {})
+        other: dict[str, object] = {"project": "b"}
+        store.enter(other)
+        self.assertEqual(bind_open_again({"what": "file"}, SimpleNamespace(notes=other, memory=store)),
+                         "I remember no file that I opened, so there is nothing to open again.")
+
+
+class RefusedReasonTests(Base):
+    def test_that_is_wrong_without_a_file_still_asks_what_to_remember(self):
+        # Review should-fix 4: the command line's reply starts "Forgotten for this run only".
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store = ContextStore(None, clock=self.clock, roots=lambda: ())
+        store.sync(notes)
+        said = run_correct_wrong({}, SimpleNamespace(notes=notes, memory=store))
+        self.assertEqual(said, "Forgotten for this run only: the page Kalman filter - Wikipedia, at en.wikipedia.org. "
+                               "What should I remember instead? The log of past actions is kept.")
+
+    def test_a_page_without_its_address_is_said_to_lack_it_not_to_hold_a_secret(self):
+        # S2 2026-11-11, memory/address-less-page-said-secret.
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Robot kinematics course", "url": ""}}
+        store = self.store()
+        store.sync(notes)
+        said = run_recall_context({"scope": "all"}, SimpleNamespace(notes=notes, memory=store))
+        self.assertEqual(said, "I remember, newest first: the page I opened last (for this session only: I did not "
+                               "read its address, so it could not be opened again after a restart).")
+
+
+class Cloud:
+    cloud = True
+
+
+class PlannerNoteTests(unittest.TestCase):
+    """S2 2026-11-11, memory/stale-memory-to-planner: what the window restored from the file is not told to the
+    autopilot as on the screen, and a page summary reaches a cloud planner only while cloud_page_text allows."""
+
+    setUp = ActorTests.setUp
+    actor = ActorTests.actor
+
+    def _restarted(self) -> Actor:
+        first = self.actor()
+        first.runtime.notes.update({"results": ["Kalman Filter Tutorial", "Kalman filter - Wikipedia"],
+                                    "last_search": ("web", "kalman filter"),
+                                    "summary": "It explains how the filter estimates a state.", "summary_url": WIKI})
+        first.memory.sync(first.runtime.notes)
+        return self.actor()
+
+    def test_restored_results_and_summary_are_labelled_remembered_not_on_the_screen(self):
+        again = self._restarted()
+        self.assertIn("results", again.runtime.notes)
+        seen = again._observe()
+        self.assertNotIn("Video results seen", seen)
+        self.assertNotIn("Last page summary", seen)
+        self.assertIn("Results remembered from earlier, not on the screen: 1. Kalman Filter Tutorial | 2. "
+                      "Kalman filter - Wikipedia", seen)
+        self.assertIn("Page summary remembered from earlier, not on the screen: It explains how the filter "
+                      "estimates a state.", seen)
+        # Seen anew in this session, they are what was just seen.
+        again.runtime.notes["results"] = ["Kalman filter talk"]
+        self.assertIn("Video results seen: 1. Kalman filter talk", again._observe())
+
+    def test_the_summary_reaches_a_cloud_planner_only_with_cloud_page_text(self):
+        again = self._restarted()
+        again.runtime.agent_model = Cloud()
+        again.runtime.notes["summary"] = "A summary made in this session."
+        with mock.patch("voice_os.report.load_settings", lambda: AgentSettings(cloud_page_text=False)):
+            self.assertNotIn("summary", again._observe())
+        with mock.patch("voice_os.report.load_settings", lambda: AgentSettings(cloud_page_text=True)):
+            self.assertIn("Last page summary: A summary made in this session.", again._observe())
+
+    def test_result_titles_reach_a_cloud_planner_as_choose_gives_them(self):
+        # Review should-fix 2: search results are page text (voice_os.choose._shares_options).
+        again = self._restarted()
+        again.runtime.agent_model = Cloud()
+        for page_text, choice_text, shown in ((False, False, False), (True, False, True), (False, True, True)):
+            settings = AgentSettings(cloud_page_text=page_text, cloud_choice_text=choice_text)
+            with self.subTest(page_text=page_text, choice_text=choice_text), \
+                    mock.patch("voice_os.report.load_settings", lambda settings=settings: settings):
+                self.assertEqual("Kalman Filter Tutorial" in again._observe(), shown)
 
 
 if __name__ == "__main__":

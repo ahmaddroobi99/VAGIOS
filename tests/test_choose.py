@@ -320,20 +320,29 @@ class FlowTests(unittest.TestCase):
         self.assertEqual(world.presses, [])
 
     def test_a_cloud_model_gets_only_the_words_unless_choice_text_is_on(self):
+        # A cloud model gets anything only after a question that says what goes (I-1, cloudsend.SENDS).
         words = Scripted({"prefer": ["blue", "night", "midnight"], "avoid": ["light", "neon"]}, cloud=True)
         actor, desk, world = _world(words)
         with _fast(), _sharing(False):
             actor.accept("search themes")
-            said = actor.accept("i prefer dark blue")
+            self.assertEqual(actor.accept("i prefer dark blue"), "Say approve to send your words to scripted, a cloud "
+                                                                 "model, to pick the option that fits: dark blue.")
+            self.assertEqual(words.prompts, [])
+            said = actor.accept("approve")
         self.assertTrue(said.startswith("I would pick number 2, Night Owl"), said)
-        self.assertIn("the list itself did not leave this computer", said)
+        # From what the request did (options.match_note): the words went to the cloud model, the list did not.
+        self.assertIn("A cloud model got your words, not the list, and I matched its answer to the list on this "
+                      "computer.", said)
         self.assertEqual(words.systems, [TERMS_SYSTEM])
         self.assertNotIn("Night Owl", words.prompts[0])
         shared = Scripted({"pick": 3, "why": "Bold colors."}, cloud=True)
         actor, desk, world = _world(shared)
         with _fast(), _sharing(True):
             actor.accept("search themes")
-            self.assertTrue(actor.accept("i prefer something loud").startswith("I would pick number 3, Neon Dreams"))
+            self.assertEqual(actor.accept("i prefer something loud"),
+                             "Say approve to send your words and the options in that list to scripted, a cloud model, "
+                             "to pick the option that fits: something loud.")
+            self.assertTrue(actor.accept("approve").startswith("I would pick number 3, Neon Dreams"))
         self.assertEqual(shared.systems, [CHOOSE_SYSTEM])
 
     def test_choose_for_me_asks_what_they_like_then_remembers_it(self):
@@ -555,17 +564,24 @@ class WebResultTests(unittest.TestCase):
         self.assertEqual(world.picks, [])
 
     def test_result_titles_are_page_text_and_follow_cloud_page_text(self):
+        # Each goes to the cloud model only after its question, which says what goes (I-1, cloudsend.SENDS).
         shared = Scripted({"pick": 1, "why": "It explains the basics."}, cloud=True)
         actor, desk, world, patches = _web(shared)
         with patches, mock.patch("voice_os.report.load_settings",
                                  return_value=AgentSettings(cloud_choice_text=False, cloud_page_text=True)):
-            self.assertTrue(actor.accept("which one is about control").startswith("I would pick number 1"))
+            self.assertEqual(actor.accept("which one is about control"),
+                             "Say approve to send your words and the search results on the screen to scripted, a cloud "
+                             "model, to pick the option that fits: control.")
+            self.assertTrue(actor.accept("approve").startswith("I would pick number 1"))
         self.assertEqual(shared.systems, [CHOOSE_SYSTEM])
         private = Scripted({"prefer": ["control"], "avoid": []}, cloud=True)
         actor, desk, world, patches = _web(private)
         with patches, mock.patch("voice_os.report.load_settings",
                                  return_value=AgentSettings(cloud_choice_text=False, cloud_page_text=False)):
-            actor.accept("which one is about control")
+            self.assertEqual(actor.accept("which one is about control"),
+                             "Say approve to send your words to scripted, a cloud model, to pick the option that fits: "
+                             "control.")
+            actor.accept("approve")
         self.assertEqual(private.systems, [TERMS_SYSTEM])
         for title in RESULTS:
             self.assertNotIn(title, private.prompts[0])

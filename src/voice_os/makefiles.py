@@ -23,6 +23,8 @@ from voice_os.folders import FOLDERS
 
 MAX_NAME = 64
 MAX_TEXT = 2000
+# The most characters a saved summary file holds; longer summaries are cut there, and the preview and reply say so.
+MAX_SUMMARY = MAX_TEXT * 10
 # Why the last file could not be written, for verify_made and so the audit log ("write failed: OSError ENOSPC, file
 # removed"). A note of this session only (voice_os.contextstore does not keep it).
 WRITE_PROBLEM = "write_problem"
@@ -160,6 +162,28 @@ def run_create_file(arguments: dict[str, str], ctx: Any) -> str:
     return f"Made the file {name} in {place.name or 'your home folder'}{what}."
 
 
+def already_made(capability: str, arguments: dict[str, str], ctx: Any) -> tuple[bool | None, str]:
+    """After a restart cut off a create_folder or create_file step (voice_os.longtask): whether what it makes is there
+    now (True), is not there in a folder that is (False), or cannot be told (None), and what was seen. Nothing is
+    made or changed here. "it" (the folder made just before) is only known while this session's note of it is."""
+    folder = capability == "create_folder"
+    name = spoken_name(arguments.get("name", "")) if folder else _file_name(arguments.get("name", ""))
+    where = arguments.get("where", "")
+    made = ctx.notes.get("made_folder") if where in {"it", "there", "that folder", "the new folder"} else None
+    if not name or (made is None and where not in FOLDERS):
+        return None, ""
+    place = Path(str(made)) if made is not None else (_home(ctx) / FOLDERS[where] if FOLDERS[where] else _home(ctx))
+    if not place.is_dir() or place.is_symlink():
+        return None, ""
+    target = place / name
+    kind = "folder" if folder else "file"
+    shown = place.name or "your home folder"
+    if os.path.lexists(target):
+        right = target.is_dir() if folder else target.is_file()
+        return (True, f"the {kind} {name} is in {shown} now") if right and not target.is_symlink() else (None, "")
+    return False, f"there is no {kind} {name} in {shown}"
+
+
 def verify_made(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     made = ctx.notes.get("made")
     if not isinstance(made, tuple):
@@ -209,6 +233,12 @@ def _gathered(ctx: Any) -> list[_Kept]:
     return reports
 
 
+def _summary_text(reports: list[_Kept]) -> tuple[str, bool]:
+    """The text a summary file holds, and whether it was cut at MAX_SUMMARY characters."""
+    text = "\n\n".join(f"{kept.name}\n{kept.url or NO_ADDRESS}\n{kept.summary}" for kept in reports)
+    return text[:MAX_SUMMARY], len(text) > MAX_SUMMARY
+
+
 def preview_save_summary(arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
     """What "save the summaries" will write, said before its approval: how many summaries, of which pages, how many
     words, and where; (sentence, False) when there is nothing to save, so no approval is asked."""
@@ -220,9 +250,11 @@ def preview_save_summary(arguments: dict[str, str], ctx: Any) -> tuple[str, bool
     names = "; ".join(" ".join(str(kept.name).split())[:60] for kept in reports[:5])
     more = f" and {count - 5} more" if count > 5 else ""
     where = arguments.get("where", "documents")
+    text, cut = _summary_text(reports)
+    kept = f"; only its first {MAX_SUMMARY} characters, about {len(text.split())} words, are kept" if cut else ""
     return (f"The new file {arguments.get('name', 'summary')} in your {where} folder will hold {count} "
-            f"summar{'ies' if count != 1 else 'y'} ({names}{more}){_earlier_said(reports)}, about {words} words; "
-            "nothing is overwritten.", True)
+            f"summar{'ies' if count != 1 else 'y'} ({names}{more}){_earlier_said(reports)}, about {words} words"
+            f"{kept}; nothing is overwritten.", True)
 
 
 def _earlier_said(reports: list[_Kept]) -> str:
@@ -247,7 +279,7 @@ def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
     if not reports:
         return "There is no summary yet. Open a page and say summarize this page first."
     missing = sum(1 for kept in reports if not kept.url)
-    text = "\n\n".join(f"{kept.name}\n{kept.url or NO_ADDRESS}\n{kept.summary}" for kept in reports)[:MAX_TEXT * 10]
+    text, cut = _summary_text(reports)
     data = (text + "\n").encode("utf-8")
     place, problem = _place(arguments["where"], ctx)
     if place is None:
@@ -274,8 +306,10 @@ def run_save_summary(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes["made"] = ("file", str(path), data.decode("utf-8"))
     count = len(reports)
     made = f"Made the file {path.name} in {path.parent.name} with {count} summar{'ies' if count != 1 else 'y'}"
+    kept = f" Only its first {MAX_SUMMARY} characters were kept." if cut else ""
     if not missing:
-        return f"{made} and {'their' if count != 1 else 'its'} web address{'es' if count != 1 else ''}."
+        return f"{made} and {'their' if count != 1 else 'its'} web address{'es' if count != 1 else ''}.{kept}"
     if missing == count:
-        return f"{made}. {'Their web addresses' if count != 1 else 'Its web address'} could not be read, so the file has none."
-    return f"{made}. The web address of {missing} could not be read, so the file does not have it."
+        return (f"{made}. {'Their web addresses' if count != 1 else 'Its web address'} could not be read, so the file "
+                f"has none.{kept}")
+    return f"{made}. The web address of {missing} could not be read, so the file does not have it.{kept}"

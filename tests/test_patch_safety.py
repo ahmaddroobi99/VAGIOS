@@ -231,6 +231,30 @@ def test_recycled_inode_does_not_inherit_approval(proposal, monkeypatch):
     assert not ctx.notes["patch"].applied
 
 
+def test_no_way_of_proposing_keeps_a_change_to_a_file_the_tests_run(tmp_path, monkeypatch):
+    """conftest.py runs with the tests that apply runs: no proposal path (one file, a fix's set, a new file) keeps one."""
+    root = tmp_path / "approved"
+    (root / "tests").mkdir(parents=True)
+    conftest = root / "conftest.py"
+    conftest.write_text(ORIGINAL)
+    created = root / "tests" / "conftest.py"
+    ctx = SimpleNamespace(notes={}, files=FileLibrary((ApprovedRoot("demo", root),)), cancel=CancelToken())
+    monkeypatch.setattr(patches, "PATCHES", tmp_path / "previews")
+    makers = (
+        lambda: patches._check_and_save("demo", conftest, "conftest.py", "tidy", ORIGINAL, PROPOSED, ctx),
+        lambda: patches.save_changeset("demo", "fix the failing tests", [
+            patches.Edit(conftest, "conftest.py", ORIGINAL, PROPOSED, patches.patchfiles.capture(root, conftest))], ctx),
+        lambda: patches.save_new_file("demo", created, "tests/conftest.py", "tests", PROPOSED, ctx,
+                                      patches.patchfiles.capture_absent(root, created)),
+    )
+    for make in makers:
+        said = make()
+        applied = patches.run_apply_change({}, ctx)
+        assert (conftest.read_text(), created.exists()) == (ORIGINAL, False), (said, applied)
+        assert "patch" not in ctx.notes, said
+    assert not list((tmp_path / "previews").glob("*.diff"))
+
+
 def test_public_existing_backup_is_refused(proposal):
     _, path, ctx = proposal
     backup = ctx.notes["patch"].diff_file.with_suffix(".orig")

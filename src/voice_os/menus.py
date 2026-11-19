@@ -6,12 +6,18 @@ guessed: a program or menu not in the table is refused. The window must be
 in front before a key is pressed, and the menu must be seen to open: a new
 menu window of the program (GTK and Firefox menus are separate X windows),
 or, for programs that draw menus inside their window (VS Code), a changed
-window picture. "next menu", "previous menu" and "close the menu" act only
+window picture (voice_os.visualcheck: a window no longer shown after the key
+shows nothing). "next menu", "previous menu" and "close the menu" act only
 while a menu is open. Choosing an item stays with "click <words>", which
 checks the item's words and raises its tier for send, delete and the like;
 this module never presses Enter, so it cannot choose an item by itself.
 Every key goes through xdotool with --clearmodifiers, and Stop releases
 every modifier (Desktop.release_modifiers), so no Alt or Ctrl is left held.
+Only a program's own window gets a key: in a dialog Alt and a letter press
+one of its buttons (Mousepad's "Save changes?" has _Don't Save, Alt+D; VS
+Code's native message boxes &&Replace, &&Terminate, &&Save), so nothing is
+pressed while the window in use is a dialog, a modal window, or one whose
+type cannot be read.
 """
 
 from __future__ import annotations
@@ -19,10 +25,12 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from voice_os.clicks import changed, _look
 from voice_os.dictation import window_in_use
+from voice_os.visualcheck import CHANGED, GONE, judge, take
 
 ACTIONS = frozenset({"open", "close", "next", "previous"})
+# The evidence of a key after which its window was no longer shown (voice_os.contracts._UNCONFIRMED).
+WINDOW_GONE_AFTER_KEY = "window gone after key"
 # Alt mnemonics by program, as each program's own menu bar underlines them.
 MNEMONICS: dict[str, dict[str, str]] = {
     "VS Code": {"file": "f", "edit": "e", "selection": "s", "view": "v", "go": "g", "run": "r", "terminal": "t",
@@ -47,6 +55,21 @@ def _popups(desktop: Any, wid: int) -> list[int]:
         return []
 
 
+def _window_type(desktop: Any, wid: int) -> str:
+    """"normal" for a program's own window, "dialog" for a dialog or a modal window, "" when it cannot be read."""
+    try:
+        kind = str(desktop.window_kind(wid) or "")
+    except Exception:
+        return ""
+    try:
+        modal = "modal" in set(desktop.window_state(wid))
+    except Exception:
+        modal = False
+    if kind == "dialog" or modal:
+        return "dialog"
+    return kind if kind == "normal" else ""
+
+
 def _shapes(desktop: Any, windows: list[int]) -> list[tuple[int, Any]]:
     shapes = []
     for window in windows:
@@ -66,6 +89,12 @@ def run_menu_key(arguments: dict[str, str], ctx: Any) -> str:
         return "I cannot see a window with menus."
     if target.kind == "terminal":
         return "I will not press keys in the terminal."
+    kind = _window_type(desktop, target.wid)
+    if kind == "dialog":
+        return (f"A dialog of {target.label} is open, so I pressed no key: in a dialog Alt and a letter press one of "
+                "its buttons. Answer the dialog yourself first.")
+    if kind != "normal":
+        return f"I cannot tell whether that {target.label} window is a dialog, so I pressed no key."
     table = MNEMONICS.get(target.label)
     if table is None:
         return f"I do not know the menu keys of {target.label}. Say click and the menu's name instead."
@@ -90,7 +119,7 @@ def run_menu_key(arguments: dict[str, str], ctx: Any) -> str:
         drawn = isinstance(opened, tuple) and opened[0] == target.wid and time.monotonic() - opened[1] < _OPEN_SECONDS
         if not before_popups and not drawn:
             return "No menu is open."
-    before = _look(desktop, target.wid)
+    before = take(desktop, target.wid)
     before_shapes = _shapes(desktop, before_popups)
     ctx.cancel.check()
     desktop.key(key)
@@ -99,8 +128,15 @@ def run_menu_key(arguments: dict[str, str], ctx: Any) -> str:
     while True:
         ctx.cancel.check()
         after_popups = _popups(desktop, target.wid)
+        # The click path's verdict (voice_os.visualcheck): a window that went away shows nothing about the key.
+        verdict = judge(before, take(desktop, target.wid))
+        if verdict.kind == GONE:
+            ctx.notes["menu"].update(evidence="", gone=True)
+            ctx.notes.pop("menu_open", None)
+            return (f"I pressed {key}, and then {target.label} was no longer shown, so I cannot confirm what the key "
+                    "did. Check it before trying again.")
         evidence = _seen(action, before_popups, after_popups, before_shapes, _shapes(desktop, after_popups),
-                         changed(before, _look(desktop, target.wid)))
+                         verdict.reason if verdict.kind == CHANGED else "")
         if evidence or time.monotonic() >= deadline:
             break
         time.sleep(_POLL)
@@ -137,5 +173,8 @@ def _seen(action: str, before: list[int], after: list[int], before_shapes: list[
 
 def verify_menu_key(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     note = ctx.notes.get("menu")
+    if isinstance(note, dict) and note.get("gone"):
+        # The key was pressed and its window went away: unconfirmed (voice_os.contracts reads it as UNKNOWN).
+        return False, WINDOW_GONE_AFTER_KEY
     evidence = str(note.get("evidence") or "") if isinstance(note, dict) else ""
     return bool(evidence), f"{note['key']}: {evidence}" if evidence and isinstance(note, dict) else said

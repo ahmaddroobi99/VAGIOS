@@ -10,8 +10,8 @@ lamps of other colours too (an approval waiting, an answer shown for a few secon
 circle says the microphone is on: the listening indicator is always visible (AGENTS.md).
 
 The orb never takes the keyboard: it is a notification-type window that refuses focus, so the window in use keeps
-it, which dictation and every "window in use" check rely on. Its title is exactly "Voice OS"
-(voice_os.dictation.PANEL_TITLE), which every window search skips. Left click turns listening on or off, right
+it, which dictation and every "window in use" check rely on. Its title is exactly "Layla"
+(voice_os.dictation.PANEL_TITLE; "Voice OS" before 2026-11-10), which every window search skips. Left click turns listening on or off, right
 click shows or hides the details window (the big window, now hidden at start unless state/settings.json says
 "ui": "window"). While Voice OS works, the orb lets clicks through (an empty input shape), so a click that Voice OS
 itself makes on the window under the orb lands on that window; a click from xdotool's virtual pointer never toggles
@@ -63,7 +63,7 @@ COLORS = {
 TITLES = {
     "Idle": "Microphone off · click to listen",
     "Listening": "Listening…",
-    "Hands-free": "Say “AIOS” and a command",
+    "Hands-free": "Say “Layla” or a simple command",
     "Working": "Working…",
     "Speaking": "Speaking",
     "Paused": "Paused · microphone off",
@@ -76,6 +76,7 @@ TITLES = {
 }
 # A question waits in the same place as an approval (voice_os.ptt.Actor.about_line: "I asked: …").
 QUESTION_TITLE = "Waiting for your answer"
+PAUSED_LISTENING = "Paused · say “Layla, resume”"
 # The circle pulses only in these; at rest the orb is still and costs no drawing.
 ANIMATED = frozenset({"Listening", "Speaking", "Working"})
 
@@ -242,7 +243,8 @@ class OrbModel:
         recent = bool(replied) and now - self.reply_at <= REPLY_SECONDS
         question = replied.endswith("?") and now - self.reply_at <= QUESTION_SECONDS
         said = f"“{heard}”" if heard else ""
-        resting = TITLES.get(self.state, self.state)
+        # Paused in hands-free still listens for "Layla, resume", and the orb says so.
+        resting = PAUSED_LISTENING if self.state == "Paused" and self.microphone else TITLES.get(self.state, self.state)
         if self.approval_text:
             asked = self.approval_text.startswith("I asked:")
             title, body, expanded = QUESTION_TITLE if asked else TITLES["Approval"], self.approval_text, True
@@ -890,10 +892,42 @@ PACK = Pack(
     name="details window",
     capabilities=(
         # Tier 0: only Voice OS's own window changes, so this works in read-only mode too.
-        PackCapability("show_details", 0, frozenset(), run_show_details, verify_show_details, _no_arguments,
-                       lambda _arguments: "Show the Voice OS details window.", timeout_s=5.0),
-        PackCapability("hide_details", 0, frozenset(), run_hide_details, verify_hide_details, _no_arguments,
-                       lambda _arguments: "Hide the Voice OS details window; the orb stays.", timeout_s=5.0),
+        PackCapability(
+            name="show_details",
+            tier=0,
+            arguments=frozenset(),
+            run=run_show_details,
+            verify=verify_show_details,
+            valid=_no_arguments,
+            goal=lambda _arguments: "Show the Voice OS details window.",
+            timeout_s=5.0,
+            idempotent=True,
+            verify_level="effect",
+            method="speech",
+            target_kind="none",
+            expects="Voice OS's details window is visible.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="hide_details", reversible="yes",
+        ),
+        PackCapability(
+            name="hide_details",
+            tier=0,
+            arguments=frozenset(),
+            run=run_hide_details,
+            verify=verify_hide_details,
+            valid=_no_arguments,
+            goal=lambda _arguments: "Hide the Voice OS details window; the orb stays.",
+            timeout_s=5.0,
+            idempotent=True,
+            verify_level="effect",
+            method="speech",
+            target_kind="none",
+            expects="Voice OS's details window is hidden.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="show_details", reversible="yes",
+        ),
     ),
     match=match,
     phrases=lambda: ("show the details", "hide the details"),

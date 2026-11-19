@@ -108,7 +108,7 @@ class TextTests(unittest.TestCase):
         model.context("Screen: Firefox, YouTube.")
         rest = model.view()
         self.assertEqual((rest.size, rest.expanded), (COMPACT, False))
-        self.assertEqual((rest.title, rest.body), ("Say “AIOS” and a command", ("Firefox, YouTube",)))
+        self.assertEqual((rest.title, rest.body), ("Say “Layla” or a simple command", ("Firefox, YouTube",)))
         model.heard("open firefox")
         model.show("Working", "Heard: open firefox")
         working = model.view()
@@ -124,7 +124,7 @@ class TextTests(unittest.TestCase):
         clock.now += REPLY_SECONDS + 0.1
         model.show("Hands-free", "Listening. The microphone is on.")
         folded = model.view()
-        self.assertEqual((folded.size, folded.title, folded.body), (COMPACT, "Say “AIOS” and a command", ("Firefox, YouTube",)))
+        self.assertEqual((folded.size, folded.title, folded.body), (COMPACT, "Say “Layla” or a simple command", ("Firefox, YouTube",)))
 
     def test_a_question_stays_open_until_you_answer_and_an_old_reply_goes_when_you_speak(self):
         model, clock = _model()

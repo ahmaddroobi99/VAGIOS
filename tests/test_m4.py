@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from voice_os.cancel import CancelToken
@@ -102,6 +103,7 @@ class Pad:
 
 
 def _actor(desk, **kwargs):
+    kwargs.setdefault("effects", memory_log())
     return Actor(desk, CancelToken(), **kwargs)
 
 

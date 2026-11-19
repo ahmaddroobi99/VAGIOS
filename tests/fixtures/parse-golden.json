@@ -94,6 +94,14 @@
   "kind": "dictation",
   "text": "approve submit"
  },
+ "are notifications on": {
+  "extra": {
+   "setting": "do_not_disturb"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "are notifications on"
+ },
  "ask claude code to explain the failing tests": {
   "extra": {
    "agent": "claude",
@@ -110,6 +118,30 @@
   "kind": "action",
   "name": "explain_with_claude",
   "text": "ask claude to explain the architecture"
+ },
+ "ask codex to explain the failing tests and then tell claude code to check it": {
+  "extra": {
+   "agent1": "codex",
+   "agent2": "claude",
+   "request1": "explain the failing tests",
+   "request2": "check it",
+   "steps": "2"
+  },
+  "kind": "action",
+  "name": "start_agent_pipeline",
+  "text": "ask codex to explain the failing tests and then tell claude code to check it"
+ },
+ "ask codex to find why the tests fail then ask claude code to review that answer": {
+  "extra": {
+   "agent1": "codex",
+   "agent2": "claude",
+   "request1": "find why the tests fail",
+   "request2": "review that answer",
+   "steps": "2"
+  },
+  "kind": "action",
+  "name": "start_agent_pipeline",
+  "text": "ask codex to find why the tests fail then ask claude code to review that answer"
  },
  "ask codex to inspect my robotics repository and explain the failing tests": {
   "extra": {
@@ -269,9 +301,33 @@
   "kind": "dictation",
   "text": "cancel"
  },
+ "cancel all reminders": {
+  "kind": "dictation",
+  "text": "cancel all reminders"
+ },
+ "cancel all schedules": {
+  "kind": "dictation",
+  "text": "cancel all schedules"
+ },
  "cancel everything": {
   "kind": "dictation",
   "text": "cancel everything"
+ },
+ "cancel my task": {
+  "kind": "dictation",
+  "text": "cancel my task"
+ },
+ "cancel schedule one": {
+  "kind": "dictation",
+  "text": "cancel schedule one"
+ },
+ "cancel schedule three": {
+  "kind": "dictation",
+  "text": "cancel schedule three"
+ },
+ "cancel schedule two": {
+  "kind": "dictation",
+  "text": "cancel schedule two"
  },
  "cancel the claude job": {
   "extra": {
@@ -289,6 +345,15 @@
   "name": "cancel_agent_job",
   "text": "cancel the codex job"
  },
+ "cancel the nine o clock reminder": {
+  "kind": "dictation",
+  "text": "cancel the nine o clock reminder"
+ },
+ "cancel the pipeline": {
+  "kind": "action",
+  "name": "cancel_agent_pipeline",
+  "text": "cancel the pipeline"
+ },
  "cancel the task": {
   "kind": "dictation",
   "text": "cancel the task"
@@ -304,6 +369,10 @@
   "kind": "action",
   "name": "choose_option",
   "text": "choose for me"
+ },
+ "clear my task history": {
+  "kind": "dictation",
+  "text": "clear my task history"
  },
  "clear this task context": {
   "kind": "action",
@@ -412,7 +481,10 @@
  "click here": {
   "extra": {
    "button": "left",
-   "mode": "word"
+   "class": "-",
+   "mode": "word",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "click_pointer",
@@ -629,7 +701,10 @@
  "close the editor": {
   "extra": {
    "action": "close_editor",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -662,6 +737,9 @@
  },
  "close this window": {
   "extra": {
+   "class": "-",
+   "title": "-",
+   "wid": "-",
    "window": "this"
   },
   "kind": "action",
@@ -671,11 +749,35 @@
  "comment the line": {
   "extra": {
    "action": "comment_line",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
   "text": "comment the line"
+ },
+ "compare the answers": {
+  "kind": "action",
+  "name": "compare_agent_answers",
+  "text": "compare the answers"
+ },
+ "continue autopilot": {
+  "kind": "dictation",
+  "text": "continue autopilot"
+ },
+ "continue my task": {
+  "kind": "dictation",
+  "text": "continue my task"
+ },
+ "continue the plan": {
+  "kind": "dictation",
+  "text": "continue the plan"
+ },
+ "continue the task": {
+  "kind": "dictation",
+  "text": "continue the task"
  },
  "copy that": {
   "kind": "action",
@@ -705,14 +807,30 @@
   "kind": "refuse",
   "text": "I will not delete files by voice. Nothing was deleted."
  },
+ "delete my task history": {
+  "kind": "dictation",
+  "text": "delete my task history"
+ },
  "delete the line": {
   "extra": {
    "action": "delete_line",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
   "text": "delete the line"
+ },
+ "describe extension python": {
+  "extra": {
+   "editor": "code",
+   "name": "python"
+  },
+  "kind": "action",
+  "name": "describe_editor_extension",
+  "text": "describe extension python"
  },
  "describe my screen": {
   "kind": "action",
@@ -740,7 +858,10 @@
  "double click": {
   "extra": {
    "button": "double",
-   "mode": "word"
+   "class": "-",
+   "mode": "word",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "click_pointer",
@@ -786,10 +907,22 @@
   "target": "drive",
   "text": "drive trash"
  },
+ "drop the task": {
+  "kind": "dictation",
+  "text": "drop the task"
+ },
  "edit the file readme": {
   "kind": "action",
   "name": "refuse_edit",
   "text": "edit the file readme"
+ },
+ "every day at nine read my notes": {
+  "kind": "dictation",
+  "text": "every day at nine read my notes"
+ },
+ "every weekday at nine read my notes": {
+  "kind": "dictation",
+  "text": "every weekday at nine read my notes"
  },
  "examine its architecture": {
   "extra": {
@@ -916,7 +1049,10 @@
  "focus explorer": {
   "extra": {
    "action": "explorer",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1021,7 +1157,10 @@
  "focus the address bar": {
   "extra": {
    "action": "address_bar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1075,6 +1214,14 @@
   "name": "force_stop_app",
   "text": "force quit mousepad"
  },
+ "forget my task history": {
+  "kind": "dictation",
+  "text": "forget my task history"
+ },
+ "forget my tasks": {
+  "kind": "dictation",
+  "text": "forget my tasks"
+ },
  "forget that": {
   "kind": "action",
   "name": "forget_last",
@@ -1088,7 +1235,10 @@
  "format the document": {
   "extra": {
    "action": "format_document",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1097,7 +1247,10 @@
  "full screen": {
   "extra": {
    "action": "full_screen",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1154,7 +1307,10 @@
  "go back a folder": {
   "extra": {
    "action": "folder_back",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1216,6 +1372,10 @@
   "name": "open_here",
   "text": "go into projects"
  },
+ "go on with the plan": {
+  "kind": "dictation",
+  "text": "go on with the plan"
+ },
  "go to chat": {
   "kind": "action",
   "name": "open_site",
@@ -1237,7 +1397,10 @@
  "go to definition": {
   "extra": {
    "action": "definition",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1258,7 +1421,10 @@
  "go to line": {
   "extra": {
    "action": "goto_line",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1267,7 +1433,10 @@
  "go to line forty two": {
   "extra": {
    "action": "goto_line",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1310,7 +1479,10 @@
  "go to tab three": {
   "extra": {
    "action": "tab_3",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1319,7 +1491,10 @@
  "go to tab two": {
   "extra": {
    "action": "tab_2",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1345,7 +1520,10 @@
  "go to the search view": {
   "extra": {
    "action": "search_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1354,7 +1532,10 @@
  "go to workspace two": {
   "extra": {
    "action": "workspace_2",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1363,7 +1544,10 @@
  "go up a folder": {
   "extra": {
    "action": "parent_folder",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1471,7 +1655,10 @@
  "icon view": {
   "extra": {
    "action": "icon_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1496,6 +1683,14 @@
   "name": "agent_answer",
   "text": "is claude done"
  },
+ "is dark mode on": {
+  "extra": {
+   "setting": "color_scheme"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "is dark mode on"
+ },
  "is firefox responding": {
   "extra": {
    "app": "firefox"
@@ -1512,6 +1707,14 @@
   "name": "app_status",
   "text": "is mousepad responding"
  },
+ "is night light on": {
+  "extra": {
+   "setting": "night_light"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "is night light on"
+ },
  "is vs code responding": {
   "extra": {
    "app": "vs code"
@@ -1524,6 +1727,26 @@
   "kind": "dictation",
   "text": "list every command"
  },
+ "list my editor extensions": {
+  "extra": {
+   "editor": "code"
+  },
+  "kind": "action",
+  "name": "list_editor_extensions",
+  "text": "list my editor extensions"
+ },
+ "list my tasks": {
+  "kind": "dictation",
+  "text": "list my tasks"
+ },
+ "list the appearance settings": {
+  "extra": {
+   "channel": "appearance"
+  },
+  "kind": "action",
+  "name": "list_os_settings",
+  "text": "list the appearance settings"
+ },
  "list the files here": {
   "extra": {
    "line": "ls -la",
@@ -1532,6 +1755,14 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "list the files here"
+ },
+ "list the notification settings": {
+  "extra": {
+   "channel": "notification"
+  },
+  "kind": "action",
+  "name": "list_os_settings",
+  "text": "list the notification settings"
  },
  "list the processes": {
   "extra": {
@@ -1545,7 +1776,10 @@
  "list view": {
   "extra": {
    "action": "list_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1554,7 +1788,10 @@
  "lock the screen": {
   "extra": {
    "action": "lock_screen",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1726,7 +1963,10 @@
  "navigate back": {
   "extra": {
    "action": "navigate_back",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1735,7 +1975,10 @@
  "navigate forward": {
   "extra": {
    "action": "navigate_forward",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1744,7 +1987,10 @@
  "new document": {
   "extra": {
    "action": "new_document",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1770,7 +2016,10 @@
  "new terminal": {
   "extra": {
    "action": "new_terminal",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1779,7 +2028,10 @@
  "next editor": {
   "extra": {
    "action": "next_editor",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1788,7 +2040,10 @@
  "next match": {
   "extra": {
    "action": "find_next",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1822,7 +2077,10 @@
  "next workspace": {
   "extra": {
    "action": "next_workspace",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1843,7 +2101,10 @@
  "open a new terminal": {
   "extra": {
    "action": "new_terminal",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1852,7 +2113,10 @@
  "open a private window": {
   "extra": {
    "action": "private_window",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1873,7 +2137,10 @@
  "open an incognito window": {
   "extra": {
    "action": "private_window",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -1992,7 +2259,10 @@
  "open command palette": {
   "extra": {
    "action": "command_palette",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2228,7 +2498,10 @@
  "open incognito": {
   "extra": {
    "action": "private_window",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2404,7 +2677,10 @@
  "open new document": {
   "extra": {
    "action": "new_document",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2413,7 +2689,10 @@
  "open new terminal": {
   "extra": {
    "action": "new_terminal",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2464,7 +2743,10 @@
  "open quick open": {
   "extra": {
    "action": "quick_open",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2493,7 +2775,10 @@
  "open search view": {
   "extra": {
    "action": "search_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2562,7 +2847,10 @@
  "open the application menu": {
   "extra": {
    "action": "app_menu",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2571,7 +2859,10 @@
  "open the bookmarks": {
   "extra": {
    "action": "bookmarks_sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2596,7 +2887,10 @@
  "open the command palette": {
   "extra": {
    "action": "command_palette",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2675,7 +2969,10 @@
  "open the find bar": {
   "extra": {
    "action": "find_bar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2725,7 +3022,10 @@
  "open the history": {
   "extra": {
    "action": "history_sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2734,7 +3034,10 @@
  "open the integrated terminal": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2807,7 +3110,10 @@
  "open the panel": {
   "extra": {
    "action": "panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2840,7 +3146,10 @@
  "open the side bar": {
   "extra": {
    "action": "sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2849,7 +3158,10 @@
  "open the sidebar": {
   "extra": {
    "action": "sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -2874,7 +3186,10 @@
  "open the terminal panel": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3153,8 +3468,11 @@
  },
  "press control shift p": {
   "extra": {
+   "class": "-",
    "keys": "ctrl+shift+p",
-   "times": "1"
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "press_keys",
@@ -3162,8 +3480,11 @@
  },
  "press enter": {
   "extra": {
+   "class": "-",
    "keys": "Return",
-   "times": "1"
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "press_keys",
@@ -3171,8 +3492,11 @@
  },
  "press escape": {
   "extra": {
+   "class": "-",
    "keys": "Escape",
-   "times": "1"
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "press_keys",
@@ -3180,8 +3504,11 @@
  },
  "press tab": {
   "extra": {
+   "class": "-",
    "keys": "Tab",
-   "times": "1"
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "press_keys",
@@ -3199,7 +3526,10 @@
  "previous editor": {
   "extra": {
    "action": "previous_editor",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3208,7 +3538,10 @@
  "previous match": {
   "extra": {
    "action": "find_previous",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3242,7 +3575,10 @@
  "previous workspace": {
   "extra": {
    "action": "previous_workspace",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3278,10 +3614,29 @@
   "name": "undo_files",
   "text": "put everything back"
  },
+ "put the editor setting back": {
+  "extra": {
+   "entry": "new"
+  },
+  "kind": "action",
+  "name": "undo_editor_setting",
+  "text": "put the editor setting back"
+ },
+ "put the system setting back": {
+  "extra": {
+   "entry": "new"
+  },
+  "kind": "action",
+  "name": "undo_os_setting",
+  "text": "put the system setting back"
+ },
  "quick open": {
   "extra": {
    "action": "quick_open",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3396,7 +3751,10 @@
  "redo": {
   "extra": {
    "action": "redo",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3421,6 +3779,14 @@
   "kind": "action",
   "name": "page_control",
   "text": "reload the page"
+ },
+ "remind me in ten minutes to stretch": {
+  "kind": "dictation",
+  "text": "remind me in ten minutes to stretch"
+ },
+ "remind me in twenty minutes to stretch": {
+  "kind": "dictation",
+  "text": "remind me in twenty minutes to stretch"
  },
  "rename these files consistently": {
   "extra": {
@@ -3460,7 +3826,10 @@
  "reset the zoom": {
   "extra": {
    "action": "zoom_reset",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -3495,9 +3864,25 @@
   "kind": "control",
   "name": "resume"
  },
+ "resume autopilot": {
+  "kind": "dictation",
+  "text": "resume autopilot"
+ },
  "resume listening": {
   "kind": "dictation",
   "text": "resume listening"
+ },
+ "resume my task": {
+  "kind": "dictation",
+  "text": "resume my task"
+ },
+ "resume the last task": {
+  "kind": "dictation",
+  "text": "resume the last task"
+ },
+ "resume the plan": {
+  "kind": "dictation",
+  "text": "resume the plan"
  },
  "resume the task": {
   "kind": "dictation",
@@ -3542,7 +3927,10 @@
  "right click": {
   "extra": {
    "button": "right",
-   "mode": "word"
+   "class": "-",
+   "mode": "word",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "click_pointer",
@@ -3584,7 +3972,10 @@
  "save the file": {
   "extra": {
    "action": "save",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4100,7 +4491,10 @@
  "select all": {
   "extra": {
    "action": "select_all",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4124,6 +4518,17 @@
   "name": "click_control",
   "text": "select the installation tab"
  },
+ "set editor setting type checking mode to strict": {
+  "extra": {
+   "digest": "new",
+   "editor": "code",
+   "key": "type checking mode",
+   "value": "strict"
+  },
+  "kind": "action",
+  "name": "set_editor_setting",
+  "text": "set editor setting type checking mode to strict"
+ },
  "set it as my theme": {
   "extra": {
    "kind": "-",
@@ -4135,10 +4540,33 @@
   "name": "use_option",
   "text": "set it as my theme"
  },
+ "set the cursor size to thirty two": {
+  "extra": {
+   "seen": "new",
+   "setting": "cursor_size",
+   "value": "thirty two"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "set the cursor size to thirty two"
+ },
+ "set the key repeat delay to five hundred": {
+  "extra": {
+   "seen": "new",
+   "setting": "key_repeat_delay",
+   "value": "five hundred"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "set the key repeat delay to five hundred"
+ },
  "show desktop": {
   "extra": {
    "action": "show_desktop",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4156,7 +4584,10 @@
  "show hidden files": {
   "extra": {
    "action": "hidden_files",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4184,6 +4615,10 @@
   "name": "list_files",
   "text": "show me the python files in it"
  },
+ "show my tasks": {
+  "kind": "dictation",
+  "text": "show my tasks"
+ },
  "show numbers": {
   "kind": "action",
   "name": "show_hints",
@@ -4192,7 +4627,10 @@
  "show source control": {
   "extra": {
    "action": "source_control",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4201,7 +4639,10 @@
  "show the bookmarks": {
   "extra": {
    "action": "bookmarks_sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4212,6 +4653,15 @@
   "name": "show_change",
   "text": "show the change"
  },
+ "show the commands of extension python": {
+  "extra": {
+   "editor": "code",
+   "name": "python"
+  },
+  "kind": "action",
+  "name": "editor_extension_commands",
+  "text": "show the commands of extension python"
+ },
  "show the current plan": {
   "kind": "dictation",
   "text": "show the current plan"
@@ -4221,10 +4671,21 @@
   "name": "show_details",
   "text": "show the details"
  },
+ "show the editor settings": {
+  "extra": {
+   "editor": "code"
+  },
+  "kind": "action",
+  "name": "open_editor_settings",
+  "text": "show the editor settings"
+ },
  "show the extensions": {
   "extra": {
    "action": "extensions_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4233,7 +4694,10 @@
  "show the history": {
   "extra": {
    "action": "history_sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4242,7 +4706,10 @@
  "show the integrated terminal": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4264,11 +4731,23 @@
  "show the output": {
   "extra": {
    "action": "output",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
   "text": "show the output"
+ },
+ "show the page of extension python": {
+  "extra": {
+   "editor": "code",
+   "name": "python"
+  },
+  "kind": "action",
+  "name": "open_extension_page",
+  "text": "show the page of extension python"
  },
  "show the plan": {
   "kind": "dictation",
@@ -4277,7 +4756,10 @@
  "show the problems": {
   "extra": {
    "action": "problems",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4286,20 +4768,43 @@
  "show the search view": {
   "extra": {
    "action": "search_view",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
   "text": "show the search view"
  },
+ "show the settings of extension python": {
+  "extra": {
+   "editor": "code",
+   "name": "python"
+  },
+  "kind": "action",
+  "name": "editor_extension_settings",
+  "text": "show the settings of extension python"
+ },
  "show the terminal panel": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
   "text": "show the terminal panel"
+ },
+ "show the vs code settings": {
+  "extra": {
+   "editor": "code"
+  },
+  "kind": "action",
+  "name": "open_editor_settings",
+  "text": "show the vs code settings"
  },
  "shut down the computer": {
   "kind": "refuse",
@@ -4376,7 +4881,10 @@
  "split the editor": {
   "extra": {
    "action": "split_editor",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4413,6 +4921,11 @@
   "name": "cancel_agent_job",
   "text": "stop codex"
  },
+ "stop the pipeline": {
+  "kind": "action",
+  "name": "cancel_agent_pipeline",
+  "text": "stop the pipeline"
+ },
  "stop the video": {
   "extra": {
    "action": "pause"
@@ -4442,7 +4955,10 @@
  "switch window": {
   "extra": {
    "action": "switch_window",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4451,7 +4967,10 @@
  "take a screenshot": {
   "extra": {
    "action": "screenshot",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4460,6 +4979,10 @@
  "task history": {
   "kind": "dictation",
   "text": "task history"
+ },
+ "tell me when my download finishes": {
+  "kind": "dictation",
+  "text": "tell me when my download finishes"
  },
  "the first one": {
   "extra": {
@@ -4492,7 +5015,10 @@
  "toggle the panel": {
   "extra": {
    "action": "panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4501,7 +5027,10 @@
  "toggle the sidebar": {
   "extra": {
    "action": "sidebar",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4510,7 +5039,10 @@
  "toggle the terminal": {
   "extra": {
    "action": "terminal_panel",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4532,6 +5064,36 @@
   "name": "set_volume",
   "text": "turn it up"
  },
+ "turn off do not disturb": {
+  "extra": {
+   "seen": "new",
+   "setting": "do_not_disturb",
+   "value": "off"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "turn off do not disturb"
+ },
+ "turn on dark mode": {
+  "extra": {
+   "seen": "new",
+   "setting": "color_scheme",
+   "value": "dark"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "turn on dark mode"
+ },
+ "turn on do not disturb": {
+  "extra": {
+   "seen": "new",
+   "setting": "do_not_disturb",
+   "value": "on"
+  },
+  "kind": "action",
+  "name": "set_os_setting",
+  "text": "turn on do not disturb"
+ },
  "turn the sound on": {
   "extra": {
    "change": "unmute"
@@ -4551,7 +5113,10 @@
  "undo": {
   "extra": {
    "action": "undo",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -4566,6 +5131,14 @@
   "name": "undo_change",
   "text": "undo the change"
  },
+ "undo the editor setting": {
+  "extra": {
+   "entry": "new"
+  },
+  "kind": "action",
+  "name": "undo_editor_setting",
+  "text": "undo the editor setting"
+ },
  "undo the file changes": {
   "extra": {
    "digest": "new",
@@ -4574,6 +5147,14 @@
   "kind": "action",
   "name": "undo_files",
   "text": "undo the file changes"
+ },
+ "undo the system setting": {
+  "extra": {
+   "entry": "new"
+  },
+  "kind": "action",
+  "name": "undo_os_setting",
+  "text": "undo the system setting"
  },
  "use it": {
   "extra": {
@@ -4707,6 +5288,11 @@
   "name": "read_options",
   "text": "what are my options"
  },
+ "what are the agents doing": {
+  "kind": "action",
+  "name": "agent_board",
+  "text": "what are the agents doing"
+ },
  "what are the results": {
   "kind": "action",
   "name": "list_results",
@@ -4766,6 +5352,11 @@
   "name": "recent_downloads",
   "text": "what did i download"
  },
+ "what did the pipeline find": {
+  "kind": "action",
+  "name": "pipeline_answer",
+  "text": "what did the pipeline find"
+ },
  "what did you do with my files": {
   "kind": "action",
   "name": "file_changes",
@@ -4814,6 +5405,30 @@
   "name": "list_subfolders",
   "text": "what is inside lab projects"
  },
+ "what is my default browser": {
+  "extra": {
+   "setting": "default_browser"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my default browser"
+ },
+ "what is my desktop theme": {
+  "extra": {
+   "setting": "theme"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my desktop theme"
+ },
+ "what is my icon theme": {
+  "extra": {
+   "setting": "icon_theme"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my icon theme"
+ },
  "what is my ip address": {
   "extra": {
    "line": "ip -brief address",
@@ -4822,6 +5437,22 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "what is my ip address"
+ },
+ "what is my keyboard layout": {
+  "extra": {
+   "setting": "keyboard_layout"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my keyboard layout"
+ },
+ "what is my screen brightness": {
+  "extra": {
+   "setting": "brightness"
+  },
+  "kind": "action",
+  "name": "read_os_setting",
+  "text": "what is my screen brightness"
  },
  "what is on my desktop": {
   "kind": "action",
@@ -4838,9 +5469,26 @@
   "name": "media_status",
   "text": "what is playing"
  },
+ "what is scheduled": {
+  "kind": "dictation",
+  "text": "what is scheduled"
+ },
  "what is the date": {
   "kind": "dictation",
   "text": "what is the date"
+ },
+ "what is the editor setting type checking mode": {
+  "extra": {
+   "editor": "code",
+   "key": "type checking mode"
+  },
+  "kind": "action",
+  "name": "read_editor_setting",
+  "text": "what is the editor setting type checking mode"
+ },
+ "what is the plan": {
+  "kind": "dictation",
+  "text": "what is the plan"
  },
  "what is the volume": {
   "kind": "action",
@@ -4863,6 +5511,10 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "what kernel am i running"
+ },
+ "what tasks were interrupted": {
+  "kind": "dictation",
+  "text": "what tasks were interrupted"
  },
  "what technologies does it use": {
   "kind": "action",
@@ -4887,10 +5539,18 @@
   "name": "recall_activity",
   "text": "what was i doing"
  },
+ "what went wrong": {
+  "kind": "dictation",
+  "text": "what went wrong"
+ },
  "what windows are open": {
   "kind": "action",
   "name": "list_windows",
   "text": "what windows are open"
+ },
+ "when my download finishes tell me": {
+  "kind": "dictation",
+  "text": "when my download finishes tell me"
  },
  "where am i": {
   "kind": "action",
@@ -4913,6 +5573,22 @@
   "name": "find_home_file",
   "text": "where is the file read me dot md"
  },
+ "where is the save button": {
+  "extra": {
+   "label": "save"
+  },
+  "kind": "action",
+  "name": "locate_control",
+  "text": "where is the save button"
+ },
+ "where is the search box": {
+  "extra": {
+   "label": "search"
+  },
+  "kind": "action",
+  "name": "locate_control",
+  "text": "where is the search box"
+ },
  "which branch am i on": {
   "extra": {
    "line": "git branch --show-current",
@@ -4921,6 +5597,14 @@
   "kind": "action",
   "name": "cli_answer",
   "text": "which branch am i on"
+ },
+ "which editor extensions do i have": {
+  "extra": {
+   "editor": "code"
+  },
+  "kind": "action",
+  "name": "list_editor_extensions",
+  "text": "which editor extensions do i have"
  },
  "which folder has my projects": {
   "extra": {
@@ -5045,7 +5729,10 @@
  "zoom in": {
   "extra": {
    "action": "zoom_in",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",
@@ -5054,7 +5741,10 @@
  "zoom out": {
   "extra": {
    "action": "zoom_out",
-   "times": "1"
+   "class": "-",
+   "times": "1",
+   "title": "-",
+   "wid": "-"
   },
   "kind": "action",
   "name": "key_action",

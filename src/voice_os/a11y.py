@@ -179,6 +179,9 @@ class Control:
     y: int
     width: int
     height: int
+    # Words about the control besides its name, from the page (voice_os.bridge.controls_from): what it shows, where
+    # its link leads, its dialog or form. They only ever raise the tier of clicking it (voice_os.clicks).
+    context: str = ""
 
 
 def controls_in(pid: int, title: str, budget: float = 1.0, limit: int = 4000) -> list[Control]:

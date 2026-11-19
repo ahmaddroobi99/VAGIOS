@@ -23,6 +23,15 @@ from typing import Any
 
 from voice_os.contracts import Outcome, result_from_records
 
+
+def restricted(actor: Any, name: str) -> str:
+    """Read-only mode and a dry run fix nothing: the gateway decides and records the lease question's refusal (the auth
+    review's M-3), and the words stay these."""
+    from voice_os.questions import refused
+
+    return refused(actor, "lease", {"job": "fix the failing tests", "project": name},
+                   f"I would fix the failing tests of {name}. Dry run and read only mode change nothing.")
+
 MAX_ROUNDS = 3
 MAX_SECONDS = 600.0
 # The lease's uses: the first test run, then an apply and perhaps an undo each round.

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from typing import Any
 
@@ -77,7 +78,7 @@ class ResearchFlowTests(unittest.TestCase):
 
         actor = Actor(desk, CancelToken(), spawn=spawn, screen=screen, agent_model=model,
                       audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
-                      context=self.state / "context.sqlite3")
+                      context=self.state / "context.sqlite3", effects=memory_log())
         actor.runtime.home = self.home
         return actor, desk, spawned
 

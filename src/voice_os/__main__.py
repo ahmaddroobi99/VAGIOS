@@ -5,22 +5,30 @@ from __future__ import annotations
 import argparse
 import shutil
 import sys
+from pathlib import Path
 from typing import Any
 
 from voice_os.llm import agent_chain, files_model
 from voice_os.audit import AuditLog
+from voice_os.autopilot import Autopilot
+from voice_os.console import cli as console_cli
 from voice_os.engine import Engine
 from voice_os.listen import capture_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
 from voice_os.speech import speak, voice_label
 from voice_os.stt import Transcriber, ensure_model
+from voice_os.theater import cli as theater_cli
+
+# "continue the plan" on the command line while the window keeps a plan.
+WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue the plan there; the command line "
+               "does not run or change it.")
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="voice-os", description="Voice in. Actions out.")
     parser.add_argument("--dry-run", action="store_true", help="Plan the action and do not touch the desktop.")
     parser.add_argument("--read-only", action="store_true", help="Allow reads of the window and approved files.")
-    parser.add_argument("--profile", help="Throwaway Firefox profile. The daily profile is refused.")
+    parser.add_argument("--profile", help="Throwaway Firefox profile: a folder named state/firefox-<name> in this project. Any other folder is refused.")
     sub = parser.add_subparsers(dest="command")
 
     sub.add_parser("panel", help="Show the push-to-talk window. This is the default.")
@@ -35,6 +43,14 @@ def main(argv: list[str] | None = None) -> int:
     login.add_argument("choice", choices=("on", "off", "status"))
     pairing = sub.add_parser("bridge", help="The Voice OS Bridge add-on for Firefox pages: on, off, status, pair.")
     pairing.add_argument("choice", choices=("on", "off", "status", "pair"))
+    console_cli.add_arguments(sub.add_parser(
+        "console", help="Open the local dashboard and live action log in the browser. It only reads."))
+
+    studio = sub.add_parser("studio", help="System design of a project per version: snapshots and an HTML report.")
+    studio.add_argument("path")
+    studio.add_argument("--history", type=int, default=8, help="How many versions (commits) to analyse.")
+    studio.add_argument("--out", help="Folder for report.html (default: the project's snapshot folder).")
+    theater_cli.configure(sub.add_parser("theater", help=theater_cli.HELP, description=theater_cli.HELP))
 
     run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
     # SUPPRESS: a subcommand's own default would overwrite the flag given before "run", so
@@ -43,7 +59,7 @@ def main(argv: list[str] | None = None) -> int:
                      help="Plan the action and do not touch the desktop.")
     run.add_argument("--read-only", action="store_true", default=argparse.SUPPRESS,
                      help="Allow reads of the window and approved files.")
-    run.add_argument("--profile", default=argparse.SUPPRESS, help="Throwaway Firefox profile. The daily profile is refused.")
+    run.add_argument("--profile", default=argparse.SUPPRESS, help="Throwaway Firefox profile: a folder named state/firefox-<name> in this project. Any other folder is refused.")
     run.add_argument("phrase", nargs="+")
 
     args = parser.parse_args(argv)
@@ -59,6 +75,14 @@ def main(argv: list[str] | None = None) -> int:
             return _lifecycle(command, args)
         if command == "bridge":
             return _bridge(args.choice)
+        if command == "studio":
+            from voice_os.studio.cli import run as run_studio
+
+            return run_studio(args.path, history=args.history, out=args.out)
+        if command == "theater":
+            return theater_cli.run(args)
+        if command == "console":
+            return console_cli.run(args)
         if command == "run":
             return _run(
                 " ".join(args.phrase),
@@ -73,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
                     file=sys.stderr,
                 )
                 return 2
-            return _listen(profile=args.profile)
+            return _listen(profile=args.profile, read_only=args.read_only)
         if args.dry_run:
             print(
                 'The status window has nothing to dry-run. Use: ./voice-os run --dry-run "open mousepad"',
@@ -189,11 +213,54 @@ def _panel(read_only: bool = False) -> int:
     return run_panel(read_only=read_only)
 
 
-def _listen(profile: str | None) -> int:
+def _listen(profile: str | None, read_only: bool = False) -> int:
+    from voice_os.audit import redact
+    from voice_os.authgate import EFFECTS_FILE, EffectLog
+    from voice_os.paths import STATE
+
     ensure_model()
-    engine = Engine(_speak, profile=profile)
+    # Every effect of the listen path is recorded in state/effects.jsonl first (C2-2).
+    # Its questions wait in one broker whose trail is state/approvals.jsonl, as the window's (RFC-01 Q2, BC-5).
+    engine = Engine(_speak, profile=profile, read_only=read_only, effects=EffectLog(STATE / EFFECTS_FILE, redact=redact),
+                    approvals_log=STATE / "approvals.jsonl")
     run_voice(engine, Transcriber(), _speak)
     return 0
+
+
+class CommandLinePilot(Autopilot):
+    """The command line's autopilot: its plans live in this process only.
+
+    state/autopilot.json is the window's. Only the window keeps tasks on disk, where a restored plan's last round is
+    looked up, and it may still hold that plan paused in memory: a second process that took the file would run the
+    plan's steps again, tiers 0 and 1 unasked, and rewrite or remove the file under the window. So this keeps no
+    plan file (``store`` stays None), and "continue the plan" with no plan of its own says whose plan it is.
+    """
+
+    def __init__(self, pilot: Autopilot, window_plan: Path) -> None:
+        super().__init__(pilot.model, pilot.hooks)
+        self.window_plan = window_plan
+
+    def continue_plan(self) -> str:
+        if self.paused is None and self.held is None:
+            reader = Autopilot(None, self.hooks)
+            reader.store = self.window_plan
+            # Only read: kept() never writes or removes the file.
+            if reader.kept() is not None:
+                return WINDOW_PLAN
+        return super().continue_plan()
+
+
+def effect_log(desktop: Any) -> Any:
+    """The effect log of an actor on ``desktop``: state/effects.jsonl, the file the window shares, whenever it acts on
+    the real desktop (none given, or the real ``Desktop`` itself; the C2 review's L5, the auth review's Info 2), else a
+    memory log (a test's or a script's stand-in desk)."""
+    from voice_os.audit import redact
+    from voice_os.authgate import EFFECTS_FILE, EffectLog
+    from voice_os.desktop import Desktop
+    from voice_os.paths import STATE
+
+    on_desktop = desktop is None or type(desktop) is Desktop
+    return EffectLog(STATE / EFFECTS_FILE, redact=redact) if on_desktop else EffectLog.memory(redact=redact)
 
 
 def build_actor(
@@ -245,6 +312,8 @@ def build_actor(
         # One model chain (config/agent.txt); project files reach it only while cloud_files allows.
         local_model=files_model(brain) if brain is not None else None,
         agent_model=brain,
+        # On the real desktop its effects are recorded in state/effects.jsonl first, the file the window shares (C2-2).
+        effects=effect_log(desktop),
     )
     actor.runtime.addon_stash = planner.stash
     if real:
@@ -252,8 +321,8 @@ def build_actor(
 
         # Search results by rank from the searched site itself (voice_os.webresults); off with page_fetch no.
         actor.runtime.fetch = fetch_text
-        # An unfinished autopilot plan survives a restart ("continue the plan").
-        actor.autopilot.store = STATE / "autopilot.json"
+        # A plan started here lasts as long as this process; the window's plan file is the window's.
+        actor.autopilot = CommandLinePilot(actor.autopilot, STATE / "autopilot.json")
     return actor
 
 
@@ -340,10 +409,13 @@ def _check_optional() -> None:
     print("Approved projects: " + ("; ".join(f"{root.name} ({root.path})" for root in roots) or "none"))
     print(f"Model (config/agent.txt, config/cloud-models.txt): {agent_chain().status()}")
     print(f"Project files may go to a cloud model (cloud_files): {'yes' if agent_settings().cloud_files else 'no'}")
+    from voice_os.report import settings_problem
+
+    print(f"Sharing (config/agent.txt): {settings_problem() or 'as written'}")
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
     hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))
-    print(f"Hands-free listening: {'on (say “AIOS” and a command; no button)' if hands_free else 'off (hold the button to talk)'}")
+    print(f"Hands-free listening: {'on (simple commands need no name; others start with “Layla”)' if hands_free else 'off (hold the button to talk)'}")
     print(f"Start at login: {'on' if autostart_enabled() else 'off'}")
 
 

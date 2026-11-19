@@ -8,8 +8,9 @@ Three kinds of command:
   20 times), and what its check can honestly see afterwards.
 - "press <keys>": spoken key names to one xdotool combination ("press control shift p", "press f five", "press
   escape", "hit enter"). Enter, and Space without Ctrl, Alt or Super (both press the button that has the keyboard),
-  are tier 3 and never repeated; Delete, Backspace, close, quit, save, cut, undo, redo and Alt with a letter (a
-  dialog's button) are tier 2; logging out, xkill, text consoles and the display settings are never pressed, and
+  Delete (it deletes what is selected) and Alt with a letter (a dialog's button) are tier 3; Backspace, close, quit,
+  save, cut, undo and redo are tier 2; only tier 1 keys repeat. Delete is never pressed in a file manager or a mail
+  program. Logging out, xkill, text consoles and the display settings are never pressed, and
   neither is a letter, digit or punctuation key without Ctrl, Alt or Super, nor a paste key: they would write into
   a field nobody checked, and writing is dictation's, which proves the field first (voice_os.dictation).
 - The pointer: "move the mouse to the top left", "move the mouse down three", "click here", "double click", "right
@@ -17,13 +18,16 @@ Three kinds of command:
   understands. There is no middle click: on X11 it pastes the selection into whatever field or terminal is under
   the pointer, as a paste key would.
 
-Keys go to the window in use (voice_os.dictation.window_in_use, which skips the Voice OS window). It is brought to
-the front first, only when it is not already there (activating a window that is in front closes the menu it has
-open), and nothing is pressed unless it is in front. A terminal takes only view keys: zoom, tabs, scrolling, copy
-(Ctrl+Shift+C) and shortcuts the window manager itself takes, except closing the window; never Enter, Ctrl+C,
-Ctrl+D or any typing. VS Code may have its terminal panel holding the keyboard without Voice OS seeing it, so
-"press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor Ctrl+O or Alt+A (Enter to the shell there), nor
-the keys that run the project's code (F5, Ctrl+Shift+B). Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
+Keys go to the window in use (voice_os.dictation.window_in_use, which skips the Voice OS window). It is named when the
+step is asked (bind_window, voice_os.windows.BOUND: its X id, class and title), so "approve" presses the keys or clicks
+in that window or nowhere: when another window is in use by then, or the same window shows another title, nothing is
+pressed or clicked. It is brought to the front first, only when it is not already there (activating a window that is
+in front closes the menu it has open), and nothing is pressed unless it is in front. A terminal takes only view keys:
+zoom, tabs, scrolling, copy (Ctrl+Shift+C) and shortcuts the window manager itself takes, except closing the window;
+never Enter, Ctrl+C, Ctrl+D or any typing. VS Code may have its terminal panel holding the keyboard without Voice OS
+seeing it, so "press" never sends VS Code Ctrl+C, Ctrl+D or Ctrl+Backslash, nor Ctrl+O or Alt+A (Enter to the shell there), nor
+the keys that run the project's code (F5, Ctrl+Shift+B), nor Enter or Space: they run or press whatever has the
+keyboard (a quick pick's command, a commit, the terminal's line), which no approval could name. Run dialogs (xfrun4) are never opened by a key. A click always lands where the pointer already is,
 and only when the pointer is over that window or a menu it has open; it never answers a robot check.
 
 The key combinations are the ones bound on this machine, read on 2026-11-01:
@@ -44,29 +48,34 @@ The key combinations are the ones bound on this machine, read on 2026-11-01:
 
 Checks never claim an effect Voice OS cannot see: a tab or editor switch must change the title, a window switch
 must bring another window to the front, a workspace switch must change the workspace number, a scroll must move the
-window's picture, a click must change something visible. Other keys are reported as pressed, with the window still
-in front as the only evidence.
+window's picture, a click must change something visible. "save the file" is confirmed only by the file written on
+disk while the title shows no unsaved changes; a Save As or overwrite window opening instead is not a save and is
+left to the person, and no evidence leaves the save unconfirmed (_check_save). Other keys are reported as pressed,
+with the window still in front as the only evidence.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import time
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 from voice_os.clicks import (
-    _PIXEL_STEP, _PIXELS_CHANGED, CHANGE_SECONDS, _accessible, _look, changed, control_text, tier_for_label,
+    _PIXEL_STEP, _PIXELS_CHANGED, CHANGE_SECONDS, WINDOW_GONE, _accessible, control_text, tier_for_label,
 )
-from voice_os.dictation import Target, window_in_use
+from voice_os.dictation import OWN_TITLES, Target, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
 from voice_os.screen import Word
+from voice_os.visualcheck import CHANGED, GONE, judge, take
 from voice_os.text import number_word
+from voice_os.windows import BOUND, UNBOUND, binding, bound_ok, moved, unbound, window_said
 
 ANY = "any"
 VSCODE = "vscode"
@@ -83,6 +92,7 @@ FRONT = "front"          # nothing but the window that got the keys, still in fr
 TITLE = "title"          # the window title changes (tab, editor, folder switches)
 WINDOW = "window"        # another window comes to the front (window switch, menu, dialog, new window)
 WORKSPACE = "workspace"  # the workspace number changes
+SAVED = "saved"          # the file is written: the file on disk changes and the title shows no unsaved changes
 
 MAX_TIMES = 20
 MAX_SAID = 12
@@ -212,8 +222,9 @@ CATALOG: tuple[KeyAction, ...] = (
     KeyAction("full_screen", "full screen", ("full screen", "toggle full screen", "go full screen", "exit full screen",
                                              "leave full screen"), {_V: "F11", _F: "F11", _M: "F11", _X: "F11"}),
     # Editing keys change the file: tier 2.
+    # Pressed keys are not a save: only the file written on disk is (SAVED, _check_save).
     KeyAction("save", "save", ("save the file", "save this file", "save file", "save the document"),
-              {_V: "ctrl+s", _M: "ctrl+s", _A: "ctrl+s", _F: "", _T: ""}, tier=2),
+              {_V: "ctrl+s", _M: "ctrl+s", _A: "ctrl+s", _F: "", _T: ""}, tier=2, check=SAVED),
     KeyAction("undo", "undo", ("undo", "undo the edit", "undo the typing"),
               {_V: "ctrl+z", _M: "ctrl+z", _F: "ctrl+z", _A: "ctrl+z"}, tier=2, repeats=True,
               refuse={_T: _UNDO_IN_FILES}),
@@ -491,7 +502,13 @@ PASTES = "I paste only while dictation is on, so I can check it. Say start dicta
 _CHANGES = frozenset({"ctrl+w", "ctrl+shift+w", "ctrl+q", "ctrl+shift+q", "alt+F4", "ctrl+F4", "ctrl+s",
                       "ctrl+shift+s", "ctrl+x", "ctrl+z", "ctrl+shift+z", "ctrl+y", "ctrl+alt+l", "super+l"})
 _ENTER = frozenset({"Return", "KP_Enter", "ISO_Enter"})
-_ERASE = frozenset({"Delete", "KP_Delete", "BackSpace"})
+# Delete, with any modifier: in a list it deletes what is selected (Shift+Delete for good), not a character.
+_DELETE = frozenset({"Delete", "KP_Delete"})
+# Ctrl+M is Return (^M) and Ctrl+J a newline (^J) to a terminal, so a terminal on a page (xterm.js) runs the line
+# typed there, as with Enter. VS Code's terminal panel never gets them: both are in its default
+# terminal.integrated.commandsToSkipShell (Toggle Tab Key Moves Focus, Toggle Panel; read from the installed 1.143.1
+# workbench bundle on 2026-11-10), so there they are VS Code's own commands ("toggle the panel" is Ctrl+J).
+_ENTER_CHORDS = frozenset({"ctrl+m", "ctrl+j"})
 
 
 def never_reason(combo: str) -> str:
@@ -517,21 +534,23 @@ def never_reason(combo: str) -> str:
 
 
 def press_tier(combo: str) -> int:
-    """4 never; 3 for Enter, and Space without Ctrl, Alt or Super, since both press the button that has the keyboard
-    (a focused Send is sent by either); 2 for keys that erase, close, quit, save, cut, undo or lock, and for Alt
-    with a letter without Ctrl or Super, which presses a dialog's button by its underlined letter (VS Code's
-    "Don't Save" is Alt+N); else 1."""
+    """4 never; 3 for Enter (Ctrl+M and Ctrl+J are Enter to a terminal), and Space without Ctrl, Alt or Super, since
+    both press the button that has the keyboard (a focused Send is sent by either), for Delete with any modifier, which deletes the selected files or messages
+    (Shift+Delete for good), and for Alt with a letter without Ctrl or Super, which presses a dialog's button by its
+    underlined letter (VS Code's "Don't Save" is Alt+N; a page's access key is Alt+Shift and its letter in Firefox);
+    2 for Backspace and keys that close, quit, save, cut, undo or lock; else 1."""
     if never_reason(combo):
         return 4
     tier = 1
     for chord in canonical(combo).split():
         *mods, key = chord.split("+")
         held = set(mods)
-        if key in _ENTER or (key == "space" and not held & _COMMAND_MODS):
+        if (key in _ENTER or (key == "space" and not held & _COMMAND_MODS) or key in _DELETE
+                or chord in _ENTER_CHORDS):
             tier = max(tier, 3)
-        elif key in _ERASE or chord in _CHANGES:
-            tier = max(tier, 2)
         elif "alt" in held and not held & {"ctrl", "super"} and key.isalpha() and len(key) == 1:
+            tier = max(tier, 3)
+        elif key == "BackSpace" or chord in _CHANGES:
             tier = max(tier, 2)
     return tier
 
@@ -541,6 +560,23 @@ def press_tier(combo: str) -> int:
 TERMINAL_KEYS = frozenset({"ctrl+shift+c", "shift+Prior", "shift+Next", "ctrl+plus", "ctrl+minus", "ctrl+0",
                            "ctrl+shift+t", "ctrl+Next", "ctrl+Prior", "F11"})
 _THUNAR_NEVER = "In the file manager Delete moves files to the trash or deletes them, so I never press it."
+_MAIL_NEVER = ("In the mail program Delete moves the selected messages to the trash or deletes them, so I never "
+               "press it.")
+# Where Delete deletes what is selected, never text: file managers, and mail programs (Thunderbird 159's main window
+# binds Delete and Shift+Delete to deleting messages and Backspace to nothing, read from its omni.ja on 2026-11-08).
+# By the WM_CLASS word an "other" window is labelled with (voice_os.dictation.classify): "org.gnome.nautilus", "caja",
+# or a snap's "thunderbird_thunderbird".
+_FILE_MANAGERS = frozenset({"thunar", "nautilus", "caja", "nemo", "pcmanfm", "pcmanfm-qt", "dolphin", "konqueror",
+                            "spacefm", "doublecmd"})
+_MAIL_PROGRAMS = frozenset({"thunderbird", "betterbird", "evolution", "geary", "claws-mail", "kmail", "kmail2",
+                            "sylpheed", "mailspring", "balsa"})
+
+
+def _program(label: str, names: frozenset[str]) -> bool:
+    """True when a window's label is one of these programs' WM_CLASS words ("org.kde.dolphin", "nemo", a snap's
+    "thunderbird_thunderbird")."""
+    word = label.casefold()
+    return any(word == name or word.endswith(f".{name}") or word.startswith(f"{name}_") for name in names)
 # VS Code passes these to a program running in its terminal panel whenever that panel has the keyboard, which
 # nothing shows here (VS Code shows no focus to accessibility unless started with --force-renderer-accessibility,
 # and it is not, 2026-11-02): Ctrl+C interrupts the program, Ctrl+D ends the shell, Ctrl+\ quits the program.
@@ -554,13 +590,25 @@ _CODE_ENTERS = frozenset({"ctrl+o", "alt+a", "alt+shift+a"})
 # And these run the project's code (debug, run, restart, the build task): code runs only after approve, as for
 # "run the tests".
 _CODE_RUNS = frozenset({"F5", "ctrl+F5", "ctrl+shift+F5", "ctrl+shift+b"})
+# Enter, with any modifier, runs whatever has the keyboard: the command a quick pick shows (choose.py never runs one),
+# a commit in source control (Ctrl+Enter), a notebook cell (Shift+Enter, Ctrl+Enter: the Jupyter extension), the line
+# typed in the terminal panel. Space presses the focused button (Commit, Sync Changes). None of that shows here, so
+# an approval could only name the key, never what it runs: they are not pressed in VS Code at all.
+_CODE_ENTER = ("In VS Code {keys} would run whatever has the keyboard: a command in a quick pick, a commit in source "
+               "control or the line typed in its terminal panel, and I cannot see which part has it, so I do not press "
+               "it. Press it yourself.")
+_CODE_SPACE = ("In VS Code {keys} would press the button that has the keyboard, such as Commit or Sync Changes, and I "
+               "cannot see which one that is, so I do not press it. Press it yourself.")
 
 
-def _never_here(combo: str, context: str) -> str:
-    """Why the keys are never pressed in this place, or ""."""
+def _never_here(combo: str, context: str, label: str = "") -> str:
+    """Why the keys are never pressed in this place, or "". ``label`` is the window's (voice_os.dictation.Target): in a
+    file manager or a mail program Delete deletes what is selected."""
+    files = context == THUNAR or _program(label, _FILE_MANAGERS)
+    mail = _program(label, _MAIL_PROGRAMS)
     for chord in canonical(combo).split():
-        if context == THUNAR and chord.split("+")[-1] in {"Delete", "KP_Delete"}:
-            return _THUNAR_NEVER
+        if (files or mail) and chord.split("+")[-1] in _DELETE:
+            return _THUNAR_NEVER if files else _MAIL_NEVER
         if context == THUNAR and chord in {"ctrl+z", "ctrl+shift+z", "ctrl+y"}:
             return _UNDO_IN_FILES
         if context == VSCODE and chord in _CODE_SIGNALS:
@@ -572,6 +620,11 @@ def _never_here(combo: str, context: str) -> str:
         if context == VSCODE and chord in _CODE_RUNS:
             return (f"In VS Code {spoken_combo(chord)} runs the project's code, which I do only after you approve "
                     "it: say run the tests.")
+        *mods, key = chord.split("+")
+        if context == VSCODE and key in _ENTER:
+            return _CODE_ENTER.format(keys=spoken_combo(chord))
+        if context == VSCODE and key == "space" and not set(mods) & _COMMAND_MODS:
+            return _CODE_SPACE.format(keys=spoken_combo(chord))
     return ""
 
 
@@ -596,9 +649,11 @@ def pressed_keys(phrase: str) -> Match:
         return f"I never press {spoken_combo(combo)}: {never_reason(combo)}."
     if not 1 <= times <= MAX_TIMES:
         return f"I press a key at most {MAX_TIMES} times."
-    if tier >= 3 and times > 1:
-        return f"I press {spoken_combo(combo)} only once at a time, and only after you say approve submit."
-    return "press_keys", {"keys": combo, "times": str(times)}
+    if tier >= 2 and times > 1:
+        # One approval is for one press: twenty Backspaces or Ctrl+Ws are not one change.
+        word = "approve submit" if tier >= 3 else "approve"
+        return f"I press {spoken_combo(combo)} only once at a time, and only after you say {word}."
+    return "press_keys", {"keys": combo, "times": str(times), **unbound()}
 
 
 # Desktop shortcuts as this machine binds them.
@@ -614,6 +669,22 @@ _CYCLE_ONLY = frozenset({"up_key", "down_key", "left_key", "right_key", "cancel_
 _DANGEROUS = re.compile(r"\b(?:xfce4-session-logout|xkill|shutdown|reboot|poweroff|halt|systemctl|loginctl|pkexec|"
                         r"sudo|gksu|xfce4-settings-manager|xfce4-display-settings|xfrun4|xfce4-appfinder|gmrun|"
                         r"dmenu_run|rofi|krunner|xfce4-taskmanager|gnome-system-monitor)\b")
+# The only commands a desktop shortcut may start when its keys are pressed: the desktop's own launchers, menus and
+# screenshots (this machine's xfconf, 2026-11-10). Any other command, a script of one's own included, may do anything
+# its name does not say, so its keys are never pressed. xfwm4's own actions are named "<what>_key".
+_DESKTOP_COMMANDS = frozenset({
+    "xfce4-popup-whiskermenu", "xfce4-screenshooter -f", "xfce4-screenshooter -w", "xfce4-screenshooter -r",
+    "xflock4", "xfce4-find-cursor", "xfce4-clipman-history", "exo-open --launch WebBrowser",
+    "exo-open --launch FileManager", "exo-open --launch TerminalEmulator", "exo-open --launch MailReader"})
+_XFWM_ACTION = re.compile(r"[a-z0-9_]+_key")
+
+
+def _unknown_command(value: str) -> bool:
+    """True when a shortcut starts a command that is not one of the desktop's own (_DESKTOP_COMMANDS)."""
+    return bool(value) and _XFWM_ACTION.fullmatch(value) is None and " ".join(value.split()) not in _DESKTOP_COMMANDS
+
+
+_OWN_COMMAND = "I never press {keys} here: it is bound to a command of its own, which may do anything."
 # The window manager's own action that ends every program in a terminal: closing its window.
 _CLOSES = "close_window_key"
 _SHORTCUTS_SECONDS = 60.0
@@ -736,6 +807,8 @@ class Pressed:
     check: str
     combo: str
     outcome: str = ""
+    # SAVED only: the file was seen written on disk.
+    saved: bool = False
 
 
 def _active_id(desktop: Any) -> int | None:
@@ -796,7 +869,7 @@ def _send(ctx: Any, target: Target | None, chords: list[str], *, follow: bool) -
 
 def _outcome(desktop: Any, before: Pressed) -> str:
     """What changed that the check can see; "" while nothing has. A reading that failed, before or after, is no
-    evidence of a change (as voice_os.clicks.changed)."""
+    evidence of a change (as voice_os.visualcheck.difference)."""
     if before.check == TITLE:
         title = _title(desktop, before.wid)
         return "title changed" if before.title and title and title != before.title else ""
@@ -833,10 +906,13 @@ def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, 
     ctx.cancel.check()
     wid = target.wid if target is not None else None
     before = Pressed(wid, label, _title(desktop, wid), _active_id(desktop), _workspace(desktop), check, combo)
+    saving = _document(ctx, target) if check == SAVED and target is not None else None
     chords = combo.split() * times
     pressed = _send(ctx, target, chords, follow=not desktop_keys)
     if pressed < len(chords):
         return f"{_capital(label)} lost the keyboard after {pressed} of {len(chords)} key presses, so I stopped."
+    if saving is not None and target is not None:
+        return _check_save(ctx, target, before, saving)
     outcome = ""
     if check != FRONT:
         end = time.monotonic() + KEY_WAIT
@@ -853,11 +929,143 @@ def _press(ctx: Any, target: Target | None, combo: str, times: int, check: str, 
     return f"{done} {then}" if then else done
 
 
+@dataclass(frozen=True)
+class Saving:
+    """A document before its save key: the file name its title shows, whether the title shows unsaved changes, and
+    the files on disk it may be, each with its modification time (None while it does not exist)."""
+
+    name: str
+    unsaved: bool
+    files: tuple[tuple[Path, int | None], ...]
+
+
+# Files of the title's name looked at on disk, and entries listed in a project to find them; folders never searched.
+_MAX_NAMED = 20
+_MAX_LISTED = 20000
+_SKIPPED = frozenset({"node_modules", "__pycache__", "venv", "build", "dist", "target"})
+# What a save left that is evidence of nothing: the step is unconfirmed (voice_os.contracts), never repeated.
+_UNSEEN = "no read-back"
+
+
+def _mtime(path: Path) -> int | None:
+    try:
+        return path.stat().st_mtime_ns if path.is_file() else None
+    except OSError:
+        return None
+
+
+def _named_files(root: Path, name: str) -> list[Path]:
+    """The files called ``name`` in a project folder: at most _MAX_NAMED, from at most _MAX_LISTED entries, never in
+    hidden or generated folders. Fewer when the folder is larger; then the save may stay unconfirmed."""
+    found: list[Path] = []
+    listed = 0
+    for folder, folders, files in os.walk(root):
+        folders[:] = sorted(item for item in folders if not item.startswith(".") and item not in _SKIPPED)
+        listed += len(folders) + len(files)
+        if name in files:
+            found.append(Path(folder) / name)
+        if len(found) >= _MAX_NAMED or listed > _MAX_LISTED:
+            break
+    return found
+
+
+def _title_of(kind: str, title: str) -> tuple[str, bool]:
+    """The file name a window title shows and whether it shows unsaved changes (voice_os.context.parse_title: VS
+    Code's leading "●", Mousepad's and gedit's "*")."""
+    from voice_os.context import parse_title
+
+    named = parse_title(kind, title)
+    return (named.name.strip() if named.view == "file" else ""), named.unsaved
+
+
+def _document(ctx: Any, target: Target) -> Saving:
+    """The document in ``target`` before its save key. Where it is on disk is known from a path in the title itself
+    ("/home/ahmad/notes.txt - Mousepad", gedit's "notes.txt (~/Documents) - gedit") or, in VS Code, from the
+    approved project its title names (the files of that name there); otherwise it has no files, and its save can
+    only be unconfirmed."""
+    from voice_os.context import code_title
+    from voice_os.projects import find_root
+
+    name, unsaved = _title_of(target.kind, target.title)
+    paths: list[Path] = []
+    try:
+        folder = re.fullmatch(r"(?P<name>[^()]+?) \((?P<folder>~?/[^()]*)\)", name)
+        if folder:
+            paths = [Path(folder.group("folder")).expanduser() / folder.group("name")]
+        elif name.startswith(("/", "~/")):
+            paths = [Path(name).expanduser()]
+        elif name and "/" not in name and target.kind == "code":
+            root = find_root(ctx.files, code_title(target.title).workspace)
+            paths = [] if root is None else _named_files(root.path, name)
+    except Exception:
+        paths = []
+    return Saving(name, unsaved, tuple((path, _mtime(path)) for path in paths))
+
+
+def _front_other(desktop: Any, wid: int) -> str:
+    """The title of the window in front when it is neither ``wid`` nor Voice OS: a dialog the save key opened
+    (Save As, an overwrite or error question); "" when there is none."""
+    active = _active_id(desktop)
+    if active is None or active == wid:
+        return ""
+    title = " ".join(_title(desktop, active).split())
+    if title in OWN_TITLES:
+        return ""
+    return title[:60] or "a window with no title"
+
+
+def _check_save(ctx: Any, target: Target, before: Pressed, saving: Saving) -> str:
+    """Said after the save key, from what shows the file was written: a file of the title's name changed on disk
+    while the title shows no unsaved changes. A window that opens instead (Save As, a question) is not a save and
+    is left to the person: nothing is typed or pressed in it. An unchanged title or no evidence is not a save."""
+    desktop, label = ctx.desktop, before.label
+    said = f"Pressed {spoken_combo(before.combo)} in {label}"
+    end = time.monotonic() + KEY_WAIT
+    while True:
+        dialog = _front_other(desktop, target.wid)
+        if dialog:
+            note, text = f"a window opened: {dialog}", (
+                f"{said}, but it did not save: a window opened instead, {dialog}. The file is not saved until you "
+                "finish or cancel that window yourself; I do not type a name or press Enter in it.")
+            break
+        name, unsaved = _title_of(target.kind, _title(desktop, target.wid))
+        written = [path for path, mtime in saving.files if _mtime(path) not in (None, mtime)]
+        if written and not unsaved:
+            ctx.notes["keys"] = replace(before, outcome=f"{written[0].name} written on disk", saved=True)
+            return f"{said}: {written[0].name} is saved."
+        cleared = saving.unsaved and not unsaved and name == saving.name
+        if cleared and not saving.files:
+            note, text = _UNSEEN, (f"{said}. Its title no longer shows unsaved changes, but I cannot see the file "
+                                   "on disk, so the save is not confirmed.")
+            break
+        if time.monotonic() >= end:
+            if written:
+                note, text = _UNSEEN, (f"{said}. The file changed on disk, but the title still shows unsaved "
+                                       "changes, so the save is not confirmed.")
+            elif unsaved:
+                note, text = "unsaved changes still shown", (f"{said}, but its title still shows unsaved changes, so "
+                                                             "it is not saved.")
+            elif cleared:
+                note, text = _UNSEEN, (f"{said}. Its title no longer shows unsaved changes, but "
+                                       f"{saving.files[0][0].name} on disk did not change, so the save is not "
+                                       "confirmed.")
+            else:
+                note, text = _UNSEEN, f"{said}, but I saw no sign that it saved, so the save is not confirmed."
+            break
+        ctx.cancel.check()
+        time.sleep(0.15)
+    ctx.notes["keys"] = replace(before, outcome=note)
+    return text
+
+
 def verify_keys(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     """The keys reached the window: it is still in front, or the title, window or workspace changed as checked."""
     note = ctx.notes.get("keys")
     if not isinstance(note, Pressed) or not said.startswith("Pressed "):
         return False, said
+    if note.check == SAVED:
+        # Only the file seen written on disk is a save; a dialog, an unchanged title or no evidence is not.
+        return note.saved, note.outcome or "no read-back"
     if note.check != FRONT:
         if note.outcome:
             return True, note.outcome
@@ -887,7 +1095,12 @@ def run_key_action(arguments: dict[str, str], ctx: Any) -> str:
         danger = _DANGEROUS.search(bound.get(combo, ""))
         if danger:
             return f"I never press {spoken_combo(combo)} here: it is bound to {danger.group(0)}."
+        if _unknown_command(bound.get(combo, "")):
+            return _OWN_COMMAND.format(keys=spoken_combo(combo))
         return _press(ctx, target, combo, times, action.check, action.does, desktop_keys=True)
+    elsewhere = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
+    if elsewhere:
+        return elsewhere
     if target is None:
         return "I cannot see a window to press keys in."
     why = action.refuse.get(context)
@@ -922,14 +1135,26 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
     times = int(arguments["times"])
     ctx.notes.pop("keys", None)
     target = window_in_use(ctx.desktop)
+    elsewhere = moved(arguments, ctx.desktop, None if target is None else target.wid, "pressed nothing")
+    if elsewhere:
+        return elsewhere
     if target is None:
         return "I cannot see a window to press keys in."
     context = context_of(target)
-    never = _never_here(combo, context)
+    never = _never_here(combo, context, target.label)
     if never:
         return never
     if context == FIREFOX and robot_check(target.title):
         return "This page is a robot check, which I do not answer, so I pressed nothing."
+    if context == VSCODE:
+        # A key keybindings.json binds may run anything there (git.push), whatever press_tier says of its keys.
+        rebound = code_rebound()
+        if rebound is None:
+            return "I cannot read VS Code's keybindings.json, so I do not know what its keys do there. Nothing was pressed."
+        changed_here = combo if combo in rebound else next((chord for chord in combo.split() if chord in rebound), "")
+        if changed_here:
+            return (f"Your VS Code keybindings.json changes {spoken_combo(changed_here)}, so I do not know what it "
+                    "does there. Nothing was pressed.")
     bound = shortcuts()
     if not bound:
         # Unread, any key may start a run dialog, the task manager or a logout here (Alt+F2, Super+R,
@@ -941,6 +1166,9 @@ def run_press_keys(arguments: dict[str, str], ctx: Any) -> str:
         if danger:
             # Only the program is said: a command line bound to a key may hold anything (it goes to the audit log).
             return f"I never press {spoken_combo(chord)} here: it is bound to {danger.group(0)}."
+        if _unknown_command(bound.get(chord, "")):
+            # Not even the program is said: a script's path or arguments may hold anything.
+            return _OWN_COMMAND.format(keys=spoken_combo(chord))
     desktop_keys = all(_taken_by_desktop(chord, bound) for chord in combo.split())
     if context == TERMINAL:
         if any(bound.get(chord) == _CLOSES for chord in combo.split()):
@@ -1128,10 +1356,11 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     """Click where the pointer is. The words under it, and the accessible name of the control there, are read first
     and decide whether the click is allowed.
 
-    The step's tier is known before the click: "click here" is tier 1 and clicks only a plain readable word;
-    "click anyway" and double clicks are tier 2 and were approved. None of them clicks a control whose words or
-    accessible name send, pay or delete (tier 3): that is "click send", which asks for approve submit. Nothing
-    here raises a tier.
+    The step's tier is known before the click: "click here" is tier 1 and clicks only a plain readable word (one
+    with a letter); double clicks are tier 2, were approved, and need words or an accessible name; "click anyway"
+    is tier 3, since what nothing names may be an icon-only Send, Delete or Sync button, and waits for approve
+    submit. None of them clicks a control whose words or accessible name send, pay or delete: that is "click
+    send", which asks for approve submit. Nothing here raises a tier.
     A robot check is never answered. The file manager opens what is clicked (single-click is on here: xfconf
     thunar /misc-single-click, 2026-11-02), so a launcher, script or program is never clicked there, and neither
     is anything without a readable name under the pointer (an icon, whose name is drawn beside it).
@@ -1140,6 +1369,9 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     desktop = ctx.desktop
     ctx.notes.pop("pointer_click", None)
     target = window_in_use(desktop)
+    elsewhere = moved(arguments, desktop, None if target is None else target.wid, "did not click")
+    if elsewhere:
+        return elsewhere
     if target is None:
         return "I cannot see a window to click in."
     if target.kind == "terminal":
@@ -1156,7 +1388,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     if button in {"left", "double"}:
         if ctx.screen is None:
             return "I cannot read the screen, so I did not click."
-        seen = list(ctx.screen.control_words(under))
+        seen = list(ctx.screen.control_words(under, cancel=ctx.cancel))
         ctx.cancel.check()
         word = word_under(seen, *here)
         words = control_text(seen, word) if word is not None else ""
@@ -1174,6 +1406,14 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
                     return ("The pointer is on a control that sends, pays or deletes. Say click and its words; I "
                             "will ask for approve submit.")
                 return f"The pointer is on {said}. Say click {said}; I will ask for approve submit."
+        # I-3: a control that closes, quits or saves is tier 2 by its words (clicks.CLOSES); "click here" is tier 1,
+        # fixed before the screen was read, so it is refused and the click by its words, which asks, is offered.
+        for found, said in ((words, shown), (named, named_shown)):
+            if found and tier_for_label(found) == 2 and button == "left" and mode == "word":
+                if not said:
+                    return ("The pointer is on a control that closes, quits or saves. Say click and its words; I will "
+                            "ask for approve.")
+                return f"The pointer is on {said}. Say click {said}; I will ask for approve."
         if word is not None and context_of(target) == THUNAR and _runnable(seen, word):
             return (f"In the file manager a click opens {shown or 'that file'}, which looks like a launcher, script "
                     "or program, so I did not click. Open it yourself if you mean to.")
@@ -1181,29 +1421,40 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
             # On an icon the name is drawn beside or under it, not under the pointer: it could be a launcher.
             return ("In the file manager a click opens what it is on, and no name is under the pointer to show what "
                     "that is, so I did not click. Point at its name, then say click here.")
-        if not words and button == "left" and mode == "word":
+        # A read without letters (a count or badge on an icon: "2", "+") names nothing the control does.
+        readable = bool(re.search(r"[A-Za-z]", words))
+        if not readable and button == "left" and mode == "word":
             return ("Nothing readable is under the pointer, so I did not click. Say click anyway, and I will ask "
-                    "you to approve it.")
+                    "for approve submit.")
+        if not readable and not named and button == "double":
+            return ("Nothing readable is under the pointer, so I did not double-click. Say click anyway, and I will "
+                    "ask for approve submit.")
         if _pointer(desktop) != here:
             return "The pointer moved, so I did not click."
     if under == target.wid and not _bring_to_front(desktop, target):
         return f"{_capital(label)} did not take focus, so I did not click."
     ctx.cancel.check()
-    before, menus = _look(desktop, target.wid), set(popups)
+    before, menus = take(desktop, target.wid), set(popups)
     desktop.press_button(_BUTTONS[button], 2 if button == "double" else 1)
-    reason = ""
+    reason, gone = "", False
     end = time.monotonic() + CLICK_WAIT
     while True:
         ctx.cancel.check()
-        reason = changed(before, _look(desktop, target.wid))
-        if not reason and set(_popups(desktop, target.wid)) != menus:
+        # The click path's verdict (voice_os.visualcheck): a window that went away proves nothing about the click.
+        verdict = judge(before, take(desktop, target.wid))
+        gone = verdict.kind == GONE
+        reason = verdict.reason if verdict.kind == CHANGED else ""
+        if not reason and not gone and set(_popups(desktop, target.wid)) != menus:
             reason = "a menu opened or closed"
-        if reason or time.monotonic() >= end:
+        if reason or gone or time.monotonic() >= end:
             break
         time.sleep(0.2)
-    ctx.notes["pointer_click"] = reason or "nothing changed after click"
+    ctx.notes["pointer_click"] = reason or (WINDOW_GONE if gone else "nothing changed after click")
     done = {"left": "Clicked", "double": "Double-clicked", "right": "Right-clicked"}[button]
     what = f" {shown}" if shown else (" at the pointer" if button in {"left", "double"} else "")
+    if gone:
+        return (f"I {done[:1].lower()}{done[1:]}{what} in {label}, and then its window was no longer shown, so I "
+                "cannot confirm what the click did. Check it before trying again.")
     if not reason:
         return f"I {done[:1].lower()}{done[1:]}{what} in {label}, but nothing visible changed. Check it before trying again."
     return f"{done}{what} in {label}."
@@ -1223,7 +1474,7 @@ def _thumbnail(desktop: Any, wid: int) -> bytes:
 
 
 def _moved(before: bytes, after: bytes) -> bool:
-    """True when the window's picture moved, judged as voice_os.clicks.changed judges a click: a blinking caret or a
+    """True when the window's picture moved, judged as voice_os.visualcheck.difference judges a click: a blinking caret or a
     hover colour changes a pixel of the 32x32 picture by less than that, and does not count as a scroll."""
     if not before or len(after) != len(before):
         return False
@@ -1371,7 +1622,7 @@ def match(phrase: str) -> Match:
         return MIDDLE
     if phrase in _CLICKS:
         button, mode = _CLICKS[phrase]
-        return "click_pointer", {"button": button, "mode": mode}
+        return "click_pointer", {"button": button, "mode": mode, **unbound()}
     found = _MOVE_TO.match(phrase)
     if found:
         place = _PLACE_WORDS.get(found.group("place"), found.group("place"))
@@ -1389,19 +1640,19 @@ def match(phrase: str) -> Match:
         number = number_word(found.group("n"))
         if number is None:
             return None
-        return ("key_action", {"action": f"tab_{number}", "times": "1"}) if 1 <= number <= 8 else (
+        return ("key_action", {"action": f"tab_{number}", "times": "1", **unbound()}) if 1 <= number <= 8 else (
             "I go to tabs one to eight by number.")
     found = _WORKSPACE.match(phrase)
     if found:
         number = number_word(found.group("n"))
         if number is None:
             return None
-        return ("key_action", {"action": f"workspace_{number}", "times": "1"}) if 1 <= number <= 12 else (
+        return ("key_action", {"action": f"workspace_{number}", "times": "1", **unbound()}) if 1 <= number <= 12 else (
             "I go to workspaces one to twelve by number.")
     found = _GOTO_LINE.match(phrase)
     if found and all(token.isdigit() or token in _LINE_WORDS for token in (found.group("n") or "").split()):
         # The box opens; the number is never typed into it (it is not a proved field).
-        return "key_action", {"action": "goto_line", "times": "1"}
+        return "key_action", {"action": "goto_line", "times": "1", **unbound()}
     rest, times = _times(phrase)
     found = _SCROLL.match(rest)
     if found and (rest != phrase or found.group("direction") in {"left", "right"}):
@@ -1416,7 +1667,7 @@ def match(phrase: str) -> Match:
         return f"I do {action.does} once at a time. Say it again to repeat it."
     if not 1 <= times <= MAX_TIMES:
         return f"I repeat a key at most {MAX_TIMES} times."
-    return "key_action", {"action": action.name, "times": str(times)}
+    return "key_action", {"action": action.name, "times": str(times), **unbound()}
 
 
 def takes(phrase: str) -> bool:
@@ -1433,8 +1684,8 @@ def _number(value: str, top: int = MAX_TIMES) -> bool:
 def _valid_action(arguments: dict[str, str]) -> bool:
     action = BY_NAME.get(arguments.get("action", ""))
     times = arguments.get("times", "")
-    return (set(arguments) == {"action", "times"} and action is not None and _number(times)
-            and (times == "1" or action.repeats))
+    return (set(arguments) == {"action", "times", *BOUND} and bound_ok(arguments) and action is not None
+            and _number(times) and (times == "1" or action.repeats))
 
 
 def _valid_combo(combo: str) -> bool:
@@ -1444,10 +1695,11 @@ def _valid_combo(combo: str) -> bool:
 
 def _valid_press(arguments: dict[str, str]) -> bool:
     combo, times = arguments.get("keys", ""), arguments.get("times", "")
-    if set(arguments) != {"keys", "times"} or not _valid_combo(combo) or not _number(times):
+    if (set(arguments) != {"keys", "times", *BOUND} or not bound_ok(arguments) or not _valid_combo(combo)
+            or not _number(times)):
         return False
     tier = press_tier(combo)
-    return tier < 4 and (tier < 3 or times == "1")
+    return tier < 4 and (tier < 2 or times == "1")
 
 
 def _action_tier(arguments: dict[str, str]) -> int:
@@ -1461,12 +1713,15 @@ def _press_tier(arguments: dict[str, str]) -> int:
 
 
 def _click_tier(arguments: dict[str, str]) -> int:
-    """1 for a click on a plain word under the pointer or a right click, 2 for "click anyway" and double clicks,
-    4 for any other button (a middle click pastes the selection: MIDDLE)."""
+    """1 for a click on a plain word under the pointer or a right click, 2 for double clicks, 3 for "click anyway"
+    (nothing names what it presses: it may be an icon-only Send or Delete), 4 for any other button (a middle click
+    pastes the selection: MIDDLE)."""
     button, mode = arguments.get("button", ""), arguments.get("mode", "")
     if button == "right" or (button == "left" and mode == "word"):
         return 1
-    return 2 if button in _BUTTONS else 4
+    if button not in _BUTTONS:
+        return 4
+    return 3 if button == "left" else 2
 
 
 def _action_goal(arguments: dict[str, str]) -> str:
@@ -1474,58 +1729,195 @@ def _action_goal(arguments: dict[str, str]) -> str:
     if action is None:
         return "Press a key."
     times = int(arguments.get("times", "1") or 1)
-    said = f"press the keys for {action.does}{_times_said(times)} in the window you are using"
+    # A desktop shortcut goes to the window manager, whatever window is in use.
+    where = "the window you are using" if action.bound else window_said(arguments)
+    said = f"press the keys for {action.does}{_times_said(times)} in {where}"
     # A tier-2 goal is read inside "Say approve to …", so it stays lower case.
     return said if action.tier >= 2 else f"{said[:1].upper()}{said[1:]}."
 
 
 def _press_goal(arguments: dict[str, str]) -> str:
     combo = arguments.get("keys", "")
-    said = f"press {spoken_combo(combo)}{_times_said(int(arguments.get('times', '1') or 1))} in the window you are using"
+    said = f"press {spoken_combo(combo)}{_times_said(int(arguments.get('times', '1') or 1))} in {window_said(arguments)}"
     return said if press_tier(combo) >= 2 else f"{said[:1].upper()}{said[1:]}."
 
 
 def _click_goal(arguments: dict[str, str]) -> str:
     button, mode = arguments.get("button", ""), arguments.get("mode", "")
+    named = window_said(arguments, "")
+    where = f" in {named}" if named else ""
     if button == "left" and mode == "word":
-        return "Click the word under the pointer."
+        return f"Click the word under the pointer{where}."
     if button == "right":
-        return "Right-click where the pointer is."
+        return f"Right-click where the pointer is{where}."
     if button == "double":
-        return "double-click where the pointer is"
-    return "click where the pointer is, though nothing readable is there"
+        return f"double-click where the pointer is{where}"
+    return f"click where the pointer is{where}, though nothing readable is there"
+
+
+def bind_window(arguments: dict[str, str], ctx: Any) -> str:
+    """Before the tier and any approval (Runtime._bind): the window in use now becomes part of the step
+    (voice_os.windows.BOUND), so its approval is spent on that window or on nothing. Arguments that are not unbound
+    are left as they are, for the argument check."""
+    if [arguments.get(key) for key in BOUND] != [UNBOUND] * len(BOUND):
+        return ""
+    target = window_in_use(ctx.desktop)
+    arguments.update(binding(ctx.desktop, None if target is None else target.wid))
+    return ""
+
+
+def bind_press(arguments: dict[str, str], ctx: Any) -> str:
+    """bind_window, then keys that are never pressed in the window it named are refused now, before an approval is
+    asked for them (run_press_keys checks again before it presses anything)."""
+    bind_window(arguments, ctx)
+    target = window_in_use(ctx.desktop)
+    if target is None or arguments.get("wid") != str(target.wid):
+        return ""
+    return _never_here(arguments.get("keys", ""), context_of(target), target.label)
 
 
 PACK = Pack(
     name="keys and pointer",
     capabilities=(
-        PackCapability("key_action", 1, frozenset({"action", "times"}), run_key_action, verify_keys, _valid_action,
-                       _action_goal, timeout_s=15.0, idempotent=False, tier_of=_action_tier),
-        PackCapability("press_keys", 1, frozenset({"keys", "times"}), run_press_keys, verify_keys, _valid_press,
-                       _press_goal, timeout_s=15.0, idempotent=False, tier_of=_press_tier),
-        PackCapability("move_pointer", 1, frozenset({"place", "of"}), run_move_pointer, verify_pointer,
-                       lambda arguments: set(arguments) == {"place", "of"} and arguments["place"] in _PLACES
+        PackCapability(
+            name="key_action",
+            tier=1,
+            arguments=frozenset({"action", "times", *BOUND}),
+            run=run_key_action,
+            verify=verify_keys,
+            valid=_valid_action,
+            goal=_action_goal,
+            timeout_s=15.0,
+            idempotent=False,
+            tier_of=_action_tier,
+            bind=bind_window,
+            verify_level="delivered",
+            method="keys",
+            target_kind="window",
+            expects="The keys were pressed in the window the step was asked for.",
+            retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="key_action", reversible="partial",
+        ),
+        PackCapability(
+            name="press_keys",
+            tier=1,
+            arguments=frozenset({"keys", "times", *BOUND}),
+            run=run_press_keys,
+            verify=verify_keys,
+            valid=_valid_press,
+            goal=_press_goal,
+            timeout_s=15.0,
+            idempotent=False,
+            tier_of=_press_tier,
+            bind=bind_press,
+            verify_level="delivered",
+            method="keys",
+            target_kind="window",
+            expects="The keys were pressed in the window the step was asked for.",
+            retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="", reversible="no",
+        ),
+        PackCapability(
+            name="move_pointer",
+            tier=1,
+            arguments=frozenset({"place", "of"}),
+            run=run_move_pointer,
+            verify=verify_pointer,
+            valid=lambda arguments: set(arguments) == {"place", "of"} and arguments["place"] in _PLACES
                        and arguments["of"] in {"window", "screen"},
-                       lambda arguments: f"Move the pointer to the {arguments.get('place', '')} of the "
-                       f"{'screen' if arguments.get('of') == 'screen' else 'window you are using'}.", timeout_s=5.0),
-        PackCapability("nudge_pointer", 1, frozenset({"direction", "steps"}), run_nudge_pointer, verify_pointer,
-                       lambda arguments: set(arguments) == {"direction", "steps"}
+            goal=lambda arguments: f"Move the pointer to the {arguments.get('place', '')} of the "
+                       f"{'screen' if arguments.get('of') == 'screen' else 'window you are using'}.",
+            timeout_s=5.0,
+            idempotent=True,
+            verify_level="effect",
+            method="click",
+            target_kind="window",
+            expects="The pointer is at the {place} of the {of}.",
+            retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="move_pointer", reversible="yes",
+        ),
+        PackCapability(
+            name="nudge_pointer",
+            tier=1,
+            arguments=frozenset({"direction", "steps"}),
+            run=run_nudge_pointer,
+            verify=verify_pointer,
+            valid=lambda arguments: set(arguments) == {"direction", "steps"}
                        and arguments["direction"] in _DIRECTIONS and _number(arguments["steps"]),
-                       lambda arguments: f"Move the pointer {arguments.get('direction', '')} by "
-                       f"{int(arguments.get('steps', '1') or 1) * STEP_PIXELS} pixels.", timeout_s=5.0),
-        PackCapability("click_pointer", 1, frozenset({"button", "mode"}), run_click_pointer, verify_click_pointer,
-                       lambda arguments: set(arguments) == {"button", "mode"} and arguments["button"] in _BUTTONS
-                       and arguments["mode"] in {"word", "anyway"}, _click_goal, timeout_s=60.0, idempotent=False,
-                       tier_of=_click_tier),
-        PackCapability("scroll_pointer", 1, frozenset({"direction", "times"}), run_scroll_pointer, verify_scroll,
-                       lambda arguments: set(arguments) == {"direction", "times"}
+            goal=lambda arguments: f"Move the pointer {arguments.get('direction', '')} by "
+                       f"{int(arguments.get('steps', '1') or 1) * STEP_PIXELS} pixels.",
+            timeout_s=5.0,
+            idempotent=False,
+            verify_level="effect",
+            method="click",
+            target_kind="none",
+            expects="The pointer moved {direction} by the asked distance.",
+            retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="nudge_pointer", reversible="yes",
+        ),
+        PackCapability(
+            name="click_pointer",
+            tier=1,
+            arguments=frozenset({"button", "mode", *BOUND}),
+            run=run_click_pointer,
+            verify=verify_click_pointer,
+            valid=lambda arguments: set(arguments) == {"button", "mode", *BOUND} and bound_ok(arguments)
+                       and arguments["button"] in _BUTTONS and arguments["mode"] in {"word", "anyway"},
+            goal=_click_goal,
+            timeout_s=60.0,
+            idempotent=False,
+            tier_of=_click_tier,
+            bind=bind_window,
+            verify_level="delivered",
+            method="click",
+            target_kind="window",
+            expects="The pointer clicked in the window the step was asked for, and the window changed.",
+            retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="", reversible="no",
+        ),
+        PackCapability(
+            name="scroll_pointer",
+            tier=1,
+            arguments=frozenset({"direction", "times"}),
+            run=run_scroll_pointer,
+            verify=verify_scroll,
+            valid=lambda arguments: set(arguments) == {"direction", "times"}
                        and arguments["direction"] in _WHEEL and _number(arguments["times"]),
-                       lambda arguments: f"Scroll {arguments.get('direction', '')}"
+            goal=lambda arguments: f"Scroll {arguments.get('direction', '')}"
                        f"{_times_said(int(arguments.get('times', '1') or 1))} in the window you are using.",
-                       timeout_s=30.0, idempotent=False),
-        PackCapability("list_key_actions", 0, frozenset({"page"}), run_list_key_actions, verify_list_key_actions,
-                       lambda arguments: set(arguments) == {"page"} and arguments["page"] in {"first", "next"},
-                       lambda _arguments: "Say what can be done in the window you are using.", timeout_s=5.0),
+            timeout_s=30.0,
+            idempotent=False,
+            verify_level="delivered",
+            method="click",
+            target_kind="window",
+            expects="The window in use scrolled {direction}.",
+            retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="scroll_pointer", reversible="yes",
+        ),
+        PackCapability(
+            name="list_key_actions",
+            tier=0,
+            arguments=frozenset({"page"}),
+            run=run_list_key_actions,
+            verify=verify_list_key_actions,
+            valid=lambda arguments: set(arguments) == {"page"} and arguments["page"] in {"first", "next"},
+            goal=lambda _arguments: "Say what can be done in the window you are using.",
+            timeout_s=5.0,
+            idempotent=True,
+            verify_level="self_reported",
+            method="speech",
+            target_kind="window",
+            expects="The phrases that work in the window in use are said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="", reversible="yes",
+        ),
     ),
     match=match,
     phrases=lambda: (

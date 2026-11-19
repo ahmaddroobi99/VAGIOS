@@ -9,6 +9,7 @@ import signal
 import subprocess
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from voice_os.appcatalog import REMOTE
@@ -117,7 +118,7 @@ class ActorTests(unittest.TestCase):
     def test_missing_microphone_does_not_launch(self):
         desk = Desk()
         spawned = []
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv), effects=memory_log())
         said = actor.accept("open mousepad", microphone_open=False)
         self.assertEqual(said, "No microphone is available.")
         self.assertEqual(spawned, [])
@@ -125,7 +126,7 @@ class ActorTests(unittest.TestCase):
     def test_empty_transcript_does_not_launch(self):
         desk = Desk()
         spawned = []
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(actor.accept(""), "I did not catch that.")
         self.assertEqual(actor.accept(None), "I did not catch that.")
         self.assertEqual(actor.accept("[unk]"), "I did not catch that.")
@@ -134,7 +135,7 @@ class ActorTests(unittest.TestCase):
     def test_unrecognized_phrase_does_not_launch(self):
         desk = Desk()
         spawned = []
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(actor.accept("make me a sandwich"), "I did not catch that.")
         # Remote access is never started, installed or not; an open that is a sentence opens nothing.
         self.assertEqual(actor.accept("open anydesk"), REMOTE)
@@ -148,7 +149,7 @@ class ActorTests(unittest.TestCase):
         firefox = desk.add("firefox", "Mozilla Firefox", 1200, 800)
         code = desk.add("code", "Welcome - OS - Visual Studio Code", 1400, 900)
         spawned = []
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(actor.accept("hey i can you open mozilla firefox"), "Firefox is open.")
         self.assertEqual(actor.accept("oh been mozilla firefox"), "Firefox is open.")
         self.assertEqual(actor.accept("can you open visual studio code"), "Visual Studio Code is open.")
@@ -160,7 +161,7 @@ class ActorTests(unittest.TestCase):
         token = CancelToken()
         token.cancel()
         spawned = []
-        actor = Actor(Desk(), token, spawn=lambda argv: spawned.append(argv))
+        actor = Actor(Desk(), token, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(actor.accept("open mousepad"), "Stopped.")
         self.assertEqual(spawned, [])
 
@@ -176,12 +177,13 @@ class ActorTests(unittest.TestCase):
             desk.add("mousepad", "Untitled - Mousepad")
             return proc
 
-        actor = Actor(desk, token, spawn=spawn)
+        actor = Actor(desk, token, spawn=spawn, effects=memory_log())
         try:
             self.assertEqual(actor.accept("open mousepad"), "Stopped.")
             self.assertEqual(desk.activated, [])
-            processes[0].wait(timeout=2)
-            self.assertIsNotNone(processes[0].returncode)
+            # The editor that started is not ended: Stop never terminates an app it opened (REQ-P7-001.3).
+            with self.assertRaises(subprocess.TimeoutExpired):
+                processes[0].wait(timeout=0.5)
         finally:
             for proc in processes:
                 if proc.poll() is None:
@@ -191,7 +193,7 @@ class ActorTests(unittest.TestCase):
         desk = Desk()
         spawned = []
         # "focus" never starts a program; "open" starts Firefox when it is closed (AIOS brief, 2026-10-30).
-        actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(argv) or None)
+        actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(argv) or None, effects=memory_log())
         self.assertEqual(actor.accept("focus firefox"), "Firefox is not open.")
         self.assertEqual(spawned, [])
         self.assertEqual(APPS["firefox"].launch, ("firefox",))
@@ -201,7 +203,7 @@ class ActorTests(unittest.TestCase):
             spawned.append(tuple(argv))
             started.add("firefox", "Mozilla Firefox", 1200, 800)
 
-        opener = Actor(started, CancelToken(), spawn=start)
+        opener = Actor(started, CancelToken(), spawn=start, effects=memory_log())
         self.assertEqual(opener.accept("open firefox"), "Firefox is open.")
         self.assertEqual(spawned, [("firefox",)])
         self.assertEqual(opener.accept("open firefox"), "Firefox is open.")
@@ -224,7 +226,7 @@ class ActorTests(unittest.TestCase):
             desk.add("mousepad", "Untitled - Mousepad", 900, 700)
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(actor.accept("open the text editor"), "Mousepad is open.")
         self.assertEqual(spawned, [APPS["mousepad"].launch])
         self.assertNotEqual(desk.activated, [tiny])
@@ -256,13 +258,13 @@ class ActorTests(unittest.TestCase):
             desk.add("mousepad", "Untitled - Mousepad", 900, 700)
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
-        self.assertEqual(actor.accept("pause listening"), "Paused.")
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
+        self.assertEqual(actor.accept("pause listening"), "Paused. Say Layla, resume to go on.")
         self.assertEqual(
             actor.accept("open mousepad"),
-            "Voice OS is paused. Say resume listening.",
+            "Layla is paused. Say resume listening.",
         )
-        self.assertEqual(actor.accept(None), "Voice OS is paused.")
+        self.assertEqual(actor.accept(None), "Layla is paused.")
         self.assertEqual(spawned, [])
         self.assertEqual(actor.accept("what did you hear"), "I heard pause listening.")
         self.assertEqual(actor.accept("undo last action"), "There is no safe undo.")
@@ -273,7 +275,7 @@ class ActorTests(unittest.TestCase):
     def test_status_questions_do_not_launch(self):
         desk = Desk()
         spawned = []
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv))
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(actor.accept("what did you hear"), "I have not heard anything.")
         self.assertEqual(actor.accept("open anydesk"), REMOTE)
         self.assertEqual(actor.accept("what did you hear"), "I heard open anydesk.")
@@ -319,7 +321,7 @@ class ActorTests(unittest.TestCase):
 
     def test_dry_run_does_not_launch(self):
         spawned = []
-        actor = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
+        actor = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(actor.accept("open mousepad"), "Mousepad would be opened.")
         self.assertEqual(spawned, [])
 
@@ -348,9 +350,9 @@ class ActorTests(unittest.TestCase):
 
     def test_repeat_and_status_do_not_launch(self):
         spawned = []
-        actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(argv))
-        self.assertEqual(actor.accept("what are you doing"), "Voice OS is idle.")
-        self.assertEqual(actor.accept("repeat that"), "Voice OS is idle.")
+        actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(argv), effects=memory_log())
+        self.assertEqual(actor.accept("what are you doing"), "Layla is idle.")
+        self.assertEqual(actor.accept("repeat that"), "Layla is idle.")
         self.assertEqual(spawned, [])
 
 
@@ -410,8 +412,7 @@ class EngineTests(unittest.TestCase):
                 desktop=Exploding(),
                 session=Session.load(Path(folder) / "session.json"),
                 a11y=None,
-                screen=object(),
-            )
+                screen=object(), effects=memory_log())
             opened = engine.handle("computer open mousepad")
             self.assertEqual(opened.say, "Mousepad would be opened.")
             blocked = engine.handle("open anydesk", follow=True)
@@ -445,8 +446,7 @@ class EngineTests(unittest.TestCase):
                 desktop=notes,
                 session=Session.load(Path(folder) / "session.json"),
                 a11y=None,
-                screen=None,
-            )
+                screen=None, effects=memory_log())
             engine.handle("computer start writing")
             engine.handle("open mousepad")
             # Any other name, and a program that is never started, stay words of the text too.

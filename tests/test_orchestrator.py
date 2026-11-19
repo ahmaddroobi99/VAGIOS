@@ -104,6 +104,28 @@ class OrchestratorTests(unittest.TestCase):
         self.assertEqual(store.recent(1)[0].status, "cancelled")
 
 
+class PauseTests(unittest.TestCase):
+    def test_pause_holds_the_task_before_its_next_step_which_neither_runs_nor_fails(self):
+        run, store, paused = Run(), TaskStore(None), [False]
+
+        def run_then_pause(step: str) -> tuple[str, list[dict]]:
+            said = run(step)
+            paused[0] = True  # the window's Pause, pressed while the first step ran
+            return said
+
+        hooks = run.hooks()
+        hooks.run, hooks.paused = run_then_pause, lambda: paused[0]
+        said = Orchestrator(hooks, store).start("the demo", STEPS[:3])
+        # Before this fix the next steps ran anyway; through the actor each was refused ("Voice OS is paused.") and
+        # recorded failed.
+        self.assertEqual(run.ran, STEPS[:1])
+        self.assertEqual(said, "Did open firefox. Paused before step 2 of 3, open git hub. Resume listening, then say "
+                               "resume the task.")
+        task = store.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("interrupted", ["verified", "pending", "pending"]))
+        self.assertEqual(store.resumable().next_index(), 1)
+
+
 class DryRunTests(unittest.TestCase):
     def test_a_dry_run_previews_every_step_and_runs_none(self):
         def preview(step):
@@ -122,6 +144,7 @@ class CrashTests(unittest.TestCase):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
         store = TaskStore(path)
         task = store.create("abc123", "the demo", STEPS[:3], [1, 1, 1], "sentence")
+        store.move(task, "planned")
         store.move(task, "running")
         store.mark_step(task, 0, "verified")
         store.mark_step(task, 1, "verified")
@@ -138,6 +161,7 @@ class CrashTests(unittest.TestCase):
         store = TaskStore(path)
         task = store.create("abc123", "look around", ["open git hub", "what windows are open", "what windows are open"],
                             [1, 0, 0], "sentence")
+        store.move(task, "planned")
         store.move(task, "running")
         store.mark_step(task, 0, "verified")
         store.mark_step(task, 1, "running")
@@ -166,6 +190,7 @@ class CrashTests(unittest.TestCase):
         store = TaskStore(path)
         task = store.create("abc123", "look and close", ["what windows are open", "close this window",
                                                          "what windows are open"], [0, 2, 0], "sentence")
+        store.move(task, "planned")
         store.move(task, "running")
         store.mark_step(task, 0, "running")
         desk = WindowDesk()
@@ -220,11 +245,13 @@ class CrashTests(unittest.TestCase):
         actor._run_steps(["what windows are open", "what windows are open"], goal="look twice")
         self.assertEqual(actor.accept("task history"), "Most recent first. look twice: completed, 2 of 2 steps done.")
         said = actor.accept("forget my task history")
-        self.assertEqual(said, "Say approve to delete 1 stored task from state/tasks.sqlite3. The audit log is kept.")
+        # Deleting stored tasks is tier 3 (sec-s2-approvals-and-audit, 2026-11-11): approve submit, not approve.
+        self.assertEqual(said, "Say approve submit to delete 1 stored task from state/tasks.sqlite3. "
+                               "The audit log is kept.")
         self.assertEqual(actor.accept("reject"), "Rejected. Nothing ran.")
         self.assertEqual(actor.tasks.count(), 1)
         actor.accept("forget my task history")
-        self.assertEqual(actor.accept("approve"), "Deleted 1 stored tasks. The audit log is kept.")
+        self.assertEqual(actor.accept("approve submit"), "Deleted 1 stored tasks. The audit log is kept.")
         self.assertEqual(actor.tasks.count(), 0)
 
 
@@ -283,13 +310,17 @@ class ValidationTests(unittest.TestCase):
     def test_an_autopilot_round_that_its_plan_went_on_past_is_not_resumed_on_its_own(self):
         store = TaskStore(Path(tempfile.mkdtemp()) / "tasks.sqlite3")
         older = store.create("old000000000", "list windows", ["what windows are open"], [0], "sentence")
+        store.move(older, "planned")
         store.move(older, "failed")
         first = store.create("a1b2c3d4e5f6-1", "plan", ["open you tube", "open my documents folder"], [1, 1], "autopilot")
         store.mark_step(first, 0, "failed")
+        store.move(first, "planned")
         store.move(first, "failed")
         # While it is the plan's last round, resuming it tries the failed step and what never ran after it.
         self.assertEqual(store.resumable(), first)
         later = store.create("a1b2c3d4e5f6-2", "plan", ["open my documents folder"], [1], "autopilot")
+        store.move(later, "planned")
+        store.move(later, "running")
         store.mark_step(later, 0, "verified")
         store.move(later, "completed")
         # The plan ran the folder step in round 2: round 1 is passed, and an older task of its own is found instead.
@@ -300,6 +331,7 @@ class ValidationTests(unittest.TestCase):
         self.assertEqual(store.resumable(), other)
         dashed = store.create("my-task-1", "typed", ["open you tube"], [1], "sentence")
         store.create("my-task-2", "typed", ["open you tube"], [1], "sentence")
+        store.move(dashed, "planned")
         store.move(dashed, "failed")
         self.assertEqual(store.resumable(), dashed)
 
@@ -307,6 +339,7 @@ class ValidationTests(unittest.TestCase):
         path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
         store = TaskStore(path)
         task = store.create("abc", "clean up", ["open git hub", "delete everything in downloads"], [1, 4], "sentence")
+        store.move(task, "planned")
         store.move(task, "running")
         store.mark_step(task, 0, "verified")
         _desk, actor = self._actor(path)

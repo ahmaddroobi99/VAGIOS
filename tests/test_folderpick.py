@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from unittest import mock
 
@@ -37,7 +38,7 @@ def _actor(model=None):
         desk.add("thunar", f"{Path(argv[-1]).name} - Thunar")
         return None
 
-    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model)
+    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model, effects=memory_log())
     home = _home()
     actor.runtime.home = home
     return actor, spawned, home
@@ -88,7 +89,12 @@ class FolderFlowTests(unittest.TestCase):
         model = Scripted({"prefer": ["robot", "ros", "simulation"], "avoid": []}, cloud=True)
         actor, _spawned, _home_folder = _actor(model)
         with mock.patch("voice_os.report.load_settings", return_value=AgentSettings(cloud_choice_text=False)):
-            said = actor.accept("which folder has my robotics work")
+            # The words go only after a question that says so (I-1, cloudsend.SENDS).
+            self.assertEqual(actor.accept("which folder has my robotics work"),
+                             "Say approve to send your words to scripted, a cloud model, to find the folder for "
+                             "robotics work.")
+            self.assertEqual(model.prompts, [])
+            said = actor.accept("approve")
         self.assertTrue(said.startswith("Probably Robotics-Sim"), said)
         self.assertEqual(model.systems, [TERMS_SYSTEM])
         for name in ("Robotics-Sim", "Thesis", "Projects", "ros2_ws"):
@@ -139,7 +145,7 @@ class InWindowTests(unittest.TestCase):
         desk.on_key = lambda combo: setattr(screen, "box_shown", combo == "ctrl+l" or (screen.box_shown and
                                                                                         combo != "Escape"))
         spawned: list[tuple[str, ...]] = []
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), screen=screen)
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), screen=screen, effects=memory_log())
         actor.runtime.home = home
         return actor, spawned, home, screen
 
