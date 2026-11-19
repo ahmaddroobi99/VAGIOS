@@ -11,11 +11,13 @@ from typing import Any
 from voice_os.llm import agent_chain, files_model
 from voice_os.audit import AuditLog
 from voice_os.autopilot import Autopilot
+from voice_os.console import cli as console_cli
 from voice_os.engine import Engine
 from voice_os.listen import capture_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
 from voice_os.speech import speak, voice_label
 from voice_os.stt import Transcriber, ensure_model
+from voice_os.theater import cli as theater_cli
 
 # "continue the plan" on the command line while the window keeps a plan.
 WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue the plan there; the command line "
@@ -41,6 +43,14 @@ def main(argv: list[str] | None = None) -> int:
     login.add_argument("choice", choices=("on", "off", "status"))
     pairing = sub.add_parser("bridge", help="The Voice OS Bridge add-on for Firefox pages: on, off, status, pair.")
     pairing.add_argument("choice", choices=("on", "off", "status", "pair"))
+    console_cli.add_arguments(sub.add_parser(
+        "console", help="Open the local dashboard and live action log in the browser. It only reads."))
+
+    studio = sub.add_parser("studio", help="System design of a project per version: snapshots and an HTML report.")
+    studio.add_argument("path")
+    studio.add_argument("--history", type=int, default=8, help="How many versions (commits) to analyse.")
+    studio.add_argument("--out", help="Folder for report.html (default: the project's snapshot folder).")
+    theater_cli.configure(sub.add_parser("theater", help=theater_cli.HELP, description=theater_cli.HELP))
 
     run = sub.add_parser("run", help="Run one phrase as if it had been spoken.")
     # SUPPRESS: a subcommand's own default would overwrite the flag given before "run", so
@@ -65,6 +75,14 @@ def main(argv: list[str] | None = None) -> int:
             return _lifecycle(command, args)
         if command == "bridge":
             return _bridge(args.choice)
+        if command == "studio":
+            from voice_os.studio.cli import run as run_studio
+
+            return run_studio(args.path, history=args.history, out=args.out)
+        if command == "theater":
+            return theater_cli.run(args)
+        if command == "console":
+            return console_cli.run(args)
         if command == "run":
             return _run(
                 " ".join(args.phrase),
@@ -196,8 +214,15 @@ def _panel(read_only: bool = False) -> int:
 
 
 def _listen(profile: str | None, read_only: bool = False) -> int:
+    from voice_os.audit import redact
+    from voice_os.authgate import EFFECTS_FILE, EffectLog
+    from voice_os.paths import STATE
+
     ensure_model()
-    engine = Engine(_speak, profile=profile, read_only=read_only)
+    # Every effect of the listen path is recorded in state/effects.jsonl first (C2-2).
+    # Its questions wait in one broker whose trail is state/approvals.jsonl, as the window's (RFC-01 Q2, BC-5).
+    engine = Engine(_speak, profile=profile, read_only=read_only, effects=EffectLog(STATE / EFFECTS_FILE, redact=redact),
+                    approvals_log=STATE / "approvals.jsonl")
     run_voice(engine, Transcriber(), _speak)
     return 0
 
@@ -223,6 +248,19 @@ class CommandLinePilot(Autopilot):
             if reader.kept() is not None:
                 return WINDOW_PLAN
         return super().continue_plan()
+
+
+def effect_log(desktop: Any) -> Any:
+    """The effect log of an actor on ``desktop``: state/effects.jsonl, the file the window shares, whenever it acts on
+    the real desktop (none given, or the real ``Desktop`` itself; the C2 review's L5, the auth review's Info 2), else a
+    memory log (a test's or a script's stand-in desk)."""
+    from voice_os.audit import redact
+    from voice_os.authgate import EFFECTS_FILE, EffectLog
+    from voice_os.desktop import Desktop
+    from voice_os.paths import STATE
+
+    on_desktop = desktop is None or type(desktop) is Desktop
+    return EffectLog(STATE / EFFECTS_FILE, redact=redact) if on_desktop else EffectLog.memory(redact=redact)
 
 
 def build_actor(
@@ -274,6 +312,8 @@ def build_actor(
         # One model chain (config/agent.txt); project files reach it only while cloud_files allows.
         local_model=files_model(brain) if brain is not None else None,
         agent_model=brain,
+        # On the real desktop its effects are recorded in state/effects.jsonl first, the file the window shares (C2-2).
+        effects=effect_log(desktop),
     )
     actor.runtime.addon_stash = planner.stash
     if real:
@@ -369,6 +409,9 @@ def _check_optional() -> None:
     print("Approved projects: " + ("; ".join(f"{root.name} ({root.path})" for root in roots) or "none"))
     print(f"Model (config/agent.txt, config/cloud-models.txt): {agent_chain().status()}")
     print(f"Project files may go to a cloud model (cloud_files): {'yes' if agent_settings().cloud_files else 'no'}")
+    from voice_os.report import settings_problem
+
+    print(f"Sharing (config/agent.txt): {settings_problem() or 'as written'}")
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
     hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))

@@ -20,6 +20,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -74,3 +75,36 @@ def _own(path: str) -> None:
             # No chmod that leaves links alone here (it raises this for a link, or everywhere): check, then change.
             if not os.path.islink(path):
                 os.chmod(path, 0o700)
+
+
+# RFC-01's T6 runs over the runtime's suites (RFC-01 §6, A3) and the ones that drive Stop, approvals and steps through
+# it, by file name: pytest imports the test files as top-level modules (tests/ is no package). Named here, so a run of
+# this file alone elsewhere (tests/test_session_temp.py copies it) never imports the sentinel.
+T6_SUITES = frozenset({
+    "test_m2", "test_task_approvals", "test_prepared_specs", "test_target_binding", "test_autonomy", "test_schedules",
+    "test_approvals", "test_cancel_safety", "test_step_tokens", "test_controls",
+    # RFC-01 A6: the actor's suites, whose questions' approves run steps through the runtime.
+    "test_longtask", "test_supervise", "test_handsfree", "test_autofix", "test_orchestrator",
+    "test_readonly_confirm_gap", "test_actor_gateway",
+})
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _gateway_sentinel(request: pytest.FixtureRequest) -> Any:
+    """RFC-01's T6 (tests/gateway_sentinel.py): in the runtime's suites, every capability's run must hold a grant."""
+    if Path(str(request.module.__file__)).stem not in T6_SUITES:
+        yield None
+        return
+    from tests.gateway_sentinel import watching
+
+    with watching() as sentinel:
+        yield sentinel
+
+
+@pytest.fixture(autouse=True)
+def _gateway_sentinel_check(_gateway_sentinel: Any) -> Any:
+    yield
+    if _gateway_sentinel is not None and _gateway_sentinel.violations:
+        found = list(_gateway_sentinel.violations)
+        _gateway_sentinel.violations.clear()
+        pytest.fail(f"RFC-01 T6: a capability ran outside Gateway.executing or under another grant: {found}")

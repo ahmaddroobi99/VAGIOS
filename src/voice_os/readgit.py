@@ -16,7 +16,10 @@ signature program through format.pretty %G?, and a filter driver named "a=b").
 - diff, log, show and blame get --no-textconv (and --no-ext-diff where git takes it); diff and status skip
   submodules, whose own config is not checked.
 - The environment loses every inherited GIT_ variable (GIT_DIR, GIT_EXTERNAL_DIFF, GIT_CONFIG_PARAMETERS could
-  point git elsewhere or add commands) and gets GIT_CONFIG_NOSYSTEM=1 and GIT_OPTIONAL_LOCKS=0.
+  point git elsewhere or add commands) and gets GIT_CONFIG_NOSYSTEM=1, GIT_OPTIONAL_LOCKS=0 and GIT_NO_LAZY_FETCH=1;
+  no transport is allowed (protocol.allow=never), so a partial clone never fetches what it lacks.
+- Also the reader of the Studio's history and the Theater's file text (voice_os.studio.gitcmd,
+  voice_os.theater.source), which read projects the person did not make.
 """
 
 from __future__ import annotations
@@ -33,6 +36,9 @@ SAFE_CONFIG: tuple[tuple[str, str], ...] = (
     # A format with %G? checks a commit's signature, whatever log.showSignature says: no program may do that.
     ("gpg.program", "false"), ("gpg.openpgp.program", "false"), ("gpg.ssh.program", "false"),
     ("gpg.x509.program", "false"), ("format.pretty", "medium"),
+    # No read here needs the network: no transport, no ssh command, no credential helper (review of fb898c3: a
+    # partial clone's lazy fetch ran the repository's core.sshCommand during a read).
+    ("protocol.allow", "never"), ("core.sshCommand", "false"), ("credential.helper", ""),
 )
 # What each read that compares contents gets after its subcommand.
 _EXTRA: dict[str, tuple[str, ...]] = {
@@ -55,7 +61,8 @@ class Prepared:
 def environment(base: Mapping[str, str]) -> dict[str, str]:
     """``base`` without any GIT_ variable, with no system config, no optional locks and no prompt."""
     kept = {name: value for name, value in base.items() if not name.upper().startswith("GIT_")}
-    kept.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0"})
+    kept.update({"GIT_CONFIG_NOSYSTEM": "1", "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0",
+                 "GIT_NO_LAZY_FETCH": "1"})
     return kept
 
 

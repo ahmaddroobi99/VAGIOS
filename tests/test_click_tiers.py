@@ -94,7 +94,8 @@ WORDLIST_GAPS = ("check out", "checking out", "make payment", "payments", "donat
                  "format", "reboot", "restart", "shut down", "shutdown", "power off", "log out", "sign out",
                  "export", "deleting", "sends", "submitted", "posting", "applied")
 # Ordinary controls stay tier 1: a bare "account" or "key", sign in, and words that only look like the ones above.
-STILL_ORDINARY = ("my account", "account", "sign in", "log in", "keyboard", "bookmarks", "settings", "save",
+# ("save" left this list with I-3: a control that saves is tier 2, as Ctrl+S is; tests/test_equivalent_tiers.py.)
+STILL_ORDINARY = ("my account", "account", "sign in", "log in", "keyboard", "bookmarks", "settings", "saved",
                   "next", "news", "address", "status", "open", "cancel", "new tab")
 
 

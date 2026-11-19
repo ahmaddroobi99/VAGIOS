@@ -14,17 +14,18 @@ from typing import Any
 
 from voice_os import controls, packs
 from voice_os.apps import resolve_app
-from voice_os.approvals import EXPIRED, GONE, PHRASE, Broker, Request
+from voice_os.approvals import EXPIRED, GONE, PHRASE, Request
 from voice_os.audit import AuditLog
+from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
+from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict, owner_tier
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
-from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, expected, target_for
+from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, contract_keys, expected, target_for
 from voice_os.dictation import words_digest
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
 from voice_os.parse import heard_slips, parse
-from voice_os.policy import gate
 from voice_os.cloudsend import SENDS
 from voice_os.registry import CAPABILITIES, ROUTED, validate, tier_for
 from voice_os.snapshot import STALE, STALE_LINE, WINDOW_KINDS, ContextSnapshot, drift, take, usable
@@ -56,7 +57,10 @@ OVERDUE_FACTOR = 10.0
 
 class NotesRevoked(Cancelled):
     """A timed-out or stopped step's worker tried to write the runtime's notes (StepNotes). Unlike its token check
-    before acting, this comes after the step did its work, so what it did may have happened (Runtime._late)."""
+    before acting, this comes after the step did its work, so what it did may have happened (Runtime._late); the
+    gateway records its end as unknown, never as cancelled (``may_have_acted``, the C2 review's C2-5)."""
+
+    may_have_acted = True
 
 
 class StepNotes(dict[str, Any]):
@@ -138,8 +142,8 @@ class Runtime:
         volume: Any = None,
         screen: Any = None,
         system: Any = None,
-        approvals: Broker | None = None,
         memory: ContextStore | None = None,
+        gateway: Gateway,
     ) -> None:
         # Real players, volume, screen reading and system figures are passed in by
         # the window and the command line only, so tests never touch this machine.
@@ -202,14 +206,24 @@ class Runtime:
         self._config_files: FileLibrary | None = None
         self._config_stamp: float | None = None
         self.planner = planner or (lambda text: plan(text, self.files, here=self.project_here))
+        if hasattr(self.planner, "lookup"):
+            self.planner.lookup = self._addon_lookup  # E1: its add-on lookup is this runtime's gateway's decision
         self.plan_text = ""
         self.pending: Task | None = None
         self.pending_index = 0
         self.pending_mode = ""
         self.pending_echo = ""
-        # Every approval goes through one broker (voice_os.approvals); the actor shares its own.
-        self.approvals = approvals if approvals is not None else Broker()
+        # Every approval goes through one gateway (voice_os.authgate) and its broker (voice_os.approvals); the actor
+        # shares its own. One made here takes this runtime's registered tiers, the audit log's secret predicate and
+        # ``effects``, the effect log its maker gives (the listen path's); with none, the tests' memory log.
+        self.gateway = gateway
+        if not gateway.registry_given:
+            # A gateway made with no registry table (the tests' own, tests/gateways.py) takes this runtime's.
+            gateway.registry_tier, gateway.registry_given = self.registry_tier, True
+        self.approvals = self.gateway.broker
         self.ticket: Request | None = None
+        # The gateway's decision for the step whose question waits (its request is ``ticket``).
+        self.decision: Decision | None = None
         # The stored spec of the task step about to run (hold): command() runs it, never plans its words again.
         self.held: ActionSpec | None = None
         # Set by a schedule's run for the next step that begins (Unattended), None otherwise.
@@ -217,6 +231,36 @@ class Runtime:
         self.on_prepared: Callable[[ActionSpec], None] | None = None
         # The last snapshot of the desktop (voice_os.snapshot), reused only while young enough for the tier asking.
         self.seen: ContextSnapshot | None = None
+
+    def _addon_lookup(self, query: str, pick: Callable[[str], Any]) -> Any:
+        """The add-on store lookup a plan needs (GATE-2's E1, BC-8, approved by Ahmad on 2026-11-18): a gateway
+        decision, ``("runtime", "addon_lookup")`` at tier 1 from the code with the network effect, before any request
+        leaves the machine. Read-only mode refuses before it with the install step's own words, a dry run previews
+        and sends nothing, and in ordinary mode the lookup runs inside its grant, its replies unchanged."""
+        decision = self.gateway.authorise(AuthorisationRequest(
+            owner="runtime", capability="addon_lookup", tier=owner_tier("runtime", "addon_lookup"),
+            tier_source="code", arguments={"query": query}, summary="look up the add-on", seconds=15.0,
+            read_only=self.read_only, dry_run=self.dry_run))
+        words = query.strip() or "that add-on"
+        if decision.verdict is Verdict.PREVIEW:
+            return f"I would look up {words} in the add-on store, then ask before installing it."
+        if decision.grant is None:
+            if decision.reason == "read_only":
+                return f"Read only mode will not install {words}."
+            return UNRECORDED if decision.reason == "unrecorded" else "I cannot do that."
+        try:
+            with self.gateway.executing(decision.grant, stopped=lambda: self.cancel.cancelled):
+                return pick(query)
+        except Refused as refused:
+            if refused.part_way:
+                raise
+            return UNRECORDED if isinstance(refused, Unrecorded) else "Stopped."
+
+    def registry_tier(self, name: str) -> int | None:
+        """The base tier of ``name`` in this runtime's table, None when it has no such capability (the gateway's
+        registry_tier, voice_os.authgate)."""
+        capability = self.capabilities.get(name)
+        return None if capability is None else int(capability.tier)
 
     def _step_revoked(self) -> bool:
         """On a step's worker thread, whether that step's own token was cancelled; never elsewhere."""
@@ -292,8 +336,16 @@ class Runtime:
             return "That is not a command I can run."
         if tier >= 4:
             return "That is never allowed."
-        if self.read_only and (tier >= 1 or capability.stores):
-            # Refused while the plan is made, so no earlier step of it runs first (policy.gate would block this one).
+        if self.read_only and (tier >= 1 or "memory" in capability.effects):
+            # Refused while the plan is made, so no earlier step of it runs first (policy.gate would block this one);
+            # the gateway decides and records it (the auth review's M-3).
+            decision = self.gateway.authorise(AuthorisationRequest(
+                owner="runtime", capability=step.capability, tier=tier, tier_source="registry",
+                arguments=step.arguments, summary=phrase, seconds=_APPROVAL_SECONDS, read_only=True,
+                dry_run=self.dry_run, effects=frozenset(capability.effects),
+                category=str(getattr(capability, "category", "")), reversible=str(getattr(capability, "reversible", "")),
+                rollback=str(getattr(capability, "rollback", "")), ask_now=False))
+            self.gateway.release(decision.grant)
             return "I am in read-only mode, so I can only look and read."
         return spec_from(planned, phrase, tier, capability)
 
@@ -486,6 +538,7 @@ class Runtime:
         task = self.pending
         index = self.pending_index
         waiting = task.steps[index] if index < len(task.steps) else None
+        grant: Grant | None = None
         if waiting is None:
             problem = GONE
         else:
@@ -493,8 +546,10 @@ class Runtime:
             tier = tier_for(waiting.capability, waiting.arguments, self.capabilities)
             shown, ready = self._preview(waiting)
             current = self._prepared_spec(task, waiting, tier, shown) if tier in APPROVALS and ready else None
-            problem = self.approvals.grant(self.ticket, normalize(text), waiting.capability,
-                                           {"spec_digest": current.digest() if current is not None else "changed"}, tier)
+            granted = self.gateway.confirm(self.ticket, normalize(text), {
+                "spec_digest": current.digest() if current is not None else "changed"}, tier, waiting.capability)
+            problem = granted.why if isinstance(granted, Refusal) else ""
+            grant = granted if isinstance(granted, Grant) else None
         if problem == EXPIRED:
             self._clear_pending()
             task.status = "expired"
@@ -503,6 +558,10 @@ class Runtime:
             return "That approval expired."
         if problem == PHRASE:
             return f"Say {self.pending_echo}." if self.pending_mode == "echo" else "Say approve or reject."
+        if problem == "stopped":
+            # Stop came while the words were granted: nothing of it runs (RFC-01 §4.5), as for Stop itself.
+            self._clear_pending()
+            return self._stopped(task, Cancelled())
         if problem:
             self._clear_pending()
             task.status = "blocked"
@@ -512,7 +571,7 @@ class Runtime:
             return said
         self._clear_pending()
         try:
-            said = self._run(task, task.steps[index], "spoken")
+            said = self._run(task, task.steps[index], "spoken", grant)
             parts = [said]
             if task.status == "verified":
                 for cursor in range(index + 1, len(task.steps)):
@@ -531,10 +590,12 @@ class Runtime:
     def reject(self) -> str:
         if self.pending is None:
             return "There is nothing to reject."
-        task = self.pending
-        if self.ticket is not None:
-            self.approvals.reject(self.ticket)
+        task, ticket = self.pending, self.ticket
+        # Forgotten first, then its question ended, whose record may wait for the effect log (at most
+        # authgate.LOCK_WAIT; the C2 re-check's N1).
         self._clear_pending()
+        if ticket is not None:
+            self.gateway.reject(ticket)
         task.status = "rejected"
         self.plan_text = describe(task)
         self._log(task, None, approval="rejected", outcome="Rejected.", verified=False, evidence="rejected")
@@ -563,6 +624,7 @@ class Runtime:
             return "I cannot do that."
         # The task's tier is at least its step's, so the log and "why approval" say the tier that applied.
         task.risk = max(task.risk, tier)
+        step.computed_tier = tier
         problem = validate(capability, step.arguments)
         if problem is not None or tier >= 4:
             task.status = "blocked"
@@ -588,21 +650,20 @@ class Runtime:
                           evidence=f"scheduled {scheduled.capability} tier {scheduled.tier}, now {step.capability} "
                                    f"tier {tier}")
                 return said
-        decision = gate(tier, read_only=self.read_only, dry_run=self.dry_run, stores=capability.stores)
-        if decision == "preview":
+        # The gateway decides as policy.gate did (voice_os.authgate, RFC-01 A3), and records the decision (C2).
+        decision = self.gateway.authorise(self._authorisation(task, step, tier, capability, scheduled is not None))
+        if decision.verdict is Verdict.PREVIEW:
             task.status = "preview"
             said = _preview(task, step)
             self._log(task, step, approval="not_required", outcome=said, verified=False, evidence="dry run")
             return said
-        if decision == "block":
-            task.status = "blocked"
-            said = _blocked(task, step)
-            self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="read only" if self.read_only else "blocked")
-            return said
+        if decision.verdict is Verdict.BLOCK:
+            return self._refused(task, step, decision)
         if tier >= 1 and capability.target_kind in {"window", "tab", "file", "project", "job", "app", "folder"}:
             target = step.target or capability.locate(step.arguments, self)
             if isinstance(target, str):
                 task.status = "blocked"
+                self.gateway.release(decision.grant)
                 self._log(task, step, approval="rejected", outcome=target, verified=False, evidence="target unavailable")
                 return target
             step.target = target
@@ -611,9 +672,10 @@ class Runtime:
         # check of the window in use, which name the window); voice_os.snapshot says why.
         step.seen = (self.snapshot(tier, task.id) if tier >= 2 and capability.target_kind not in WINDOW_KINDS
                      else None)
-        shown, ready = self._preview(step) if decision in {"confirm", "confirm_echo"} else ("", True)
+        shown, ready = self._preview(step) if decision.verdict in ASKS else ("", True)
         if not ready:
             task.status = "failed"
+            self.gateway.release(decision.grant)
             self._log(task, step, approval="not_required", outcome=shown, verified=False, evidence="nothing to do")
             return shown
         prepared = self._prepared_spec(task, step, tier, shown)
@@ -621,31 +683,32 @@ class Runtime:
                 and prepared.digest() != step.prepared.digest()):
             said = "That prepared action or preview changed, so I did nothing. Say the command again."
             task.status = "blocked"
+            self.gateway.release(decision.grant, "changed")
             self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="target changed")
             return said
         step.prepared = prepared
         if self.on_prepared is not None:
             self.on_prepared(prepared)
-        if decision == "confirm" and scheduled is None:
+        if decision.verdict in ASKS:
             # A job you approved as a whole (voice_os.autofix) may hold a lease for this tier-2 step in this project;
-            # a schedule's step never spends it: the schedule's preview said it would ask.
-            leased = self.approvals.use_lease(step.capability, self._step_project(step), tier)
-            if leased:
-                return self._run(task, step, f"lease {leased}")
-        if decision in {"confirm", "confirm_echo"}:
-            # Asked first: a request that waited before is superseded and its owner forgets it.
-            ticket = self.approvals.ask(
-                "runtime", capability=step.capability, arguments=_approval_arguments(step), tier=tier, summary=task.goal,
-                seconds=_APPROVAL_SECONDS, clock=self.clock, task_id=task.id, step_id=step.id, on_drop=self._dropped,
-            )
+            # a schedule's step never spends it: the schedule's preview said it would ask (the gateway's ``ask``).
+            # Otherwise it is asked: a request that waited before is superseded and its owner forgets it.
+            project = self._step_project(step) if decision.verdict is Verdict.ASK and scheduled is None else ""
+            decision = self.gateway.ask(decision, arguments=_approval_arguments(step), summary=task.goal,
+                                        on_drop=self._dropped, project=project)
+            if decision.grant is not None:
+                return self._run(task, step, f"lease {decision.lease}", decision.grant)
+            if decision.request is None:
+                return self._refused(task, step, decision)
             task.status = "awaiting_confirmation"
             self.pending = task
             self.pending_index = index
-            self.ticket = ticket
-            self.pending_mode = "echo" if decision == "confirm_echo" else "approve"
+            self.ticket = decision.request
+            self.decision = decision
+            self.pending_mode = "echo" if decision.verdict is Verdict.ASK_NAMED else "approve"
             self.pending_echo = "approve submit"
             goal = task.goal.rstrip(".")
-            said = f"Say {self.pending_echo} to {goal}." if decision == "confirm_echo" else f"Say approve to {goal}."
+            said = f"Say {self.pending_echo} to {goal}." if decision.verdict is Verdict.ASK_NAMED else f"Say approve to {goal}."
             # The log keeps the request, not the preview: it says words that may be private (a message, a file).
             asked = f"{said} A preview of {len(shown)} characters was said first." if shown else said
             if shown:
@@ -654,7 +717,36 @@ class Runtime:
             self.plan_text = describe(task)
             self._log(task, step, approval="pending", outcome=asked, verified=False, evidence="waiting")
             return said
-        return self._run(task, step, "not_required")
+        return self._run(task, step, "not_required", decision.grant)
+
+    def _authorisation(self, task: Task, step: Step, tier: int, capability: Any, unattended: bool) -> AuthorisationRequest:
+        """What the gateway is asked for a step: its tier from tier_for, its contract, and how many times and how long
+        it may run (its tries; RFC-01 §4.4). The question is put later (``ask_now`` False), once the step is prepared."""
+        tries = _tries(step, capability, tier)
+        return AuthorisationRequest(
+            owner="runtime", capability=step.capability, tier=tier, tier_source="registry", arguments=step.arguments,
+            summary=task.goal, seconds=_APPROVAL_SECONDS, read_only=self.read_only, dry_run=self.dry_run,
+            effects=frozenset(capability.effects), category=str(getattr(capability, "category", "")),
+            reversible=str(getattr(capability, "reversible", "")), rollback=str(getattr(capability, "rollback", "")),
+            task_id=task.id, step_id=step.id, action_id=task.action_id,
+            target=step.target.fingerprint() if step.target is not None else "", unattended=unattended,
+            ask_now=False, uses=tries, lifetime=tries * (float(capability.timeout_s) + 0.4), clock=self.clock)
+
+    def _refused(self, task: Task, step: Step, decision: Decision) -> str:
+        """A step the gateway refused: read-only mode's words for its block, as before; the effect log's sentence when
+        no record of it could be kept (C2); a Stop that came while it was decided is Stop's; else the runtime's words for
+        what it cannot do."""
+        if decision.reason == "stopped":
+            raise Cancelled()
+        task.status = "blocked"
+        if decision.reason == "read_only":
+            said, evidence = _blocked(task, step), "read only" if self.read_only else "blocked"
+        elif decision.reason == "unrecorded":
+            said, evidence = UNRECORDED, Unrecorded.evidence
+        else:
+            said, evidence = "I cannot do that.", f"gateway {decision.reason}"
+        self._log(task, step, approval="rejected", outcome=said, verified=False, evidence=evidence)
+        return said
 
     def _preview(self, step: Step) -> tuple[str, bool]:
         """The capability's preview of this step, said before its approval; ("", True) when it has none."""
@@ -675,29 +767,27 @@ class Runtime:
                        phrase=step.prepared.phrase if step.prepared is not None else "",
                        preview_digest=hashlib.sha256(shown.encode()).hexdigest() if shown else "")
 
-    def _run(self, task: Task, step: Step, approval: str) -> str:
+    def _run(self, task: Task, step: Step, approval: str, grant: Grant | None) -> str:
         before = self.memory.before(self.notes)
         said = ""
         try:
-            said = self._attempts(task, step, approval)
+            said = self._attempts(task, step, approval, grant)
             return said
         finally:
             # What the step left in the notes is remembered, stopped or not (voice_os.contextstore).
             self.memory.after(step.capability, task.status == "verified", said, self.notes, before,
                               audit_task_id=task.id, action_id=task.action_id)
 
-    def _attempts(self, task: Task, step: Step, approval: str) -> str:
+    def _attempts(self, task: Task, step: Step, approval: str, grant: Grant | None) -> str:
         capability = self.capabilities[step.capability]
         self.task_id = task.id
-        tier = tier_for(step.capability, step.arguments, self.capabilities)
-        repeatable = step.idempotent and capability.idempotent and tier is not None and tier <= 1
-        attempts = min(step.retry_limit, capability.retry_limit) + 1 if repeatable else 1
+        attempts = _tries(step, capability, tier_for(step.capability, step.arguments, self.capabilities))
         said = "That did not finish."
         evidence = "not run"
         verified = False
         for attempt in range(attempts):
             self.cancel.check()
-            said, verified, evidence = self._once(capability, step, self._late(task, step, approval))
+            said, verified, evidence = self._once(capability, step, self._late(task, step, approval), grant)
             task.evidence.append(evidence)
             if verified:
                 task.status = "verified"
@@ -742,8 +832,8 @@ class Runtime:
 
         return ended
 
-    def _once(self, capability: Any, step: Step,
-              late: Callable[[dict[str, Any]], None] | None = None) -> tuple[str, bool, str]:
+    def _once(self, capability: Any, step: Step, late: Callable[[dict[str, Any]], None] | None = None,
+              grant: Grant | None = None) -> tuple[str, bool, str]:
         with self._overdue_lock:
             until = self._overdue.get(step.capability, 0.0)
             wait = until - time.monotonic()
@@ -756,7 +846,8 @@ class Runtime:
                         f"second{'s' if seconds != 1 else ''}."), False, "still running"
         box: dict[str, Any] = {}
         # The step's own token: Stop cancels it with the utterance's; its time limit cancels it alone (voice_os.cancel).
-        token = self.cancel.child()
+        utterance = self.cancel
+        token = utterance.child()
         # Whether the worker ended, and whether the step was reported timed out first, decided under one lock.
         ending = threading.Lock()
 
@@ -780,6 +871,7 @@ class Runtime:
                 if step.prepared is not None and (self.spec_problem(step.prepared)
                                                   or dict(step.prepared.arguments) != step.arguments):
                     box["target_changed"] = "That action's contract changed, so I did nothing. Say it again."
+                    self.gateway.release(grant, "changed")
                     return
                 if step.target is not None:
                     from voice_os.targets import changed
@@ -787,14 +879,27 @@ class Runtime:
                     problem = changed(step.target, step.capability, step.arguments, self)
                     if problem:
                         box["target_changed"] = problem
+                        self.gateway.release(grant, "changed")
                         return
                 # After the target check, never instead of it: a tier 2 or 3 step runs only on the desktop it was
                 # asked about (voice_os.snapshot.drift).
                 if step.seen is not None and drift(step.seen, self.snapshot(3, step.seen.task_id), page=False):
                     box["stale"] = True
+                    self.gateway.release(grant, "changed")
                     return
                 token.check()
-                box["said"] = capability.run(step.arguments, self)
+                # The only place a capability acts, holding its grant (RFC-01 I-A3): the gateway records
+                # attempted (synced first: no record, no effect), then completed, failed or cancelled (C2). Its
+                # token is looked at again after that record, the last moment before the run: a Stop that came while
+                # it was written means the step does not run (Stopped), and so does its own time limit, recorded as such.
+                with self.gateway.executing(grant, frozenset(capability.effects), stopped=lambda: token.cancelled and (
+                        "stopped" if utterance.cancelled else "timed_out")):
+                    box["said"] = capability.run(step.arguments, self)
+            except Stopped:
+                box["cancelled"] = True
+            except Refused as refused:
+                # Refused at the effect before it began, or part way by the effect guard (A9) after it began.
+                box["interrupted" if refused.part_way else "refused"] = refused
             except Cancelled as stop:
                 box["cancelled"] = str(stop) or True
                 box["revoked"] = isinstance(stop, NotesRevoked)
@@ -836,6 +941,14 @@ class Runtime:
         if box.get("cancelled") or self.cancel.cancelled:
             stopped = box.get("cancelled")
             raise Cancelled(*([stopped] if isinstance(stopped, str) else []))
+        if box.get("interrupted"):
+            # Its permission ended while it ran: some of it may have been done, so it is never called not run.
+            return PART_WAY, False, PART_WAY_EVIDENCE
+        refused = box.get("refused")
+        if isinstance(refused, Refused):
+            # Refused at the effect: its grant was not live, or its attempt could not be recorded; nothing ran.
+            said = str(refused) if isinstance(refused, Unrecorded) else "That approval is no longer valid, so I did not run it."
+            return said, False, refused.evidence
         if box.get("error"):
             return "That did not finish.", False, "error"
         if box.get("target_changed"):
@@ -844,6 +957,8 @@ class Runtime:
             return STALE_LINE, False, STALE
         said = str(box.get("said") or "")
         verified, evidence = capability.verify(step.arguments, self, said)
+        # Only the capability's own check proves it (C2: verified or verification_failed, with its level).
+        self.gateway.verified(grant, ok=verified is True, level=str(getattr(capability, "verify_level", "")))
         return said, verified, evidence + overdue
 
     def _log(self, task: Task, step: Step | None, *, approval: str, outcome: str, verified: bool, evidence: str,
@@ -874,6 +989,9 @@ class Runtime:
                 "read_only": self.read_only,
                 # Written by a worker that ended after its step was reported timed out (_late).
                 **({"late": True} if late else {}),
+                # A registered capability's contract (C1 §9 Q2): never the person's words.
+                **(contract_keys(capability, step.computed_tier)
+                   if capability is not None and step is not None else {}),
             }
         )
 
@@ -896,6 +1014,7 @@ class Runtime:
         self.pending_mode = ""
         self.pending_echo = ""
         self.ticket = None
+        self.decision = None
 
     def _dropped(self) -> None:
         """The broker dropped this step's request (Stop, or a newer request): none of it will run."""
@@ -907,6 +1026,16 @@ class Runtime:
 
 
 _REPOSITORY_STEPS = frozenset({controls.OWN_REPO, controls.FIND_REPO, controls.OPEN_REPO, controls.OPEN_README})
+
+
+# The evidence of a step the effect guard refused part way (contracts._UNCONFIRMED: it may have happened).
+PART_WAY_EVIDENCE = "permission ended part way"
+
+
+def _tries(step: Step, capability: Any, tier: int | None) -> int:
+    """How many times a step may run: once, or for an idempotent step of tier 0 or 1, its retry limit and once more."""
+    repeatable = step.idempotent and capability.idempotent and tier is not None and tier <= 1
+    return min(step.retry_limit, capability.retry_limit) + 1 if repeatable else 1
 
 
 def _approval_arguments(step: Step) -> dict[str, str]:

@@ -103,6 +103,25 @@ class GateTests(unittest.TestCase):
         desk, _firefox, _page = _desk()
         self.actor = _actor(desk)
 
+    def test_paused_writing_takes_only_resume_and_stop_without_her_name(self):
+        """Review of fb898c3 (high, pre-existing): while Mousepad writing was paused every word heard was admitted and
+        run as a command, so a bystander or a video could act, and approve tier 2, without her name."""
+        for part in ("writer", "page", "field"):
+            with self.subTest(paused=part):
+                target = getattr(self.actor, part)
+                target.drafting, target.paused = True, True
+                try:
+                    for heard in ("search the web for robots", "minimize this window", "open firefox", "approve",
+                                  "close this tab"):
+                        self.assertIsNone(Gate(self.clock).admit(heard, self.actor), heard)
+                    for heard in ("resume writing", "continue dictation", "resume"):
+                        self.assertEqual(Gate(self.clock).admit(heard, self.actor), heard)
+                    self.assertEqual(Gate(self.clock).admit("stop", self.actor), "stop")
+                    self.assertEqual(Gate(self.clock).admit("layla minimize this window", self.actor),
+                                     "minimize this window")
+                finally:
+                    target.drafting, target.paused = False, False
+
     def test_a_simple_command_needs_no_name_and_nothing_else_does(self):
         """Safe direct (Ahmad, 2026-11-14): with no name said and no conversation going, one whole fixed command phrase
         that needs no approval acts. Commands with words of your own, sentences of several, autopilot goals, clicks,
@@ -445,7 +464,7 @@ class DirectPhraseTests(unittest.TestCase):
             for step in task.steps:
                 capability = table[step.capability]
                 bound_later = capability.bind is not None or bool(capability.bound_arguments)
-                if (step.capability in clicks or step.capability in changes_data or capability.stores
+                if (step.capability in clicks or step.capability in changes_data or "memory" in capability.effects
                         or (step.capability == "page_control" and step.arguments.get("action") == "close_tab")
                         or (capability.tier_of is not None and bound_later and step.capability not in keys_said)):
                     wrong.append(phrase)

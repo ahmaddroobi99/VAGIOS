@@ -21,6 +21,9 @@ import signal
 import subprocess
 import threading
 import weakref
+from collections.abc import Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 
 # How long a signalled helper has to end on SIGTERM before its process group gets SIGKILL: Stop -> last side effect
@@ -31,6 +34,23 @@ GRACE_SECONDS = 0.3
 class Cancelled(Exception):
     """The user said stop. The caller must not take another step. Its message, when it has one, is what a step part
     way through says it left done, and is said instead of "Stopped." (voice_os.runtime.Runtime._stopped)."""
+
+
+class Ended(Cancelled):
+    """An action Stop ended while it ran, which turned the Stop into its own result (a phrase's "Stopped.", a job's
+    last words): raised inside its grant's block, so the gateway records it ``cancelled`` (GATE-2 fix round 1, the C2
+    review's M1), and caught by its caller, which says ``result``. Fix round 4 (the coordinator's N6 decision): the
+    action says what Stop met, and the gateway never infers it. ``started`` False: it did nothing (it looked for Stop
+    before its effect), so the record says ``not_started``. ``returned`` True: its effect ran to its end and its proof
+    follows (``proved``, which its caller reports with ``Gateway.verified``), so the record says ``returned`` and then
+    the proof."""
+
+    def __init__(self, result: object, *, started: bool = True, returned: bool = False, proved: bool = False) -> None:
+        super().__init__()
+        self.result = result
+        self.started = started
+        self.returned = returned
+        self.proved = proved
 
 
 @dataclass(frozen=True)
@@ -154,6 +174,28 @@ def _kill(helper: Helper) -> None:
         os.killpg(helper.pgid, signal.SIGKILL)
     except OSError:
         pass
+
+
+# The cancel token of the typing part whose phrase runs now (voice_os.phrases, the writer's replacement and undo): the
+# desktop helpers started meanwhile (voice_os.desktop: xdotool, xclip) are tracked by it, so Stop ends them (GATE-2 fix
+# round 1, the C2 review's M2). None outside such a phrase.
+_HELPERS: ContextVar[CancelToken | None] = ContextVar("voice_os_helpers", default=None)
+
+
+def helpers() -> CancelToken | None:
+    """The token that tracks the desktop helpers started now (``tracking``), or None."""
+    return _HELPERS.get()
+
+
+@contextmanager
+def tracking(token: object) -> Iterator[None]:
+    """While the body runs, the desktop helpers it starts are tracked by ``token`` (a part's cancel token; anything
+    else tracks nothing)."""
+    reset = _HELPERS.set(token if isinstance(token, CancelToken) else None)
+    try:
+        yield
+    finally:
+        _HELPERS.reset(reset)
 
 
 def end_group(process: subprocess.Popen[bytes], seconds: float) -> tuple[bytes, bool]:

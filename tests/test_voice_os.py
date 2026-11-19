@@ -5,6 +5,7 @@ from __future__ import annotations
 import subprocess
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from voice_os.amo import Addon, AddonLookupError, _score, choose
@@ -220,8 +221,7 @@ class EngineTests(unittest.TestCase):
             session=Session.load(Path(self.folder.name) / "session.json"),
             installer=self.installer,
             a11y=NoA11y(),
-            screen=None,
-        )
+            screen=None, effects=memory_log())
 
     def tearDown(self):
         self.folder.cleanup()
@@ -273,7 +273,7 @@ class EngineTests(unittest.TestCase):
         kept = Session.load(Path(self.folder.name) / "kept.json")
         kept.begin_writing(7, "ahmad@laptop: ~", "xfce4-terminal xfce4-terminal")
         engine = Engine(self.spoken.append, desktop=self.desktop, session=kept, installer=self.installer,
-                        a11y=NoA11y(), screen=None)
+                        a11y=NoA11y(), screen=None, effects=memory_log())
         for phrase in ("echo hi", "scratch that", "computer resume"):
             self.assertEqual(engine.handle(phrase).say, TERMINAL, phrase)
         self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
@@ -300,7 +300,7 @@ class EngineTests(unittest.TestCase):
                    "WM_CLASS": b'WM_CLASS(STRING) = "Navigator", "firefox"\n'}
 
         class Recorded(Desktop):
-            def _run(self, args):
+            def _run(self, args, **_kw):
                 calls.append(args)
                 out = next((value for key, value in replies.items() if key in args), b"")
                 return subprocess.CompletedProcess(args, 0, out, b"")
@@ -309,7 +309,7 @@ class EngineTests(unittest.TestCase):
                 return False
 
         engine = Engine(self.spoken.append, desktop=Recorded(motion=MotionSettings(animate=False)),
-                        session=self.engine.session, installer=self.installer, a11y=NoA11y(), screen=None)
+                        session=self.engine.session, installer=self.installer, a11y=NoA11y(), screen=None, effects=memory_log())
         engine.handle("computer start writing")
         engine.handle("hello there")
         said = [engine.handle(phrase).say for phrase in ("new line", "new paragraph", "first line new line second")]
@@ -331,7 +331,7 @@ class EngineTests(unittest.TestCase):
             cli.main(["--read-only", "listen"])
         self.assertEqual([flags.get("read_only") for flags in built], [True])
         engine = Engine(self.spoken.append, read_only=True, desktop=self.desktop, session=self.engine.session,
-                        installer=self.installer, a11y=NoA11y(), screen=None)
+                        installer=self.installer, a11y=NoA11y(), screen=None, effects=memory_log())
         said = [engine.handle(phrase, follow=True).say
                 for phrase in ("computer start writing", "computer write hello", "next field")]
         # A session file kept from an earlier run that was writing: still nothing is typed.
@@ -486,7 +486,7 @@ class SpeechTests(unittest.TestCase):
             self.assertTrue(any(item.endswith("en_US-ryan-medium.onnx") for item in argv))
             self.assertNotIn("Hello there", argv)
             self.assertEqual(speech.voice_label(), "Ryan (en_US-ryan-medium)")
-            actor = Actor(Desk(), CancelToken())
+            actor = Actor(Desk(), CancelToken(), effects=memory_log())
             # Amy's file is Layla's voice (2026-11-10): "amy voice" still brings it back, under her name.
             self.assertEqual(actor.accept("amy voice"), "Layla is speaking.")
             self.assertTrue(any(item.endswith("en_US-amy-medium.onnx") for item in speech.speak_argv("ready")))

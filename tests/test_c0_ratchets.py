@@ -33,61 +33,93 @@ MODES = frozenset({"read_only", "dry_run"})
 POLICY_API = frozenset({"gate", "question_refusal", "persists", "keeps"})
 # The Broker methods that change what waits for approval, or a lease.
 BROKER_CHANGES = frozenset({"ask", "grant", "reject", "cancel", "open_lease", "use_lease", "end_lease", "heard"})
+# RFC-01 A2: the gateway's methods that change what waits (voice_os.authgate.Gateway, which calls the broker's), counted
+# as broker changes where they are called, so a site keeps its place in these tables when it moves to the gateway.
+GATEWAY_CHANGES = frozenset({"authorise", "ask", "confirm", "reject", "heard", "stop", "stop_now", "revoke",
+                             "open_lease", "end_lease"})
 # Capabilities whose tier registry.tier_for computes from the arguments before it looks at tier_of.
 RAISED_BY_TIER_FOR = frozenset({CLICK, RUN_COMMAND})
-# Classes that make a broker of their own unless they are handed the actor's (approvals=, keyword-only).
+# Classes that make a broker of their own unless they are handed the actor's (approvals=, or since RFC-01 A2 its
+# gateway=, keyword-only).
 TAKE_A_BROKER = frozenset({"Runtime", "FormSession", "Writer"})
 
 # ------------------------------------------------------------------------------------------------ pinned at d57e031
 
-# The step gate is decided in one place.
-GATE_CALLERS = {"runtime:Runtime._begin_step": 1}
+# The step gate is decided in one place: since RFC-01 A3 the gateway (voice_os.authgate.Gateway.authorise), which
+# applies its rule (authz.verdict_for) itself; nothing calls policy.gate (tests/test_authgate.py's T1 pins the rule's
+# callers).
+GATE_CALLERS: dict[str, int] = {}
 
-# Calls that change the approval broker (C0_BASELINE §4: 26 in 7 modules). RFC-01 moves them behind one gateway.
+# Calls that change the approval broker (C0_BASELINE §4: 26 in 7 modules), directly or through the gateway's methods
+# (GATEWAY_CHANGES). RFC-01 moves them behind one gateway: its own calls of the broker are the boundary's nine (A2),
+# and Stop went through it (ptt:Actor.halt: cancel became stop, then stop_now, Stop's first part, which drops what
+# waits before any record is written: the C2 re-check's N1). tests/test_authgate.py's T1 counts the direct calls
+# outside the gateway alone.
 BROKER_CALLS = {
+    "actorschedules:ActorSchedules._decided:authorise": 1,
     "actorschedules:ActorSchedules._fire:heard": 1,
-    "engine:Engine._dispatch:cancel": 1,
-    "forms:FormSession._arm_submit:ask": 1,
-    "forms:FormSession._ask_fill:ask": 1,
+    "authgate:Gateway._ask:ask": 1,
+    "consent:Gated.ask:authorise": 1,
+    "authgate:Gateway._ask:use_lease": 1,
+    "authgate:Gateway.confirm:grant": 1,
+    "authgate:Gateway.confirm:reject": 1,
+    "authgate:Gateway.end_lease:end_lease": 1,
+    "authgate:Gateway.heard:heard": 1,
+    "authgate:Gateway._lease_block_ended:end_lease": 1,
+    "authgate:Gateway.open_lease:open_lease": 1,
+    "authgate:Gateway.reject:reject": 1,
+    "authgate:Gateway.revoke:end_lease": 1,
+    "authgate:Gateway.revoke:reject": 1,
+    "authgate:Gateway.stop_now:cancel": 1,
+    "engine:Engine._dispatch:stop_now": 1,
+    "forms:FormSession._arm_submit:authorise": 1,
+    "forms:FormSession._ask_fill:authorise": 1,
     "forms:FormSession._drop_expired:reject": 1,
-    "forms:FormSession.approve_fill:grant": 1,
+    "forms:FormSession.approve_fill:confirm": 1,
     "forms:FormSession.clear:reject": 1,
-    "forms:FormSession.confirm_submit:grant": 1,
+    "forms:FormSession.confirm_submit:confirm": 1,
     "forms:FormSession.confirm_submit:reject": 1,
     "panel:Panel._speak:heard": 1,
-    "ptt:Actor._answer_confirm:grant": 1,
-    "ptt:Actor._answer_confirm:reject": 2,
-    "ptt:Actor._ask_confirm:ask": 1,
     "ptt:Actor._offer_fix_loop.job:end_lease": 1,
     "ptt:Actor._offer_fix_loop.job:open_lease": 1,
     "ptt:Actor._refuse:reject": 2,
-    "ptt:Actor.halt:cancel": 1,
+    "phrases:Phrases.run:authorise": 1,
+    "ptt:Actor.halt:stop_now": 1,
+    "questions:answer:confirm": 1,
+    "questions:answer:reject": 2,
+    "questions:ask:authorise": 1,
+    "questions:refused:authorise": 1,
+    # Fix round 2 (the auth re-check's N-1): "apply the notes" in read-only mode or a dry run is decided first.
+    "questions:typing_refused:authorise": 1,
+    "runtime:Runtime._addon_lookup:authorise": 1,
     "runtime:Runtime._begin_step:ask": 1,
-    "runtime:Runtime._begin_step:use_lease": 1,
-    "runtime:Runtime.approve:grant": 1,
+    "runtime:Runtime._begin_step:authorise": 1,
+    "runtime:Runtime.approve:confirm": 1,
     "runtime:Runtime.reject:reject": 1,
-    "writing:Writer.approve_revision:grant": 1,
+    "runtime:Runtime.spec_for:authorise": 1,
+    "writing:Writer.approve_revision:confirm": 1,
     "writing:Writer.propose_revision:ask": 1,
+    "writing:Writer.propose_revision:authorise": 1,
     "writing:Writer.reject_revision:reject": 1,
+    "writing:Writer.undo_revision:authorise": 1,
 }
 
 # Where a Broker is made: the actor's shared one, and the defaults of the parts it hands it to.
 BROKERS_MADE = {
-    "forms:FormSession.__init__": 1,
+    # The two composition roots that make the one broker of their gateway: the actor's, and (RFC-01 Q2) the listen
+    # path's, with the approvals trail (BC-5). A10 took the parts' private fallbacks away (runtime, forms, writer).
+    "engine:Engine.__init__": 1,
     "ptt:Actor.__init__": 1,
-    "runtime:Runtime.__init__": 1,
-    "writing:Writer.__init__": 1,
 }
 
-# Parts built without the actor's broker, so with one of their own: the prototype listen path (RFC-01 E6).
-PRIVATE_BROKERS = {
-    "engine:Engine._actions:Runtime": 1,
-    "engine:Engine._open_app:Runtime": 1,
-}
+# Parts built without the actor's broker, so with one of their own: none since RFC-01 Q2 gave the prototype listen
+# path one gateway (its runtimes take it).
+PRIVATE_BROKERS: dict[str, int] = {}
 
 # The actor's own questions: every place Actor._ask_confirm is called, with the question it asks (the third argument),
 # or handed on to ask later ("passed on": ptt hands it to rewrite.offer, which asks "rewrite_draft").
 QUESTION_SITES = {
+    "actorschedules:ActorSchedules._ask_all:cancel_schedules": 1,
     "actorschedules:ActorSchedules._offer:sched.CREATE.name": 1,
     "longtask:LongTasks.offer_forget:forget_tasks": 1,
     "longtask:LongTasks.ask_go_on:resume_task": 1,
@@ -115,12 +147,16 @@ AUDIT_BY_HAND = {
 # Where the audit file itself is named: the two places that open the AuditLog on it, its path, and the sinks list.
 AUDIT_FILE_NAMED = {
     "__main__:<module>:paths.AUDIT": 1,
+    # The console reads the audit log (by the file name of paths.AUDIT, under the state folder it is given); it never
+    # writes it (voice_os.console, 2026-11-17).
+    "console.sources:<module>:paths.AUDIT": 1,
     "panel:<module>:paths.AUDIT": 1,
     "paths:<module>:'audit.jsonl'": 1,
     "policy:<module>:'audit.jsonl'": 1,
 }
 
-# Statements that read the read-only or dry-run flag themselves, outside voice_os.policy (48 in 15 modules). Not
+# Statements that read the read-only or dry-run flag themselves, outside voice_os.policy (48 in 15 modules; RFC-01 A3
+# moved the runtime's block words from Runtime._begin_step to Runtime._refused). Not
 # counted: a mode handed to a POLICY_API function, and plain plumbing: a mode passed on as the keyword of the same name,
 # stored in the attribute of the same name, or written as the record field of the same name. Some counted ones only
 # choose words (runtime.Runtime._begin_step, panel.Panel._insert_draft, forms.FormSession.approve_fill and
@@ -128,6 +164,9 @@ AUDIT_FILE_NAMED = {
 # and __main__ is expected to stay.
 MODE_CHECKS = {
     "__main__:main": 2,
+    # Fix round 1 (the consent review's I-1): the gateway itself refuses, in read-only mode, a consented send whose
+    # answer is only typed (authz.TYPED_SENDS); the gateway is where permission is decided (RFC-01 §4.3).
+    "authgate:Gateway._consented": 1,
     "actorschedules:ActorSchedules._cancel": 2,
     "actorschedules:ActorSchedules._offer": 2,
     "agents:run_open_agent": 1,
@@ -149,7 +188,7 @@ MODE_CHECKS = {
     "ptt:Actor._accept": 3,
     "ptt:Actor._apply_notes": 2,
     "ptt:Actor._offer_fix_loop": 1,
-    "runtime:Runtime._begin_step": 1,
+    "runtime:Runtime._refused": 1,
     "runtime:Runtime.spec_for": 1,
     "sites:open_https": 1,
     "writing:Writer._replace_revision": 1,
@@ -162,9 +201,10 @@ MODE_CHECKS = {
 # Capabilities of the runtime's table (installcap.browser_capabilities) that act but are not verified by their effect:
 # (base tier, verify_level). A capability acts when its base tier is at least 1, its tier is computed from the
 # arguments (tier_of, or registry.tier_for's own rule for CLICK and RUN_COMMAND), or it changes what Voice OS keeps
-# (stores). C0_BASELINE §4 counts the 24 of base tier >= 1; the 8 of base tier 0 are here because tier_of can raise
-# them or because they change what Voice OS keeps. Four of them came with I-1 (Ahmad, 2026-11-16, D7): choose_option,
-# find_folder, summarize_page and summarize_it act only by a cloud send, which their question covers (cloudsend.SENDS).
+# (the memory effect, which took over Capability.stores in C1.1). C0_BASELINE §4 counts the 24 of base tier >= 1; the
+# 8 of base tier 0 are here because tier_of can raise them or because they change what Voice OS keeps. Four of them
+# came with I-1 (Ahmad, 2026-11-16, D7): choose_option, find_folder, summarize_page and summarize_it act only by a
+# cloud send, which their question covers (cloudsend.SENDS).
 NOT_EFFECT_VERIFIED = {
     "choose_option": (0, "self_reported"),
     "cli_answer": (0, "self_reported"),
@@ -202,7 +242,8 @@ NOT_EFFECT_VERIFIED = {
 
 # Actions that are asked about but are not capabilities of the runtime's table (the actor's own questions).
 OUTSIDE_REGISTRY = frozenset(
-    {"create_schedule", "forget_tasks", "lease", "resume_plan", "resume_task", "rewrite_draft", "run_plan"}
+    {"create_schedule", "forget_tasks", "lease", "resume_plan", "resume_task", "rewrite_draft", "run_plan",
+     "cancel_schedules"}
 )
 
 # ------------------------------------------------------------------------------------------------- the AST counts
@@ -266,7 +307,7 @@ def _attribute_of(node: ast.AST, names: frozenset[str]) -> bool:
     return (isinstance(node, ast.Attribute) and node.attr in names) or _getattr_of(node, names)
 
 
-AUDIT, BROKER = frozenset({"audit"}), frozenset({"approvals", "broker"})
+AUDIT, BROKER, GATEWAY = frozenset({"audit"}), frozenset({"approvals", "broker"}), frozenset({"gateway"})
 
 
 @functools.cache
@@ -321,8 +362,12 @@ def _gate_calls(module: str, _scope: str, node: ast.AST) -> list[str]:
 
 
 def _broker_calls(module: str, scope: str, node: ast.AST) -> list[str]:
-    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in BROKER_CHANGES:
-        if _is("broker", BROKER, node.func.value, module, scope):
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+        if node.func.attr in BROKER_CHANGES and _is("broker", BROKER, node.func.value, module, scope):
+            return [node.func.attr]
+        receiver = node.func.value
+        if node.func.attr in GATEWAY_CHANGES and (_attribute_of(receiver, GATEWAY) or (
+                isinstance(receiver, ast.Name) and receiver.id in GATEWAY)):
             return [node.func.attr]
     return []
 
@@ -340,7 +385,7 @@ def _private_brokers(_module: str, _scope: str, node: ast.AST) -> list[str]:
         return []
     func = node.func
     name = func.id if isinstance(func, ast.Name) else func.attr if isinstance(func, ast.Attribute) else ""
-    handed = any(keyword.arg in {"approvals", None} for keyword in node.keywords)
+    handed = any(keyword.arg in {"approvals", "gateway", None} for keyword in node.keywords)
     return [name] if name in TAKE_A_BROKER and not handed else []
 
 
@@ -444,8 +489,13 @@ def _reads_mode(node: ast.AST, module: str, carried: set[int]) -> bool:
     return any(_reads_mode(child, module, carried) for child in ast.iter_child_nodes(node))
 
 
-def _mode_checks(module: str, _scope: str, node: ast.AST) -> list[str]:
-    if module == "policy" or not isinstance(node, ast.stmt):
+# The central rule's own body outside voice_os.policy: RFC-01 A1 moved policy.gate's rule to the leaf contract, which
+# policy.gate returns (authz.verdict_for); it is the policy's decision, not a check of a module's own.
+CENTRAL_RULE = frozenset({("authz", "verdict_for")})
+
+
+def _mode_checks(module: str, scope: str, node: ast.AST) -> list[str]:
+    if module == "policy" or (module, scope) in CENTRAL_RULE or not isinstance(node, ast.stmt):
         return []
     parts = _header(node)
     carried = _plumbing(node, parts)
@@ -455,7 +505,8 @@ def _mode_checks(module: str, _scope: str, node: ast.AST) -> list[str]:
 def _acts(name: str, capability: Capability) -> bool:
     """The capability can change something: base tier >= 1, a tier computed from the arguments, or it changes what
     Voice OS keeps."""
-    return capability.tier >= 1 or capability.tier_of is not None or capability.stores or name in RAISED_BY_TIER_FOR
+    return (capability.tier >= 1 or capability.tier_of is not None or "memory" in capability.effects
+            or name in RAISED_BY_TIER_FOR)
 
 
 # ------------------------------------------------------------------------------------------------------- the tests
@@ -463,6 +514,9 @@ def _acts(name: str, capability: Capability) -> bool:
 PLAIN, READ_ONLY, DRY_RUN, BOTH = (False, False), (True, False), (False, True), (True, True)
 READ_ONLY_REFUSAL = "I am in read-only mode, so I changed nothing and did not ask."
 DRY_RUN_REFUSAL = "This is a dry run, so I changed nothing and did not ask."
+# C1.3 (Ahmad, 2026-11-16, Q7: "fail closed at runtime"): a question the owner table does not list is refused in
+# ordinary mode too, with the runtime's words for a capability it does not have. The one cell of these tables C1 changes.
+UNLISTED_REFUSAL = "I cannot do that."
 
 
 class PolicyTableTests(unittest.TestCase):
@@ -503,12 +557,15 @@ class PolicyTableTests(unittest.TestCase):
                 self.assertIs(policy.keeps(SimpleNamespace(read_only=read_only, dry_run=dry_run)), kept)
         self.assertIs(policy.keeps(object()), True)
 
-    def test_the_audit_sinks_are_the_three_trail_files(self):
-        self.assertEqual(policy.AUDIT_SINKS, ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl"))
+    def test_the_audit_sinks_are_the_trail_files(self):
+        self.assertEqual(policy.AUDIT_SINKS, ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl",
+                                             "effects.jsonl", "effects.jsonl.1", "effects.jsonl.lock",
+                                             "approvals.jsonl.lock"))
 
     def test_the_actor_questions_and_their_classes_are_as_at_the_baseline(self):
         self.assertEqual(policy.ACTOR_QUESTIONS, {
             "forget_tasks": policy.EFFECT, "create_schedule": policy.EFFECT, "lease": policy.EFFECT,
+            "cancel_schedules": policy.EFFECT,
             "resume_task": policy.EFFECT, "run_plan": policy.DELEGATED, "resume_plan": policy.DELEGATED,
             "rewrite_draft": policy.EFFECT,
         })
@@ -519,7 +576,7 @@ class PolicyTableTests(unittest.TestCase):
         for name in names:
             effect = policy.ACTOR_QUESTIONS.get(name) != policy.DELEGATED
             expected = {
-                PLAIN: "",
+                PLAIN: "" if name in policy.ACTOR_QUESTIONS else UNLISTED_REFUSAL,
                 READ_ONLY: READ_ONLY_REFUSAL if effect else "",
                 DRY_RUN: DRY_RUN_REFUSAL if effect else "",
                 BOTH: READ_ONLY_REFUSAL if effect else "",
@@ -567,7 +624,15 @@ class RatchetTests(unittest.TestCase):
                            "a step reaches the gate through Runtime._begin_step")
 
     def test_the_approval_broker_is_changed_only_where_it_is_today(self):
-        self.assertEqual(sum(BROKER_CALLS.values()), 26)
+        # 26 at d57e031; RFC-01 A2 added the gateway's nine calls of the broker (the boundary itself); A5 asks the
+        # writer's question in two steps (authorise before Mousepad is touched, ask once the revision is known); A6
+        # moved the actor's question to voice_os.questions (the same four calls, on the gateway) and the lease behind
+        # the gateway (its two calls of the broker, open_lease and end_lease); A7 decides each typing phrase
+        # (voice_os.phrases); GATE-2 step 4 each model request (voice_os.consent); step 5 the writer's undo and the
+        # one-schedule cancel; E1 the add-on lookup. Fix round 1 (the auth review's M-3): the refusals the callers'
+        # own mode checks say first are decided by the gateway too (questions.refused, Runtime.spec_for); and the lease
+        # ends with its question's block (the gateway's own call, the auth review's L-1).
+        self.assertEqual(sum(BROKER_CALLS.values()), 47)
         self.assertRatchet(_count(_broker_calls), BROKER_CALLS, "change of the approval broker",
                            "ask, grant, reject and leases go through an existing site until RFC-01's gateway")
 
@@ -595,7 +660,7 @@ class RatchetTests(unittest.TestCase):
                            "write audit records through the AuditLog the runtime holds")
 
     def test_the_mode_is_read_outside_the_policy_only_where_it_is_today(self):
-        self.assertEqual(sum(MODE_CHECKS.values()), 48)
+        self.assertEqual(sum(MODE_CHECKS.values()), 49)  # 48, and the gateway's typed-send rule (fix round 1, I-1)
         self.assertRatchet(_count(_mode_checks), MODE_CHECKS, "read-only or dry-run decision outside voice_os.policy",
                            "decide it in voice_os.policy (gate, question_refusal, persists, keeps) and use that")
 
@@ -617,7 +682,7 @@ class RatchetTests(unittest.TestCase):
                 elif capability.verify_level == "effect":
                     self.fail(f"{name} is verified by its effect now: take it off NOT_EFFECT_VERIFIED")
                 else:
-                    self.fail(f"{name} no longer counts as acting (tier {capability.tier}, tier_of, stores): that may "
+                    self.fail(f"{name} no longer counts as acting (tier {capability.tier}, tier_of, memory): that may "
                               "weaken its approval; take it off NOT_EFFECT_VERIFIED only if that was meant")
         self.assertEqual(sum(1 for tier, _level in NOT_EFFECT_VERIFIED.values() if tier >= 1), 24)
 

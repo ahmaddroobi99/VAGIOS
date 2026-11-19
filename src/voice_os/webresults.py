@@ -84,13 +84,13 @@ def youtube_results(query: str, fetch: Fetch = fetch_text) -> list[Found]:
 
 
 def fetch_allowed() -> bool:
-    from voice_os.report import AGENT_FILE
+    from voice_os.report import AGENT_FILE, setting_line
 
     try:
         for line in AGENT_FILE.read_text(encoding="utf-8").splitlines():
-            parts = line.split("#", 1)[0].split()
+            parts = setting_line(line)  # "page-fetch: no" as "page_fetch no" (fix round 3, R2-2)
             if len(parts) >= 2 and parts[0] == "page_fetch":
-                return parts[1].casefold() not in {"no", "off", "false"}
+                return parts[1] not in {"no", "off", "false"}
     except OSError:
         return True
     return True

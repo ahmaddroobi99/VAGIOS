@@ -24,6 +24,10 @@ last on every route ("route code local": code on this computer only).
 
 With a local model everything stays on this computer and these switches do
 not apply.
+
+The file is read when each request is decided (voice_os.llm.listed), so removing a provider takes effect at once
+and adding one waits for a restart; it fails closed: a cloud switch with any other value than yes, no, true,
+false, on or off reads no, a bare providers line reads local, and a file that cannot be read is CLOSED.
 """
 
 from __future__ import annotations
@@ -61,26 +65,96 @@ class AgentSettings:
     routes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
+# The switches that say what may go to a cloud model (voice_os.consent reads them for every request).
+SWITCHES = ("cloud_page_text", "cloud_command_output", "cloud_screen_text", "cloud_choice_text", "cloud_files")
+# What config/agent.txt consents to when it cannot be read (GATE-2 fix round 1, L-2): nothing leaves this computer.
+CLOSED = AgentSettings(cloud_page_text=False, cloud_command_output=False, cloud_screen_text=False,
+                       cloud_choice_text=False, cloud_files=False, providers=("local",))
+
+
+# Every setting config/agent.txt may hold, and where each is read (fix round 3, the consent re-check 2's R2-2): the
+# sharing settings and autonomy here (load_settings), the motion settings in voice_os.motion.load_motion, page_fetch in
+# voice_os.webresults.fetch_allowed. The file is read strictly: a line whose first word is none of them, once "-" is
+# read as "_" and a ":" or "=" after the name as the space it stands for, reads CLOSED; so does a route line whose
+# purpose is not one of PURPOSES (a plural, a colon), or that names no provider. settings_problem names the line.
+KNOWN_SETTINGS = frozenset({*SWITCHES, "providers", "route", "autonomy", "animate", "glide_ms", "typing_delay_ms",
+                            "scroll_delay_ms", "page_fetch"})
+
+
+def setting_line(line: str) -> list[str]:
+    """One line of config/agent.txt as its words, case folded, without its comment, the setting's name normalised: "-"
+    read as "_", and a ":" or "=" after the name (``cloud-page-text: no``, ``glide_ms=320``) as the space it stands for.
+    A route line keeps its words as written, so a colon in it is seen (``_unreadable``)."""
+    words = [word.casefold() for word in line.split("#", 1)[0].split()]
+    if not words or words[0].partition(":")[0].partition("=")[0].replace("-", "_") == "route":
+        return words  # a route line as written: a ":" or "=" anywhere in it is seen (_unreadable)
+    head, rest = words[0], words[1:]
+    for mark in (":", "="):
+        if mark in head:
+            head, _, after = head.partition(mark)
+            rest = [after, *rest] if after else rest
+    if rest and rest[0] in {":", "="}:
+        rest = rest[1:]
+    head = head.replace("-", "_")
+    return [head, *rest] if head else rest
+
+
+def _unreadable(words: list[str]) -> bool:
+    """A line strict reading refuses: a name that is no setting, or a route line that is not "route <purpose>
+    <provider> …" with a purpose from PURPOSES and nothing else in it but provider names."""
+    if not words:
+        return False
+    if words[0] != "route":
+        return words[0] not in KNOWN_SETTINGS
+    return len(words) < 3 or words[1] not in PURPOSES or any(mark in word for word in words for mark in ":=")
+
+
+def settings_problem(path: Path = AGENT_FILE) -> str:
+    """Why config/agent.txt consents to nothing (``load_settings`` reads it CLOSED), for ``voice-os check`` and the
+    window's start-up log; "" when it is read as written."""
+    return _read(path)[1]
+
+
 def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
-    """Settings from config/agent.txt; unknown names and bad values keep the defaults."""
+    """Settings from config/agent.txt; unknown names and bad values keep the defaults, except where they are the
+    person's consent to send (GATE-2 fix round 1, L-2): a cloud switch whose value is not yes, no, true, false, on or
+    off reads "no", a bare providers line reads "local", and a file that cannot be read sends nothing (CLOSED). Fix
+    round 2, decided for Ahmad to confirm under his "require existing valid authorization" and "fail closed": a missing
+    file reads CLOSED too. Fix round 3: the file is read strictly (KNOWN_SETTINGS), and a line it cannot read makes the
+    whole file read CLOSED (``settings_problem`` says which)."""
+    return _read(path)[0]
+
+
+def _read(path: Path) -> tuple[AgentSettings, str]:
+    name = "config/agent.txt" if path == AGENT_FILE else str(path)
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return AgentSettings()
+    except FileNotFoundError:
+        return CLOSED, f"{name} is missing, so nothing leaves this computer."
+    except (OSError, UnicodeError):
+        return CLOSED, f"{name} cannot be read, so nothing leaves this computer."
     values: dict[str, list[str]] = {}
     routes: dict[str, tuple[str, ...]] = {}
-    for line in lines:
-        parts = [part.casefold() for part in line.split("#", 1)[0].split()]
+    for number, line in enumerate(lines, 1):
+        parts = setting_line(line)
+        if _unreadable(parts):
+            return CLOSED, (f"{name} line {number} ({line.strip()[:60]!r}) is not a setting I can read, so nothing "
+                            "leaves this computer.")
         if len(parts) >= 3 and parts[0] == "route" and parts[1] in PURPOSES:
             # A later line for the same purpose replaces an earlier one, like every other setting.
             routes[parts[1]] = tuple(parts[2:])
+        elif parts == ["providers"]:
+            values["providers"] = ["local"]
+        elif len(parts) == 1 and parts[0] in SWITCHES:
+            values[parts[0]] = [""]  # a switch with no value reads "no" (L-2)
         elif len(parts) >= 2 and parts[0] != "route":
             values[parts[0]] = parts[1:]
     base = AgentSettings()
 
     def flag(name: str, default: bool) -> bool:
-        value = values.get(name, [""])[0]
-        return default if value not in {"yes", "no", "true", "false", "on", "off"} else value in {"yes", "true", "on"}
+        if name not in values:
+            return default
+        return values[name][0] in {"yes", "true", "on"}
 
     autonomy = values.get("autonomy", [base.autonomy])[0]
     return AgentSettings(
@@ -92,7 +166,7 @@ def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
         cloud_files=flag("cloud_files", base.cloud_files),
         providers=tuple(values.get("providers", list(base.providers))),
         routes=tuple((purpose, routes[purpose]) for purpose in PURPOSES if purpose in routes),
-    )
+    ), ""
 
 
 def is_cloud(model: Any) -> bool:

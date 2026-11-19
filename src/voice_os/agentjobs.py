@@ -1407,6 +1407,8 @@ def _pack() -> Pack:
                 target_kind="project",
                 expects="The agent's read-only job runs in the approved folder.",
                 retry_limit=0,
+                effects=frozenset({"cloud_send", "spawn"}),
+                category="agent-orchestration", rollback="cancel_agent_job", reversible="partial",
             ),
             PackCapability(
                 name=CANCEL,
@@ -1424,6 +1426,8 @@ def _pack() -> Pack:
                 target_kind="job",
                 expects="The agent's running job and its processes have ended.",
                 retry_limit=0,
+                effects=frozenset({"signal"}),
+                category="approval-cancellation", rollback="", reversible="no",
             ),
         ),
         match=match,

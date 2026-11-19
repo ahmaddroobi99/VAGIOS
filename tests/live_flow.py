@@ -13,6 +13,9 @@ import time
 from pathlib import Path
 
 from voice_os.a11y import A11y
+from voice_os.approvals import Broker
+from voice_os.audit import redact
+from voice_os.authgate import EFFECTS_FILE, EffectLog, Gateway
 from voice_os.desktop import Desktop
 from voice_os.dictate import Dictator
 from voice_os.engine import Engine
@@ -65,7 +68,9 @@ def _dictation() -> int:
         session_path = ROOT / "state" / "dictation-session.json"
         session_path.unlink(missing_ok=True)
         session = Session.load(session_path)
-        dictator = Dictator(desktop, A11y(), screen, session)
+        # The real desktop's phrases are decided and recorded on the durable log (RFC-01 Q2, C2-2).
+        gateway = Gateway(Broker(), effects=EffectLog(ROOT / "state" / EFFECTS_FILE, redact=redact))
+        dictator = Dictator(desktop, A11y(), screen, session, gateway=gateway)
         dictator.start(fresh=True)
         dictator.write("hello period")
         if not _wait_state("Hello.", timeout=6):
@@ -100,7 +105,8 @@ def _dictation() -> int:
 def _extension() -> int:
     _prepare_profile()
     spoken: list[str] = []
-    engine = Engine(spoken.append, profile=str(PROFILE))
+    engine = Engine(spoken.append, profile=str(PROFILE),
+                    effects=EffectLog(ROOT / "state" / EFFECTS_FILE, redact=redact))  # the durable log (A10)
     try:
         outcome = engine.handle("download extension ublock origin", follow=True)
         print("INSTALL:", outcome.say, flush=True)

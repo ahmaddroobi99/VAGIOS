@@ -9,15 +9,15 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from voice_os import fuzzy
+from voice_os import consent, fuzzy, questions
 from voice_os.agent import split_steps
-from voice_os.approvals import EXPIRED, PHRASES, Broker, Request
+from voice_os.approvals import PHRASES, Broker, Request
 from voice_os.audit import AuditLog
+from voice_os.authgate import EffectLog, Gateway
 from voice_os.autopilot import Autopilot, Hooks as AutopilotHooks, explicit_goal
-from voice_os.awareness import open_windows
-from voice_os.report import is_cloud, load_settings as agent_settings
+from voice_os.report import load_settings as agent_settings
 from voice_os.cancel import CancelToken
-from voice_os.contextstore import ContextStore, planner_notes
+from voice_os.contextstore import ContextStore
 from voice_os.choose import liked
 from voice_os.recipes import recipe
 from voice_os.dictation import FieldDictation, Target, describe, window_in_use
@@ -28,7 +28,7 @@ from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.planning import looks_like_task, plan_request
 from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, offer, rewrite_model, rewriter, unavailable
 from voice_os.taskstore import TaskStore
-from voice_os.policy import persists, question_refusal
+from voice_os.policy import persists
 from voice_os.restricted import SessionOnlyPilot, quiet
 from voice_os.runtime import Runtime, send_task, submit_task
 from voice_os.apps import resolve_app
@@ -41,7 +41,7 @@ from voice_os.sites import SITES, PageDraft, has_text_field, help_speech, help_t
 from voice_os.layla import Switch, saved_switch, spoken_setting
 from voice_os.text import normalize
 from voice_os.webcatalog import BY_KEY as WEB_SITES
-from voice_os.writing import WriteResult, Writer
+from voice_os.writing import RESUME_WRITING as _RESUME_WRITING, WriteResult, Writer
 from voice_os.longtask import LongTasks
 from voice_os.supervise import Supervisor
 from voice_os.resume import ResumeDraft
@@ -67,7 +67,6 @@ _STOP_WRITING = {
 _PAUSE = {"pause", "pause listening"}
 _RESUME = {"resume", "resume listening"}
 _PAUSE_WRITING = {"pause writing", "pause dictation", "pause dictating"}
-_RESUME_WRITING = {"resume writing", "resume dictation", "resume dictating"}
 _STATUS = {"what are you doing", "status"}
 _REPEAT = {"repeat that", "repeat", "repeat the last result", "repeat the last thing"}
 _APPROVE = {"approve", "approve step"}
@@ -107,8 +106,6 @@ _TASK_RESUME = {"resume the task", "resume my task", "continue the task", "conti
 _TASK_RESUME_ANY = re.compile(r"^(?:continue|resume|finish|carry on with|pick up) (?:the |my |this )?"
                               r"(?:last |previous |unfinished |interrupted )?task\b")
 _TASK_CANCEL = {"cancel the task", "cancel my task", "drop the task"}
-# The actor's own questions that run or resume a task or a plan: "cancel the task" refuses them with it.
-_TASK_QUESTIONS = frozenset({"resume_task", "resume_plan", "run_plan"})
 _TASK_FORGET = {"forget my tasks", "forget my task history", "delete my task history", "clear my task history"}
 # Words that open a question no command covers; the local model answers it in words only.
 _QUESTION = re.compile(r"^(?:what|why|how|who|when|where|which|is|are|can|could|should|does|did|explain|tell me|define|describe)\b(?! not\b)")
@@ -116,8 +113,6 @@ _QUESTION = re.compile(r"^(?:what|why|how|who|when|where|which|is|are|can|could|
 _FIX_LOOP = {"fix the failing tests", "fix the tests", "fix my tests", "make the tests pass"}
 # Opens and searches whose page or app takes no follow-up words (voice_os.webplace, appcatalog, webcatalog).
 _NO_FOLLOW_UPS = frozenset({"open_web_place", "open_installed_app", "search_web_site"})
-# How long a question of the actor's own (resume, a model's plan, forget) waits for approve or reject.
-CONFIRM_SECONDS = 30.0
 _NEXT_FIELD = {"next field", "next box", "next text field"}
 _PREVIOUS_FIELD = {"previous field", "last field"}
 _FIELD_COMMANDS = (
@@ -224,6 +219,7 @@ class Actor:
         agent_model: Any = None,
         tasks: Path | None = None,
         approvals_log: Path | None = None,
+        effects: EffectLog,
         context: Path | None = None,
         schedules: Path | None = None,
         schedule_clock: ScheduleClock | None = None,
@@ -249,24 +245,19 @@ class Actor:
         self.last = ""
         self.heard = ""
         self.phase = "idle"
-        # One broker for every approval: runtime steps, forms, revisions and the actor's own questions.
+        # One gateway for every approval (voice_os.authgate, RFC-01 I-A4), given to the runtime, the forms and the writer,
+        # and deciding the actor's own questions (A6); its broker (``approvals``) is read by hands-free and the window.
         self.approvals = Broker(trail=approvals_log)
-        self.page = PageDraft(desktop, screen)
-        self.writer = Writer(
-            desktop,
-            dry_run=dry_run,
-            read_only=read_only,
-            command_line=command_line,
-            reader=reader,
-            clock=clock,
-            cancel=cancel,
-            approvals=self.approvals,
-        )
+        self.gateway = Gateway(self.approvals, registry_tier=lambda name: self.runtime.registry_tier(name),
+                               effects=effects, consent_policy=consent.decide)
+        self.page = PageDraft(desktop, screen, gateway=self.gateway, read_only=read_only, dry_run=dry_run, cancel=cancel)
+        self.writer = Writer(desktop, dry_run=dry_run, read_only=read_only, command_line=command_line, reader=reader,
+                             clock=clock, cancel=cancel, gateway=self.gateway)
         self.field = FieldDictation(
             desktop,
             dry_run=dry_run,
             read_only=read_only,
-            clock=clock or time.monotonic, cancel=cancel, code_focus=code_focus,
+            clock=clock or time.monotonic, cancel=cancel, code_focus=code_focus, gateway=self.gateway,
             # A terminal agent's box is proved on its screen (termagents); a chat page by the add-on's address.
             terminal_text=getattr(screen, "terminal_text", None), page_address=getattr(screen, "page_address", None),
         )
@@ -288,7 +279,7 @@ class Actor:
             volume=volume,
             screen=screen,
             system=system,
-            approvals=self.approvals,
+            gateway=self.gateway,
         )
         # The approved send step reaches the field through the runtime.
         self.runtime.dictation = self.field
@@ -307,8 +298,7 @@ class Actor:
             drafts=drafts,
             profile=profile,
             desktop=desktop,
-            approvals=self.approvals, cancel=cancel,
-        )
+            gateway=self.gateway, cancel=cancel)
         # Tasks of several steps, on disk for the window (state/tasks.sqlite3), in memory otherwise.
         self.tasks = TaskStore(tasks, persist=self.persist)
         self.interrupted_at_start = self.tasks.interrupt_open() if tasks is not None else 0
@@ -348,7 +338,7 @@ class Actor:
         self.approving_task: Any = None
         # One spoken goal, observed and re-planned round by round (voice_os.autopilot).
         self.autopilot = (Autopilot if self.persist else SessionOnlyPilot)(
-            self.runtime.agent_model,
+            consent.gated(self, self.runtime.agent_model, "autopilot_round", None),
             AutopilotHooks(
                 plan=self._fixed_plan,
                 run_round=self._autopilot_round,
@@ -366,8 +356,8 @@ class Actor:
         self.confirm_wait: tuple[str, float, Any] | None = None
         # Its request in the broker, with the capability and arguments the grant must match.
         self.confirm_ticket: tuple[Request, str, dict[str, Any]] | None = None
-        # The request "approve" granted just now, for an action that opens a lease from it.
-        self.last_granted: Request | None = None
+        # The grant "approve" gave just now, for an action that opens a lease from it (Gateway.open_lease).
+        self.last_granted: Any = None
         # "Did you mean …?" for misheard words (voice_os.fuzzy): the phrase offered, until when yes runs it, and
         # the words heard when "no" runs them as heard ("" when they named nothing).
         self.suggested: tuple[str, float, str] | None = None
@@ -380,7 +370,7 @@ class Actor:
     def use_cancel(self, cancel: CancelToken) -> None:
         self.cancel = cancel
         self.runtime.cancel = cancel
-        self.writer.cancel = cancel
+        self.writer.cancel = self.page.cancel = cancel
         self.field.cancel = self.forms.cancel = cancel
 
     def accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
@@ -535,7 +525,7 @@ class Actor:
                     return self._logged(self.writer.propose_revision())
                 return self._say(unavailable(model, route))
             return offer(route, lambda: self._logged(self.writer.propose_revision(rewrite=rewriter(
-                self.runtime.local_model, text, route))), self._ask_confirm, text, self.runtime)
+                self.runtime.local_model, text, route, self.cancel))), self._ask_confirm, text, self.runtime)
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
             # A form's submit or fill may be a step of a task: marked running first, and the task goes on after it.
@@ -907,7 +897,8 @@ class Actor:
         from voice_os.llm import for_purpose
 
         code = _CODE_REQUEST.search(what) is not None
-        model: Any = for_purpose(self.runtime.agent_model or self.runtime.local_model, "code" if code else "summary")
+        model: Any = for_purpose(consent.gated(self, self.runtime.agent_model or self.runtime.local_model, "write_text"),
+                                 "code" if code else "summary")
         problem = "no model is set up." if model is None else str(model.ready() or "")
         if problem:
             return self._say(f"Writing that needs a language model: {problem}")
@@ -915,7 +906,7 @@ class Actor:
         raw = "" if getattr(answer, "problem", "") else str(getattr(answer, "text", ""))
         text = _code_text(raw) if code else speakable(raw)
         if not text:
-            return self._say(f"The model wrote nothing: {getattr(answer, 'problem', '') or 'empty answer'}")
+            return self._say(consent.wrote_nothing(str(getattr(answer, "problem", "") or "")))
         begun = self.field.start(target)
         if not begun.verified:
             return self._logged(begun)
@@ -934,14 +925,14 @@ class Actor:
         """A model writes a short text on ``what``; it is typed into Mousepad and read back like dictation."""
         from voice_os.assistant import speakable
 
-        model = self.runtime.agent_model or self.runtime.local_model
+        model = consent.gated(self, self.runtime.agent_model or self.runtime.local_model, "compose_text")
         problem = "no model is set up." if model is None else str(model.ready() or "")
         if problem:
             return self._say(f"Writing that needs a language model: {problem}")
         answer = model.ask(f"Write a short explanation of {what}.", system=COMPOSE_SYSTEM)
         text = "" if getattr(answer, "problem", "") else speakable(str(getattr(answer, "text", "")))
         if not text:
-            return self._say(f"The model wrote nothing: {getattr(answer, 'problem', '') or 'empty answer'}")
+            return self._say(consent.wrote_nothing(str(getattr(answer, "problem", "") or "")))
         # Typed like dictation, so the editor is chosen and proven first ("start writing"); live on 2026-11-01 an
         # insert without it was not read back. Writing mode ends again afterwards unless it was already on.
         started_here = not self.writer.drafting
@@ -967,13 +958,8 @@ class Actor:
         return self.autopilot.start(goal)
 
     def _autopilot_round(self, goal: str, phrases: list[str], tiers: list[int], task_id: str) -> tuple[str, str]:
-        """One round of autopilot steps through the orchestrator; its spoken summary and the task's final state."""
-        said = self._orchestrated(lambda: self.orchestrator.start(
-            goal, phrases, tiers, source="autopilot", task_id=task_id, specs=self.autopilot.specs(task_id)), phrases)
-        stored = self.tasks.get(task_id)
-        if stored is None:
-            return said, "cancelled" if self.cancel.cancelled else "failed"
-        return said, stored.status
+        """One round of autopilot steps, its replies kept with what they reveal (voice_os.consent.run_round, H-1)."""
+        return consent.run_round(self, goal, phrases, tiers, task_id)
 
     def _run_state(self, task_id: str) -> tuple[str, list[str]]:
         """A stored run's status and the state of each of its steps, for the autopilot's checks."""
@@ -987,38 +973,8 @@ class Actor:
         return self._ask_confirm(question, action, "run_plan", {"plan": question})
 
     def _observe(self) -> str:
-        """What the autopilot may see now. Window titles always; the rest as config/agent.txt allows (planner_notes)."""
-        settings = agent_settings()
-        cloud = is_cloud(self.runtime.agent_model)
-        lines: list[str] = []
-        front = self._screen_note()
-        lines.append(f"Front window: {front or 'unknown'}")
-        try:
-            listed = open_windows(self.desktop)
-        except Exception:
-            listed = []
-        if listed:
-            lines.append("Open windows: " + ", ".join(listed[:12]))
-        notes = self.runtime.notes
-        lines += planner_notes(notes, self.memory, cloud=cloud, settings=settings)
-        command = notes.get("command")
-        if command is not None and hasattr(command, "observed") and (not cloud or settings.cloud_command_output):
-            lines.append(f"Last command, {command.command}, exit code {command.exit_code}:\n{command.observed()}")
-        if (not cloud or settings.cloud_screen_text) and self.runtime.screen is not None:
-            lines.append(self._screen_text())
-        return "\n".join(line for line in lines if line)
-
-    def _screen_text(self) -> str:
-        from voice_os.awareness import window_text
-
-        try:
-            target = window_in_use(self.desktop)
-            if target is None:
-                return ""
-            text = window_text(self.runtime.screen, target.wid)
-        except Exception:
-            return ""
-        return f"Text read on the front window: {text[:2500]}" if text else ""
+        """What the autopilot may see now, as config/agent.txt allows (voice_os.consent.observe, which keeps its kinds)."""
+        return consent.observe(self)
 
     def _model_plan(self, goal: str) -> str:
         """A request the fixed commands do not cover: autopilot when it is ready and allowed, else the local model's plan."""
@@ -1028,7 +984,7 @@ class Actor:
 
         if _QUESTION.match(goal):
             return self._answer(goal)
-        model = self.runtime.local_model
+        model = consent.gated(self, self.runtime.local_model, "plan_request", (consent.WORDS, consent.TITLE))
         if model is None:
             return "I did not catch that."
         try:
@@ -1054,7 +1010,7 @@ class Actor:
         from voice_os.assistant import speakable
         from voice_os.codehelp import ANSWER_SYSTEM
 
-        model = self.runtime.local_model
+        model = consent.gated(self, self.runtime.local_model, "answer_question")
         problem = "no local model is set up." if model is None else str(model.ready() or "")
         if problem:
             return f"No command does that, and answering questions needs a language model: {problem}"
@@ -1062,38 +1018,38 @@ class Actor:
         failed = str(getattr(answer, "problem", "") or "")
         text = "" if failed else speakable(str(getattr(answer, "text", "")))
         self.runtime.audit.append({
-            "capability": "answer_question", "arguments": {}, "tier": 0, "approval": "not_required",
+            "capability": "answer_question", "arguments": {}, "tier": 2, "approval": "consent",  # as decided (I-2)
             "outcome": f"Answered in {len(text)} characters." if text else (failed or "No answer."),
             "verified": bool(text), "evidence": str(getattr(answer, "model", "") or "the model"),
         })
-        return text or f"The model could not answer: {failed or 'it gave no answer'}"
+        return text or consent.unanswered(failed)
 
     def halt(self) -> None:
         """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""
+        # First what needs no disk (the C2 re-check's N1, R6): the step's token; Stop's own part (no waiting question or
+        # grant survives it, RFC-01 §4.5); and, even if a dropped question's hook raised (the auth re-check's R2-1), the
+        # coding agents' pipelines and jobs (voice_os.agentpipes) and held keys. The records of what it ended come last.
+        self.cancel.cancel()
+        from voice_os.agentpipes import stop_all
+        try:
+            self.gateway.stop_now("stopped")
+        finally:
+            stop_all(self.runtime)
+            release = getattr(self.desktop, "release_modifiers", None)
+            if callable(release):
+                try:
+                    release()
+                except Exception:
+                    pass
         self.page.abandon()
         self.writer.abandon()
         self.field.abandon()
         self.forms.clear()
         self.runtime.pending = None
         self.autopilot.drop()
-        # Whatever waited for approval can never be granted after Stop, the actor's own questions included.
-        self.approvals.cancel("stopped")
-        self.confirm_wait = None
-        self.confirm_ticket = None
-        self.suggested = None
+        self.confirm_wait = self.confirm_ticket = self.suggested = None
         self.orchestrator.stop_waiting()
-        self.cancel.cancel()
-        # Coding-agent pipelines and jobs end too (voice_os.agentpipes, voice_os.agentjobs): every pipeline is marked
-        # first, so none starts its next step; SIGTERM to each job's process group now, SIGKILL after a grace.
-        from voice_os.agentpipes import stop_all
-
-        stop_all(self.runtime)
-        release = getattr(self.desktop, "release_modifiers", None)
-        if callable(release):
-            try:
-                release()
-            except Exception:
-                pass
+        self.gateway.write_stopped()
         self.paused = False
         self.site_mode = ""
         self.site_query = ""
@@ -1181,22 +1137,20 @@ class Actor:
     def _resume_autopilot(self, said: str) -> str:
         if self.autopilot.paused is None or self.orchestrator.waiting_task is not None or self.runtime.pending:
             return said
-        more = self.autopilot.resume(said)
+        more = self.autopilot.resume(consent.resumed(self, said))  # kept with what it reveals (fix round 2, N-1)
         if not more:
             return said
         # A plan that ended with this step begins its account with what was just said: it is said once.
         return self._say(more if more.startswith(said) else f"{said} {more}".strip())
 
-    def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any], tier: int = 2) -> str:
-        """A question of the actor's own (tier 2, or ``tier``): its tier's words run ``action`` once, for these arguments."""
-        if refused := question_refusal(capability, read_only=self.runtime.read_only, dry_run=self.dry_run):
-            return refused  # not asked in read-only or dry-run mode when its approve acts by itself (voice_os.policy)
-        ticket = self.approvals.ask(
-            "actor", capability=capability, arguments=arguments, tier=tier, summary=question, seconds=CONFIRM_SECONDS,
-            clock=time.monotonic, on_drop=self._confirm_dropped,
-        )
-        self.confirm_wait = (question, ticket.deadline, action)
-        self.confirm_ticket = (ticket, capability, arguments)
+    def _ask_confirm(self, question: str, action: Any, capability: str, arguments: dict[str, Any]) -> str:
+        """A question of the actor's own at its owner-table tier, decided and asked by the gateway (voice_os.questions,
+        RFC-01 A6): its words run ``action`` under the grant they give."""
+        decision = questions.ask(self, question, capability, arguments)
+        if decision.request is None:
+            return questions.refusal(self, decision, capability)
+        self.confirm_wait = (question, decision.request.deadline, action)
+        self.confirm_ticket = (decision.request, capability, arguments)
         return question
 
     def _confirm_dropped(self) -> None:
@@ -1209,26 +1163,14 @@ class Actor:
         self._confirm_dropped()
         if held is None:
             return "There is nothing to approve."
-        ticket, capability, arguments = held
-        if ticket.expired():
-            self.approvals.reject(ticket)
-            return "That question expired. Ask again."
-        if said in _REJECT:
-            self.approvals.reject(ticket)
-            return "Rejected. Nothing ran."
-        problem = self.approvals.grant(ticket, said, capability, arguments, ticket.tier)
-        if problem == EXPIRED:
-            return "That question expired. Ask again."
-        if problem:
-            return "That approval is no longer valid. Nothing ran."
-        self.last_granted = ticket
-        try:
-            return str(action())
-        finally:
-            self.last_granted = None
+        return questions.answer(self, held, said, action, said in _REJECT)
 
     def _task_command(self, text: str) -> str | None:
-        """Supervision (voice_os.supervise), task history, resume, cancel and forget; None for other words."""
+        """Supervision (voice_os.supervise), task history, resume, cancel and forget; None for other words, and for
+        every word while dictation is on (field, writer or page, paused or not): they are words to write then (I-5,
+        Ahmad: "Ensure dictated content cannot unexpectedly execute commands"; docs/gios/phase-c/I5_*.md)."""
+        if self.field.drafting or self.writer.drafting or self.page.drafting:
+            return None
         if text in _TASK_HISTORY:
             return self.supervisor.history()
         long = self.supervisor.handle(text) or self.long.handle(text)
@@ -1240,75 +1182,12 @@ class Actor:
         if resume:
             return self._offer_resume()
         if text in _TASK_CANCEL:
-            return self._cancel_task()
+            return self.long.cancel_task()
         if text in _FIX_LOOP:
             return self._offer_fix_loop()
         if text in _TASK_FORGET:
             return self.long.offer_forget()
         return None
-
-    def _cancel_task(self) -> str:
-        """"cancel the task": the task in hand ends, never an older stored one while one is in hand.
-
-        In hand, in this order: a task or plan one of the actor's own questions offers to run or resume, a task whose
-        step waits for its approve (and the plan that round belongs to), a plan Pause holds or a step of it waits on.
-        The request that waits for it is refused, so a later "approve" runs nothing of it; a plan is dropped with its
-        file (state/autopilot.json) and its last round; the stored task ends cancelled. With nothing in hand, the
-        newest task that stopped part way (the one "resume the task" offers) is cancelled.
-        """
-        held = self.confirm_ticket
-        question, arguments = (held[1], held[2]) if held is not None else ("", {})
-        waiting = self.orchestrator.waiting_task
-        last = self.autopilot.last
-        task: Any = None
-        plan: Any = None
-        goal = ""
-        if question == "resume_task":
-            task = self.tasks.get(str(arguments.get("task", "")))
-        elif question == "run_plan" and "goal" in arguments:
-            # The local model's plan, not stored before its approve.
-            goal = str(arguments["goal"])
-        elif question in {"run_plan", "resume_plan"}:
-            plan = last if last is not None and last.state not in {"completed", "failed", "cancelled"} else None
-        elif waiting is not None:
-            task = waiting
-            paused = self.autopilot.paused
-            plan = paused if paused is not None and waiting.task_id.startswith(f"{paused.task_id}-") else None
-        else:
-            plan = self.autopilot.paused or self.autopilot.held
-            if plan is None and self._plan_to_resume():
-                # A plan kept on disk over a restart: the task "resume the task" would go on with.
-                plan = self.autopilot.restore()
-        if task is None and plan is None and not goal:
-            task = self.tasks.resumable()
-            if task is None:
-                return "There is no unfinished task to cancel."
-            self.tasks.move(task, "cancelled")
-            return f"Cancelled the task {task.goal}. Nothing more of it will run."
-        ours = waiting is not None and ((task is not None and waiting.task_id == task.task_id)
-                                        or (plan is not None and waiting.task_id.startswith(f"{plan.task_id}-")))
-        asked = self.approvals.current
-        if asked is not None and ((held is not None and asked is held[0] and question in _TASK_QUESTIONS)
-                                  or (ours and asked is self.orchestrator.waiting_request)):
-            # A later "approve" runs nothing of the task: its step's request, or the question that offers it, is gone.
-            self._refuse(asked)
-        if ours:
-            self.orchestrator.stop_waiting()
-        if plan is not None:
-            goal = plan.goal
-            latest = self.tasks.get(f"{plan.task_id}-{plan.runs}") if plan.runs else None
-            self.autopilot.drop()
-            if plan.state not in {"completed", "failed"}:
-                plan.state = "cancelled"
-            # The plan's last round is not offered on its own by "resume the task" afterwards.
-            if latest is not None and latest.status not in {"completed", "cancelled"}:
-                self.tasks.move(latest, "cancelled", self._screen_note())
-        if task is not None:
-            goal = goal or task.goal
-            stored = self.tasks.get(task.task_id)
-            if stored is not None and stored.status not in {"completed", "cancelled"}:
-                self.tasks.move(stored, "cancelled", self._screen_note())
-        return f"Cancelled the task {goal}. Nothing more of it will run."
 
     def _plan_to_resume(self) -> bool:
         """Whether "resume the task" means a plan: one Pause holds, or one kept on disk (state/autopilot.json) whose
@@ -1340,10 +1219,10 @@ class Actor:
         elif request is self.forms.fill_ticket or request is self.forms.submit_ticket:
             self.forms.clear()
         elif self.confirm_ticket is not None and request is self.confirm_ticket[0]:
-            self.approvals.reject(request)
+            self.gateway.reject(request)
             self._confirm_dropped()
         else:
-            self.approvals.reject(request)
+            self.gateway.reject(request)
 
     def _offer_fix_loop(self) -> str:
         """Ask once for the whole bounded job; on approve it runs under a lease for this project only."""
@@ -1354,19 +1233,19 @@ class Actor:
         if root is None:
             return problem
         if self.dry_run or self.runtime.read_only:
-            return f"I would fix the failing tests of {root.name}. Dry run and read only mode change nothing."
+            return autofix.restricted(self, root.name)  # the gateway records the refusal (the auth review's M-3)
         name = root.name
 
         def job() -> str:
             granted = self.last_granted
             if granted is None:
                 return "That approval is no longer valid. Nothing ran."
-            self.approvals.open_lease(granted, project=name, capabilities=autofix.LEASED, uses=autofix.LEASE_USES,
-                                      seconds=autofix.MAX_SECONDS)
+            self.gateway.open_lease(granted, project=name, capabilities=autofix.LEASED, uses=autofix.LEASE_USES,
+                                    seconds=autofix.MAX_SECONDS)
             try:
                 return autofix.FixLoop(self._run_one, self.runtime.notes, lambda: self.cancel.cancelled).go(name)
             finally:
-                self.approvals.end_lease("done")
+                self.gateway.end_lease("done")
 
         return self._ask_confirm(autofix.question(name), job, "lease", {"job": "fix the failing tests", "project": name})
 
@@ -1375,15 +1254,15 @@ class Actor:
         return self.long.offer_resume()
 
     def _run_one(self, step: str) -> tuple[str, list[dict[str, Any]]]:
-        """One step of a task through the normal path, and the audit records it wrote."""
+        """One step of a task, and the audit records it wrote. I-9 (Ahmad: "Enforce the authorization gate on every
+        execution path"; docs/gios/phase-c/I9_PLANNED_STEPS.md): the runtime runs it, from its stored spec, through its
+        gate (Runtime.command, run_spec), never the actor's own branches (dictation, task commands, a question), which
+        would take its words. An allowlisted command keeps its exact words. What it opened is noted, as when said."""
         if step in self.agent_steps:
             self.agent_at = self.agent_steps.index(step)
         before = self.runtime.audit.mark()
-        if step.startswith("run command "):
-            # An allowlisted developer command keeps its exact words: flags and paths are not speech.
-            said = self._say(self.runtime.command(step))
-        else:
-            said = self.accept(step)
+        said = self._say(self.runtime.command(step))
+        self._note_site(said, step)
         return said, self.runtime.audit.since(before)
 
     def _screen_note(self) -> str:
@@ -1850,7 +1729,7 @@ class Actor:
         if not self.ideas and not self.requirements:
             return self._say("There are no notes yet. Say start a brainstorm.")
         if self.runtime.read_only:
-            return self._say("Read only mode will not type the notes.")
+            return self._say(questions.typing_refused(self, "Read only mode will not type the notes."))
         parts: list[str] = []
         if self.ideas:
             parts.append("Ideas. " + ". ".join(self.ideas))
@@ -1872,8 +1751,8 @@ class Actor:
         }
         if target == "mousepad" or compose or has_text_field(target):
             if self.runtime.dry_run:
-                where = names.get(target, "the page")
-                return self._say(f"I would type the notes into {where}. I would not press Enter.")
+                said = f"I would type the notes into {names.get(target, 'the page')}. I would not press Enter."
+                return self._say(questions.typing_refused(self, said))
             return self._type_follow(body)
         shown = body if len(body) <= 240 else body[:237].rstrip() + "..."
         return self._say(

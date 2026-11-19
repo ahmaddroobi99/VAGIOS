@@ -704,8 +704,8 @@ class ObserveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as debug, mock.patch("voice_os.paths.DEBUG", Path(debug)), \
                 mock.patch.object(Screen, "capture", capture), mock.patch("voice_os.screen.ocr", return_value=tsv), \
                 mock.patch("voice_os.screen._frame_origin", return_value=(0, 0)), \
-                mock.patch("voice_os.ptt.agent_settings", return_value=AgentSettings(cloud_screen_text=True)):
-            seen = actor._observe()
+                mock.patch("voice_os.report.load_settings", return_value=AgentSettings(cloud_screen_text=True)):
+            seen = actor._observe()  # GATE-2 step 4: the observation is voice_os.consent.observe, which reads it there
             left = [path for path in shots if path.exists()]
         self.assertIn("Text read on the front window: Account settings", seen)
         self.assertNotIn("hunter2", seen)
@@ -731,8 +731,13 @@ class ReportTests(unittest.TestCase):
             path = Path(folder) / "agent.txt"
             path.write_text("autonomy plan\ncloud_screen_text yes\ncloud_page_text maybe\nproviders gemini\n")
             settings = load_settings(path)
-            self.assertEqual(settings, AgentSettings(autonomy="plan", cloud_screen_text=True, providers=("gemini",)))
-            self.assertEqual(load_settings(Path(folder) / "none"), AgentSettings())
+            # A cloud switch with a value that is not yes or no reads "no" (GATE-2 fix round 1, L-2).
+            self.assertEqual(settings, AgentSettings(autonomy="plan", cloud_screen_text=True, cloud_page_text=False,
+                                                     providers=("gemini",)))
+            # A missing file consents to nothing (GATE-2 fix round 2, for Ahmad to confirm), as an unreadable one.
+            from voice_os.report import CLOSED
+
+            self.assertEqual(load_settings(Path(folder) / "none"), CLOSED)
 
     def test_summaries_go_into_the_report(self):
         from tests.test_browse import NOTES

@@ -491,6 +491,8 @@ PACK = Pack(
             target_kind="site",
             expects="A search of the site for {query} is in front.",
             retry_limit=0,
+            effects=frozenset({"network", "pointer", "spawn"}),
+            category="search-information", rollback="page_control", reversible="yes",
         ),
     ),
     match=match,

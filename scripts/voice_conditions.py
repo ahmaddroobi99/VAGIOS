@@ -118,6 +118,7 @@ finally:
     sys.argv = _ARGV
 
 from voice_os import agentjobs, everyday, forms, handsfree, layla, ptt, schedules, speech  # noqa: E402
+from voice_os.authgate import EffectLog  # noqa: E402
 from voice_os.agent import split_steps  # noqa: E402
 from voice_os.agents import agent_named  # noqa: E402
 from voice_os.approvals import PHRASES as APPROVAL_PHRASES  # noqa: E402
@@ -895,7 +896,7 @@ def ambiguous_case(text: str) -> dict[str, Any]:
         home: Path = world["home"]
         before = _files(home)
         with tempfile.TemporaryDirectory() as scratch:
-            actor = ptt.Actor(world["desk"], CancelToken(), spawn=lambda argv: spawned.append(" ".join(argv)),
+            actor = ptt.Actor(world["desk"], CancelToken(), effects=EffectLog.memory(), spawn=lambda argv: spawned.append(" ".join(argv)),
                               audit=AuditLog(), drafts=Path(scratch) / "drafts.jsonl",
                               profile=Path(scratch) / "profile.json")
             actor.runtime.home = home
@@ -1043,7 +1044,7 @@ class ActorProbe:
         browser = desk.add("navigator firefox_firefox", "Voice conditions — Mozilla Firefox")
         desk.raise_(browser)
         spawned: list[str] = []
-        actor = ptt.Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(" ".join(map(str, argv))),
+        actor = ptt.Actor(desk, CancelToken(), effects=EffectLog.memory(), spawn=lambda argv: spawned.append(" ".join(map(str, argv))),
                           audit=AuditLog(), capabilities=self.capabilities, files=voice_eval.LIBRARY,
                           drafts=self.scratch / "drafts.jsonl", profile=self.scratch / "profile.json")
         actor.runtime.home = self.world["home"]
@@ -1584,7 +1585,7 @@ def idle_actor() -> Any:
     desk = Desk()
     desk.add("voice-os voice-os", "Voice OS")
     scratch = Path(tempfile.mkdtemp(prefix="voice-conditions-gate-"))
-    return ptt.Actor(desk, CancelToken(), spawn=lambda _argv: None, audit=AuditLog(), files=voice_eval.LIBRARY,
+    return ptt.Actor(desk, CancelToken(), effects=EffectLog.memory(), spawn=lambda _argv: None, audit=AuditLog(), files=voice_eval.LIBRARY,
                      drafts=scratch / "drafts.jsonl", profile=scratch / "profile.json")
 
 

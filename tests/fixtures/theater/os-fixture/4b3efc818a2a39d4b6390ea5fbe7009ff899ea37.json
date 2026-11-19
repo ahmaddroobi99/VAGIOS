@@ -1,0 +1,1763 @@
+{
+ "schema": "aios.design/1",
+ "project": {
+  "name": "OS",
+  "slug": "os-fixture",
+  "root": "/nonexistent/theater-fixture/OS"
+ },
+ "version": {
+  "commit": "4b3efc818a2a39d4b6390ea5fbe7009ff899ea37",
+  "short": "4b3efc8",
+  "date": "2026-11-08T16:24:44-07:00",
+  "subject": "Merge pull request #20 from ahmaddroobi99/feat/p8-bound-steps",
+  "author": "Project Owner",
+  "index": 1,
+  "of": 3
+ },
+ "languages": {
+  "markdown": 66,
+  "javascript": 3,
+  "json": 2,
+  "html": 3,
+  "text": 7,
+  "toml": 1,
+  "python": 246,
+  "shell": 3
+ },
+ "stats": {
+  "files": 343,
+  "lines": 90533,
+  "modules": 117,
+  "classes": 773,
+  "functions": 2103,
+  "tests": 1737
+ },
+ "components": [
+  {
+   "id": "voice_os.__main__",
+   "name": "__main__",
+   "kind": "app",
+   "path": "src/voice_os/__main__.py",
+   "files": 1,
+   "lines": 358,
+   "layer": 7,
+   "summary": "Voice OS command line."
+  },
+  {
+   "id": "voice_os.agents",
+   "name": "agents",
+   "kind": "module",
+   "path": "src/voice_os/agents.py",
+   "files": 1,
+   "lines": 122,
+   "layer": 0,
+   "summary": "Coding agents in the editor by voice: open one by name, then dictate to it."
+  },
+  {
+   "id": "voice_os.approvals",
+   "name": "approvals",
+   "kind": "module",
+   "path": "src/voice_os/approvals.py",
+   "files": 1,
+   "lines": 261,
+   "layer": 1,
+   "summary": "One place that knows what waits for approval, and that each approval is spent once, on what was asked."
+  },
+  {
+   "id": "voice_os.audit",
+   "name": "audit",
+   "kind": "module",
+   "path": "src/voice_os/audit.py",
+   "files": 1,
+   "lines": 105,
+   "layer": 1,
+   "summary": "Append-only action log. Secrets are not stored."
+  },
+  {
+   "id": "voice_os.bridge",
+   "name": "bridge",
+   "kind": "module",
+   "path": "src/voice_os/bridge.py",
+   "files": 1,
+   "lines": 506,
+   "layer": 1,
+   "summary": "Structured page access for the browser: a paired add-on reports a page's controls, so clicks need no screen reading."
+  },
+  {
+   "id": "voice_os.cancel",
+   "name": "cancel",
+   "kind": "module",
+   "path": "src/voice_os/cancel.py",
+   "files": 1,
+   "lines": 118,
+   "layer": 0,
+   "summary": "Stop a command between steps and kill the worker process group."
+  },
+  {
+   "id": "voice_os.context",
+   "name": "context",
+   "kind": "module",
+   "path": "src/voice_os/context.py",
+   "files": 1,
+   "lines": 1550,
+   "layer": 2,
+   "summary": "Where am I: the app in front, its parts, and what they show."
+  },
+  {
+   "id": "voice_os.contracts",
+   "name": "contracts",
+   "kind": "module",
+   "path": "src/voice_os/contracts.py",
+   "files": 1,
+   "lines": 298,
+   "layer": 0,
+   "summary": "Typed observation, action and result records over the existing runtime."
+  },
+  {
+   "id": "voice_os.editor",
+   "name": "editor",
+   "kind": "module",
+   "path": "src/voice_os/editor.py",
+   "files": 1,
+   "lines": 78,
+   "layer": 2,
+   "summary": "Open a project file in the code editor, at a line when you say one."
+  },
+  {
+   "id": "voice_os.engine",
+   "name": "engine",
+   "kind": "module",
+   "path": "src/voice_os/engine.py",
+   "files": 1,
+   "lines": 239,
+   "layer": 5,
+   "summary": "Connect a transcript to writing or to an action."
+  },
+  {
+   "id": "voice_os.files",
+   "name": "files",
+   "kind": "module",
+   "path": "src/voice_os/files.py",
+   "files": 1,
+   "lines": 752,
+   "layer": 1,
+   "summary": "Read and search only the roots listed in config."
+  },
+  {
+   "id": "voice_os.listen",
+   "name": "listen",
+   "kind": "module",
+   "path": "src/voice_os/listen.py",
+   "files": 1,
+   "lines": 303,
+   "layer": 6,
+   "summary": "Microphone loop. One utterance in, one outcome out."
+  },
+  {
+   "id": "voice_os.orb",
+   "name": "orb",
+   "kind": "ui",
+   "path": "src/voice_os/orb.py",
+   "files": 1,
+   "lines": 900,
+   "layer": 1,
+   "summary": "The orb: a small floating shape that shows what Voice OS heard and answered."
+  },
+  {
+   "id": "voice_os.packs",
+   "name": "packs",
+   "kind": "module",
+   "path": "src/voice_os/packs.py",
+   "files": 1,
+   "lines": 150,
+   "layer": 0,
+   "summary": "Capability packs: capabilities added as a group, each pack in one module with its phrases and checks."
+  },
+  {
+   "id": "voice_os.panel",
+   "name": "panel",
+   "kind": "ui",
+   "path": "src/voice_os/panel.py",
+   "files": 1,
+   "lines": 1328,
+   "layer": 3,
+   "summary": "The visible Voice OS: the orb, and the details window behind it."
+  },
+  {
+   "id": "voice_os.parse",
+   "name": "parse",
+   "kind": "module",
+   "path": "src/voice_os/parse.py",
+   "files": 1,
+   "lines": 731,
+   "layer": 2,
+   "summary": "Turn one transcript into a command."
+  },
+  {
+   "id": "voice_os.paths",
+   "name": "paths",
+   "kind": "module",
+   "path": "src/voice_os/paths.py",
+   "files": 1,
+   "lines": 120,
+   "layer": 0,
+   "summary": "Project paths, and how Voice OS writes its own state: private, and whole after a crash."
+  },
+  {
+   "id": "voice_os.policy",
+   "name": "policy",
+   "kind": "module",
+   "path": "src/voice_os/policy.py",
+   "files": 1,
+   "lines": 18,
+   "layer": 0,
+   "summary": "Permission check. The tier is computed by the caller, never read from a model."
+  },
+  {
+   "id": "voice_os.registry",
+   "name": "registry",
+   "kind": "module",
+   "path": "src/voice_os/registry.py",
+   "files": 1,
+   "lines": 952,
+   "layer": 3,
+   "summary": "Allowlisted capabilities. A name that is not here cannot run."
+  },
+  {
+   "id": "voice_os.runtime",
+   "name": "runtime",
+   "kind": "module",
+   "path": "src/voice_os/runtime.py",
+   "files": 1,
+   "lines": 943,
+   "layer": 4,
+   "summary": "Plan a command, check it, run one step, verify it, and log the evidence."
+  },
+  {
+   "id": "voice_os.speech",
+   "name": "speech",
+   "kind": "module",
+   "path": "src/voice_os/speech.py",
+   "files": 1,
+   "lines": 278,
+   "layer": 1,
+   "summary": "Spoken replies."
+  },
+  {
+   "id": "voice_os.stt",
+   "name": "stt",
+   "kind": "module",
+   "path": "src/voice_os/stt.py",
+   "files": 1,
+   "lines": 187,
+   "layer": 1,
+   "summary": "Offline speech to text."
+  },
+  {
+   "id": "tests",
+   "name": "tests",
+   "kind": "tests",
+   "path": "tests/",
+   "files": 110,
+   "lines": 38800,
+   "layer": 0,
+   "summary": "The test suite: unit, integration, speech, browser, memory, safety and agent tests on fakes."
+  },
+  {
+   "id": "docs",
+   "name": "docs",
+   "kind": "docs",
+   "path": "docs/",
+   "files": 59,
+   "lines": 9900,
+   "layer": 0,
+   "summary": "Specification, decisions, test log, status and phase designs."
+  },
+  {
+   "id": "scripts",
+   "name": "scripts",
+   "kind": "scripts",
+   "path": "scripts/",
+   "files": 20,
+   "lines": 4300,
+   "layer": 0,
+   "summary": "Thin entry points: the development gate, acceptance guides, benchmarks."
+  }
+ ],
+ "dependencies": [
+  {
+   "from": "scripts",
+   "to": "voice_os.__main__",
+   "weight": 1
+  },
+  {
+   "from": "tests",
+   "to": "voice_os.runtime",
+   "weight": 6
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.audit",
+   "weight": 3
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.bridge",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.cancel",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.engine",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.files",
+   "weight": 3
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.listen",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.panel",
+   "weight": 3
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.paths",
+   "weight": 3
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.speech",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.__main__",
+   "to": "voice_os.stt",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.approvals",
+   "to": "voice_os.paths",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.audit",
+   "to": "voice_os.paths",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.bridge",
+   "to": "voice_os.paths",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.context",
+   "to": "voice_os.contracts",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.context",
+   "to": "voice_os.files",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.context",
+   "to": "voice_os.packs",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.editor",
+   "to": "voice_os.files",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.engine",
+   "to": "voice_os.audit",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.engine",
+   "to": "voice_os.cancel",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.engine",
+   "to": "voice_os.parse",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.engine",
+   "to": "voice_os.runtime",
+   "weight": 3
+  },
+  {
+   "from": "voice_os.files",
+   "to": "voice_os.paths",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.listen",
+   "to": "voice_os.engine",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.listen",
+   "to": "voice_os.panel",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.listen",
+   "to": "voice_os.parse",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.orb",
+   "to": "voice_os.packs",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.audit",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.cancel",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.context",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.contracts",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.listen",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.orb",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.parse",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.paths",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.speech",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.panel",
+   "to": "voice_os.stt",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.parse",
+   "to": "voice_os.files",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.parse",
+   "to": "voice_os.packs",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.parse",
+   "to": "voice_os.paths",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.registry",
+   "to": "voice_os.agents",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.registry",
+   "to": "voice_os.editor",
+   "weight": 4
+  },
+  {
+   "from": "voice_os.registry",
+   "to": "voice_os.files",
+   "weight": 3
+  },
+  {
+   "from": "voice_os.runtime",
+   "to": "voice_os.approvals",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.runtime",
+   "to": "voice_os.audit",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.runtime",
+   "to": "voice_os.cancel",
+   "weight": 3
+  },
+  {
+   "from": "voice_os.runtime",
+   "to": "voice_os.contracts",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.runtime",
+   "to": "voice_os.files",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.runtime",
+   "to": "voice_os.parse",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.runtime",
+   "to": "voice_os.policy",
+   "weight": 3
+  },
+  {
+   "from": "voice_os.runtime",
+   "to": "voice_os.registry",
+   "weight": 1
+  },
+  {
+   "from": "voice_os.speech",
+   "to": "voice_os.cancel",
+   "weight": 2
+  },
+  {
+   "from": "voice_os.stt",
+   "to": "voice_os.paths",
+   "weight": 2
+  }
+ ],
+ "modules": [
+  {
+   "id": "voice_os.__main__",
+   "path": "src/voice_os/__main__.py",
+   "component": "voice_os.__main__",
+   "lines": 358,
+   "imports": [
+    "voice_os.audit",
+    "voice_os.bridge",
+    "voice_os.cancel",
+    "voice_os.engine",
+    "voice_os.files",
+    "voice_os.listen",
+    "voice_os.panel",
+    "voice_os.paths",
+    "voice_os.speech",
+    "voice_os.stt"
+   ],
+   "classes": [],
+   "functions": [
+    "main",
+    "_hear",
+    "_memory",
+    "_lifecycle",
+    "_bridge",
+    "_panel",
+    "_listen",
+    "build_actor",
+    "answer_phrase",
+    "_run"
+   ],
+   "doc": "Voice OS command line."
+  },
+  {
+   "id": "voice_os.agents",
+   "path": "src/voice_os/agents.py",
+   "component": "voice_os.agents",
+   "lines": 122,
+   "imports": [],
+   "classes": [
+    "Agent"
+   ],
+   "functions": [
+    "agent_named",
+    "_spawn",
+    "run_open_agent",
+    "verify_open_agent"
+   ],
+   "doc": "Coding agents in the editor by voice: open one by name, then dictate to it."
+  },
+  {
+   "id": "voice_os.approvals",
+   "path": "src/voice_os/approvals.py",
+   "component": "voice_os.approvals",
+   "lines": 261,
+   "imports": [
+    "voice_os.paths"
+   ],
+   "classes": [
+    "Request",
+    "Lease",
+    "Broker"
+   ],
+   "functions": [
+    "digest"
+   ],
+   "doc": "One place that knows what waits for approval, and that each approval is spent once, on what was asked."
+  },
+  {
+   "id": "voice_os.audit",
+   "path": "src/voice_os/audit.py",
+   "component": "voice_os.audit",
+   "lines": 105,
+   "imports": [
+    "voice_os.paths"
+   ],
+   "classes": [
+    "AuditLog"
+   ],
+   "functions": [
+    "redact",
+    "_now"
+   ],
+   "doc": "Append-only action log. Secrets are not stored."
+  },
+  {
+   "id": "voice_os.bridge",
+   "path": "src/voice_os/bridge.py",
+   "component": "voice_os.bridge",
+   "lines": 506,
+   "imports": [
+    "voice_os.paths"
+   ],
+   "classes": [
+    "Element",
+    "Tab",
+    "Heading",
+    "Snapshot",
+    "BrowserBridge",
+    "BridgedScreen"
+   ],
+   "functions": [
+    "_plain_place",
+    "_integer",
+    "parse_tab",
+    "_headings",
+    "_number",
+    "_text",
+    "parse_snapshot",
+    "controls_from",
+    "ensure_token",
+    "wanted"
+   ],
+   "doc": "Structured page access for the browser: a paired add-on reports a page's controls, so clicks need no screen reading."
+  },
+  {
+   "id": "voice_os.cancel",
+   "path": "src/voice_os/cancel.py",
+   "component": "voice_os.cancel",
+   "lines": 118,
+   "imports": [],
+   "classes": [
+    "Cancelled",
+    "CancelToken"
+   ],
+   "functions": [
+    "_signal"
+   ],
+   "doc": "Stop a command between steps and kill the worker process group."
+  },
+  {
+   "id": "voice_os.context",
+   "path": "src/voice_os/context.py",
+   "component": "voice_os.context",
+   "lines": 1550,
+   "imports": [
+    "voice_os.contracts",
+    "voice_os.files",
+    "voice_os.packs"
+   ],
+   "classes": [
+    "Title",
+    "Region",
+    "StatusBar",
+    "Entry",
+    "Place"
+   ],
+   "functions": [
+    "_names_editor",
+    "code_title",
+    "_code_view",
+    "_tab_title",
+    "site_host"
+   ],
+   "doc": "Where am I: the app in front, its parts, and what they show."
+  },
+  {
+   "id": "voice_os.contracts",
+   "path": "src/voice_os/contracts.py",
+   "component": "voice_os.contracts",
+   "lines": 298,
+   "imports": [],
+   "classes": [
+    "Outcome",
+    "Observation",
+    "ActionRequest",
+    "TargetRef",
+    "ActionSpec",
+    "ActionResult"
+   ],
+   "functions": [
+    "target_of",
+    "observe",
+    "request_for",
+    "classify",
+    "result_from_records"
+   ],
+   "doc": "Typed observation, action and result records over the existing runtime."
+  },
+  {
+   "id": "voice_os.editor",
+   "path": "src/voice_os/editor.py",
+   "component": "voice_os.editor",
+   "lines": 78,
+   "imports": [
+    "voice_os.files"
+   ],
+   "classes": [],
+   "functions": [
+    "_file_windows",
+    "run_open_file",
+    "verify_open_file"
+   ],
+   "doc": "Open a project file in the code editor, at a line when you say one."
+  },
+  {
+   "id": "voice_os.engine",
+   "path": "src/voice_os/engine.py",
+   "component": "voice_os.engine",
+   "lines": 239,
+   "imports": [
+    "voice_os.audit",
+    "voice_os.cancel",
+    "voice_os.parse",
+    "voice_os.runtime"
+   ],
+   "classes": [
+    "Outcome",
+    "DryInstaller",
+    "Engine"
+   ],
+   "functions": [
+    "_choose"
+   ],
+   "doc": "Connect a transcript to writing or to an action."
+  },
+  {
+   "id": "voice_os.files",
+   "path": "src/voice_os/files.py",
+   "component": "voice_os.files",
+   "lines": 752,
+   "imports": [
+    "voice_os.paths"
+   ],
+   "classes": [
+    "ApprovedRoot",
+    "FileLibrary",
+    "FileIntent",
+    "Bundle"
+   ],
+   "functions": [
+    "load_library",
+    "file_command",
+    "interpret",
+    "explain_report",
+    "search_report",
+    "read_report",
+    "plan_report",
+    "spoken_path",
+    "_withhold",
+    "project_bundle"
+   ],
+   "doc": "Read and search only the roots listed in config."
+  },
+  {
+   "id": "voice_os.listen",
+   "path": "src/voice_os/listen.py",
+   "component": "voice_os.listen",
+   "lines": 303,
+   "imports": [
+    "voice_os.engine",
+    "voice_os.panel",
+    "voice_os.parse"
+   ],
+   "classes": [],
+   "functions": [
+    "capture_devices",
+    "devices_from_listing",
+    "select_device",
+    "pick_device",
+    "calibrate",
+    "segment",
+    "record_utterance",
+    "rms",
+    "hearing_report",
+    "run_voice"
+   ],
+   "doc": "Microphone loop. One utterance in, one outcome out."
+  },
+  {
+   "id": "voice_os.orb",
+   "path": "src/voice_os/orb.py",
+   "component": "voice_os.orb",
+   "lines": 900,
+   "imports": [
+    "voice_os.packs"
+   ],
+   "classes": [
+    "OrbView",
+    "OrbModel",
+    "Front",
+    "OrbWindow",
+    "HintOverlay",
+    "DetailsHook",
+    "OverlayHook"
+   ],
+   "functions": [
+    "ui_mode",
+    "clip",
+    "wrap",
+    "_short",
+    "step_line",
+    "orb_rect",
+    "pill_spans",
+    "badge_rects",
+    "_rgb",
+    "_rounded"
+   ],
+   "doc": "The orb: a small floating shape that shows what Voice OS heard and answered."
+  },
+  {
+   "id": "voice_os.packs",
+   "path": "src/voice_os/packs.py",
+   "component": "voice_os.packs",
+   "lines": 150,
+   "imports": [],
+   "classes": [
+    "PackCapability",
+    "Pack"
+   ],
+   "functions": [
+    "_no_phrases",
+    "_no_claim",
+    "packs",
+    "capabilities",
+    "names",
+    "private",
+    "match",
+    "claim",
+    "phrases",
+    "planner_commands"
+   ],
+   "doc": "Capability packs: capabilities added as a group, each pack in one module with its phrases and checks."
+  },
+  {
+   "id": "voice_os.panel",
+   "path": "src/voice_os/panel.py",
+   "component": "voice_os.panel",
+   "lines": 1328,
+   "imports": [
+    "voice_os.audit",
+    "voice_os.cancel",
+    "voice_os.context",
+    "voice_os.contracts",
+    "voice_os.listen",
+    "voice_os.orb",
+    "voice_os.parse",
+    "voice_os.paths",
+    "voice_os.speech",
+    "voice_os.stt"
+   ],
+   "classes": [
+    "Panel"
+   ],
+   "functions": [
+    "outcome_lamp",
+    "_style",
+    "_clip",
+    "intro_text",
+    "talk_label",
+    "next_hint",
+    "_readings",
+    "_whole",
+    "decode_hold",
+    "run_panel"
+   ],
+   "doc": "The visible Voice OS: the orb, and the details window behind it."
+  },
+  {
+   "id": "voice_os.parse",
+   "path": "src/voice_os/parse.py",
+   "component": "voice_os.parse",
+   "lines": 731,
+   "imports": [
+    "voice_os.files",
+    "voice_os.packs",
+    "voice_os.paths"
+   ],
+   "classes": [
+    "Command"
+   ],
+   "functions": [
+    "strip_wake",
+    "strip_aios",
+    "sentence_slips",
+    "agent_slip",
+    "heard_slips",
+    "parse",
+    "_open_command",
+    "_download_command",
+    "spoken_names",
+    "command_phrases"
+   ],
+   "doc": "Turn one transcript into a command."
+  },
+  {
+   "id": "voice_os.paths",
+   "path": "src/voice_os/paths.py",
+   "component": "voice_os.paths",
+   "lines": 120,
+   "imports": [],
+   "classes": [],
+   "functions": [
+    "private_dir",
+    "open_private",
+    "append_private",
+    "write_private",
+    "set_aside",
+    "_private_file",
+    "_sync_folder"
+   ],
+   "doc": "Project paths, and how Voice OS writes its own state: private, and whole after a crash."
+  },
+  {
+   "id": "voice_os.policy",
+   "path": "src/voice_os/policy.py",
+   "component": "voice_os.policy",
+   "lines": 18,
+   "imports": [],
+   "classes": [],
+   "functions": [
+    "gate"
+   ],
+   "doc": "Permission check. The tier is computed by the caller, never read from a model."
+  },
+  {
+   "id": "voice_os.registry",
+   "path": "src/voice_os/registry.py",
+   "component": "voice_os.registry",
+   "lines": 952,
+   "imports": [
+    "voice_os.agents",
+    "voice_os.editor",
+    "voice_os.files"
+   ],
+   "classes": [
+    "Capability"
+   ],
+   "functions": [
+    "validate",
+    "_control_arguments_ok",
+    "_window_ok",
+    "tier_for",
+    "run_launch",
+    "run_focus",
+    "_recent_project_window",
+    "verify_window",
+    "run_open_site",
+    "verify_open_site"
+   ],
+   "doc": "Allowlisted capabilities. A name that is not here cannot run."
+  },
+  {
+   "id": "voice_os.runtime",
+   "path": "src/voice_os/runtime.py",
+   "component": "voice_os.runtime",
+   "lines": 943,
+   "imports": [
+    "voice_os.approvals",
+    "voice_os.audit",
+    "voice_os.cancel",
+    "voice_os.contracts",
+    "voice_os.files",
+    "voice_os.parse",
+    "voice_os.policy",
+    "voice_os.registry"
+   ],
+   "classes": [
+    "Runtime"
+   ],
+   "functions": [
+    "_kept",
+    "plan",
+    "command_task",
+    "send_task",
+    "submit_task",
+    "_intent_task",
+    "spec_from",
+    "_words_of",
+    "_task",
+    "_preview"
+   ],
+   "doc": "Plan a command, check it, run one step, verify it, and log the evidence."
+  },
+  {
+   "id": "voice_os.speech",
+   "path": "src/voice_os/speech.py",
+   "component": "voice_os.speech",
+   "lines": 278,
+   "imports": [
+    "voice_os.cancel"
+   ],
+   "classes": [
+    "_Amy"
+   ],
+   "functions": [
+    "_ready",
+    "_selected_model",
+    "use_voice",
+    "speak_argv",
+    "voice_label",
+    "speak",
+    "_play",
+    "_speak_direct",
+    "_wait"
+   ],
+   "doc": "Spoken replies."
+  },
+  {
+   "id": "voice_os.stt",
+   "path": "src/voice_os/stt.py",
+   "component": "voice_os.stt",
+   "lines": 187,
+   "imports": [
+    "voice_os.paths"
+   ],
+   "classes": [
+    "SpeechConfig",
+    "Transcriber"
+   ],
+   "functions": [
+    "ensure_model",
+    "_download_with_python",
+    "_result_text",
+    "_marks",
+    "mend_marks",
+    "pick_dictation",
+    "_alternatives",
+    "available_memory_bytes"
+   ],
+   "doc": "Offline speech to text."
+  }
+ ],
+ "classes": [
+  {
+   "id": "voice_os.agents.Agent",
+   "module": "voice_os.agents",
+   "name": "Agent",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.approvals.Request",
+   "module": "voice_os.approvals",
+   "name": "Request",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "phrase",
+    "expired"
+   ]
+  },
+  {
+   "id": "voice_os.approvals.Lease",
+   "module": "voice_os.approvals",
+   "name": "Lease",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "live"
+   ]
+  },
+  {
+   "id": "voice_os.approvals.Broker",
+   "module": "voice_os.approvals",
+   "name": "Broker",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "ask",
+    "heard",
+    "waiting",
+    "grant",
+    "reject",
+    "cancel",
+    "open_lease"
+   ]
+  },
+  {
+   "id": "voice_os.audit.AuditLog",
+   "module": "voice_os.audit",
+   "name": "AuditLog",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "mark",
+    "since",
+    "append",
+    "last_failure",
+    "latest",
+    "_load_last"
+   ]
+  },
+  {
+   "id": "voice_os.bridge.Element",
+   "module": "voice_os.bridge",
+   "name": "Element",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.bridge.Tab",
+   "module": "voice_os.bridge",
+   "name": "Tab",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.bridge.Heading",
+   "module": "voice_os.bridge",
+   "name": "Heading",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.bridge.Snapshot",
+   "module": "voice_os.bridge",
+   "name": "Snapshot",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.bridge.BrowserBridge",
+   "module": "voice_os.bridge",
+   "name": "BrowserBridge",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "start",
+    "stop",
+    "connected",
+    "snapshot",
+    "_allowed",
+    "_reply",
+    "_handle"
+   ]
+  },
+  {
+   "id": "voice_os.bridge.BridgedScreen",
+   "module": "voice_os.bridge",
+   "name": "BridgedScreen",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "__getattr__",
+    "accessible_controls",
+    "tree_controls",
+    "page_controls",
+    "page_snapshot",
+    "page_text",
+    "page_address"
+   ]
+  },
+  {
+   "id": "voice_os.cancel.Cancelled",
+   "module": "voice_os.cancel",
+   "name": "Cancelled",
+   "bases": [
+    "Exception"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.cancel.CancelToken",
+   "module": "voice_os.cancel",
+   "name": "CancelToken",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "cancel",
+    "_stop",
+    "child",
+    "check",
+    "track",
+    "untrack",
+    "_forget"
+   ]
+  },
+  {
+   "id": "voice_os.context.Title",
+   "module": "voice_os.context",
+   "name": "Title",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.context.Region",
+   "module": "voice_os.context",
+   "name": "Region",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.context.StatusBar",
+   "module": "voice_os.context",
+   "name": "StatusBar",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "empty"
+   ]
+  },
+  {
+   "id": "voice_os.context.Entry",
+   "module": "voice_os.context",
+   "name": "Entry",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.context.Place",
+   "module": "voice_os.context",
+   "name": "Place",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "region"
+   ]
+  },
+  {
+   "id": "voice_os.contracts.Outcome",
+   "module": "voice_os.contracts",
+   "name": "Outcome",
+   "bases": [
+    "str",
+    "Enum"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.contracts.Observation",
+   "module": "voice_os.contracts",
+   "name": "Observation",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "fresh"
+   ]
+  },
+  {
+   "id": "voice_os.contracts.ActionRequest",
+   "module": "voice_os.contracts",
+   "name": "ActionRequest",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.contracts.TargetRef",
+   "module": "voice_os.contracts",
+   "name": "TargetRef",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__post_init__",
+    "fingerprint"
+   ]
+  },
+  {
+   "id": "voice_os.contracts.ActionSpec",
+   "module": "voice_os.contracts",
+   "name": "ActionSpec",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__post_init__",
+    "digest",
+    "to_json",
+    "from_json"
+   ]
+  },
+  {
+   "id": "voice_os.contracts.ActionResult",
+   "module": "voice_os.contracts",
+   "name": "ActionResult",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "done"
+   ]
+  },
+  {
+   "id": "voice_os.engine.Outcome",
+   "module": "voice_os.engine",
+   "name": "Outcome",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.engine.DryInstaller",
+   "module": "voice_os.engine",
+   "name": "DryInstaller",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "install_addon",
+    "finish"
+   ]
+  },
+  {
+   "id": "voice_os.engine.Engine",
+   "module": "voice_os.engine",
+   "name": "Engine",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "handle",
+    "_dispatch",
+    "_control",
+    "_open_app",
+    "_action",
+    "_actions"
+   ]
+  },
+  {
+   "id": "voice_os.files.ApprovedRoot",
+   "module": "voice_os.files",
+   "name": "ApprovedRoot",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.files.FileLibrary",
+   "module": "voice_os.files",
+   "name": "FileLibrary",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "named",
+    "by_folder"
+   ]
+  },
+  {
+   "id": "voice_os.files.FileIntent",
+   "module": "voice_os.files",
+   "name": "FileIntent",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.files.Bundle",
+   "module": "voice_os.files",
+   "name": "Bundle",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "chars",
+    "summary"
+   ]
+  },
+  {
+   "id": "voice_os.orb.OrbView",
+   "module": "voice_os.orb",
+   "name": "OrbView",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.orb.OrbModel",
+   "module": "voice_os.orb",
+   "name": "OrbModel",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "show",
+    "heard",
+    "reply",
+    "progress",
+    "approval",
+    "context",
+    "color",
+    "animated"
+   ]
+  },
+  {
+   "id": "voice_os.orb.Front",
+   "module": "voice_os.orb",
+   "name": "Front",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.orb.OrbWindow",
+   "module": "voice_os.orb",
+   "name": "OrbWindow",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "show",
+    "xid",
+    "refresh",
+    "follow",
+    "_place",
+    "_size",
+    "_shape"
+   ]
+  },
+  {
+   "id": "voice_os.orb.HintOverlay",
+   "module": "voice_os.orb",
+   "name": "HintOverlay",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "show",
+    "hide",
+    "showing",
+    "xid",
+    "follow",
+    "_draw"
+   ]
+  },
+  {
+   "id": "voice_os.orb.DetailsHook",
+   "module": "voice_os.orb",
+   "name": "DetailsHook",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "show_details",
+    "hide_details",
+    "details_shown"
+   ]
+  },
+  {
+   "id": "voice_os.orb.OverlayHook",
+   "module": "voice_os.orb",
+   "name": "OverlayHook",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "show_hints",
+    "hide",
+    "showing"
+   ]
+  },
+  {
+   "id": "voice_os.packs.PackCapability",
+   "module": "voice_os.packs",
+   "name": "PackCapability",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.packs.Pack",
+   "module": "voice_os.packs",
+   "name": "Pack",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.panel.Panel",
+   "module": "voice_os.panel",
+   "name": "Panel",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "_answer_autostart",
+    "_toggle_autostart",
+    "_sync_login_toggle",
+    "_toggle_start_window",
+    "show_details",
+    "hide_details",
+    "details_shown"
+   ]
+  },
+  {
+   "id": "voice_os.parse.Command",
+   "module": "voice_os.parse",
+   "name": "Command",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.registry.Capability",
+   "module": "voice_os.registry",
+   "name": "Capability",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.runtime.Runtime",
+   "module": "voice_os.runtime",
+   "name": "Runtime",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "cancel",
+    "cancel",
+    "pending_until",
+    "files",
+    "command_key",
+    "project_here",
+    "spec_for"
+   ]
+  },
+  {
+   "id": "voice_os.speech._Amy",
+   "module": "voice_os.speech",
+   "name": "_Amy",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "reset",
+    "wav",
+    "_ensure",
+    "_ask",
+    "_stop"
+   ]
+  },
+  {
+   "id": "voice_os.stt.SpeechConfig",
+   "module": "voice_os.stt",
+   "name": "SpeechConfig",
+   "bases": [
+    "object"
+   ],
+   "methods": []
+  },
+  {
+   "id": "voice_os.stt.Transcriber",
+   "module": "voice_os.stt",
+   "name": "Transcriber",
+   "bases": [
+    "object"
+   ],
+   "methods": [
+    "__init__",
+    "transcribe",
+    "dictation",
+    "choices"
+   ]
+  }
+ ],
+ "entrypoints": [
+  {
+   "id": "voice_os.__main__:main",
+   "kind": "cli",
+   "path": "src/voice_os/__main__.py"
+  },
+  {
+   "id": "scripts/gate.py",
+   "kind": "script",
+   "path": "scripts/gate.py"
+  }
+ ],
+ "sequences": [
+  {
+   "id": "seq-1",
+   "title": "voice-os run <phrase>",
+   "entry": "voice_os.__main__:main",
+   "steps": [
+    {
+     "from": "voice_os.__main__",
+     "to": "voice_os.engine",
+     "call": "Engine.handle",
+     "note": "one phrase"
+    },
+    {
+     "from": "voice_os.engine",
+     "to": "voice_os.parse",
+     "call": "parse",
+     "note": "transcript to command"
+    },
+    {
+     "from": "voice_os.engine",
+     "to": "voice_os.runtime",
+     "call": "Runtime.command",
+     "note": "plan and check"
+    },
+    {
+     "from": "voice_os.runtime",
+     "to": "voice_os.policy",
+     "call": "gate",
+     "note": "tier from code"
+    },
+    {
+     "from": "voice_os.runtime",
+     "to": "voice_os.approvals",
+     "call": "Broker.ask",
+     "note": "approval spent once"
+    },
+    {
+     "from": "voice_os.runtime",
+     "to": "voice_os.audit",
+     "call": "AuditLog.append",
+     "note": "evidence"
+    }
+   ]
+  },
+  {
+   "id": "seq-2",
+   "title": "voice-os panel",
+   "entry": "voice_os.__main__:main",
+   "steps": [
+    {
+     "from": "voice_os.__main__",
+     "to": "voice_os.panel",
+     "call": "run_panel",
+     "note": ""
+    },
+    {
+     "from": "voice_os.panel",
+     "to": "voice_os.listen",
+     "call": "capture_devices",
+     "note": "microphone"
+    },
+    {
+     "from": "voice_os.panel",
+     "to": "voice_os.stt",
+     "call": "Transcriber.transcribe",
+     "note": "offline"
+    },
+    {
+     "from": "voice_os.panel",
+     "to": "voice_os.engine",
+     "call": "Engine.handle",
+     "note": "act"
+    }
+   ]
+  }
+ ],
+ "external": [
+  {
+   "name": "vosk",
+   "version": "0.3.45",
+   "source": "pyproject.toml"
+  },
+  {
+   "name": "pytest",
+   "version": "9.0.3",
+   "source": "pyproject.toml"
+  }
+ ],
+ "cycles": [
+  [
+   "voice_os.listen",
+   "voice_os.panel"
+  ]
+ ]
+}

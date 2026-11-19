@@ -370,7 +370,9 @@ class AnswerTests(unittest.TestCase):
         said = actor.accept("what is the difference between a list and a tuple")
         self.assertEqual(said, "A tuple cannot change; a list can.")
         record = actor.runtime.audit.records[-1]
-        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("answer_question", 0, True))
+        # Fix round 1 (the consent review's I-2): the row says what the gateway decided, tier 2 by consent.
+        self.assertEqual((record["capability"], record["tier"], record["approval"], record["verified"]),
+                         ("answer_question", 2, "consent", True))
         self.assertNotIn("tuple", str(record))
         self.assertEqual(actor.accept("what time is it")[:6], "It is ")
 

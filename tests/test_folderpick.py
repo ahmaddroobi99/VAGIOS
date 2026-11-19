@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from unittest import mock
 
@@ -37,7 +38,7 @@ def _actor(model=None):
         desk.add("thunar", f"{Path(argv[-1]).name} - Thunar")
         return None
 
-    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model)
+    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model, effects=memory_log())
     home = _home()
     actor.runtime.home = home
     return actor, spawned, home
@@ -144,7 +145,7 @@ class InWindowTests(unittest.TestCase):
         desk.on_key = lambda combo: setattr(screen, "box_shown", combo == "ctrl+l" or (screen.box_shown and
                                                                                         combo != "Escape"))
         spawned: list[tuple[str, ...]] = []
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), screen=screen)
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), screen=screen, effects=memory_log())
         actor.runtime.home = home
         return actor, spawned, home, screen
 

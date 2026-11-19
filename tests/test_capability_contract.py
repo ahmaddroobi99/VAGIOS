@@ -15,6 +15,7 @@ import dataclasses
 import re
 import unittest
 
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from tests.test_autonomy import Scripted, _plan
 from tests.test_engine import Runs
 from voice_os import packs
@@ -27,7 +28,8 @@ from voice_os.cancel import CancelToken
 from voice_os.task import Task
 from tests.test_m2 import step
 
-CONTRACT = ("idempotent", "verify_level", "method", "expects", "target_kind")
+CONTRACT = ("idempotent", "verify_level", "method", "expects", "target_kind", "effects", "category", "rollback",
+            "reversible")
 
 
 def _all() -> dict[str, Capability]:
@@ -68,9 +70,11 @@ SENDS = ("send_message", "submit_form", "explain_with_claude", "start_agent_job"
          "install_option", "install_extension")
 WRITES = ("save_summary_file", "create_folder", "create_file", "move_download", "move_back", "project_summary",
           "apply_change", "undo_change", "organize_files", "move_files", "rename_files", "undo_files", "save_report",
-          "propose_change", "propose_fix", "propose_tests", "forget_last", "clear_task_context")
+          "propose_change", "propose_fix", "propose_tests", "forget_last", "clear_task_context", "set_editor_setting",
+          "undo_editor_setting", "set_os_setting", "undo_os_setting")
 STARTS = ("run_tests", "run_command", "start_agent_job", "start_agent_pipeline", "open_installed_app",
-          "open_coding_agent", "open_folder", "open_desktop_folder", "open_folder_for", "open_here", "restart_app")
+          "open_coding_agent", "open_folder", "open_desktop_folder", "open_folder_for", "open_here", "restart_app",
+          "open_extension_page")
 # Capabilities whose tier the arguments can raise to 3 (registry.tier_for), with arguments that do.
 RAISED_TO_THREE = {
     "click_control": {"label": "send", "index": "only"},
@@ -96,7 +100,7 @@ class ContractTests(unittest.TestCase):
 
     def test_every_capability_states_its_whole_contract(self):
         capabilities = _all()
-        self.assertEqual(len(capabilities), 146, "the registry's 75, the packs' 70 and the add-on install")
+        self.assertEqual(len(capabilities), 160, "the registry's 75, the packs' 84 and the add-on install")
         for name, capability in capabilities.items():
             with self.subTest(capability=name):
                 self.assertIsInstance(capability.idempotent, bool)
@@ -150,7 +154,10 @@ class ContractTests(unittest.TestCase):
         for change in ({"tier": 3, "idempotent": True}, {"retry_limit": 1, "idempotent": False},
                        {"retry_limit": 1, "tier": 2}, {"method": "shell"}, {"verify_level": "hoped"},
                        {"target_kind": "anything"}, {"expects": ""}, {"expects": "The {window} is listed."},
-                       {"idempotent": "yes"}):
+                       {"idempotent": "yes"}, {"effects": frozenset({"telepathy"})}, {"effects": {"keys"}},
+                       {"effects": ("keys",)}, {"category": "games"}, {"reversible": "maybe"},
+                       {"rollback": "Undo It"}, {"rollback": None}, {"effects": frozenset(), "reversible": "no"},
+                       {"effects": frozenset({"file_write"}), "reversible": "no", "rollback": "undo_files"}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 dataclasses.replace(base, **change)
         packed = packs.capabilities()["list_desktop"]
@@ -167,7 +174,7 @@ class ContractTests(unittest.TestCase):
 
 class SpecContractTests(unittest.TestCase):
     def test_a_planned_step_takes_its_contract_from_the_capability_it_runs(self):
-        runtime = Runtime(None, CancelToken())
+        runtime = Runtime(None, CancelToken(), gateway=memory_gateway())
         for phrase, name in (("search the web for kalman filters", "search_web"), ("what windows are open",
                                                                                      "list_windows")):
             with self.subTest(phrase=phrase):
@@ -183,7 +190,7 @@ class SpecContractTests(unittest.TestCase):
         self.assertEqual(searched.expects, "A DuckDuckGo results page for kalman filters is in front.")
 
     def test_a_spec_with_a_contract_value_outside_the_closed_sets_cannot_be_made(self):
-        spec = Runtime(None, CancelToken()).spec_for("what windows are open")
+        spec = Runtime(None, CancelToken(), gateway=memory_gateway()).spec_for("what windows are open")
         assert isinstance(spec, ActionSpec)
         for change in ({"method": "shell"}, {"verify_level": "hoped"}, {"tier": 3, "approval": "approve submit"},
                        {"retry_limit": 1, "idempotent": False}):
@@ -191,7 +198,7 @@ class SpecContractTests(unittest.TestCase):
                 dataclasses.replace(spec, **change)
 
     def test_the_digest_covers_how_the_step_is_carried_out_and_checked(self):
-        spec = Runtime(None, CancelToken()).spec_for("what windows are open")
+        spec = Runtime(None, CancelToken(), gateway=memory_gateway()).spec_for("what windows are open")
         assert isinstance(spec, ActionSpec)
         for change in ({"method": "click"}, {"verify_level": "effect"}):
             with self.subTest(change=change):
@@ -241,7 +248,7 @@ class BehaviourTests(unittest.TestCase):
         capability = dataclasses.replace(CAPABILITIES["read_selection"],
                                          run=lambda args, ctx: secret,
                                          verify=lambda args, ctx, said: (False, secret))
-        runtime = Runtime(None, CancelToken(), capabilities={capability.name: capability})
+        runtime = Runtime(None, CancelToken(), capabilities={capability.name: capability}, gateway=memory_gateway())
         task = Task("private", "Read the selection.", 0, [step(capability.name, {})])
         self.assertEqual(runtime.execute(task), secret)
         self.assertNotIn(secret, str(runtime.audit.records))
@@ -272,7 +279,7 @@ class BehaviourTests(unittest.TestCase):
                 self.assertEqual(desk.points, [])
 
     def test_validation_refusal_names_the_bad_argument(self):
-        runtime = Runtime(None, CancelToken())
+        runtime = Runtime(None, CancelToken(), gateway=memory_gateway())
         task = Task("bad", "Search.", 1, [step("search_web", {"query": "unsafe; words"})])
         said = runtime.execute(task)
         self.assertIn("query", said)

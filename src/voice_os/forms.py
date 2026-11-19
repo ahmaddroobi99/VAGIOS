@@ -23,7 +23,11 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os import authz
+from voice_os.approvals import EXPIRED, Request
+from voice_os.authgate import PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
+from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal
+from voice_os.policy import UNLISTED
 from voice_os.cancel import CancelToken
 from voice_os.pagecontrol import page_name
 from voice_os.paths import append_private
@@ -32,6 +36,11 @@ from voice_os.text import apply_punctuation, normalize
 _BLOCKED_PIDS = {301690, 275136}
 _DAILY_MARK = "stage-desk/index.html"
 _APPROVAL_SECONDS = 15.0
+# What a fill and a submit do (the gateway holds them while they act; voice_os.authz.OWNER_CONTRACTS).
+_FILL_EFFECTS = frozenset({"type"})
+_SUBMIT_EFFECTS = frozenset({"network", "pointer"})
+# The evidence of a fill or submit the effect guard refused part way (contracts._UNCONFIRMED: it may have happened).
+_PART_WAY_EVIDENCE = "permission ended part way"
 _SUBMIT_NAMES = {"submit", "apply", "send", "purchase"}
 # After the press the form is read again every _LOOK_SECONDS, until it shows what the press did: for
 # _SUBMIT_SECONDS at most by the session's clock, and _LOOKS reads at most.
@@ -242,9 +251,9 @@ class FormSession:
         drafts: Path | None = None,
         profile: Path | None = None,
         desktop: Any = None,
-        approvals: Broker | None = None,
         cancel: CancelToken | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        gateway: Gateway,
     ) -> None:
         self.audit = audit
         self.clock = clock
@@ -252,8 +261,11 @@ class FormSession:
         # and Stop after it ends the wait for what it did.
         self.cancel = cancel
         self.sleep = sleep
-        # Fill (tier 2) and submit (tier 3) wait in the actor's shared broker (voice_os.approvals).
-        self.approvals = approvals if approvals is not None else Broker()
+        # Fill (tier 2) and submit (tier 3) are decided by the actor's gateway (voice_os.authgate) and wait in its
+        # broker (voice_os.approvals).
+        # The composition root's gateway, always (RFC-01 A10: no private broker, no memory log of its own).
+        self.gateway = gateway
+        self.approvals = self.gateway.broker
         self.fill_ticket: Request | None = None
         self.submit_ticket: Request | None = None
         self.dry_run = dry_run
@@ -279,10 +291,13 @@ class FormSession:
                     continue
 
     def clear(self) -> None:
-        for ticket in (self.fill_ticket, self.submit_ticket):
-            if ticket is not None:
-                self.approvals.reject(ticket)
+        """Nothing of the form waits any more: forgotten first, then each question it asked ended, whose record may
+        wait for the effect log (at most authgate.LOCK_WAIT; the C2 re-check's N1)."""
+        tickets = (self.fill_ticket, self.submit_ticket)
         self._dropped()
+        for ticket in tickets:
+            if ticket is not None:
+                self.gateway.reject(ticket)
 
     def _dropped(self) -> None:
         """Rejected, stopped, or superseded by another request: nothing of the form waits any more."""
@@ -293,12 +308,16 @@ class FormSession:
         self.fill_ticket = None
         self.submit_ticket = None
 
-    def _ask_fill(self, target: _FormTarget, changes: dict[str, str]) -> None:
-        self.fill_ticket = self.approvals.ask(
-            "forms", capability="fill_form", arguments=_fill_arguments(target, changes), tier=2,
-            summary=f"fill the form in {target.window or target.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
-            on_drop=self._dropped,
-        )
+    def _ask_fill(self, target: _FormTarget, changes: dict[str, str]) -> Decision:
+        """The gateway's decision on this fill (RFC-01 A4): blocked in read-only mode, a preview in a dry run, refused
+        for a pair the owner table does not list, else asked; recorded either way (BC-4, C2)."""
+        decision = self.gateway.authorise(AuthorisationRequest(
+            owner="forms", capability="fill_form", tier=authz.owner_tier("forms", "fill_form"), tier_source="code",
+            arguments=_fill_arguments(target, changes), summary=f"fill the form in {target.window or target.title}",
+            seconds=_APPROVAL_SECONDS, read_only=self.read_only, dry_run=self.dry_run, clock=self.clock,
+            on_drop=self._dropped))
+        self.fill_ticket = decision.request
+        return decision
 
     def fill_waiting(self) -> bool:
         return self.pending is not None and self.clock() <= self.pending.until
@@ -315,41 +334,63 @@ class FormSession:
         proposal = self.pending
         self.pending = None
         ticket, self.fill_ticket = self.fill_ticket, None
-        problem = self.approvals.grant(ticket, "approve", "fill_form", _fill_arguments(proposal.target, proposal.changes), 2)
+        granted = self.gateway.confirm(ticket, "approve", _fill_arguments(proposal.target, proposal.changes),
+                                       authz.owner_tier("forms", "fill_form"), "fill_form")
+        problem, grant = _granted(granted)
         if problem == EXPIRED:
             return "That approval expired."
+        if problem == "stopped":
+            return "Stopped."  # Stop came while the words were granted: nothing is filled (RFC-01 §4.5)
         if problem:
             self._log("fill_form", 2, "The form was not changed.", False, f"approval {problem}", 0, "", "rejected")
             return "That approval is no longer valid. The form was not changed."
         if self.dry_run or self.read_only:
+            self.gateway.release(grant)
             self._log("fill_form", 2, "The form was not changed.", False, "not applied", 0, "", "rejected")
             return "Read only mode will not fill the form." if self.read_only else "The form would not change."
         try:
             current = self.inspect()
         except FormNote as exc:
+            self.gateway.release(grant)
             return exc.message
         if current.pid != proposal.pid or not pid_allowed(current.pid, self.command_line):
+            self.gateway.release(grant, "changed")
             self._log("fill_form", 2, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
             return "The form is not in focus."
         if self._form_target(current) != proposal.target:
+            self.gateway.release(grant, "changed")
             self._log("fill_form", 2, "The form changed. I have not filled it.", False, "form target changed", 0, "",
                       "rejected")
             return _FILL_CHANGED
         filled: list[str] = []
         failed: list[str] = []
-        for label, value in proposal.changes.items():
-            match = _find(current, label)
-            if match is None or match.kind == "password" or not callable(match.set_text):
-                failed.append(label)
-                continue
-            if match.value == value:
-                filled.append(label)
-                continue
-            if not match.set_text(value):
-                failed.append(label)
-                continue
-            filled.append(label)
+        try:
+            # The fill's key presses, holding its grant (RFC-01 A4; attempted recorded first, C2); a Stop that came
+            # while that record was written means nothing is typed.
+            with self.gateway.executing(grant, _FILL_EFFECTS, stopped=self._stopped):
+                for label, value in proposal.changes.items():
+                    match = _find(current, label)
+                    if match is None or match.kind == "password" or not callable(match.set_text):
+                        failed.append(label)
+                        continue
+                    if match.value == value:
+                        filled.append(label)
+                        continue
+                    if not match.set_text(value):
+                        failed.append(label)
+                        continue
+                    filled.append(label)
+        except Stopped:
+            self._log("fill_form", 2, "Stopped.", False, "cancelled", 0, "", "spoken")
+            return "Stopped."
+        except Refused as refused:
+            if refused.part_way:
+                self._log("fill_form", 2, PART_WAY, False, _PART_WAY_EVIDENCE, len(filled), ",".join(filled), "spoken")
+                return PART_WAY
+            self._log("fill_form", 2, "The form was not changed.", False, refused.evidence, 0, "", "rejected")
+            return UNRECORDED if isinstance(refused, Unrecorded) else "That approval is no longer valid. The form was not changed."
         verified = not failed and bool(filled)
+        self.gateway.verified(grant, ok=verified, level="effect")
         evidence = "values matched" if verified else "value differed"
         self._log("fill_form", 2, f"Filled {len(filled)} fields.", verified, evidence, len(filled), ",".join(filled), "spoken")
         self._save("fill", proposal.title, proposal.changes, [])
@@ -362,7 +403,7 @@ class FormSession:
     def confirm_submit(self) -> str:
         if not self.submit_waiting() or self.submit_target is None:
             if self.submit_ticket is not None:
-                self.approvals.reject(self.submit_ticket)
+                self.gateway.reject(self.submit_ticket)
             self.submit_pid = 0
             self.submit_until = 0.0
             self.submit_target = None
@@ -373,41 +414,67 @@ class FormSession:
         self.submit_pid = 0
         self.submit_until = 0.0
         ticket, self.submit_ticket = self.submit_ticket, None
-        problem = self.approvals.grant(ticket, "approve submit", "submit_form", asdict(target), 3)
+        granted = self.gateway.confirm(ticket, "approve submit", asdict(target),
+                                       authz.owner_tier("forms", "submit_form"), "submit_form")
+        problem, grant = _granted(granted)
+        if problem == "stopped":
+            self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
+            return "Stopped. I have not submitted the form."
         if problem:
             self._log("submit_form", 3, "The form was not submitted.", False, f"approval {problem}", 0, "", "rejected")
             return "That approval is no longer valid. I have not submitted the form."
         if self.dry_run or self.read_only:
+            self.gateway.release(grant)
             self._log("submit_form", 3, "The form was not submitted.", False, "not clicked", 0, "", "rejected")
             return "Read only mode will not submit the form." if self.read_only else "The form would not be submitted."
         try:
             current = self.inspect()
         except FormNote as exc:
+            self.gateway.release(grant)
             return exc.message
         if current.pid != pid or not pid_allowed(current.pid, self.command_line):
+            self.gateway.release(grant, "changed")
             self._log("submit_form", 3, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
             return "The form is not in focus."
         if self._form_target(current) != target:
+            self.gateway.release(grant, "changed")
             self._log("submit_form", 3, "The form changed. I have not submitted it.", False,
                       "form target changed", 0, "", "rejected")
             return "The form changed. Ask to submit again so I can check the new form. I have not submitted it."
         button = _submit_button(current)
         if button is None or not callable(button.press):
+            self.gateway.release(grant, "changed")
             self._log("submit_form", 3, "There is no submit button.", False, "not clicked", 0, "", "rejected")
             return "There is no submit button."
         before = _Seen.of(current)
         if self._stopped():
             # Stop came while the form was read for the press: nothing is pressed, as dictation's Enter is not.
+            self.gateway.release(grant, "stopped")
             self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
             return "Stopped. I have not submitted the form."
-        # Pressed once; whatever is seen afterwards, never again for this approval.
-        pressed = button.press()
+        # Pressed once, holding its grant; whatever is seen afterwards, never again for this approval. Stop is looked
+        # at once more after the attempt is recorded, the last moment before the press (RFC-01 §4.5).
+        try:
+            with self.gateway.executing(grant, _SUBMIT_EFFECTS, stopped=self._stopped):
+                pressed = button.press()
+        except Stopped:
+            self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
+            return "Stopped. I have not submitted the form."
+        except Refused as refused:
+            if refused.part_way:
+                self._log("submit_form", 3, PART_WAY, False, _PART_WAY_EVIDENCE, 0, "", "spoken")
+                return PART_WAY
+            self._log("submit_form", 3, "The form was not submitted.", False, refused.evidence, 0, "", "rejected")
+            return UNRECORDED if isinstance(refused, Unrecorded) else (
+                "That approval is no longer valid. I have not submitted the form.")
         if pressed is not None and not pressed:
             said = "The submit button did not run."
+            self.gateway.verified(grant, ok=False, level="effect")
             self._log("submit_form", 3, said, False, "not clicked", 0, "", "spoken")
             return said
         # Taken, or asked with no answer (None): either may have sent the form, so what it did is looked at.
         verdict = self._after_press(before)
+        self.gateway.verified(grant, ok=verdict.verified, level="effect")
         self._log("submit_form", 3, verdict.said, verdict.verified, verdict.evidence, len(verdict.labels),
                   ",".join(verdict.labels), "spoken")
         return verdict.said
@@ -484,15 +551,19 @@ class FormSession:
         problem = self._guard(current)
         if problem:
             return problem
+        # Decided by the gateway before anything is asked (read-only blocks, a dry run previews: recorded, BC-4); the
+        # words stay the mode's first, then the owner table's (C1.3), as before.
+        speech, changes = _plan(current, facts)
+        target = self._form_target(current)
+        decision = self._ask_fill(target, changes)
         if self.read_only:
             self._log("fill_form", 2, "Read only mode will not fill the form.", False, "read-only", 0, "", "rejected")
             return "Read only mode will not fill the form."
-        speech, changes = _plan(current, facts)
         if self.dry_run:
             self._log("fill_form", 2, "Preview ready.", False, "dry-run", len(changes), ",".join(changes), "not_required")
             return f"{speech} The form would not change."
-        target = self._form_target(current)
-        self._ask_fill(target, changes)
+        if decision.request is None:
+            return _refusal(decision)  # not in the owner table (C1.3), or no record possible: nothing asked or filled
         self.pending = Proposal(
             pid=current.pid,
             title=current.title,
@@ -541,7 +612,9 @@ class FormSession:
                 continue
             merged[key] = item
         speech, changes = _plan_changes(current, merged, notes)
-        self._ask_fill(target, changes)
+        decision = self._ask_fill(target, changes)
+        if decision.request is None:
+            return _refusal(decision)  # not in the owner table (C1.3), or no record possible: nothing asked or filled
         self.pending = Proposal(
             pid=current.pid,
             title=current.title,
@@ -569,16 +642,20 @@ class FormSession:
         button = _submit_button(current)
         if button is None:
             return "There is no submit button."
+        # The gateway decides (RFC-01 A4; recorded, BC-4); the words stay the mode's first, then the owner table's.
+        target = self._form_target(current)
+        decision = self.gateway.authorise(AuthorisationRequest(
+            owner="forms", capability="submit_form", tier=authz.owner_tier("forms", "submit_form"), tier_source="code",
+            arguments=asdict(target), summary=f"press {button.label} in the form in {current.window or current.title}",
+            seconds=_APPROVAL_SECONDS, read_only=self.read_only, dry_run=self.dry_run, clock=self.clock,
+            on_drop=self._dropped))
         if self.read_only:
             return "Read only mode will not submit the form."
         if self.dry_run:
             return "The form would not be submitted."
-        target = self._form_target(current)
-        self.submit_ticket = self.approvals.ask(
-            "forms", capability="submit_form", arguments=asdict(target), tier=3,
-            summary=f"press {button.label} in the form in {current.window or current.title}", seconds=_APPROVAL_SECONDS, clock=self.clock,
-            on_drop=self._dropped,
-        )
+        if decision.request is None:
+            return _refusal(decision)  # not in the owner table (C1.3), or no record possible: nothing asked or pressed
+        self.submit_ticket = decision.request
         self.submit_pid = current.pid
         self.submit_target = target
         self.submit_until = self.clock() + _APPROVAL_SECONDS
@@ -663,7 +740,7 @@ class FormSession:
             self.pending = None
         if self.submit_pid and now > self.submit_until:
             if self.submit_ticket is not None:
-                self.approvals.reject(self.submit_ticket)
+                self.gateway.reject(self.submit_ticket)
             self.submit_pid = 0
             self.submit_until = 0.0
             self.submit_target = None
@@ -1026,6 +1103,20 @@ def _several(buttons: list[Button]) -> str:
     names = _join(sorted(button.label for button in buttons))
     return (f"The form has {len(buttons)} submit buttons, {names}, so I will not choose one. Press the one you mean "
             "yourself. I have not submitted it.")
+
+
+def _granted(granted: Grant | Refusal) -> tuple[str, Grant | None]:
+    """A confirm's answer as (why not, or ""; the grant, when there is one)."""
+    return (granted.why, None) if isinstance(granted, Refusal) else ("", granted)
+
+
+def _refusal(decision: Decision) -> str:
+    """What is said when the gateway refused a form's question in ordinary mode: the effect log's sentence when no
+    record could be kept (C2), Stop's when Stop came while it was decided, else the runtime's words for what it
+    cannot do (C1.3's UNLISTED)."""
+    if decision.reason == "stopped":
+        return "Stopped."
+    return UNRECORDED if decision.reason == "unrecorded" else UNLISTED
 
 
 def _fill_arguments(target: _FormTarget, changes: dict[str, str]) -> dict[str, Any]:

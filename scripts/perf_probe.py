@@ -33,6 +33,7 @@ import json, statistics, tempfile, time
 from pathlib import Path
 t = time.perf_counter()
 from voice_os.audit import AuditLog
+from voice_os.authgate import EffectLog
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Window
 from voice_os.ptt import Actor
@@ -50,7 +51,7 @@ class Desk:
 
 folder = tempfile.mkdtemp()
 start = time.perf_counter()
-actor = Actor(Desk(), CancelToken(), audit=AuditLog(Path(folder) / "audit.jsonl"))
+actor = Actor(Desk(), CancelToken(), audit=AuditLog(Path(folder) / "audit.jsonl"), effects=EffectLog.memory())
 actor_ms = (time.perf_counter() - start) * 1000
 phrases = list(json.loads(Path("tests/fixtures/parse-golden.json").read_text(encoding="utf-8")))
 times = []

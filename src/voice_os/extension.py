@@ -13,7 +13,8 @@ from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 
-from voice_os.amo import Addon, AddonLookupError, choose
+from voice_os.amo import Addon
+from voice_os.authgate import Unauthorised, current
 from voice_os.paths import DEBUG, STATE, append_private, open_private, private_dir
 from voice_os.desktop import Desktop
 from voice_os.screen import (
@@ -50,16 +51,14 @@ class ExtensionInstaller:
         self.wid: int | None = None
         self.addon: Addon | None = None
 
-    def install(self, query: str) -> str:
-        try:
-            addon = choose(query)
-        except AddonLookupError as exc:
-            raise ActionError(str(exc)) from exc
-        if not (addon.publisher or "").strip():
-            raise ActionError(f"I will not install {addon.name} without a publisher.")
-        return self.install_addon(addon)
-
     def install_addon(self, addon: Addon) -> str:
+        """Install ``addon`` (GATE-2's E9: the only way in; the unchecked ``install(query)`` that looked an add-on up and
+        installed it with no question is gone). Only inside the grant of its approved step, the tier-3
+        ``install_extension`` of voice_os.installcap ("approve submit"): anything else is refused here before anything
+        is opened, the effect guard being off (RFC-01 §4.6; GATE-3 generalises this)."""
+        held = current()
+        if held is None or held[0].scope.capability != "install_extension" or held[0].tier < 3:
+            raise Unauthorised("an add-on is installed only by its approved install_extension step")
         self._check()
         if not (addon.publisher or "").strip():
             raise ActionError(f"I will not install {addon.name} without a publisher.")

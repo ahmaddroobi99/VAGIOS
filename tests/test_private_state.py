@@ -11,6 +11,7 @@ import sqlite3
 import stat
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -100,7 +101,7 @@ class WriterTests(unittest.TestCase):
         session.begin_writing(7, "notes.txt - Mousepad", "mousepad")
         self.assertPrivate(self.state / "session.json")
         self.assertEqual(Session.load(self.state / "session.json").mode, "writing")
-        forms = FormSession(AuditLog(None), drafts=self.state / "form-drafts.jsonl")
+        forms = FormSession(AuditLog(None), drafts=self.state / "form-drafts.jsonl", gateway=memory_gateway())
         forms._save("fill", "Contact", {"name": "Ahmad"}, [])
         self.assertPrivate(self.state / "form-drafts.jsonl")
         self.assertNotIn("Ahmad", (self.state / "form-drafts.jsonl").read_text(encoding="utf-8"))

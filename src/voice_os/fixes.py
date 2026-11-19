@@ -1,7 +1,9 @@
 """A fix for the failing tests, proposed across the files the failures point to; nothing is written before approve.
 
 After "run the tests" fails in an approved project, "propose a fix for the
-failing tests" gathers the files the failures name: the failing test files
+failing tests" in that same project (the one its step is bound to, I-4:
+project_problem; a run of another project proposes nothing) gathers the
+files the failures name: the failing test files
 (shown to the model, never changed) and the project's own source files in
 their tracebacks or imported by those tests (at most MAX_EDITABLE, none
 secret, none outside the project or in a skipped folder). A file the tests
@@ -21,6 +23,7 @@ secret-looking lines withheld.
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -148,8 +151,45 @@ def apply_edits(answer: str, texts: dict[str, str]) -> dict[str, str] | str:
     return current
 
 
+def _tested(run: Any, root: Any, ctx: Any) -> bool:
+    """Whether ``run`` is a test run of ``root``: the same approved project by name and by folder."""
+    tested = ctx.files.named(run.project)
+    return tested is not None and tested.name == root.name and tested.path.resolve() == root.path.resolve()
+
+
+def _not_tested(run: Any, root: Any) -> str:
+    return (f"The last test run was of {run.project}, not {root.name}, so I proposed nothing. Run the tests of "
+            f"{root.name} first, then say propose a fix.")
+
+
+def project_problem(arguments: dict[str, str], ctx: Any) -> str:
+    """I-4 (Ahmad, 2026-11-16: "Bind execution to the exact approved project"): why no fix may be proposed for the
+    project the step is bound to (its ``project`` argument, resolved as its target is: voice_os.targets) from the last
+    test run, which is another project's; "" otherwise. With no test run, or a project that cannot be resolved or is
+    no longer approved, it is "": the handler and the step's target binding refuse those with their own words."""
+    from voice_os.devtools import TestRun
+    from voice_os.projects import resolve
+
+    run = ctx.notes.get("tests")
+    if not isinstance(run, TestRun) or ctx.files.named(run.project) is None:
+        return ""
+    root, _problem = resolve({"project": arguments.get("project", "this")}, ctx)
+    return "" if root is None or _tested(run, root, ctx) else _not_tested(run, root)
+
+
+def fix_binder(route: Callable[[dict[str, str], Any], str]) -> Callable[[dict[str, str], Any], str]:
+    """propose_fix's binder: its route (registry.ROUTED), then project_problem, so a fix for another project than the
+    one tested is refused when the step is bound (Runtime._bind), before anything is asked or sent."""
+
+    def bind(arguments: dict[str, str], ctx: Any) -> str:
+        return route(arguments, ctx) or project_problem(arguments, ctx)
+
+    return bind
+
+
 def run_propose_fix(arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.devtools import TestRun
+    from voice_os.projects import resolve
 
     ctx.notes.pop("patch_new", None)
     run = ctx.notes.get("tests")
@@ -157,9 +197,15 @@ def run_propose_fix(arguments: dict[str, str], ctx: Any) -> str:
         return "Run the tests first, so I know what fails: say run the tests."
     if run.exit_code == 0:
         return f"The last test run of {run.project} passed; there is nothing to fix."
-    root = ctx.files.named(run.project)
-    if root is None:
+    if ctx.files.named(run.project) is None:
         return f"{run.project} is no longer an approved project."
+    # I-4: the project the step is bound to (and approved for), never the run's by itself: a run of another project
+    # proposes nothing, whatever happened since the step was bound.
+    root, problem = resolve({"project": arguments.get("project", "this")}, ctx)
+    if root is None:
+        return problem
+    if not _tested(run, root, ctx):
+        return _not_tested(run, root)
     try:
         log_text = Path(run.log).read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -220,7 +266,7 @@ def run_propose_fix(arguments: dict[str, str], ctx: Any) -> str:
     if isinstance(changed, str):
         return changed
     instruction = f"fix the failing tests: {', '.join(run.failed[:3]) or 'see the test output'}"
-    return save_changeset(run.project, instruction, [
+    return save_changeset(root.name, instruction, [
         Edit(root.path / relative, relative, edits[relative][0], changed[relative], edits[relative][1])
         for relative in edits if changed[relative] != edits[relative][0]
     ], ctx)

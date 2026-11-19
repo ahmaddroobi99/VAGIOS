@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from unittest import mock
 
@@ -99,7 +100,7 @@ class ReadOnlyProjectTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as name:
             root, library = _project(Path(name))
-            runtime = Runtime(object(), CancelToken(), files=library)
+            runtime = Runtime(object(), CancelToken(), files=library, gateway=memory_gateway())
             said = runtime.command("explain this project")
             self.assertEqual(
                 said,
@@ -122,7 +123,7 @@ class ReadOnlyProjectTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as name:
             _root, library = _project(Path(name))
-            runtime = Runtime(object(), CancelToken(), files=library)
+            runtime = Runtime(object(), CancelToken(), files=library, gateway=memory_gateway())
             said = runtime.command("find purpleherring")
             self.assertIn("note.md", said)
             self.assertNotIn("zebraquote", said)
@@ -140,7 +141,7 @@ class ReadOnlyProjectTests(unittest.TestCase):
             library = FileLibrary(
                 (library.roots[0], ApprovedRoot("other", other.resolve()))
             )
-            runtime = Runtime(object(), CancelToken(), files=library)
+            runtime = Runtime(object(), CancelToken(), files=library, gateway=memory_gateway())
             self.assertIn("Name the project", runtime.command("explain this project"))
             found = runtime.command("find purpleherring in sample")
             self.assertIn("note.md", found)
@@ -160,7 +161,7 @@ class ReadOnlyProjectTests(unittest.TestCase):
             outside.write_text("outside-canary\n", encoding="utf-8")
             (root / "leak.txt").symlink_to(outside)
             (root / "linked").symlink_to(outside.parent, target_is_directory=True)
-            runtime = Runtime(object(), CancelToken(), files=library)
+            runtime = Runtime(object(), CancelToken(), files=library, gateway=memory_gateway())
             for phrase in (
                 "read the file leak.txt",
                 "read the file ../secret.txt",
@@ -190,7 +191,7 @@ class ReadOnlyProjectTests(unittest.TestCase):
                 encoding="utf-8",
             )
             before = sorted(path.relative_to(root).as_posix() for path in root.rglob("*"))
-            actor = Actor(object(), CancelToken(), files=library)
+            actor = Actor(object(), CancelToken(), files=library, effects=memory_log())
             with mock.patch("subprocess.run", side_effect=AssertionError("ran")):
                 said = actor.accept("read the file note.md")
                 self.assertIn("It says:", said)
@@ -210,7 +211,7 @@ class ReadOnlyProjectTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as name:
             root, library = _project(Path(name))
             original = (root / "note.md").read_bytes()
-            runtime = Runtime(object(), CancelToken(), files=library)
+            runtime = Runtime(object(), CancelToken(), files=library, gateway=memory_gateway())
             self.assertEqual(
                 runtime.command("edit the file note.md"),
                 "I can read this project. I do not edit files.",
@@ -228,14 +229,14 @@ class ReadOnlyProjectTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as name:
             _root, library = _project(Path(name))
-            dry = Runtime(object(), CancelToken(), dry_run=True, files=library)
+            dry = Runtime(object(), CancelToken(), dry_run=True, files=library, gateway=memory_gateway())
             said = dry.command("read the file note.md")
             self.assertIn("would not change a file", said)
             self.assertNotIn("purpleherring", said)
             self.assertNotIn("zebraquote", said)
             self.assertEqual(dry.audit.records[-1]["evidence"], "dry run")
             self.assertFalse(dry.audit.records[-1]["verified"])
-            blocked = Runtime(object(), CancelToken(), files=library)
+            blocked = Runtime(object(), CancelToken(), files=library, gateway=memory_gateway())
             self.assertEqual(blocked.command("find foo;rm"),
                              "I cannot do that: argument query contains a forbidden character.")
             self.assertEqual(blocked.audit.records[-1]["evidence"], "argument query contains a forbidden character")
@@ -245,7 +246,7 @@ class ReadOnlyProjectTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as name:
             _root, library = _project(Path(name))
-            locked = Runtime(object(), CancelToken(), read_only=True, files=library)
+            locked = Runtime(object(), CancelToken(), read_only=True, files=library, gateway=memory_gateway())
             self.assertIn("src/sample/__main__.py", locked.command("explain this project"))
             self.assertIn("will not open", locked.command("open mousepad"))
 
@@ -256,7 +257,7 @@ class ReadOnlyProjectTests(unittest.TestCase):
             _root, library = _project(Path(name))
             desk = Desk()
             desk.activate(desk.add("Mousepad", "notes"))
-            runtime = Runtime(desk, CancelToken(), files=library)
+            runtime = Runtime(desk, CancelToken(), files=library, gateway=memory_gateway())
             self.assertEqual(runtime.command("read the screen"), "The window is notes.")
 
 
@@ -274,8 +275,7 @@ class ThisRepositoryTests(unittest.TestCase):
             object(),
             CancelToken(),
             capabilities=browser_capabilities(),
-            planner=browser_planner(),
-        )
+            planner=browser_planner(), gateway=memory_gateway())
         with mock.patch("voice_os.amo.search", side_effect=AssertionError("network")):
             said = runtime.command("explain this project")
         self.assertIn("src/voice_os/__main__.py", said)
@@ -283,7 +283,7 @@ class ThisRepositoryTests(unittest.TestCase):
         self.assertTrue(runtime.audit.records[-1]["verified"])
 
     def test_explain_and_search_cite_this_tree(self):
-        runtime = Runtime(object(), CancelToken())
+        runtime = Runtime(object(), CancelToken(), gateway=memory_gateway())
         said = runtime.command("explain this project")
         self.assertIn("src/voice_os/__main__.py", said)
         self.assertIn("requirements.txt", said)
@@ -298,11 +298,11 @@ class ThisRepositoryTests(unittest.TestCase):
 
     def test_dry_run_of_the_readme_does_not_quote_it(self):
         original = (REPO / "README.md").read_bytes()
-        dry = Runtime(object(), CancelToken(), dry_run=True)
+        dry = Runtime(object(), CancelToken(), dry_run=True, gateway=memory_gateway())
         said = dry.command("read the file readme dot md")
         self.assertNotIn("Speech is the input.", said)
         self.assertIn("would not change a file", said)
-        live = Runtime(object(), CancelToken())
+        live = Runtime(object(), CancelToken(), gateway=memory_gateway())
         quoted = live.command("read the file readme dot md")
         self.assertIn("Speech is the input.", quoted)
         self.assertIn("README.md", quoted)

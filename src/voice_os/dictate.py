@@ -8,9 +8,12 @@ first, and sending there waits for approve submit.
 
 from __future__ import annotations
 
+from typing import Any
+
 from voice_os.a11y import A11y
 from voice_os.desktop import Desktop
 from voice_os.dictation import classify
+from voice_os.phrases import Phrases, phrase
 from voice_os.screen import Screen, find_phrase
 from voice_os.session import Session, Target
 from voice_os.text import apply_punctuation
@@ -22,14 +25,28 @@ READ_ONLY = "Read only mode will not type."
 
 
 class Dictator:
-    def __init__(self, desktop: Desktop, a11y: A11y, screen: Screen | None, session: Session, *,
-                 read_only: bool = False):
+    def __init__(self, desktop: Desktop, a11y: A11y, screen: Screen | None, session: Session, *, gateway: Any,
+                 read_only: bool = False, dry_run: bool = False):
         self.desktop = desktop
         self.a11y = a11y
         self.screen = screen
         self.session = session
         # --read-only: nothing is typed, pressed or clicked.
         self.read_only = read_only
+        # A dry run types nothing either (GATE-2's F-3: the listen path did not hand it its dry run before).
+        self.dry_run = dry_run
+        # The listen path's one gateway (RFC-01 Q2): each phrase is ("engine", "dictate_text") at tier 1, and typed only
+        # under its grant (voice_os.phrases).
+        self.gateway = gateway
+        self.phrases = Phrases(gateway, "engine", self)
+        # The listen path's cancel token (Engine.cancel): it tracks the phrase's helpers, which it ends when cancelled
+        # (the C2 review's L6 and M2).
+        self.cancel: Any = None
+
+    @staticmethod
+    def phrase_refused(said: str) -> str:
+        """What a phrase the gateway did not let act says (voice_os.phrases): its words, as every reply here."""
+        return said
 
     def start(self, fresh: bool = False) -> str:
         return self._begin(fresh) or "Writing."
@@ -46,6 +63,7 @@ class Dictator:
             self.session.begin_writing(window.id, window.title, window.cls, fresh=fresh)
         return ""
 
+    @phrase("dictate_text")
     def write(self, spoken: str) -> str:
         refused = self._ensure()
         if refused:
@@ -62,6 +80,7 @@ class Dictator:
         if target.typed and not target.typed[-1].isspace() and text[0] not in ".,!?;:\n":
             text = " " + text
         self._focus(target)
+        self.phrases.acting()
         self.desktop.type_text(text)
         self.session.append_text(text)
         return ""
@@ -72,6 +91,7 @@ class Dictator:
     def paragraph(self) -> str:
         return NO_ENTER
 
+    @phrase("dictate_text")
     def scratch(self) -> str:
         refused = self._refusal(self.session.target.app if self.session.target is not None else "")
         if refused:
@@ -79,9 +99,11 @@ class Dictator:
         if self.session.pop_chunk() is None:
             return "Nothing to scratch."
         self._focus(self.session.target)
+        self.phrases.acting()
         self.desktop.key("ctrl+z")
         return "Scratched that."
 
+    @phrase("dictate_text")
     def next_field(self, delta: int = 1) -> str:
         refused = self._ensure()
         if refused:
@@ -91,6 +113,7 @@ class Dictator:
         index = max(0, index)
         if current and current.kind == "field" and index == current.field_index:
             return f"Field {index + 1}."
+        self.phrases.acting()
         if self.a11y.focus_field(index):
             self.session.move_field(index)
             return f"Field {index + 1}."
@@ -100,10 +123,12 @@ class Dictator:
         self.session.move_field(index)
         return f"Field {index + 1}."
 
+    @phrase("dictate_text")
     def next_sheet(self, delta: int = 1, name: str = "") -> str:
         refused = self._ensure()
         if refused:
             return refused
+        self.phrases.acting()
         if name:
             if self.a11y.focus_sheet(name) or self._click_label(name):
                 self.session.move_sheet(name=name)
@@ -118,6 +143,7 @@ class Dictator:
         label = moved.sheet_name or str(moved.sheet_index + 1)
         return f"Sheet {label}."
 
+    @phrase("dictate_text")
     def goto_field(self, spoken_number: int) -> str:
         refused = self._ensure()
         if refused:
@@ -131,6 +157,7 @@ class Dictator:
             return f"Field {index + 1}."
         return self.next_field(delta)
 
+    @phrase("dictate_text")
     def resume(self, field: int | None = None, sheet: str = "") -> str:
         # Field numbers spoken by a person start at 1. Stored indexes start at 0.
         stored_field = None if field is None else max(0, field - 1)
@@ -141,6 +168,7 @@ class Dictator:
         if refused:
             return refused
         self._focus(target)
+        self.phrases.acting()
         if target.kind == "sheet" and target.sheet_name:
             if not (self.a11y.focus_sheet(target.sheet_name) or self._click_label(target.sheet_name)):
                 return f"Resumed. I could not see the {target.sheet_name} tab."
@@ -178,6 +206,7 @@ class Dictator:
     def _focus(self, target: Target | None) -> None:
         if target is None or target.window_id is None:
             return
+        self.phrases.acting()
         self.desktop.activate(target.window_id)
 
     def _click_label(self, name: str) -> bool:
@@ -191,6 +220,7 @@ class Dictator:
         hit = find_phrase(words, name)
         if hit is None:
             return False
+        self.phrases.acting()
         self.desktop.click_word(target.window_id, hit)
         return True
 

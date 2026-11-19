@@ -450,6 +450,8 @@ PACK = Pack(
             bind=sends_binder("find_folder"),
             tier_of=route_tier,
             bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send"}),
+            category="filesystem", rollback="", reversible="partial",
         ),
         PackCapability(
             name="open_folder_for",
@@ -470,6 +472,8 @@ PACK = Pack(
             bind=sends_binder("open_folder_for"),
             tier_of=route_tier,
             bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send", "pointer", "spawn"}),
+            category="desktop-app-control", rollback="", reversible="partial",
         ),
         PackCapability(
             name="list_subfolders",
@@ -487,6 +491,8 @@ PACK = Pack(
             target_kind="folder",
             expects="The folders inside {name} are said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="list_here",
@@ -504,6 +510,8 @@ PACK = Pack(
             target_kind="folder",
             expects="The folders in the file manager's folder are said.",
             retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="open_here",
@@ -520,6 +528,8 @@ PACK = Pack(
             target_kind="folder",
             expects="A file manager window shows {name}, in front.",
             retry_limit=0,
+            effects=frozenset({"keys", "pointer", "spawn"}),
+            category="desktop-app-control", rollback="key_action", reversible="yes",
         ),
     ),
     match=match,

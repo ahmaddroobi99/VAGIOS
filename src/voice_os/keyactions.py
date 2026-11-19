@@ -1406,6 +1406,14 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
                     return ("The pointer is on a control that sends, pays or deletes. Say click and its words; I "
                             "will ask for approve submit.")
                 return f"The pointer is on {said}. Say click {said}; I will ask for approve submit."
+        # I-3: a control that closes, quits or saves is tier 2 by its words (clicks.CLOSES); "click here" is tier 1,
+        # fixed before the screen was read, so it is refused and the click by its words, which asks, is offered.
+        for found, said in ((words, shown), (named, named_shown)):
+            if found and tier_for_label(found) == 2 and button == "left" and mode == "word":
+                if not said:
+                    return ("The pointer is on a control that closes, quits or saves. Say click and its words; I will "
+                            "ask for approve.")
+                return f"The pointer is on {said}. Say click {said}; I will ask for approve."
         if word is not None and context_of(target) == THUNAR and _runnable(seen, word):
             return (f"In the file manager a click opens {shown or 'that file'}, which looks like a launcher, script "
                     "or program, so I did not click. Open it yourself if you mean to.")
@@ -1788,6 +1796,8 @@ PACK = Pack(
             target_kind="window",
             expects="The keys were pressed in the window the step was asked for.",
             retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="key_action", reversible="partial",
         ),
         PackCapability(
             name="press_keys",
@@ -1806,6 +1816,8 @@ PACK = Pack(
             target_kind="window",
             expects="The keys were pressed in the window the step was asked for.",
             retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="", reversible="no",
         ),
         PackCapability(
             name="move_pointer",
@@ -1824,6 +1836,8 @@ PACK = Pack(
             target_kind="window",
             expects="The pointer is at the {place} of the {of}.",
             retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="move_pointer", reversible="yes",
         ),
         PackCapability(
             name="nudge_pointer",
@@ -1842,6 +1856,8 @@ PACK = Pack(
             target_kind="none",
             expects="The pointer moved {direction} by the asked distance.",
             retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="nudge_pointer", reversible="yes",
         ),
         PackCapability(
             name="click_pointer",
@@ -1861,6 +1877,8 @@ PACK = Pack(
             target_kind="window",
             expects="The pointer clicked in the window the step was asked for, and the window changed.",
             retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="", reversible="no",
         ),
         PackCapability(
             name="scroll_pointer",
@@ -1879,6 +1897,8 @@ PACK = Pack(
             target_kind="window",
             expects="The window in use scrolled {direction}.",
             retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="scroll_pointer", reversible="yes",
         ),
         PackCapability(
             name="list_key_actions",
@@ -1895,6 +1915,8 @@ PACK = Pack(
             target_kind="window",
             expects="The phrases that work in the window in use are said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="", reversible="yes",
         ),
     ),
     match=match,

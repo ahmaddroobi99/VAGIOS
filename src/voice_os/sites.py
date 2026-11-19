@@ -26,6 +26,7 @@ from voice_os.text import apply_punctuation, normalize
 from voice_os.webcatalog import BY_KEY as WEB_KEYS
 from voice_os.webcatalog import CATALOG as WEB_SITES
 from voice_os.webcatalog import hosts as web_hosts
+from voice_os.phrases import Phrases, phrase
 from voice_os.writing import WriteResult
 
 _QUERY = re.compile(r"[A-Za-z0-9]+(?: [A-Za-z0-9]+)*")
@@ -2087,6 +2088,19 @@ def _field_box(page: Any, near: tuple[int, int]) -> tuple[int, int, int, int] | 
     return min(boxes, key=distance) if boxes else None
 
 
+def _aimed(sentence: str, aimed: str, evidence: str, goal: str) -> WriteResult:
+    """A page draft's start, recorded for what its aim did (GATE-2 fix round 2, the C2 re-check's N1): a click that
+    landed is delivered (verified at "delivered"); one that did not is a failure (verification_failed); "manual", the
+    add-on reporting no field so nothing was clicked, claims no proof (no verify: the phrase reads completed). Drafting
+    starts in each, as before, and the words are unchanged."""
+    if aimed == "clicked":
+        return WriteResult(sentence, True, evidence, "start_writing", goal=goal, level="delivered")
+    if aimed == "manual":
+        return WriteResult(sentence, True, evidence, "start_writing", goal=goal, level="")
+    return WriteResult(sentence, False, f"{evidence}: the click did not land", "start_writing", goal=goal,
+                       level="delivered")
+
+
 class PageDraft:
     """Type into a focused allowlisted page. Enter is never pressed.
 
@@ -2096,9 +2110,16 @@ class PageDraft:
     (s2-pagedraft-blind-fraction-click). A page the add-on reports at another host is never written into.
     """
 
-    def __init__(self, desktop: Any, screen: Any = None) -> None:
+    def __init__(self, desktop: Any, screen: Any = None, *, gateway: Any, read_only: bool = False,
+                 dry_run: bool = False, cancel: Any = None) -> None:
         self.desktop = desktop
         self.screen = screen
+        # The actor's cancel token (Actor.use_cancel): Stop ends the page's phrase and its helpers (the C2 review's L6).
+        self.cancel = cancel
+        # The actor's gateway (GATE-2's A7+): one decision per phrase, ("page", "aim_field") or ("page", "type_text").
+        self.gateway = gateway
+        self.read_only, self.dry_run = read_only, dry_run
+        self.phrases = Phrases(gateway, "page", self)
         self.drafting = False
         self.paused = False
         self.composing = False
@@ -2140,6 +2161,7 @@ class PageDraft:
             return None
         return page if page is not None and getattr(page, "reader", "page") == "page" else None
 
+    @phrase("aim_field")
     def start(self) -> WriteResult | None:
         site = self.focused_site()
         active = self.desktop.active_window()
@@ -2158,15 +2180,10 @@ class PageDraft:
         self.drafting = True
         self.paused = False
         self.composing = False
-        sentence = self._started(site)
-        return WriteResult(
-            sentence,
-            True,
-            active.title or site.label,
-            "start_writing",
-            goal=f"Write in {site.label}.",
-        )
+        sentence, aimed = self._started(site)
+        return _aimed(sentence, aimed, active.title or site.label, f"Write in {site.label}.")
 
+    @phrase("aim_field")
     def start_on(self, key: str, compose: bool = False) -> WriteResult:
         """Aim a remembered page. The Voice OS window is usually the one in front."""
         site = SITES.get(key)
@@ -2194,17 +2211,19 @@ class PageDraft:
                 "clicked": "Writing in Gmail. I clicked the message box. I will not send it.",
                 "manual": "Writing in Gmail. Click the message box if the cursor is not there. I will not send it.",
             }.get(aimed, "Writing in Gmail. I could not click the message box. I will not send it.")
-            return WriteResult(sentence, True, site.label, "start_writing", goal="Write in Gmail.")
-        sentence = self._started(site)
-        return WriteResult(sentence, True, site.label, "start_writing", goal=f"Write in {site.label}.")
+            return _aimed(sentence, aimed, site.label, "Write in Gmail.")
+        sentence, aimed = self._started(site)
+        return _aimed(sentence, aimed, site.label, f"Write in {site.label}.")
 
-    def _started(self, site: Site) -> str:
+    def _started(self, site: Site) -> tuple[str, str]:
+        """What the start says, and what the aim did ("clicked", "manual", "refused")."""
         aimed = self._aim() if has_text_field(site.key) else "manual"
         if aimed == "clicked":
-            return f"Writing in {site.label}. I clicked the text field. I will not press Enter."
+            return f"Writing in {site.label}. I clicked the text field. I will not press Enter.", aimed
         if aimed == "manual":
-            return f"Writing in {site.label}. Click the text field if the cursor is not there. I will not press Enter."
-        return f"Writing in {site.label}. I could not click the text field. I will not press Enter."
+            return (f"Writing in {site.label}. Click the text field if the cursor is not there. I will not press "
+                    "Enter.", aimed)
+        return f"Writing in {site.label}. I could not click the text field. I will not press Enter.", aimed
 
     def pause(self) -> str:
         if not self.drafting:
@@ -2218,6 +2237,7 @@ class PageDraft:
         self.paused = False
         return "Writing resumed."
 
+    @phrase("type_text")
     def insert(self, spoken: str, *, literal: bool = False) -> WriteResult:
         """Paste into the page. ``literal`` text (a paste) keeps its own punctuation; lines still become spaces."""
         site = self.site
@@ -2260,6 +2280,7 @@ class PageDraft:
                     f"{site.label} is not in focus.", False, "focus refused", "insert_text", goal=f"Write in {site.label}."
                 )
             evidence = f"pasted into {site.title_token}"
+        self.phrases.acting()
         try:
             pasted = self.desktop.paste_text(text)
         except Exception:
@@ -2282,6 +2303,7 @@ class PageDraft:
             chars=len(text),
             goal=f"Type into {site.label}.",
             outcome=f"Typed into {site.label}.",
+            level="delivered",  # pasted and still in front; the page cannot be read back
         )
 
     def _aim(self, *, escape: bool = True) -> str:
@@ -2322,6 +2344,7 @@ class PageDraft:
         if not self._still():
             return "refused"
         spot = (box[0] + box[2] // 2, box[1] + box[3] // 2)
+        self.phrases.acting()
         try:
             self.desktop.point(*spot)
             again = self._page(self.window_id)
@@ -2340,6 +2363,7 @@ class PageDraft:
         folded = combo.casefold()
         if "return" in folded or "enter" in folded:
             return False
+        self.phrases.acting()
         try:
             self.desktop.key(combo)
         except Exception:
@@ -2349,6 +2373,7 @@ class PageDraft:
     def _still(self) -> bool:
         if self.window_id is None or self.site is None:
             return False
+        self.phrases.acting()
         try:
             self.desktop.activate(self.window_id)
         except Exception:

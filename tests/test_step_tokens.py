@@ -15,6 +15,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from unittest import mock
 
@@ -157,7 +158,7 @@ class LateCompletionTests(unittest.TestCase):
             target, writes, heard = Path(folder) / "out.txt", [], []
             # Past its limit (0.1 s) and the 0.4 s the runtime waits after cancelling its token.
             late = late_writer(target, writes, seconds=0.8)
-            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": late})
+            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": late}, gateway=memory_gateway())
             runtime.speaker = heard.append
             said = runtime.execute(Task("t", "Read the active window.", 0, [step("inspect_active_window", {})]))
             self.assertEqual(said, "That timed out.")
@@ -175,7 +176,7 @@ class LateCompletionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target, writes = Path(folder) / "out.txt", []
             runtime = Runtime(Desk(), CancelToken(),
-                              capabilities={"inspect_active_window": late_writer(target, writes, seconds=1.0)})
+                              capabilities={"inspect_active_window": late_writer(target, writes, seconds=1.0)}, gateway=memory_gateway())
             task = Task("t", "Read the active window.", 0, [step("inspect_active_window", {})])
             self.assertEqual(runtime.execute(task), "That timed out.")
             said = runtime.execute(Task("t2", "Read the active window.", 0, [step("inspect_active_window", {})]))
@@ -195,7 +196,7 @@ class LateCompletionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target, writes = Path(folder) / "out.txt", []
             runtime = Runtime(Desk(), CancelToken(),
-                              capabilities={"inspect_active_window": late_writer(target, writes, seconds=0.2)})
+                              capabilities={"inspect_active_window": late_writer(target, writes, seconds=0.2)}, gateway=memory_gateway())
             said = runtime.execute(Task("t", "Read the active window.", 0, [step("inspect_active_window", {})]))
             self.assertTrue(target.exists())
             self.assertEqual(said, "Wrote the file.")
@@ -232,7 +233,7 @@ class LateCompletionTests(unittest.TestCase):
 
             slow = Capability("inspect_active_window", 0, 0.1, 0, False, frozenset(), run,
                               lambda *_: (True, ""), **FAKE_CONTRACT)
-            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": slow})
+            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": slow}, gateway=memory_gateway())
             runtime.notify = heard.append
             said = runtime.execute(Task("t", "Make a folder.", 0, [step("inspect_active_window", {})]))
             self.assertEqual(said, "That timed out.")
@@ -254,7 +255,7 @@ class LateCompletionTests(unittest.TestCase):
 
         slow = Capability("inspect_active_window", 0, 0.1, 0, False, frozenset(), run,
                           lambda *_: (True, ""), **FAKE_CONTRACT)
-        runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": slow})
+        runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": slow}, gateway=memory_gateway())
         runtime.notify = heard.append
         self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])), "That timed out.")
         self.assertTrue(self.wait_for(lambda: len(runtime.audit.records) >= 2))
@@ -265,7 +266,7 @@ class LateCompletionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target, writes = Path(folder) / "out.txt", []
             runtime = Runtime(Desk(), CancelToken(),
-                              capabilities={"inspect_active_window": late_writer(target, writes, seconds=0.8)})
+                              capabilities={"inspect_active_window": late_writer(target, writes, seconds=0.8)}, gateway=memory_gateway())
             runtime.execute(Task("t", "Read the active window.", 0, [step("inspect_active_window", {})]))
             # Another request begins; the first step's worker ends while it runs.
             before = runtime.audit.mark()
@@ -280,7 +281,7 @@ class LateCompletionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             target, writes, heard = Path(folder) / "out.txt", [], []
             private = dataclasses.replace(late_writer(target, writes, seconds=0.8), private=True)
-            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": private})
+            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": private}, gateway=memory_gateway())
             runtime.notify = heard.append
             runtime.execute(Task("t", "Read my secret diary entry.", 0, [step("inspect_active_window", {})]))
             self.assertTrue(self.wait_for(lambda: bool(heard)))
@@ -290,16 +291,22 @@ class LateCompletionTests(unittest.TestCase):
     def test_the_refusal_to_start_it_again_expires(self):
         with tempfile.TemporaryDirectory() as folder:
             target, writes = Path(folder) / "out.txt", []
-            # A limit of 0.05 s: refused for ten times that (0.5 s) at most, though the worker runs for 1.5 s.
-            stuck = late_writer(target, writes, seconds=1.5, limit=0.05)
-            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": stuck})
-            began = time.monotonic()
+            # A limit of 0.1 s: refused for ten times that (1 s) from its worker's start at most, though the worker
+            # runs for 2 s.
+            stuck = late_writer(target, writes, seconds=2.0, limit=0.1)
+            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": stuck}, gateway=memory_gateway())
             self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])),
                              "That timed out.")
+            # Reported timed out at least 0.5 s after its worker began (its limit, then the runtime's 0.4 s wait), so
+            # the refusal has at most 0.5 s left here, however late the worker began. The margins outlast a pause
+            # such as a long collection (decisions entry 46: GATE-2's whole-suite failure).
+            reported = time.monotonic()
             said = runtime.execute(Task("t2", "Look.", 0, [step("inspect_active_window", {})]))
             self.assertEqual(said, "The last inspect active window step is still running past its time limit, so I "
                                    "did not start it again. If it does not finish, say it again in 1 second.")
-            time.sleep(max(0.0, began + 0.55 - time.monotonic()))
+            time.sleep(max(0.0, reported + 0.51 - time.monotonic()))
+            # It runs again because its refusal ended, not because its worker did: the first worker has not written.
+            self.assertEqual(writes, [])
             self.assertEqual(runtime.execute(Task("t3", "Look.", 0, [step("inspect_active_window", {})])),
                              "That timed out.")
             self.assertTrue(self.wait_for(lambda: len(writes) == 2, seconds=4))
@@ -307,8 +314,9 @@ class LateCompletionTests(unittest.TestCase):
     def test_a_tier_2_step_is_refused_until_its_late_worker_ends(self):
         with tempfile.TemporaryDirectory() as folder:
             target, writes = Path(folder) / "out.txt", []
-            consequential = dataclasses.replace(late_writer(target, writes, seconds=1.2, limit=0.05), tier=2)
-            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": consequential})
+            # The worker runs 2 s, so a pause in this test (decisions entry 46) cannot end it before the second ask.
+            consequential = dataclasses.replace(late_writer(target, writes, seconds=2.0, limit=0.05), tier=2)
+            runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": consequential}, gateway=memory_gateway())
 
             def ask_and_approve(task_id: str) -> str:
                 asked = runtime.execute(Task(task_id, "Write the file.", 2, [step("inspect_active_window", {})]))
@@ -333,7 +341,7 @@ class StepTimeoutTests(unittest.TestCase):
         # The spoken reply of this utterance, on its token as the window puts it.
         reply = faults.launch()
         token.track(reply)
-        runtime = Runtime(Desk(), token, capabilities={"inspect_active_window": faults.hanging()})
+        runtime = Runtime(Desk(), token, capabilities={"inspect_active_window": faults.hanging()}, gateway=memory_gateway())
         said = runtime.execute(Task("t", "Read the active window.", 0, [step("inspect_active_window", {})]))
         self.assertEqual(said, "That timed out.")
         self.assertTrue(ended(faults.helpers[0]), "the timed-out step's helper still runs")
@@ -343,7 +351,7 @@ class StepTimeoutTests(unittest.TestCase):
     def test_stop_during_a_step_still_ends_the_steps_helper(self):
         faults = Faults(self)
         token = CancelToken()
-        runtime = Runtime(Desk(), token, capabilities={"inspect_active_window": faults.hanging(seconds=10.0)})
+        runtime = Runtime(Desk(), token, capabilities={"inspect_active_window": faults.hanging(seconds=10.0)}, gateway=memory_gateway())
 
         def stop_once_the_helper_runs() -> None:
             deadline = time.monotonic() + 10

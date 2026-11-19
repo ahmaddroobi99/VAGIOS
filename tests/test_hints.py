@@ -89,6 +89,13 @@ def _setup(words: list[Word], *, overlay: FakeOverlay | None = None, cls: str = 
     return desk, wid, actor
 
 
+def _clicked(actor, words: str) -> str:
+    """``words`` said, then "approve" when they ask: a number on a control that closes, quits or saves is tier 2
+    since I-3 (tests/test_equivalent_tiers.py), so number 2 of TOOLBAR (Save) asks first and clicks after approve."""
+    said = actor.accept(words)
+    return actor.accept("approve") if said.startswith("Say approve to click number") else said
+
+
 class GroupingTests(unittest.TestCase):
     def test_words_close_together_are_one_label_and_a_wide_gap_splits_them(self):
         tight = _words("Save and Send", 60, 5)
@@ -201,7 +208,9 @@ class PhraseTests(unittest.TestCase):
         self.assertEqual(tier_for("show_hints", {}, CAPABILITIES), 0)
         self.assertEqual(tier_for("hide_hints", {}, CAPABILITIES), 0)
         bound = {"number": "3", "window": "101", "place": "10,5"}
-        self.assertEqual(tier_for("click_hint", {**bound, "label": "save"}, CAPABILITIES), 1)
+        # A control that saves is tier 2, as Ctrl+S is (I-3); an ordinary one stays 1.
+        self.assertEqual(tier_for("click_hint", {**bound, "label": "save"}, CAPABILITIES), 2)
+        self.assertEqual(tier_for("click_hint", {**bound, "label": "print"}, CAPABILITIES), 1)
         for label in ("send", "delete", "pay now", "yes i understand this … delete"):
             with self.subTest(label=label):
                 self.assertEqual(tier_for("click_hint", {**bound, "label": label}, CAPABILITIES), 3)
@@ -341,17 +350,17 @@ class ClickTests(unittest.TestCase):
     def test_a_number_clicks_the_middle_of_its_label_in_its_window_and_the_numbers_go(self):
         desk, wid, actor, overlay = self._shown()
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Save As - Mousepad")
-        self.assertEqual(actor.accept("click two"), "Clicked number 2, save, in Mousepad.")
+        self.assertEqual(_clicked(actor, "click two"), "Clicked number 2, save, in Mousepad.")
         self.assertEqual((desk.points, desk.clicks, desk.clicked_in), ([(100, 15)], [(100, 15)], [wid]))
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["capability"], record["tier"], record["verified"], record["evidence"]),
-                         ("click_hint", 1, True, "title changed"))
+                         ("click_hint", 2, True, "title changed"))
         self.assertEqual(record["arguments"], {"number": "2", "label": "save", "window": str(wid), "place": "80,5"})
         self.assertEqual(record["goal"], "click number 2, save")
         self.assertNotIn(NOTE, actor.runtime.notes)
         self.assertFalse(overlay.visible)
         # Gone after one click: the next number is not clicked from an old picture.
-        self.assertEqual(actor.accept("click three"), "No numbers are showing. Say show numbers first.")
+        self.assertEqual(_clicked(actor, "click three"), "No numbers are showing. Say show numbers first.")
         self.assertEqual(len(desk.clicks), 1)
 
     def test_a_label_that_sends_waits_for_approve_submit_and_the_approval_covers_that_label(self):
@@ -359,7 +368,7 @@ class ClickTests(unittest.TestCase):
         desk, wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox",
                                                  title="Inbox — Mozilla Firefox")
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Sent — Mozilla Firefox")
-        self.assertEqual(actor.accept("click two"), "Say approve submit to click number 2, send.")
+        self.assertEqual(_clicked(actor, "click two"), "Say approve submit to click number 2, send.")
         self.assertEqual(actor.accept("approve"), "Say approve submit.")
         self.assertEqual(desk.clicks, [])
         self.assertEqual(actor.accept("approve submit"), "Clicked number 2, send, in Firefox.")
@@ -369,7 +378,7 @@ class ClickTests(unittest.TestCase):
     def test_numbers_shown_again_while_an_approval_waits_are_not_clicked_by_it(self):
         words = [*_words("Draft", 10, 5), *_words("Send", 400, 500)]
         desk, _wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox", title="Inbox — Mozilla Firefox")
-        self.assertEqual(actor.accept("click two"), "Say approve submit to click number 2, send.")
+        self.assertEqual(_clicked(actor, "click two"), "Say approve submit to click number 2, send.")
         # Number 2 is now something else; the approval was for "send".
         shown = actor.runtime.notes[NOTE]
         shown.hints[1] = hints.Hint(2, Label("archive", 400, 500, 70, 20))
@@ -381,13 +390,13 @@ class ClickTests(unittest.TestCase):
                  *_words("OK", 300, 120)]
         desk, wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox",
                                                  title="Settings — Mozilla Firefox")
-        self.assertEqual(actor.accept("click three"), "Say approve submit to click number 3, ok … delete.")
+        self.assertEqual(_clicked(actor, "click three"), "Say approve submit to click number 3, ok … delete.")
         self.assertEqual(actor.runtime.pending.steps[0].arguments["label"], "ok … delete")
         self.assertEqual(desk.clicks, [])
         self.assertEqual(actor.accept("reject"), "Rejected.")
         # Cancel only cancels: tier 1, clicked at once.
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Repositories — Mozilla Firefox")
-        self.assertEqual(actor.accept("click two"), "Clicked number 2, cancel, in Firefox.")
+        self.assertEqual(_clicked(actor, "click two"), "Clicked number 2, cancel, in Firefox.")
         self.assertEqual(actor.runtime.audit.records[-1]["tier"], 1)
 
     def test_ok_in_a_dialog_whose_words_of_several_words_download_waits_for_approve_submit(self):
@@ -406,7 +415,7 @@ class ClickTests(unittest.TestCase):
         desk, _wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox", title="Get it — Mozilla Firefox")
         # Before this fix the label was "click here to save" (tier 1): "save file" ran across the cut.
         self.assertEqual(actor.runtime.notes[NOTE].hints[1].label.text, "click here to save … save file")
-        self.assertEqual(actor.accept("click two"), "Say approve submit to click number 2, click here to save … save "
+        self.assertEqual(_clicked(actor, "click two"), "Say approve submit to click number 2, click here to save … save "
                                                     "file.")
         self.assertEqual(desk.clicks, [])
 
@@ -414,14 +423,14 @@ class ClickTests(unittest.TestCase):
         words = [*_words("Your settings were saved.", 10, 20), *_words("OK", 300, 120)]
         desk, wid, actor, _overlay = self._shown(words)
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Saved - Mousepad")
-        self.assertEqual(actor.accept("click two"), "Clicked number 2, ok, in Mousepad.")
+        self.assertEqual(_clicked(actor, "click two"), "Clicked number 2, ok, in Mousepad.")
         record = actor.runtime.audit.records[-1]
         self.assertEqual((record["tier"], record["arguments"]["label"]), (1, "ok"))
 
     def test_an_approval_covers_the_control_at_its_place_not_any_control_with_its_words(self):
         words = [*_words("Draft", 10, 5), *_words("Send", 400, 500)]
         desk, _wid, actor, _overlay = self._shown(words, cls="navigator firefox_firefox", title="Inbox — Mozilla Firefox")
-        self.assertEqual(actor.accept("click two"), "Say approve submit to click number 2, send.")
+        self.assertEqual(_clicked(actor, "click two"), "Say approve submit to click number 2, send.")
         self.assertEqual(actor.runtime.pending.steps[0].arguments["place"], "400,500")
         # While the approval waits, nothing else runs, so the numbers cannot be shown again by voice.
         reads = actor.runtime.screen.reads
@@ -436,19 +445,19 @@ class ClickTests(unittest.TestCase):
     def test_a_menu_open_over_the_window_stops_the_click_until_it_is_closed(self):
         desk, wid, actor, overlay = self._shown()
         desk.open_popups = [77]
-        self.assertEqual(actor.accept("click two"), "Mousepad has a menu open, which may cover number 2, so I did not "
+        self.assertEqual(_clicked(actor, "click two"), "Mousepad has a menu open, which may cover number 2, so I did not "
                                                     "click. Close it, then say click 2 again.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
         # The numbers stay for when the menu is closed.
         self.assertTrue(overlay.visible)
         desk.open_popups = []
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Save As - Mousepad")
-        self.assertEqual(actor.accept("click two"), "Clicked number 2, save, in Mousepad.")
+        self.assertEqual(_clicked(actor, "click two"), "Clicked number 2, save, in Mousepad.")
 
     def test_a_menu_that_opens_under_the_pointer_stops_the_click(self):
         desk, _wid, actor, _overlay = self._shown()
         desk.on_point = lambda x, y: desk.open_popups.append(77)
-        self.assertEqual(actor.accept("click two"), "A menu opened in Mousepad, so I did not click.")
+        self.assertEqual(_clicked(actor, "click two"), "A menu opened in Mousepad, so I did not click.")
         self.assertEqual(desk.clicks, [])
         self.assertNotIn(NOTE, actor.runtime.notes)
 
@@ -459,7 +468,7 @@ class ClickTests(unittest.TestCase):
             raise RuntimeError("xprop failed")
 
         desk.popups = broken
-        self.assertEqual(actor.accept("click two"), "I could not check Mousepad for an open menu, so I did nothing.")
+        self.assertEqual(_clicked(actor, "click two"), "I could not check Mousepad for an open menu, so I did nothing.")
         self.assertEqual(actor.accept("show numbers"), "I could not check Mousepad for an open menu, so I did nothing.")
         self.assertEqual(desk.clicks, [])
 
@@ -470,13 +479,13 @@ class ClickTests(unittest.TestCase):
             raise RuntimeError("the overlay is gone")
 
         overlay.showing = broken
-        self.assertEqual(actor.accept("click two"), "I could not check that, so I did nothing.")
+        self.assertEqual(_clicked(actor, "click two"), "I could not check that, so I did nothing.")
         self.assertIsNone(actor.runtime.pending)
         self.assertEqual(desk.clicks, [])
         # Numbers may still be drawn: "click number two" is not given its older meaning (the second search
         # result, another click) on a guess; the click by number checks again and does nothing.
         records = len(actor.runtime.audit.records)
-        self.assertEqual(actor.accept("click number two"), "I could not check that, so I did nothing.")
+        self.assertEqual(_clicked(actor, "click number two"), "I could not check that, so I did nothing.")
         self.assertEqual(len(actor.runtime.audit.records), records)
         self.assertEqual(desk.clicks, [])
 
@@ -523,7 +532,7 @@ class ClickTests(unittest.TestCase):
                 else:
                     desk.sizes[wid] = (0, 0, 640, 480)
                     want = "Mousepad moved or changed size since the numbers were shown. Say show numbers again."
-                self.assertEqual(actor.accept("click two"), want)
+                self.assertEqual(_clicked(actor, "click two"), want)
                 self.assertEqual(desk.clicks, [])
                 self.assertNotIn(NOTE, actor.runtime.notes)
                 self.assertFalse(overlay.visible)
@@ -532,13 +541,13 @@ class ClickTests(unittest.TestCase):
         desk, wid, actor, _overlay = self._shown()
         desk.windows[wid]["title"] = "● notes.txt - Mousepad"
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Save As - Mousepad")
-        self.assertEqual(actor.accept("click two"), "Clicked number 2, save, in Mousepad.")
+        self.assertEqual(_clicked(actor, "click two"), "Clicked number 2, save, in Mousepad.")
 
     def test_numbers_that_left_the_screen_are_not_clicked(self):
         # Another window came to the front and the overlay took the numbers away (voice_os.orb.HintOverlay.follow).
         desk, _wid, actor, overlay = self._shown()
         overlay.visible = False
-        self.assertEqual(actor.accept("click two"), "The numbers are no longer on the screen. Say show numbers again.")
+        self.assertEqual(_clicked(actor, "click two"), "The numbers are no longer on the screen. Say show numbers again.")
         self.assertEqual(desk.clicks, [])
         self.assertNotIn(NOTE, actor.runtime.notes)
 
@@ -546,7 +555,7 @@ class ClickTests(unittest.TestCase):
         desk, _wid, actor, _overlay = self._shown()
         # Scrolled: the same words, 40 pixels lower, under a title that did not change.
         actor.runtime.screen.words = [*_words("File", 10, 45), *_words("Save", 80, 45), *_words("Close", 160, 45)]
-        self.assertEqual(actor.accept("click two"),
+        self.assertEqual(_clicked(actor, "click two"),
                          "Number 2, save, is not where it was, so I did not click. Say show numbers again.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
 
@@ -566,13 +575,13 @@ class ClickTests(unittest.TestCase):
         # Space held in the details window: it is in front, the numbered window is under it.
         desk.active = desk.order[-1]
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Save As - Mousepad")
-        self.assertEqual(actor.accept("click two"), "Clicked number 2, save, in Mousepad.")
+        self.assertEqual(_clicked(actor, "click two"), "Clicked number 2, save, in Mousepad.")
         self.assertEqual(desk.activations, 1)
 
     def test_a_click_that_changes_nothing_is_unconfirmed(self):
         desk, _wid, actor, _overlay = self._shown()
         with patch("voice_os.clicks.CHANGE_SECONDS", 0.3):
-            said = actor.accept("click two")
+            said = _clicked(actor, "click two")
         self.assertEqual(said, "I clicked number 2, save, in Mousepad, but nothing visible changed. Check it before "
                                "trying again.")
         record = actor.runtime.audit.records[-1]
@@ -592,7 +601,7 @@ class ClickTests(unittest.TestCase):
             desk.active = other
 
         desk.on_click = close
-        said = actor.accept("click three")
+        said = _clicked(actor, "click three")
         self.assertEqual(said, "I clicked number 3, close, in Mousepad, and then its window was no longer shown, so "
                                "I cannot confirm what the click did. Check it before trying again.")
         self.assertEqual(len(desk.clicks), 1)
@@ -603,7 +612,7 @@ class ClickTests(unittest.TestCase):
 
     def test_read_only_mode_never_clicks(self):
         desk, _wid, actor, _overlay = self._shown(read_only=True)
-        self.assertNotIn("Clicked", actor.accept("click two"))
+        self.assertNotIn("Clicked", _clicked(actor, "click two"))
         self.assertEqual(desk.clicks, [])
 
 
@@ -630,9 +639,10 @@ class ClaimTests(unittest.TestCase):
         desk, wid, actor = _setup(TOOLBAR, overlay=FakeOverlay())
         actor.accept("show numbers")
         desk.on_click = lambda x, y: desk.windows[wid].update(title="Save As - Mousepad")
-        self.assertEqual(actor.accept("click number two"), "Clicked number 2, save, in Mousepad.")
+        self.assertEqual(_clicked(actor, "click number two"), "Clicked number 2, save, in Mousepad.")
         record = actor.runtime.audit.records[-1]
-        self.assertEqual((record["capability"], record["step_id"], record["tier"]), ("click_hint", "click_hint-1", 1))
+        # Number 2 is Save: tier 2 since I-3, as Ctrl+S is.
+        self.assertEqual((record["capability"], record["step_id"], record["tier"]), ("click_hint", "click_hint-1", 2))
 
     def test_polite_words_around_click_number_two_do_not_change_what_it_means(self):
         # The parse drops these words (voice_os.controls) and still reads "click number two", the second search
@@ -644,13 +654,13 @@ class ClaimTests(unittest.TestCase):
                 desk, wid, actor = _setup(TOOLBAR, overlay=FakeOverlay())
                 actor.accept("show numbers")
                 desk.on_click = lambda x, y, desk=desk, wid=wid: desk.windows[wid].update(title="Save As - Mousepad")
-                self.assertEqual(actor.accept(phrase), "Clicked number 2, save, in Mousepad.")
+                self.assertEqual(_clicked(actor, phrase), "Clicked number 2, save, in Mousepad.")
                 self.assertEqual(actor.runtime.audit.records[-1]["capability"], "click_hint")
                 self.assertEqual(desk.clicks, [(100, 15)])
 
     def test_without_numbers_click_number_two_is_still_the_second_result(self):
         desk, _wid, actor = _setup(TOOLBAR, overlay=FakeOverlay())
-        actor.accept("click number two")
+        _clicked(actor, "click number two")
         self.assertEqual(actor.runtime.audit.records[-1]["capability"], "pick_result")
         self.assertEqual(desk.clicks, [])
 

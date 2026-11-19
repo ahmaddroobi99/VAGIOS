@@ -15,6 +15,7 @@ import tempfile
 import time
 import contextlib
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Iterator
@@ -27,7 +28,6 @@ from voice_os.cancel import CancelToken
 from voice_os.contextstore import (
     OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, clean_link, clean_path, clean_text, opened_page,
 )
-from voice_os import ptt
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
@@ -633,7 +633,7 @@ class DamageTests(Base):
         self._damaged_rows(("session:legacy", "page", "[1, 2]", 1.0, 1.0, 5.0, 0),
                            ("session:legacy", "made", "{}", 1.0, 1.0, "soon", 0))
         actor = Actor(Desk(), CancelToken(), spawn=lambda _argv: None, audit=AuditLog(self.state / "audit.jsonl"),
-                      tasks=self.state / "tasks.sqlite3", context=self.path)
+                      tasks=self.state / "tasks.sqlite3", context=self.path, effects=memory_log())
         self.assertEqual(actor.runtime.notes.get(OPENED_FILE), "/home/a/Documents/notes.txt")
         self.assertIn("the file notes.txt you opened", actor.accept("what do you remember"))
 
@@ -859,7 +859,7 @@ class ActorTests(unittest.TestCase):
             desk.add("code", f"{Path(argv[-1]).name} - Visual Studio Code")
 
         actor = Actor(desk, CancelToken(), spawn=spawn, audit=AuditLog(self.state / "audit.jsonl"),
-                      tasks=self.state / "tasks.sqlite3", context=self.state / "context.sqlite3")
+                      tasks=self.state / "tasks.sqlite3", context=self.state / "context.sqlite3", effects=memory_log())
         actor.runtime.home = self.home
         return actor
 
@@ -941,7 +941,7 @@ class RestoredSearchTests(unittest.TestCase):
 
         actor = Actor(desk, CancelToken(), screen=BrowserScreen(desk, {}), spawn=spawn,
                       audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
-                      context=self.state / "context.sqlite3")
+                      context=self.state / "context.sqlite3", effects=memory_log())
         actor.runtime.fetch = fetch
         return actor
 
@@ -1317,9 +1317,9 @@ class PlannerNoteTests(unittest.TestCase):
         again = self._restarted()
         again.runtime.agent_model = Cloud()
         again.runtime.notes["summary"] = "A summary made in this session."
-        with mock.patch.object(ptt, "agent_settings", lambda: AgentSettings(cloud_page_text=False)):
+        with mock.patch("voice_os.report.load_settings", lambda: AgentSettings(cloud_page_text=False)):
             self.assertNotIn("summary", again._observe())
-        with mock.patch.object(ptt, "agent_settings", lambda: AgentSettings(cloud_page_text=True)):
+        with mock.patch("voice_os.report.load_settings", lambda: AgentSettings(cloud_page_text=True)):
             self.assertIn("Last page summary: A summary made in this session.", again._observe())
 
     def test_result_titles_reach_a_cloud_planner_as_choose_gives_them(self):
@@ -1329,7 +1329,7 @@ class PlannerNoteTests(unittest.TestCase):
         for page_text, choice_text, shown in ((False, False, False), (True, False, True), (False, True, True)):
             settings = AgentSettings(cloud_page_text=page_text, cloud_choice_text=choice_text)
             with self.subTest(page_text=page_text, choice_text=choice_text), \
-                    mock.patch.object(ptt, "agent_settings", lambda settings=settings: settings):
+                    mock.patch("voice_os.report.load_settings", lambda settings=settings: settings):
                 self.assertEqual("Kalman Filter Tutorial" in again._observe(), shown)
 
 

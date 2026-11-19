@@ -276,6 +276,17 @@ def _open(request: urllib.request.Request, timeout: float) -> Any:
     return urllib.request.urlopen(request, timeout=timeout)
 
 
+def may_have_left(error: BaseException) -> bool:
+    """Whether a request that raised ``error`` may have reached its model (the C2 re-check 2's N5): only a refused
+    connection or a name that did not resolve proves it never left; anything else (a reset, a TLS error after
+    connecting, a reply that could not be read) may have."""
+    import socket
+
+    reason = getattr(error, "reason", error)
+    return not isinstance(reason, (ConnectionRefusedError, socket.gaierror)) and not isinstance(
+        error, (ConnectionRefusedError, socket.gaierror))
+
+
 class CloudModel:
     """One OpenAI-compatible provider. Answers are text only: a model here never gets tools."""
 
@@ -338,7 +349,7 @@ class CloudModel:
         (a routed send, ModelChain.allowed) keeps the models asked to those it names."""
         problem = self.ready()
         if problem:
-            return Answer(problem=problem)
+            return Answer(problem=problem, sent=False)
         key = self._key()[0]
         messages = ([{"role": "system", "content": scrub(system)}] if system else []) + [
             {"role": "user", "content": scrub(prompt)}
@@ -347,15 +358,18 @@ class CloudModel:
         budget = budget or UNBOUNDED
         names = [name for name in self.models_now() if only is None or name in only]
         answer = Answer(problem=f"The {self.provider.label} key has no credit left." if not names
-                        else f"{self.provider.label} gave no answer.")
+                        else f"{self.provider.label} gave no answer.", sent=False)
         word = purpose_word(purpose)
         codes: list[int] = []
+        sent = False
         for number, name in enumerate(names):
             answer, code = self._ask_model(name, key, messages, tokens, word, budget=budget)
             codes.append(code)
+            sent = sent or answer.sent
             if name == "openrouter/free" and answer.problem.endswith("returned no answer."):
                 # OpenRouter's free router picks another free model on the next request: one more try.
                 answer, code = self._ask_model(name, key, messages, tokens, word, budget=budget)
+                sent = sent or answer.sent
             if code in _FALL_THROUGH and number + 1 < len(names):
                 # No credit, gone or busy: the same provider's next model is asked instead.
                 continue
@@ -367,7 +381,9 @@ class CloudModel:
             self.no_credit_models.update({name: until for name, code in zip(names, codes, strict=False) if code == 402})
             if set(codes) == {402}:
                 self.no_credit_until = until
-        return answer
+        if not answer.problem:
+            return replace(answer, asked=f"{self.provider.name}:{name}")  # the configured model asked, not the reply's
+        return replace(answer, sent=sent)  # any try may have reached it (N5)
 
     def _ask_model(self, name: str, key: str, messages: list[dict[str, str]], tokens: int,
                    purpose: str = "other", again: bool = True, budget: Budget = UNBOUNDED) -> tuple[Answer, int]:
@@ -380,7 +396,7 @@ class CloudModel:
         budget.check()
         left = budget.left(self.clock)
         if left < MIN_REQUEST_SECONDS:
-            return Answer(problem=f"{self.provider.label} was not asked: {NO_TIME}"), 0
+            return Answer(problem=f"{self.provider.label} was not asked: {NO_TIME}", sent=False), 0
         if self.provider.style == "prompt":
             return self._ask_prompt(name, key, messages, purpose, timeout=min(self.timeout, left))
         body: dict[str, Any] = {
@@ -436,9 +452,10 @@ class CloudModel:
         except TimeoutError:
             self._record(name, began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.provider.label} did not answer in time."), 0
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             self._record(name, began, False, "unreachable", purpose=purpose)
-            return Answer(problem=f"I could not reach {self.provider.label}. Check the network."), 0
+            return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
+                          sent=may_have_left(error)), 0
         choices = reply.get("choices") or []
         first = choices[0] if choices and isinstance(choices[0], dict) else {}
         message = first.get("message") or {}
@@ -454,7 +471,10 @@ class CloudModel:
             later = Budget(budget.deadline - CLOUD_TIMEOUT, budget.cancel) if budget.deadline else budget
             if again and room > int(body["max_tokens"]) and later.left(self.clock) >= MIN_REQUEST_SECONDS:
                 budget.check()
-                return self._ask_model(name, key, messages, room, purpose, again=False, budget=later)
+                retry, code = self._ask_model(name, key, messages, room, purpose, again=False, budget=later)
+                # This request reached the provider (it answered): the send has left, whatever its retry did (the C2
+                # re-check 3's N8).
+                return (replace(retry, sent=True) if retry.problem else retry), code
             return Answer(model=f"{self.provider.name}:{reply.get('model') or name}", stop_reason="length",
                           problem=f"{self.provider.label} spent its whole answer on reasoning and gave none."), 0
         meta = Answer(
@@ -479,7 +499,8 @@ class CloudModel:
         """
         prompt = "\n\n".join(message["content"] for message in messages if message.get("content"))
         if len(prompt) > PROMPT_LIMIT:
-            return Answer(problem=f"The request is too long for {self.provider.label} ({len(prompt)} characters)."), 413
+            return Answer(problem=f"The request is too long for {self.provider.label} ({len(prompt)} characters).",
+                          sent=False), 413
         body: dict[str, Any] = {"prompt": prompt}
         if name:
             body["model"] = name
@@ -503,9 +524,10 @@ class CloudModel:
         except TimeoutError:
             self._record(name or "default", began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.provider.label} did not answer in time."), 0
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             self._record(name or "default", began, False, "unreachable", purpose=purpose)
-            return Answer(problem=f"I could not reach {self.provider.label}. Check the network."), 0
+            return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
+                          sent=may_have_left(error)), 0
         raw = str(reply.get("text") or "")
         used = str(reply.get("model") or name or "default")
         credits, balance = reply.get("creditsSpent"), reply.get("balance")
@@ -610,6 +632,7 @@ class ModelChain:
 
     def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
         problems: list[str] = []
+        sent = False
         self.attempts = []
         for model in self.models:
             if model.ready():
@@ -633,7 +656,9 @@ class ModelChain:
                 self.last_used = model.label
                 return answer
             problems.append(answer.problem)
-        return Answer(problem=" ".join(problems) or self.ready() or "No model answered.")
+            sent = sent or getattr(answer, "sent", True)
+        # Whether any member's request may have reached its model (the C2 re-check 2's N5).
+        return Answer(problem=" ".join(problems) or self.ready() or "No model answered.", sent=sent)
 
     def status(self) -> str:
         """Which model answers now, what follows it, and today's cloud use: for "model status" and voice-os check."""
@@ -758,7 +783,9 @@ def within_step(model: Any, ctx: Any, capability: str) -> Any:
 def for_purpose(model: Any, purpose: str) -> Any:
     """The model for one kind of request (voice_os.report.PURPOSES): a chain's route from config/agent.txt, or the
     model itself when it is not a chain (the local model alone, a test's stand-in)."""
-    return model.for_purpose(purpose) if isinstance(model, ModelChain) else model
+    # A sender's gated model (voice_os.consent.Gated) takes the purpose too, and keeps deciding each request.
+    takes = isinstance(model, ModelChain) or getattr(type(model), "takes_purpose", False) is True
+    return model.for_purpose(purpose) if takes else model
 
 
 def files_model(chain: Any) -> Any:
@@ -805,8 +832,46 @@ def route_entries(model: Any) -> list[str]:
 
 
 def _members(model: Any, purpose: str) -> tuple[Any, list[Any]]:
+    """The chain for ``purpose`` and the members a request may reach now: its local models, and the cloud models that
+    config/agent.txt lists now (``listed``), read when the request is decided (GATE-2 fix round 1, H-3)."""
+    from voice_os.report import load_settings
+
     chain = for_purpose(model, purpose) if purpose else model
-    return chain, chain.models if isinstance(chain, ModelChain) else [chain] if chain is not None else []
+    members = chain.models if isinstance(chain, ModelChain) else [chain] if chain is not None else []
+    settings = load_settings()
+    return chain, [member for member in members if listed(member, purpose, settings)]
+
+
+def listed(member: Any, purpose: str, settings: Any) -> bool:
+    """Whether ``member`` may be asked now under ``settings`` (config/agent.txt as it reads now): a local model always;
+    a cloud model only while the providers line lists its provider, and the purpose's route line (the "code" line for
+    "change" when it has none) does too, when there is one. "providers local", or a route line naming only "local",
+    keeps the request on this computer. Narrowing only: a provider added while Voice OS runs waits for a restart
+    (the chain is built at start)."""
+    if not is_cloud(member):
+        return True
+    providers = tuple(settings.providers)
+    if providers == ("local",):
+        return False
+    provider = getattr(getattr(member, "provider", None), "name", None)
+    if provider is None:
+        return True  # a stand-in with no provider (the tests'): the providers line names real providers only
+    routes = dict(settings.routes)
+    word = purpose_word(purpose) if purpose else ""
+    wanted = routes.get(word) or routes.get(_ROUTE_BEFORE.get(word, ""))
+    return provider in providers and (wanted is None or provider in wanted)
+
+
+def reachable(model: Any, purpose: str = "") -> Any:
+    """The model for ``purpose`` with only the members config/agent.txt lets a request reach now (``listed``): the model
+    itself when nothing is left out, None when nothing is left (GATE-2 fix round 1, H-3 and I-5)."""
+    chain, members = _members(model, purpose)
+    every = chain.models if isinstance(chain, ModelChain) else [chain] if chain is not None else []
+    if len(members) == len(every):
+        return chain
+    if not members:
+        return None
+    return ModelChain(members, chain.purpose, clock=chain.clock, budget=chain.budget, allowed=chain.allowed)
 
 
 def local_only(model: Any) -> Any:
@@ -888,5 +953,5 @@ def bound_model(model: Any, arguments: Mapping[str, str], purpose: str, cloud_al
 
 __all__ = ["LOCAL_ROUTE", "PROVIDERS", "ROUTER_MODELS", "ROUTE_CHANGED", "ROUTE_SEPARATOR", "Budget", "CloudModel",
            "ModelChain", "Provider", "agent_chain", "bound_model", "default_chain", "files_model", "for_purpose",
-           "local_only", "model_words", "purpose_word", "record_usage", "route_entries", "route_label", "route_name",
-           "routed", "scrub", "speakable", "usage_summary", "within_step"]
+           "local_only", "model_words", "purpose_word", "reachable", "record_usage", "route_entries", "route_label",
+           "route_name", "routed", "scrub", "speakable", "usage_summary", "within_step"]

@@ -163,6 +163,9 @@ class Orchestrator:
         self.running: StoredTask | None = None
         # When the waiting step's approved run began (approving), for its seconds (after_approval); None otherwise.
         self.approved_at: float | None = None
+        # Each step's reply and the capabilities its records name, in the order they ran, since the last start or
+        # approval: voice_os.consent labels a round's reply step by step from them (GATE-2 fix round 2, B1's D6).
+        self.replies: list[tuple[str, tuple[str, ...]]] = []
 
     def validate(self, steps: list[str], first: int = 0, given: Sequence[ActionSpec | None] = (),
                  needs: Sequence[Sequence[int]] = ()) -> tuple[list[int], list[ActionSpec | None], str]:
@@ -202,6 +205,7 @@ class Orchestrator:
         ``needs``: for each step, the numbers of the steps it needs (plan_problem checks they come before it);
         ``budget``: a long task's own budget, stored with it before its first step (``most``: its step limit). A long
         task is validated as any other (plan_problem included)."""
+        self.replies = []
         refused = check_limits(steps, most)
         if refused:
             return refused
@@ -369,6 +373,7 @@ class Orchestrator:
         finally:
             self.hooks.hand(None)
             self.hooks.ran(task, index, self.clock() - started)
+        self.replies.append((said, _capabilities(records)))
         self.store.move(task, "verifying")
         result = result_from_records(records, said)
         self._checkpoint(task, index, result)
@@ -414,6 +419,7 @@ class Orchestrator:
         if task is None:
             return ""
         self.waiting_task, self.waiting_request = None, None
+        self.replies = [(said, _capabilities(records))]
         if self.approved_at is not None:
             self.hooks.ran(task, index, self.clock() - self.approved_at)
             self.approved_at = None
@@ -488,3 +494,8 @@ class Orchestrator:
 def _stamped(task_id: str, specs: list[ActionSpec | None]) -> list[ActionSpec | None]:
     """Each spec with the action id of its step in this task, "<task id>:<step index>"."""
     return [None if spec is None else replace(spec, action_id=f"{task_id}:{index}") for index, spec in enumerate(specs)]
+
+
+def _capabilities(records: list[dict[str, Any]]) -> tuple[str, ...]:
+    """The capabilities a step's audit records name (what its reply may reveal, voice_os.consent.reply_kinds)."""
+    return tuple(str(record.get("capability", "")) for record in records if isinstance(record, dict))

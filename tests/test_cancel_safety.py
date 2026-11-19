@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -37,7 +38,8 @@ from voice_os.task import Task
 
 # The contract every capability states (voice_os.contracts); these fakes only stand in for one.
 FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
-                 "expects": "The fake step says what it did."}
+                 "expects": "The fake step says what it did.", "effects": frozenset(),
+                 "category": "search-information", "rollback": "", "reversible": "yes"}
 
 # Found before any test narrows PATH (the app-menu fixture does).
 SLEEP = shutil.which("sleep") or "/bin/sleep"
@@ -134,7 +136,7 @@ def waiting(processes: Processes, started: dict, seconds: float) -> Capability:
 
 def runtime_for(desk: Desk, token: CancelToken, launcher: Launcher, wait: Capability, folder: str) -> Runtime:
     runtime = Runtime(desk, token, spawn=launcher,
-                      capabilities={"launch_application": CAPABILITIES["launch_application"], "wait": wait})
+                      capabilities={"launch_application": CAPABILITIES["launch_application"], "wait": wait}, gateway=memory_gateway())
     # An empty /proc stand-in: the memory check before a start passes whatever this machine has free.
     runtime.proc = Path(folder)
     return runtime
