@@ -711,3 +711,11 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
       private]" (never spoken); a text that could not be taken out whole is declared, so the gateway refuses it with
       BC-11. `AUTONOMY.md` and `gate2.md` §7 are corrected. Decided overnight, for Ahmad to confirm: the table's
       classes (read in the code by each capability's reply, the uncertain ones as revealing), the placeholder's words.
+48. **Consent H-2: Stop ends every send while it goes.** A consented send's bound chain now carries the actor's cancel
+    token (`ModelChain.within(0, token)`), which `ModelChain.ask` checks before each provider and `CloudModel` before
+    each of its models (the next model on 402, 404, 429 or 503) and before the reasoning retry; an answer that comes
+    after Stop is not used. The reply is "Stopped." (the free question, compose and "write here" say it bare,
+    `consent.unanswered`, `wrote_nothing`), and the action reads `cancelled`. The routed and I-1 runtime sends that
+    lacked it are bounded by their step's token too (`within_step`: explain_architecture, describe_screen,
+    explain_file, explain_failures, the summaries, the choice and folder finders), and the draft rewrite by the actor's
+    token. `ptt.py` is 1,822 lines after H-1 (budget lowered).

@@ -6,11 +6,14 @@ from __future__ import annotations
 import json
 import unittest
 from unittest import mock
+from pathlib import Path
+import tempfile
 
-from tests.test_browse import _browser, sentence, word
+from tests.test_browse import BrowserDesk, _browser, sentence, word
+from tests.test_controls import _actor
+from voice_os.llm import PROVIDERS, CloudModel, ModelChain
 from voice_os import authgate
 from voice_os.assistant import Answer
-from voice_os.llm import PROVIDERS
 from voice_os.report import AgentSettings
 
 BY = {provider.name: provider for provider in PROVIDERS}
@@ -66,6 +69,27 @@ class ReviewFindings(unittest.TestCase):
                     if "metformin" in prompt:
                         self.assertTrue(sends - {"words", "title"},
                                         f"page or screen text sent under a grant declaring {sorted(sends)}")
+
+    def test_h2_stop_ends_the_chain_no_provider_is_asked_after_it(self):
+        actor = _actor(BrowserDesk(["GitHub"]),
+                       effects=authgate.EffectLog(Path(tempfile.mkdtemp()) / authgate.EFFECTS_FILE))
+        after_stop: list[str] = []
+
+        def groq(request: object, timeout: float) -> _Resp:
+            actor.halt()  # Stop while the request is in flight
+            raise TimeoutError("timed out")
+
+        def gemini(request: object, timeout: float) -> _Resp:
+            after_stop.append("gemini")
+            return _Resp("An answer.")
+
+        env = {"GROQ_API_KEY": "k1", "GEMINI_API_KEY": "k2"}
+        actor.runtime.local_model = ModelChain([
+            CloudModel(BY["groq"], environ=env, key_file=Path("/nonexistent"), opener=groq, usage=None),
+            CloudModel(BY["gemini"], environ=env, key_file=Path("/nonexistent"), opener=gemini, usage=None)])
+        with mock.patch("voice_os.report.load_settings", return_value=AgentSettings()):
+            actor._answer("what is the population of lyon")
+        self.assertEqual(after_stop, [], "the question went to another provider after Stop")
 
 
 if __name__ == "__main__":

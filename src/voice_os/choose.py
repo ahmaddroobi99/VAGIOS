@@ -384,6 +384,9 @@ def _model(ctx: Any, arguments: dict[str, str]) -> tuple[Any, str]:
     model, problem = bound_model(base, arguments, "plan")
     if problem or model is None:
         return None, problem
+    from voice_os.llm import within_step
+
+    model = within_step(model, ctx, "")  # Stop ends the send before each provider (H-2)
     try:
         return (None if str(model.ready() or "") else model), ""
     except Exception:

@@ -130,6 +130,9 @@ def run_describe_screen(arguments: dict[str, str], ctx: Any) -> str:
                             cloud_allowed=load_settings().cloud_screen_text)
     if changed:
         return changed
+    from voice_os.llm import within_step
+
+    model = within_step(model, ctx, "describe_screen")  # Stop ends the send before each provider (H-2)
     if model is None:
         return "The local model is not connected."
     problem: str = model.ready()

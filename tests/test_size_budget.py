@@ -8,7 +8,7 @@ voice_os.longtask.LongTasks.offer_forget, so ptt.py's budget is 1,943. I-5 (2026
 voice_os.longtask.LongTasks.cancel_task, so it is 1,882. RFC-01 A2 (2026-11-18) built the actor's gateway and wrote the
 writer's construction on two lines, so it is 1,878. Stop's two parts (the C2 re-check's N1, 2026-11-18) left Actor.halt a
 line shorter, so it is 1,877. RFC-01 A6 (2026-11-18) moved the actor's question and answer to voice_os.questions, so it
-is 1,857. GATE-2 step 4 moved the autopilot's observation to voice_os.consent, so it is 1,827.
+is 1,857. GATE-2 step 4 moved the autopilot's observation to voice_os.consent, so it is 1,827. Fix round 1 (H-1) moved the autopilot round to voice_os.consent, so it is 1,822.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "voice_os"
-BUDGET = {"ptt.py": 1827, "autopilot.py": 1092}
+BUDGET = {"ptt.py": 1822, "autopilot.py": 1092}
 
 
 class SizeBudgetTests(unittest.TestCase):

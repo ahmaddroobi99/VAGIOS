@@ -73,7 +73,7 @@ def offer(route: str, run: Callable[[], str], ask: Callable[[str, Any, str, dict
                "rewrite_draft", {"phrase": phrase, "route": route})
 
 
-def rewriter(chain: Any, phrase: str, route: str) -> Any:
+def rewriter(chain: Any, phrase: str, route: str, cancel: Any = None) -> Any:
     """A function from the draft to (proposed text, problem) for Writer.propose_revision. It asks only the models
     of ``route`` (computed again first: nothing is sent when the cloud models changed since the question)."""
     from voice_os.llm import model_words, routed
@@ -88,6 +88,11 @@ def rewriter(chain: Any, phrase: str, route: str) -> Any:
         model, changed = routed(chain, {"route": route}, cloud_allowed=load_settings().cloud_screen_text)
         if changed:
             return "", changed
+        from voice_os.cancel import CancelToken
+        from voice_os.llm import ModelChain
+
+        if isinstance(model, ModelChain) and isinstance(cancel, CancelToken):
+            model = model.within(0.0, cancel)  # Stop ends the rewrite's send before each provider (H-2)
         problem = str(model.ready() or "") if model is not None else "no local model is set up."
         if problem:
             return "", f"Rewriting needs {model_words({'route': route})}: {problem}"

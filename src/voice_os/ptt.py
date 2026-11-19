@@ -525,7 +525,7 @@ class Actor:
                     return self._logged(self.writer.propose_revision())
                 return self._say(unavailable(model, route))
             return offer(route, lambda: self._logged(self.writer.propose_revision(rewrite=rewriter(
-                self.runtime.local_model, text, route))), self._ask_confirm, text, self.runtime)
+                self.runtime.local_model, text, route, self.cancel))), self._ask_confirm, text, self.runtime)
         echo = self.runtime.pending and self.runtime.pending_mode == "echo"
         if text == "approve submit" and self.forms.submit_pid and not echo:
             # A form's submit or fill may be a step of a task: marked running first, and the task goes on after it.
@@ -906,7 +906,7 @@ class Actor:
         raw = "" if getattr(answer, "problem", "") else str(getattr(answer, "text", ""))
         text = _code_text(raw) if code else speakable(raw)
         if not text:
-            return self._say(f"The model wrote nothing: {getattr(answer, 'problem', '') or 'empty answer'}")
+            return self._say(consent.wrote_nothing(str(getattr(answer, "problem", "") or "")))
         begun = self.field.start(target)
         if not begun.verified:
             return self._logged(begun)
@@ -932,7 +932,7 @@ class Actor:
         answer = model.ask(f"Write a short explanation of {what}.", system=COMPOSE_SYSTEM)
         text = "" if getattr(answer, "problem", "") else speakable(str(getattr(answer, "text", "")))
         if not text:
-            return self._say(f"The model wrote nothing: {getattr(answer, 'problem', '') or 'empty answer'}")
+            return self._say(consent.wrote_nothing(str(getattr(answer, "problem", "") or "")))
         # Typed like dictation, so the editor is chosen and proven first ("start writing"); live on 2026-11-01 an
         # insert without it was not read back. Writing mode ends again afterwards unless it was already on.
         started_here = not self.writer.drafting
@@ -1022,7 +1022,7 @@ class Actor:
             "outcome": f"Answered in {len(text)} characters." if text else (failed or "No answer."),
             "verified": bool(text), "evidence": str(getattr(answer, "model", "") or "the model"),
         })
-        return text or f"The model could not answer: {failed or 'it gave no answer'}"
+        return text or consent.unanswered(failed)
 
     def halt(self) -> None:
         """Spoken stop and the Stop button: end dictation, drop every waiting approval, cancel the step."""

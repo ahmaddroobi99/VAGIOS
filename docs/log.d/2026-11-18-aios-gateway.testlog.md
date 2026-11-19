@@ -207,3 +207,6 @@ the lock itself.
 | fix H-1 | the new `tests/test_consent_fixes.py` (ReplyKinds) and the reviewer's `tests/test_review_consent_findings.py` (h1) against `2701eee` | FAIL as meant: 5 of 6 (no table; page and screen text sent under words and titles) |
 | fix H-1 | `pytest` consent_fixes cloud_consent gateway_concurrency autonomy contextstore engine; review h1; mypy; ruff | PASS, 199 passed, 212 subtests; review h1 1 passed, 2 subtests; mypy no issues; all checks passed |
 | fix H-1 | `scripts/gate.py --targeted` | targeted: 2 failed, 3257 passed, 9232 subtests: only the reviewer's H-2 and H-3 tests, adopted early (they join with their fixes; held back from this commit); every other check PASS; the two H-1 files then 4 passed, 10 subtests; `--checks` (all but targeted) exit 0 |
+| fix H-2 | the new StopTests and the reviewer's h2 test against `2701eee` | FAIL as meant: 4 of 5 (Gemini asked after Stop; the reply was the answer; the action read completed; the runtime send not bounded) |
+| fix H-2 | `pytest` consent_fixes review_consent_findings cloud_consent codehelp choose assistant cloud_disclosure cloud_route revision; mypy; ruff | PASS, 169 passed, 61 subtests; mypy no issues; all checks passed |
+| fix H-2 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |

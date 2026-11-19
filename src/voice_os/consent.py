@@ -87,6 +87,18 @@ WINDOW = 4
 # BC-11: why a request sent nothing, as each sender's reply goes on after its colon ("The model could not answer: …").
 REFUSED = "config/agent.txt does not let {what} go to cloud models, so I sent nothing."
 STOPPED = "it was stopped, so I sent nothing."
+# Said for a send Stop ended while it went (H-2): what Stop says everywhere.
+HALTED = "Stopped."
+
+
+def unanswered(problem: str) -> str:
+    """The free question's reply when no answer came: Stop's word after a Stop, else the model's problem."""
+    return HALTED if problem == HALTED else f"The model could not answer: {problem or 'it gave no answer'}"
+
+
+def wrote_nothing(problem: str) -> str:
+    """Compose's and "write here"'s reply when nothing was written: Stop's word after a Stop, else the problem."""
+    return HALTED if problem == HALTED else f"The model wrote nothing: {problem or 'empty answer'}"
 
 
 def decide(model: Any, purpose: str, kinds: Iterable[str], settings: Any = None) -> Consent:
@@ -260,9 +272,21 @@ class Gated:
             actor.gateway.release(decision.grant, "changed")
             return Answer(problem=problem or ROUTE_CHANGED)
         cancel = actor.cancel
+        from voice_os.cancel import Cancelled, CancelToken
+        from voice_os.llm import ModelChain
+
+        # Stop ends the send (H-2): the chain looks at the actor's token before every provider, every model of a
+        # provider and every retry, so nothing is asked after Stop; an answer that comes after it is not used.
+        chain = bound.within(0.0, cancel if isinstance(cancel, CancelToken) else None) if isinstance(
+            bound, ModelChain) else bound  # one model has no next one to ask; its answer is checked after
         try:
             with actor.gateway.executing(decision.grant, stopped=lambda: bool(cancel.cancelled)):
-                return bound.ask(prompt, system=system, **options)
+                answer = chain.ask(prompt, system=system, **options)
+                if getattr(cancel, "cancelled", False):
+                    raise Cancelled()
+                return answer
+        except Cancelled:
+            return Answer(problem=HALTED)
         except Refused as error:
             if error.part_way:
                 raise

@@ -166,6 +166,7 @@ def run_explain_failures(arguments: dict[str, str], ctx: Any) -> str:
     model, changed = routed(getattr(ctx, "local_model", None), arguments, "code")
     if changed:
         return changed
+    model = _stoppable(model, ctx)
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         errors = [line.removeprefix("E").strip() for line in reasons if line.startswith("E")]
@@ -232,6 +233,7 @@ def run_summarize_page(arguments: dict[str, str], ctx: Any) -> str:
         model, problem = bound_model(base, arguments, "summary", allowed)
         if problem:
             return problem
+        model = _stoppable(model, ctx)
         if model is None or str(model.ready() or ""):
             unready = "no model on this computer is ready, and no question let a cloud model read this page."
     wid, title, problem = _browser(ctx)
@@ -338,6 +340,7 @@ def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
     model, changed = routed(getattr(ctx, "local_model", None), arguments, "code")
     if changed:
         return changed
+    model = _stoppable(model, ctx)
     problem = str(model.ready() or "") if model is not None else "no local model is set up."
     if problem:
         return f"Explaining a file needs {model_words(arguments)}: {problem}"
@@ -364,3 +367,11 @@ def run_explain_file(arguments: dict[str, str], ctx: Any) -> str:
 def verify_explain_file(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     relative = ctx.notes.get("explained_file")
     return isinstance(relative, str) and said.startswith(f"About {relative}."), f"explained {relative}"
+
+
+def _stoppable(model: Any, ctx: Any) -> Any:
+    """``model`` bounded by the running step's token (llm.within_step): Stop ends the send before each provider, model
+    and retry (GATE-2 fix round 1, H-2)."""
+    from voice_os.llm import within_step
+
+    return within_step(model, ctx, "")

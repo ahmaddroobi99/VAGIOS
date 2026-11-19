@@ -84,5 +84,84 @@ class ReplyKindsTests(unittest.TestCase):
                                          "nothing.")
 
 
+class _Resp:
+    def __init__(self, text: str) -> None:
+        import json
+
+        self.body = json.dumps({"choices": [{"message": {"content": text}, "finish_reason": "stop"}]}).encode()
+
+    def __enter__(self) -> _Resp:
+        return self
+
+    def __exit__(self, *_args: object) -> bool:
+        return False
+
+    def read(self) -> bytes:
+        return self.body
+
+
+class StopTests(unittest.TestCase):
+    """H-2: after Stop no provider, no provider's next model and no retry is asked; the reply is "Stopped." and the
+    action reads cancelled."""
+
+    def _chain(self, actor, first, second):
+        from pathlib import Path
+
+        from voice_os.llm import PROVIDERS, CloudModel, ModelChain
+
+        by = {provider.name: provider for provider in PROVIDERS}
+        env = {"GROQ_API_KEY": "k1", "GEMINI_API_KEY": "k2"}
+        return ModelChain([CloudModel(by["groq"], environ=env, key_file=Path("/nonexistent"), opener=first, usage=None),
+                           CloudModel(by["gemini"], environ=env, key_file=Path("/nonexistent"), opener=second,
+                                      usage=None)])
+
+    def test_stop_while_a_provider_is_asked_ends_the_chain_for_each_sender(self):
+        for sender in ("answer_question", "autopilot_round"):
+            with self.subTest(sender=sender):
+                actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+                after: list[str] = []
+
+                def first(_request: object, timeout: float, actor=actor) -> _Resp:
+                    actor.halt()
+                    raise TimeoutError("timed out")
+
+                def second(_request: object, timeout: float, after=after) -> _Resp:
+                    after.append("gemini")
+                    return _Resp("An answer.")
+
+                chain = self._chain(actor, first, second)
+                with _settings():
+                    if sender == "answer_question":
+                        actor.runtime.local_model = chain
+                        said = actor._answer("what is the population of lyon")
+                    else:
+                        said = consent.unanswered(consent.gated(actor, chain, sender, None).ask("open github").problem)
+                self.assertEqual((after, said), ([], "Stopped."))
+                ends = [event["event"] for event in actor.gateway.effects.events if event["capability"] == sender]
+                self.assertEqual(ends[-1], "cancelled")
+
+    def test_a_runtime_send_is_bounded_by_its_step_s_token(self):
+        from types import SimpleNamespace
+
+        from voice_os import codehelp
+        from voice_os.cancel import Cancelled, CancelToken
+
+        token = CancelToken()
+        asked: list[str] = []
+
+        def first(_request: object, timeout: float) -> _Resp:
+            token.cancel()
+            raise TimeoutError("timed out")
+
+        def second(_request: object, timeout: float) -> _Resp:
+            asked.append("gemini")
+            return _Resp("An answer.")
+
+        model = codehelp._stoppable(self._chain(None, first, second), SimpleNamespace(cancel=token, capabilities={}))
+        with self.assertRaises(Cancelled):
+            model.ask("summarize this page")
+        self.assertEqual(asked, [])
+
+
 if __name__ == "__main__":
     unittest.main()

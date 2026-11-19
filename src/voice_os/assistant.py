@@ -325,11 +325,12 @@ def _explain(arguments: dict[str, str], ctx: Any, model: Any, missing: str, size
 def run_explain_architecture(arguments: dict[str, str], ctx: Any) -> str:
     """The model chain of config/agent.txt (llm.files_model): on a local route the local model alone, on this
     computer; on a cloud route the files go to that provider, after "approve" (tier 2, voice_os.registry.ROUTED)."""
-    from voice_os.llm import routed
+    from voice_os.llm import routed, within_step
 
     model, changed = routed(getattr(ctx, "local_model", None), arguments)
     if changed:
         return changed
+    model = within_step(model, ctx, "explain_architecture")  # Stop ends the send before each provider (H-2)
     return _explain(arguments, ctx, model, "The local model is not connected.", _LOCAL_BUNDLE,
                     "Or say ask claude to explain the architecture.")
 
