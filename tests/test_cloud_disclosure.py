@@ -14,6 +14,7 @@ Every model here is a fake: nothing reaches a network or a paid model.
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
@@ -609,6 +610,134 @@ class ScheduleTests(unittest.TestCase):
         self.assertIn("Where it would send your words changed since you scheduled it (now: the local model), so I did "
                       "not run it. Schedule it again.", heard)
         self.assertEqual(model.prompts, [])
+
+
+class Refusing(FakeAssistant):
+    """A cloud model that is ready but fails when asked (a rate limit after the request went out, a timeout)."""
+
+    label = FLASH
+    cloud = True
+
+    def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
+        self.prompts.append(prompt)
+        return Answer(problem="429 too many requests")
+
+
+class TruthfulReplyTests(unittest.TestCase):
+    """The reply after a pick says what the request did, from the models it went to (options.sent: the chain's
+    attempts): a cloud model that answered, a cloud request that failed, or nothing sent (Ahmad, 2026-11-16: "It must
+    distinguish successful transmission, attempted transmission, and local-only execution")."""
+
+    failureException = Gap
+    LISTED = "the folder names"
+
+    def _options(self):
+        from voice_os.options import Option
+
+        return [Option(1, "Robotics-Sim", "on your desktop; holds ros2_ws", "/r", "folder"),
+                Option(2, "Thesis", "in Documents", "/t", "folder")]
+
+    def _note(self, model, share):
+        from voice_os.options import choose, match_note
+
+        picked = choose(self._options(), "robotics", model, share_options=share)
+        self.assertNotIsInstance(picked, str)
+        assert not isinstance(picked, str)
+        return picked, match_note(picked, self.LISTED)
+
+    def test_each_reply_follows_what_the_request_did(self):
+        from voice_os.llm import Budget
+
+        terms = {"prefer": ["robotics"], "avoid": []}
+        failed_then_unusable = ModelChain([Refusing(), Local(answer=Answer(text="not a pick"))])
+        failed_then_terms = ModelChain([Refusing(), Local(answer=Answer(text=json.dumps(terms)))])
+        never_asked = ModelChain([CloudScripted("unused", cloud=True)], budget=Budget(deadline=1.0),
+                                 clock=lambda: 100.0)
+        cases = [
+            ("a cloud model got the list and answered unusably", CloudScripted("not a pick", cloud=True), True,
+             ("answered", True, False),
+             " A cloud model got your words and the folder names, but I could not use its answer, so I matched your "
+             "words myself."),
+            ("a cloud request with the list failed", Refusing(), True, ("failed", True, False),
+             " I tried to send your words and the folder names to a cloud model, but the request failed, so I matched "
+             "your words myself."),
+            ("a cloud model got the words and its answer was used", CloudScripted(terms, cloud=True), False,
+             ("answered", False, False),
+             " A cloud model got your words, not the folder names, and I matched its answer to the folder names on this "
+             "computer."),
+            ("a cloud model got the words and answered unusably", CloudScripted("not terms", cloud=True), False,
+             ("answered", False, False),
+             " A cloud model got your words, not the folder names, but I could not use its answer, so I matched your "
+             "words myself."),
+            ("the cloud failed, then the model here answered unusably", failed_then_unusable, True, ("failed", True, True),
+             " I tried to send your words and the folder names to a cloud model, but the request failed; the model on "
+             "this computer could not help either, so I matched your words myself."),
+            ("the cloud failed, then the model here helped", failed_then_terms, False, ("failed", False, True),
+             " I tried to send your words to a cloud model, but the request failed; the model on this computer helped me "
+             "match them."),
+            ("a model on this computer only", Scripted("not a pick"), True, ("", True, True),
+             " I matched your words on this computer; nothing left it."),
+            ("no model", None, True, ("", False, False), " I matched your words on this computer; nothing left it."),
+            ("the deadline passed before any request", never_asked, True, ("", True, False),
+             " I matched your words on this computer; nothing left it."),
+        ]
+        for name, model, share, record, note in cases:
+            with self.subTest(name):
+                picked, said = self._note(model, share)
+                self.assertEqual((picked.cloud, picked.with_list, picked.local_answered), record)
+                self.assertEqual(said, note)
+        self.assertEqual(never_asked.models[0].prompts, [])
+
+    def test_a_real_cloud_model_is_recorded_as_cloud_whether_it_answers_or_fails(self):
+        # Real providers count as cloud by their type (report.is_cloud), not by a "cloud" attribute the stand-ins have.
+        from tests.test_autonomy import _opener
+        from voice_os.llm import PROVIDERS, CloudModel
+
+        groq = next(provider for provider in PROVIDERS if provider.name == "groq")
+        with tempfile.TemporaryDirectory() as folder:
+            usage = Path(folder) / "usage.jsonl"
+            reply = {"model": "m", "choices": [{"message": {"content": "not a pick"}}], "usage": {}}
+            answering = CloudModel(groq, environ={groq.key_env: "k"}, opener=_opener(reply), usage=usage)
+            failing = CloudModel(groq, environ={groq.key_env: "k"}, opener=_opener(error=429), usage=usage)
+            local = Local(answer=Answer(text="not a pick"))
+            picked, said = self._note(ModelChain([answering, local]), True)
+            self.assertEqual((picked.cloud, picked.local_answered), ("answered", False))
+            self.assertEqual(said, " A cloud model got your words and the folder names, but I could not use its "
+                                   "answer, so I matched your words myself.")
+            picked, said = self._note(ModelChain([failing, local]), True)
+            self.assertEqual((picked.cloud, picked.local_answered), ("failed", True))
+            self.assertEqual(said, " I tried to send your words and the folder names to a cloud model, but the request "
+                                   "failed; the model on this computer could not help either, so I matched your words "
+                                   "myself.")
+
+    def test_a_pick_a_model_made_adds_nothing(self):
+        picked, said = self._note(CloudScripted({"pick": 1, "why": "ROS."}, cloud=True), True)
+        self.assertEqual((picked.how, picked.cloud, said), ("model", "answered", ""))
+        # The cloud failed and the model here picked: the pick is its own, and nothing false is said.
+        chain = ModelChain([Refusing(), Local(answer=Answer(text=json.dumps({"pick": 1, "why": "ROS."})))])
+        picked, said = self._note(chain, True)
+        self.assertEqual((picked.how, picked.cloud, picked.local_answered, said), ("model", "failed", True, ""))
+
+    def test_after_an_approved_folder_list_send_the_reply_says_the_cloud_model_got_it(self):
+        model = CloudScripted("not a pick", cloud=True)
+        actor, _spawned = _folders(model)
+        with _settings(cloud_choice_text=True):
+            actor.accept("which folder has my robotics work")
+            said = actor.accept("approve")
+        self.assertEqual(len(model.prompts), 1)
+        self.assertIn("Robotics-Sim", model.prompts[0])
+        self.assertIn("A cloud model got your words and the folder names, but I could not use its answer", said)
+        self.assertNotIn("nothing left", said)
+
+    def test_after_an_approved_results_send_the_reply_says_the_cloud_model_got_them(self):
+        model = CloudScripted("not a pick", cloud=True)
+        actor, _desk, world, patches = _web(model)
+        with patches, _settings(cloud_choice_text=False, cloud_page_text=True):
+            actor.accept("which one is about control")
+            said = actor.accept("approve")
+        self.assertEqual(len(model.prompts), 1)
+        self.assertIn("A cloud model got your words and the list, but I could not use its answer", said)
+        self.assertNotIn("nothing left", said)
 
 
 if __name__ == "__main__":
