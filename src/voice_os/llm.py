@@ -585,6 +585,9 @@ class ModelChain:
         self.purpose = purpose
         self.routes = {name: list(chain) for name, chain in (routes or {}).items()}
         self.last_used = ""
+        # Each model the last ask went to, in order: (label, a cloud model, it answered). A model skipped as not
+        # ready, or never reached (Stop, the deadline), is not in it: the record of what was sent, not of the plan.
+        self.attempts: list[tuple[str, bool, bool]] = []
         self.clock = clock
         self.budget = budget
 
@@ -630,6 +633,7 @@ class ModelChain:
     def ask(self, prompt: str, system: str = "", **options: int) -> Answer:
         problems: list[str] = []
         sent = False
+        self.attempts = []
         for model in self.models:
             if model.ready():
                 continue
@@ -647,6 +651,7 @@ class ModelChain:
                 extra["only"] = self.allowed[id(model)]
             answer: Answer = (asker.ask(prompt, system=system, **options, **extra) if system
                               else asker.ask(prompt, **options, **extra))
+            self.attempts.append((str(getattr(model, "label", "")), is_cloud(model), not answer.problem))
             if not answer.problem:
                 self.last_used = model.label
                 return answer

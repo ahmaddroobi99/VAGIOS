@@ -35,7 +35,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.folders import OPEN_SECONDS, _shown, _spawn
-from voice_os.options import KIND_FOLDER, Option, OptionSet, choose, plain_want, remember_place, spoken
+from voice_os.options import KIND_FOLDER, Option, OptionSet, choose, match_note, plain_want, remember_place, spoken
 from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
 
@@ -181,7 +181,7 @@ def _pick(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option, str] 
     ctx.notes[NOTE] = found
     ctx.notes[CHOICE] = (found, picked.option)
     remember_place(ctx.notes, folder=Path(picked.option.raw))
-    how = "" if picked.how == "model" else " I matched your words; the folder names did not leave this computer."
+    how = match_note(picked, "the folder names")
     return found, picked.option, f"{picked.why}{how}"
 
 
