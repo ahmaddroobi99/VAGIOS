@@ -764,3 +764,25 @@ Each entry below that says "decided overnight" is for Ahmad to confirm, with the
     - **L-5.** The task of a consented request is noted under the same lock that checks the Stop count: a Stop that
       came while its grant was issued or recorded stops the task (and one that came before the grant does too), so
       the plan's next round is refused even with a fresh token (the reviewer's P9).
+51. **E7 (the auth review's M-2, L-4 and L-5; the C2 review's H1, M3 and L4): the undo names the revision it restores,
+    and the original stays recoverable.**
+    - **One record of what is restored and what is named.** The approved `replace_text` decision is kept on the
+      `Revision` held as `recovery` (`Revision.decision_id`), set wherever `recovery` is set: after the paste, verified
+      or not, and on the part-way path. The undo names `revision.decision_id`, so after a second revision whose
+      read-back differed it derives from that one: the grant's `approval` and the `rolled_back`'s `recovers` are the
+      second decision, and the first stays `verified`. `recovered_from` is gone; `abandon()`, which Stop runs, clears
+      the revision and its decision together, so nothing is derived after Stop from an approval made before it.
+    - **Only from the writer's own replacement.** `authz.DERIVED_FROM` names the approved action each derived undo may
+      come from (`("writer", "restore_text")` from `("writer", "replace_text")`); the gateway's completed actions now
+      keep their owner, and `_derived` refuses (`changed`) any other.
+    - **Spent when the draft starts to change (M3).** The derivation is reserved under the lock that checks it (L-5,
+      L4: two undos decided at once get one grant), spent (`Gateway.spend`) just before the undo's paste, and given back
+      (`Gateway.give_back`) when the undo ended without changing anything: the editor gone or not in focus, the draft
+      changed since, `attempted` not recordable, or Stop before it started. "undo last action" then works again.
+    - **Spent without a restore.** An undo whose paste began and did not finish puts the original on the clipboard and
+      says BC-9's sentence; asked again, it says that sentence again instead of "The draft is unchanged." (L-4).
+    - **P1b, decided overnight, for Ahmad to confirm: run.** The undo of a replacement whose read-back differed runs
+      under a grant derived from that replacement and says "Restored the original draft.", as before GATE-2 (at
+      `b9c1201`); at `2701eee` it was refused. No new words. Left open: after a replacement the effect guard ended
+      part way (A9; unreachable while `authgate.MODE` is off) the replacement never completed, so no undo can be
+      derived from it and the undo is refused; GATE-3's guard work should give it a scoped question.

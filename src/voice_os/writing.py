@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -63,9 +64,11 @@ class Writer:
         self.phrases = Phrases(gateway, "writer", self)
         self.ticket: Request | None = None
         self.revision: Revision | None = None
+        # The revision an undo would restore, with the approved replace_text decision it came from (its decision_id,
+        # set wherever it is set: the undo names it and its grant is derived from it, E7); and the BC-9 reply of an
+        # undo that began changing the draft and did not finish, said again when the undo is asked again (L-4).
         self.recovery: Revision | None = None
-        # The approved replace_text decision ``recovery`` came from: its undo's grant is derived from it (E7).
-        self.recovered_from = ""
+        self.unfinished: WriteResult | None = None
         self.desktop = desktop
         self.dry_run = dry_run
         self.read_only = read_only
@@ -109,6 +112,7 @@ class Writer:
     def abandon(self) -> None:
         self.revision = None
         self.recovery = None
+        self.unfinished = None
         self.drafting = False
         self.paused = False
         self.window_id = None
@@ -287,21 +291,21 @@ class Writer:
             # that record was written means the draft is not touched.
             with self.gateway.executing(granted, _REPLACE_EFFECTS,
                                         stopped=lambda: self.cancel is not None and self.cancel.cancelled):
-                result = self._replace_revision(revision, undo=False)
+                result = self._replace_revision(revision, undo=False, decision_id=granted.decision_id)
         except Stopped:
             return WriteResult("Stopped.", False, "cancelled", "replace_text", tier=2)
         except Refused as refused:
             if refused.part_way:
-                # The effect guard refused part way (A9): the draft may be partly replaced; recovery kept.
-                self.recovery = revision
+                # The effect guard refused part way (A9): the draft may be partly replaced; recovery kept, with the
+                # decision it came from.
+                self.recovery = replace(revision, decision_id=granted.decision_id)
+                self.unfinished = None
                 return WriteResult(PART_WAY, False, "permission ended part way", "replace_text", tier=2)
             return WriteResult(UNRECORDED if isinstance(refused, Unrecorded) else
                                "That approval is no longer valid. The draft is unchanged.", False, refused.evidence,
                                "replace_text")
         self.gateway.verified(granted, ok=result.verified, level="effect")
         if result.verified:
-            self.recovery = revision
-            self.recovered_from = granted.decision_id
             self.chunks.clear()
         return result
 
@@ -331,7 +335,7 @@ class Writer:
             owner="writer", capability="restore_text", tier=authz.owner_tier("writer", "restore_text"),
             tier_source="code", arguments=_revision_arguments(revision.window_id, revision.proposed, revision.original),
             summary="restore the draft in Mousepad", seconds=15.0, read_only=self.read_only, dry_run=self.dry_run,
-            undoes_action=self.recovered_from, clock=self.clock))
+            undoes_action=revision.decision_id, clock=self.clock))
         grant = decision.grant
         if grant is None:
             if decision.verdict is Verdict.PREVIEW or decision.reason == "read_only":
@@ -339,13 +343,22 @@ class Writer:
             if decision.reason in {"stopped", "unrecorded"}:
                 return WriteResult("Stopped." if decision.reason == "stopped" else UNRECORDED, False,
                                    f"undo {decision.reason}", "restore_text", tier=2)
+            if decision.reason == "used" and self.unfinished is not None:
+                return self.unfinished  # the undo began and did not finish: BC-9's words again, not "unchanged" (L-4)
             return WriteResult("That approval is no longer valid. The draft is unchanged.", False,
                                f"undo {decision.reason}", "restore_text", tier=2)
+        changed: list[bool] = []
+
+        def changing() -> None:
+            # The draft is about to change: the derivation is spent now, not when it was granted (the C2 review's M3).
+            changed.append(True)
+            self.gateway.spend(grant)
+
         try:
             with self.gateway.executing(grant, _REPLACE_EFFECTS,
                                         stopped=lambda: self.cancel is not None and self.cancel.cancelled):
-                result = self._replace_revision(revision, undo=True)
-                if not result.verified and result.evidence in {"paste failed", "read-back differed"}:
+                result = self._replace_revision(revision, undo=True, before_change=changing)
+                if not result.verified and changed:
                     result = self._original_kept(revision, result)
         except Stopped:
             return WriteResult("Stopped.", False, "cancelled", "restore_text", tier=2)
@@ -355,10 +368,15 @@ class Writer:
             return WriteResult(UNRECORDED if isinstance(refused, Unrecorded) else
                                "That approval is no longer valid. The draft is unchanged.", False, refused.evidence,
                                "restore_text", tier=2)
+        finally:
+            if not changed:
+                self.gateway.give_back(grant)  # nothing changed: the revision may be undone again (M3)
         self.gateway.verified(grant, ok=result.verified, level="effect")
         if result.verified:
             self.recovery = None
-            self.recovered_from = ""
+            self.unfinished = None
+        elif changed:
+            self.unfinished = result
         return result
 
     def _original_kept(self, revision: Revision, failed: WriteResult) -> WriteResult:
@@ -374,7 +392,10 @@ class Writer:
                            "clipboard: paste it into Mousepad.", False, f"{failed.evidence}; original on the clipboard",
                            "restore_text", tier=2)
 
-    def _replace_revision(self, revision: Revision, *, undo: bool) -> WriteResult:
+    def _replace_revision(self, revision: Revision, *, undo: bool, decision_id: str = "",
+                          before_change: Callable[[], None] | None = None) -> WriteResult:
+        """The replacement (``undo`` False: the approved ``decision_id``'s) or the undo, in the exact editor; just
+        before the draft starts to change, ``before_change`` (the undo spends its derivation there)."""
         capability = "restore_text" if undo else "replace_text"
         expected = revision.proposed if undo else revision.original
         replacement = revision.original if undo else revision.proposed
@@ -398,10 +419,15 @@ class Writer:
             return failure("The draft changed. Ask for a new preview; nothing was replaced.", "stale content")
         if not self._key(revision.window_id, "ctrl+a"):
             return failure("The editor is not in focus.", "focus refused")
+        if before_change is not None:
+            before_change()
         if not self._deliver(revision.window_id, replacement):
             return failure("Replacement did not finish. Check the editor before retrying.", "paste failed")
-        # Keep recovery even on read-back failure: report uncertainty, never retry blindly.
-        self.recovery = revision
+        # Keep recovery even on read-back failure: report uncertainty, never retry blindly. A replacement's recovery
+        # carries the decision it came from (the auth review's M-2, the C2 review's H1).
+        if not undo:
+            self.recovery = replace(revision, decision_id=decision_id)
+            self.unfinished = None
         copied = self._copy(revision.window_id)
         if copied != replacement:
             return failure("I could not verify the replacement. Check the editor; do not retry blindly.", "read-back differed")

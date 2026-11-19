@@ -19,6 +19,7 @@ Fakes only: nothing runs on the desktop, temporary folders only.
 from __future__ import annotations
 
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from tests.test_authgate import _folder
@@ -61,7 +62,7 @@ class UndoTests(unittest.TestCase):
             with self.subTest(named=named):
                 desk, wid, actor, _original = _revised(self)
                 revised = desk.body[wid]
-                actor.writer.recovered_from = named
+                actor.writer.recovery = replace(actor.writer.recovery, decision_id=named)
                 self.assertEqual(actor.accept("undo last action"), NO_LONGER)
                 self.assertEqual(desk.body[wid], revised)
                 self.assertEqual(_events(actor, "restore_text"), [("requested", "ok"), ("denied", "changed")])
@@ -95,15 +96,14 @@ class UndoTests(unittest.TestCase):
         self.assertIn(("rollback_failed", "not_verified"), _events(actor, "restore_text"))
 
     def test_4_an_undo_whose_grant_cannot_be_derived_replaces_nothing(self):
-        for case in ("derived once already", "unrecorded", "revoked"):
+        # Fix round 1 (the C2 review's M3): a first undo that changed nothing no longer spends the derivation (see
+        # UndoFixTests); one that began changing the draft does, and says BC-9's words again.
+        for case in ("unrecorded", "revoked"):
             with self.subTest(case=case):
                 desk, wid, actor, _original = _revised(self)
                 revised = desk.body[wid]
                 expected = NO_LONGER
-                if case == "derived once already":
-                    with mock.patch.object(actor.writer, "_copy", return_value="not it"):
-                        actor.accept("undo last action")  # a first undo that changed nothing used the grant
-                elif case == "unrecorded":
+                if case == "unrecorded":
                     actor.gateway.effects.healthy = False
                     actor.gateway.effects.path = None
                     expected = authgate.UNRECORDED
@@ -111,6 +111,150 @@ class UndoTests(unittest.TestCase):
                     actor.gateway.revoke(owner="writer")
                 self.assertEqual(actor.accept("undo last action"), expected)
                 self.assertEqual(desk.body[wid], revised)
+
+
+BC9 = "The undo did not finish, so the draft may be partly changed. The original draft is on the clipboard: paste it " \
+      "into Mousepad."
+
+
+def _approve_unverified(case: unittest.TestCase, actor, desk, wid: int, draft: str) -> str:
+    """A second revision in the same session, approved, whose read-back differs; its decision id."""
+    actor.writer.start(wid)
+    desk.body[wid] = draft
+    actor.accept("proofread that")
+    copy = actor.writer._copy
+    reads = {"n": 0}
+
+    def differs_after_paste(window: int):
+        reads["n"] += 1
+        return copy(window) if reads["n"] == 1 else "x"
+
+    with mock.patch.object(actor.writer, "_copy", side_effect=differs_after_paste):
+        case.assertEqual(actor.accept("approve"), "I could not verify the replacement. Check the editor; do not retry "
+                                                  "blindly.")
+    return [event for event in actor.gateway.effects.events if event["capability"] == "replace_text"][-1][
+        "correlation_id"]
+
+
+class UndoFixTests(unittest.TestCase):
+    """GATE-2 fix round 1, E7: the auth review's M-2 and the C2 review's H1 (the undo names the revision it restores),
+    the C2 review's M3 (the derivation is spent only once the draft starts to change, so the original stays
+    recoverable), the auth review's L-4 (BC-9's words again) and L-5 (the derivation reserved under its check)."""
+
+    def test_after_a_second_revision_whose_read_back_differed_the_undo_names_that_one(self):
+        desk, wid, actor, _first = _revised(self)
+        first = [event for event in actor.gateway.effects.events if event["capability"] == "replace_text"][0][
+            "correlation_id"]
+        second = _approve_unverified(self, actor, desk, wid, "teh  cat . sat here")
+        # Decided (P1b): the undo of an unverified replacement runs, derived from it, as before GATE-2 (b9c1201).
+        self.assertEqual(actor.accept("undo last action"), "Restored the original draft.")
+        self.assertEqual(desk.body[wid], "teh  cat . sat here")
+        undo = [event for event in actor.gateway.effects.events if event["capability"] == "restore_text"]
+        self.assertEqual(([event["approval"] for event in undo if event["event"] == "authorized"],
+                          [event["recovers"] for event in undo if event["event"] == "rolled_back"]),
+                         ([second], [second]))
+        outcomes = authz.outcomes(actor.gateway.effects.events)[0]
+        self.assertEqual((outcomes[first], outcomes[second]), ("verified", "rolled_back"))
+
+    def test_a_stop_after_a_revision_leaves_nothing_to_derive_and_a_later_one_names_its_own(self):
+        from voice_os.cancel import CancelToken
+
+        desk, wid, actor, _first = _revised(self)
+        actor.halt()
+        actor.use_cancel(CancelToken())
+        actor.accept("undo last action")
+        self.assertNotIn("authorized", [event["event"] for event in actor.gateway.effects.events
+                                        if event["capability"] == "restore_text"])
+        second = _approve_unverified(self, actor, desk, wid, "teh  cat . sat here")
+        actor.accept("undo last action")
+        derived = [event.get("approval") for event in actor.gateway.effects.events
+                   if event["capability"] == "restore_text" and event["event"] == "authorized"]
+        self.assertEqual(derived, [second])
+
+    def test_an_undo_that_changed_nothing_gives_its_derivation_back(self):
+        from voice_os.cancel import CancelToken
+
+        for case in ("stale content", "window gone", "unrecorded", "stopped"):
+            with self.subTest(case=case):
+                desk, wid, actor, original = _revised(self)
+                if case == "stale content":
+                    with mock.patch.object(actor.writer, "_copy", return_value="not it"):
+                        first = actor.accept("undo last action")
+                elif case == "window gone":
+                    with mock.patch.object(actor.writer, "_candidates", return_value=[]):
+                        first = actor.accept("undo last action")
+                elif case == "unrecorded":
+                    real_sync = actor.gateway.effects._sync
+
+                    def broken(_fd: int) -> None:
+                        raise OSError("disk full")
+
+                    actor.gateway.effects._sync = broken
+                    first = actor.accept("undo last action")
+                    actor.gateway.effects._sync = real_sync
+                    actor.gateway.authorise(authz.AuthorisationRequest(
+                        owner="runtime", capability="launch_application", tier=0, tier_source="code", arguments={},
+                        summary="", seconds=15.0, read_only=False, dry_run=False))  # the log is healthy again
+                else:
+                    real_executing = actor.gateway.executing
+
+                    def stop_then(grant, scope=None, *, stopped=None, real_executing=real_executing, actor=actor):
+                        actor.writer.cancel.cancel()  # Stop arrives as the undo's attempted is written
+                        return real_executing(grant, scope, stopped=stopped)
+
+                    with mock.patch.object(actor.gateway, "executing", side_effect=stop_then):
+                        first = actor.accept("undo last action")
+                    actor.use_cancel(CancelToken())
+                    actor.writer.cancel = actor.cancel
+                self.assertNotEqual(first, "Restored the original draft.")
+                self.assertNotEqual(desk.body[wid], original)
+                self.assertEqual(actor.accept("undo last action"), "Restored the original draft.")
+                self.assertEqual(desk.body[wid], original)
+
+    def test_an_undo_that_began_and_did_not_finish_says_bc9_again_and_keeps_the_original(self):
+        desk, wid, actor, original = _revised(self)
+        copy = actor.writer._copy
+        reads = {"n": 0}
+
+        def wrong_after_paste(window: int):
+            reads["n"] += 1
+            return copy(window) if reads["n"] == 1 else "a half-pasted draft"
+
+        with mock.patch.object(actor.writer, "_copy", side_effect=wrong_after_paste):
+            self.assertEqual(actor.accept("undo last action"), BC9)
+        self.assertEqual(desk.clipboard_text(), original)
+        self.assertEqual(actor.accept("undo last action"), BC9)  # not "The draft is unchanged."
+        self.assertEqual(_events(actor, "restore_text")[-2:], [("requested", "ok"), ("denied", "used")])
+
+    def test_two_undos_derived_at_once_get_one_grant(self):
+        desk, wid, actor, _original = _revised(self)
+        gateway = actor.gateway
+        revision = actor.writer.recovery
+        made = authz.AuthorisationRequest(
+            owner="writer", capability="restore_text", tier=authz.owner_tier("writer", "restore_text"),
+            tier_source="code", arguments={"window": str(revision.window_id)}, summary="restore", seconds=15.0,
+            read_only=False, dry_run=False, undoes_action=revision.decision_id)
+        second: list[object] = []
+        real_write = gateway._grant_write
+
+        def write(event: str, grant: object, reason: str, **kw: object) -> object:
+            result = real_write(event, grant, reason, **kw)  # type: ignore[arg-type]
+            if event == "authorized" and not second:
+                second.append(gateway.authorise(made))  # a second undo decided while the first's grant is written
+            return result
+
+        gateway._grant_write = write  # type: ignore[method-assign]
+        first = gateway.authorise(made)
+        self.assertIsNotNone(first.grant)
+        self.assertEqual((second[0].grant, second[0].reason), (None, "used"))  # type: ignore[attr-defined]
+
+    def test_an_undo_is_derived_only_from_the_writer_s_own_replacement(self):
+        desk, wid, actor, _original = _revised(self)
+        target = actor.writer.recovery.decision_id
+        owner, _capability, rollback = actor.gateway._completed[target]
+        actor.gateway._completed[target] = (owner, "another_action", rollback)  # the same rollback, another action
+        self.assertEqual(actor.accept("undo last action"), NO_LONGER)
+        self.assertEqual(_events(actor, "restore_text"), [("requested", "ok"), ("denied", "changed")])
 
 
 class CancelAllTests(unittest.TestCase):

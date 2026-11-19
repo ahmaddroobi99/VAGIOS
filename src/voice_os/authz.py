@@ -511,6 +511,9 @@ OWNER_CONTRACTS: Mapping[tuple[Owner, str], tuple[frozenset[EffectKind], str, Re
 # request names it (``undoes_action``), and the gateway grants one only when that action completed on it and declared
 # this action as its rollback, once; otherwise it is refused, never asked.
 DERIVED_PAIRS: frozenset[tuple[str, str]] = frozenset({("writer", "restore_text")})
+# The approved action each derived undo may be derived from (GATE-2 fix round 1, the auth review's M-2): the writer's
+# restore_text only from the writer's own replace_text.
+DERIVED_FROM: dict[tuple[str, str], tuple[str, str]] = {("writer", "restore_text"): ("writer", "replace_text")}
 # The model requests whose authorisation is the person's configured consent (GATE-2 step 4, Ahmad 2026-11-18): the
 # gateway grants one only for a Consent of the policy (voice_os.consent.decide) that names the request's route and
 # every kind of content it sends, and refuses nothing; asked in no mode, since the configuration decides in every mode

@@ -843,9 +843,9 @@ class Gateway:
         self._stopping = threading.local()
         self._unsettled: list[tuple[Request, Decision, str]] = []
         self._trail: list[dict[str, Any]] = []
-        # Actions that completed and declare a rollback: correlation id -> (capability, its rollback), newest last, for
-        # an undo that names one (rolled_back, the C2 review's C2-1).
-        self._completed: dict[str, tuple[str, str]] = {}
+        # Actions that completed and declare a rollback: correlation id -> (owner, capability, its rollback), newest
+        # last, for an undo that names one (rolled_back, the C2 review's C2-1; the owner since fix round 1's M-2).
+        self._completed: dict[str, tuple[str, str, str]] = {}
         # The broker's request behind each spoken grant, newest last: a lease is opened from the lease question's own
         # granted request (open_lease).
         self._granted: dict[str, Request] = {}
@@ -853,8 +853,10 @@ class Gateway:
         # task's later request is refused (GATE-2 step 4: the autopilot's next round after Stop).
         self._consented_tasks: set[str] = set()
         self._stopped_tasks: deque[str] = deque(maxlen=256)
-        # The approved actions an undo's grant was derived from (each once, GATE-2's E7).
+        # The approved actions an undo's grant was derived from and spent, its draft begun to change (each once,
+        # GATE-2's E7), and those an undo's grant holds now, not yet spent: target -> that grant's id (fix round 1).
         self._derived_from: deque[str] = deque(maxlen=256)
+        self._deriving: dict[str, str] = {}
         # The consent policy the composition root gave, and the consents it made here that no request has used yet:
         # a request's consent is accepted only when it is one of these, by identity, and only once (the consent
         # review's M-1: a Consent made, copied or renamed anywhere else is refused, in every mode).
@@ -1160,7 +1162,7 @@ class Gateway:
                     self._attempt_ran.pop(self._ran.pop(next(iter(self._ran))).grant_id, None)
             if grant.rollback:
                 with self._lock:
-                    self._completed[grant.decision_id] = (grant.scope.capability, grant.rollback)
+                    self._completed[grant.decision_id] = (grant.owner, grant.scope.capability, grant.rollback)
                     while len(self._completed) > 256:
                         self._completed.pop(next(iter(self._completed)))
         finally:
@@ -1286,15 +1288,20 @@ class Gateway:
 
     def _derived(self, request: AuthorisationRequest, decision_id: str, tier: int, stops: int) -> Decision:
         """An undo authorised by the approved action it undoes (authz.DERIVED_PAIRS, GATE-2's E7): one single-use grant,
-        only when the action the request names (``undoes_action``) completed on this gateway and declared this action
-        as its rollback, and none was derived from it before; the mode's gate still applies. Otherwise refused
-        ("changed": no such approved action; "used": its undo was granted already), never asked."""
+        only when the action the request names (``undoes_action``) is the owner's own approved action of the kind it
+        may be derived from (authz.DERIVED_FROM), completed on this gateway and declaring this action as its rollback,
+        and no undo derived from it began changing anything (``spend``) or holds a grant now; the mode's gate still
+        applies. Otherwise refused ("changed": no such approved action; "used": its undo was spent, or is held), never
+        asked. The derivation is reserved under the lock that checks it (the auth review's L-5) and given back when its
+        undo changed nothing (``give_back``, the C2 review's M3)."""
         target = request.undoes_action
         with self._lock:
             original = self._completed.get(target) if target else None
-            used = target in self._derived_from
-        if original is None or original[1] != request.capability:
+        wanted = authz.DERIVED_FROM.get((request.owner, request.capability))
+        if original is None or (original[0], original[1]) != wanted or original[2] != request.capability:
             return Decision(Verdict.BLOCK, tier, "changed", decision_id, asked=request)
+        with self._lock:
+            used = target in self._derived_from or target in self._deriving
         if used:
             return Decision(Verdict.BLOCK, tier, "used", decision_id, asked=request)
         verdict = verdict_for(tier, read_only=request.read_only, dry_run=request.dry_run)
@@ -1304,13 +1311,39 @@ class Gateway:
             return Decision(verdict, tier, "tier4" if tier >= NEVER else "read_only", decision_id, asked=request)
         if not self.effects.healthy and _needs_record(tier, request.effects):
             return Decision(Verdict.BLOCK, tier, "unrecorded", decision_id, asked=request)
+        with self._lock:
+            if target in self._derived_from or target in self._deriving:
+                return Decision(Verdict.BLOCK, tier, "used", decision_id, asked=request)
+            self._deriving[target] = ""  # reserved before the grant is issued (L-5)
         grant = self._issue(request, decision_id, tier, "undo", _digest(request.arguments), verdict=Verdict.ALLOW,
                             approval=target, stops=stops)
+        with self._lock:
+            if grant is None:
+                self._deriving.pop(target, None)
+            else:
+                self._deriving[target] = grant.grant_id
         if grant is None:
             return Decision(Verdict.BLOCK, tier, "stopped", decision_id, asked=request)
-        with self._lock:
-            self._derived_from.append(target)
         return Decision(Verdict.ALLOW, tier, "undo", decision_id, grant=grant, asked=request)
+
+    def spend(self, grant: Grant | None) -> None:
+        """An undo derived from an approved action begins to change what it restores (GATE-2's E7): its derivation is
+        spent, so no other undo is derived from that action (the C2 review's M3: only now, not when it was granted)."""
+        if not isinstance(grant, Grant) or not grant.undoes_action:
+            return
+        with self._lock:
+            if self._deriving.get(grant.undoes_action) == grant.grant_id:
+                del self._deriving[grant.undoes_action]
+                self._derived_from.append(grant.undoes_action)
+
+    def give_back(self, grant: Grant | None) -> None:
+        """An undo whose derivation was not spent ended (refused before it changed anything, unrecorded, stopped): the
+        approved action it named may be undone again, by a new derivation (the C2 review's M3)."""
+        if not isinstance(grant, Grant) or not grant.undoes_action:
+            return
+        with self._lock:
+            if self._deriving.get(grant.undoes_action) == grant.grant_id:
+                del self._deriving[grant.undoes_action]
 
     def _ask(self, request: AuthorisationRequest, decision: Decision, stops: int) -> Decision:
         tier = decision.tier
@@ -1416,7 +1449,7 @@ class Gateway:
             return
         with self._lock:
             original = self._completed.get(target)
-            if original is None or original[1] != grant.scope.capability:
+            if original is None or original[2] != grant.scope.capability:
                 return
             if proved:
                 del self._completed[target]
