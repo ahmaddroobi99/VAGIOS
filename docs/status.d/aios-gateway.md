@@ -74,3 +74,21 @@ Next: GATE-3 (A8 observe, A9 enforce on Ahmad's word, the coverage report); the 
   73, replacing entry 49's default) and a consented send's `completed` names the model that answered (74). `ptt.py`
   1,822 lines (budget 1,822). Whole suite at `b384d78`: 3480 passed, 0 failed, 9412 subtests, 463 s, runner peak RSS 1.36 GB. Report `gate2-fixes.md` (round 2). New words: entry
   76's BC-9 repeat, `voice-os check`'s "Sharing" line; open: entry 85.
+
+- [x] GATE-2 fix round 3 (2026-11-19): the consent re-check 2 (FAIL: R2-1) and the re-checks' lows, fixed in
+  `9308cae`, gated: the "reveals nothing" class audited where each reply is built (22 kept with their reasons pinned,
+  52 moved to what they quote; a window's class name counts as screen text, for Ahmad); config/agent.txt read
+  strictly ("-", ":" and "=" normalised; an unreadable line reads CLOSED and is named); the ask pin by module path; an
+  earlier revision's original kept; one hold of the book's lock for a single cancel; kept trail lines written at exit;
+  a send's `failed` saying `unreached` or `sent_no_answer`; the answering model kept only as an id. Its whole-suite run
+  was cut by the reboot at about 09:24 (void).
+- [x] GATE-2 fix round 4 (2026-11-19): the consent re-check 3 (FAIL: R3-1) and the C2 re-check 3 (FAIL: N8), the auth
+  leftovers and the independent test author's second files, fixed in `0286c01` and `8eb7a21`, gated: summarize_it is
+  page text, and a pin keeps every capability that runs another's handler at least as wide; a send that left stays
+  `sent_no_answer` whatever its retries did; a paste not attempted keeps the earlier revision's original; "cancel all"
+  matches and removes in one hold of the lock; the record names the model the chain asked; a window's class name in the
+  observation is screen text; an empty kinds list is every kind; N6 (Stop before the write `not_started`, after it
+  `cancelled` then the proof). The reviewer's `test_recheck2_consent_findings.py` and `test_recheck3_consent_findings.py`
+  and the author's sweep, B2 additions and revised #13 committed byte for byte. `ptt.py` 1,822 lines (budget 1,822).
+  Whole suite at `8eb7a21`: 3520 passed, 0 failed, 9674 subtests, 746 s, runner peak RSS 1.39 GB. For Ahmad: entries 73, 74, 86 (the window class), 87 (normalisation); GATE-3's:
+  the N-5 residual shapes and entry 85's items.

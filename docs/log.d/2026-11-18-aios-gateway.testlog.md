@@ -300,3 +300,5 @@ the lock itself.
 | fix round 4, step 6 | `pytest` the sweep with the consent, autopilot, ratchet and hints suites (19 files) | PASS, 413 passed, 946 subtests |
 | fix round 4, step 6 | mypy (6 modules); ruff (src, 2 test files, test_report) | no issues; all checks passed |
 | fix round 4, step 6 | `scripts/gate.py --targeted` | PASS (exit 0, every check, targeted tests included) |
+| fix round 4: the whole suite | `pytest -q -p no:cacheprovider` at `8eb7a21`, under the lock, HOME a temporary folder (`suite-8eb7a21.txt` in the evidence folder) | PASS, 3520 passed, 0 failed, 9674 subtests, 746.0 s (wall 12:49), runner peak RSS 1,387,668 KiB, exit 0 (B1, B2, the sweep, the B2 additions and the three reviewer files included) |
+| fix round 4: records | `scripts/gate.py --targeted` | PASS (exit 0, every check) |
