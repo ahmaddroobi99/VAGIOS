@@ -8,7 +8,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 from collections.abc import Callable
-from typing import Any
+from typing import Any, Literal
 
 from voice_os.cancel import Cancelled, end_group, helpers
 
@@ -33,6 +33,10 @@ class HelperFailed(OSError):
 def typing_seconds(text: str, delay_ms: float) -> float:
     """The time limit of ``xdotool type`` for ``text`` at ``delay_ms`` a character: twice that, and TYPE_MARGIN."""
     return TYPE_MARGIN + 2.0 * len(text) * max(float(delay_ms), 1.0) / 1000.0
+# What one paste did (Desktop.paste, GATE-3 step 0: the auth re-check 4's N4-1): "pasted", Ctrl+V pressed; "failed",
+# Ctrl+V tried and reported a failure (the text may have landed); "not_attempted", it returned before Ctrl+V (the
+# clipboard could not be saved or written, or its guard refused), so nothing can have landed.
+Pasted = Literal["pasted", "failed", "not_attempted"]
 # Text types a clipboard owner may offer, preferred first.
 _TEXT_TARGETS = ("UTF8_STRING", "text/plain;charset=utf-8", "STRING", "TEXT", "text/plain")
 
@@ -327,9 +331,15 @@ class Desktop:
         )
 
     def paste_text(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
-        """Paste into the focused window and put the old clipboard back."""
+        """Paste into the focused window and put the old clipboard back: whether Ctrl+V was pressed (``paste`` says
+        whether a paste that was not was even attempted)."""
+        return self.paste(text, guard=guard) == "pasted"
+
+    def paste(self, text: str, *, guard: Callable[[], bool] | None = None) -> Pasted:
+        """``paste_text``, saying what it did (Pasted): ``guard`` is asked after the clipboard holds the text and just
+        before Ctrl+V, and a refusal there is "not_attempted", as is a clipboard that could not be saved or written."""
         if text == "":
-            return False
+            return "not_attempted"
         return self._paste(text, guard=guard)
 
     def type_text(self, text: str) -> None:
@@ -341,7 +351,7 @@ class Desktop:
         if text.isascii() and "\n" not in text:
             self._typed(["xdotool", "type", "--delay", delay, "--clearmodifiers", text], text, float(delay))
             return
-        if self._paste(text):
+        if self._paste(text) == "pasted":
             if "\n" in text:
                 return
         lines = text.split("\n")
@@ -413,27 +423,31 @@ class Desktop:
         except (OSError, subprocess.SubprocessError):
             pass
 
-    def _paste(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
+    def _paste(self, text: str, *, guard: Callable[[], bool] | None = None) -> Pasted:
         # If the clipboard cannot be read, refuse to overwrite it.
         previous = self.save_clipboard()
         if previous is None:
-            return False
+            return "not_attempted"
         try:
-            subprocess.run(
-                ["xclip", "-selection", "clipboard", "-i"],
-                input=text.encode("utf-8"), check=True, timeout=2, **_DETACHED,
-            )
+            try:
+                subprocess.run(
+                    ["xclip", "-selection", "clipboard", "-i"],
+                    input=text.encode("utf-8"), check=True, timeout=2, **_DETACHED,
+                )
+            except (OSError, subprocess.SubprocessError):
+                return "not_attempted"
             time.sleep(0.05)
             if guard is not None and not guard():
-                return False
-            self.key("ctrl+v")
+                return "not_attempted"
+            try:
+                self.key("ctrl+v")
+            except (OSError, subprocess.SubprocessError):
+                return "failed"
             # The program fetches the clipboard after the key. Put back too soon, the old
             # clipboard won: right after a GitHub 404 loaded, Firefox pasted nothing at
             # 0.2 s and the whole address at 0.3 s (2026-10-31).
             time.sleep(0.4)
-            return True
-        except (OSError, subprocess.SubprocessError):
-            return False
+            return "pasted"
         finally:
             # PRIMARY is never changed. Restore CLIPBOARD even if paste fails.
             self.restore_clipboard(previous)

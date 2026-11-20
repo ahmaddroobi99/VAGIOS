@@ -295,13 +295,20 @@ class LateCompletionTests(unittest.TestCase):
             # runs for 2 s.
             stuck = late_writer(target, writes, seconds=2.0, limit=0.1)
             runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": stuck}, gateway=memory_gateway())
-            self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])),
-                             "That timed out.")
-            # Reported timed out at least 0.5 s after its worker began (its limit, then the runtime's 0.4 s wait), so
-            # the refusal has at most 0.5 s left here, however late the worker began. The margins outlast a pause
-            # such as a long collection (decisions entry 46: GATE-2's whole-suite failure).
-            reported = time.monotonic()
-            said = runtime.execute(Task("t2", "Look.", 0, [step("inspect_active_window", {})]))
+            # No collection inside the 1 s window measured here: in the whole run the heap is large (decisions entry
+            # 46), and a full collection between the report and the second ask outlasted the window twice in GATE-3's
+            # gate runs (GATE-3 decisions entry 2). The margins are unchanged.
+            gc.collect()
+            gc.disable()
+            try:
+                self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])),
+                                 "That timed out.")
+                # Reported timed out at least 0.5 s after its worker began (its limit, then the runtime's 0.4 s wait),
+                # so the refusal has at most 0.5 s left here, however late the worker began.
+                reported = time.monotonic()
+                said = runtime.execute(Task("t2", "Look.", 0, [step("inspect_active_window", {})]))
+            finally:
+                gc.enable()
             self.assertEqual(said, "The last inspect active window step is still running past its time limit, so I "
                                    "did not start it again. If it does not finish, say it again in 1 second.")
             time.sleep(max(0.0, reported + 0.51 - time.monotonic()))
