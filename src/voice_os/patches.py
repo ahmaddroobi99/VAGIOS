@@ -230,14 +230,18 @@ def run_propose_change(arguments: dict[str, str], ctx: Any) -> str:
         return f"{relative} is too long for the local model to rewrite safely (over {MAX_LINES} lines). Change it by hand."
     if _withhold(original)[1]:
         return f"{relative} has lines that look like passwords or keys, so I will not send it to the model."
-    from voice_os.llm import for_purpose, within_step
+    from voice_os.llm import model_words, routed, within_step
 
-    # The chain's "change" route (else its "code" route; config/agent.txt), or the local model alone when project
-    # files stay here; bounded by this step's time limit and Stop.
-    model = within_step(for_purpose(ctx.local_model, "change"), ctx, "propose_change")
+    # The chain's "change" route (else its "code" route; config/agent.txt), or its local models alone when project
+    # files stay here or the step's route is local (a cloud route is approved first: registry.ROUTED); bounded by
+    # this step's time limit and Stop.
+    chosen, moved = routed(ctx.local_model, arguments, "change")
+    if moved:
+        return moved
+    model = within_step(chosen, ctx, "propose_change")
     if model is None or str(model.ready() or ""):
         why = str(model.ready()) if model is not None else "no local model is set up."
-        return f"Proposing a code change needs the local model: {why}"
+        return f"Proposing a code change needs {model_words(arguments)}: {why}"
     ctx.cancel.check()
     prompt = f"Request: {arguments['instruction']}\nFile {relative}:\n```\n{original}```"
     answer = model.ask(prompt, system=SYSTEM)
@@ -580,13 +584,40 @@ def verify_apply_change(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
     return written and said.startswith("Applied the change"), evidence if written else said
 
 
-def run_undo_change(_arguments: dict[str, str], ctx: Any) -> str:
+def _deleted_by_undo(entry: Proposal | ChangeSet) -> str:
+    """The files undoing this change deletes (those it made), as said: "tests/test_ops.py"; "" for none."""
+    return ", ".join(member.relative for member in _members(entry) if member.new_file and member.applied)
+
+
+def bind_undo_change(arguments: dict[str, str], ctx: Any) -> str:
+    """Before "undo the change" is tiered and asked: the files it would delete become its "removes" argument, so the
+    ask names the deletion and a deletion is tier 3 ("approve submit", undo_tier). Always ""."""
+    entry = ctx.notes.get("patch")
+    removes = _deleted_by_undo(entry) if isinstance(entry, (Proposal, ChangeSet)) else ""
+    if removes:
+        arguments["removes"] = removes
+    else:
+        arguments.pop("removes", None)
+    return ""
+
+
+def undo_tier(arguments: dict[str, str]) -> int:
+    """Undo that deletes a file the change made is a delete: tier 3."""
+    return 3 if arguments.get("removes") else 2
+
+
+def run_undo_change(arguments: dict[str, str], ctx: Any) -> str:
     entry = ctx.notes.get("patch")
     if not isinstance(entry, (Proposal, ChangeSet)):
         return "There is no applied change to undo."
     members = _members(entry)
     if not all(member.applied and member.after is not None for member in members):
         return "There is no applied change to undo."
+    removes = _deleted_by_undo(entry)
+    if arguments.get("removes", "") != removes:
+        # The deletion was not what was approved (or not approved at all): nothing is deleted or put back.
+        return (f"Undoing this change deletes {removes or 'no file'}, which is not what was approved, so I did not "
+                "undo it. Say undo the change again.")
     try:
         _approved(members[0], ctx)
         # None or all: a file edited since the change keeps every file as it is.

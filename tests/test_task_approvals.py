@@ -8,7 +8,10 @@ the real desktop: desktops, screens, /proc and the fix job are fakes.
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
+import re
 import shutil
 import tempfile
 import unittest
@@ -17,6 +20,7 @@ from unittest import mock
 
 from tests import test_fixes, test_keyactions, test_procctl
 from tests.test_autonomy import Scripted, _plan
+from tests.test_browse import BrowserDesk, BrowserScreen
 from tests.test_clicks import _setup as click_setup
 from tests.test_clicks import _word as click_word
 from tests.test_controls import _actor
@@ -245,14 +249,16 @@ class PackStepTests(unittest.TestCase):
                 if stubborn:
                     # The SIGKILL comes only after a quit that did not end it, and its own second approve.
                     actor.accept("quit mousepad")
-                    self.assertIn("say force quit mousepad, then approve", actor.accept("approve"))
+                    self.assertIn("say force quit mousepad, then approve submit", actor.accept("approve"))
 
                 def send(pid: int, number: int, start: int, sender=sender) -> str:
                     self._crash()
                     return sender(pid, number, start)
 
                 actor.runtime.send_signal = send
-                self._check(actor, step, "approve", "Say approve to")
+                # SIGKILL is tier 3 (S3, 2026-11-11): it waits for "approve submit".
+                words = "approve submit" if stubborn else "approve"
+                self._check(actor, step, words, f"Say {words} to")
 
 
 class FormStepTests(unittest.TestCase):
@@ -386,6 +392,77 @@ class CancelTaskTests(unittest.TestCase):
         self.assertEqual(actor.tasks.recent(1)[0].status, "cancelled")
         self.assertEqual(actor.accept("continue the plan"), "There is no paused plan.")
 
+    def _restored_behind_the_store(self, saves: bool = True):
+        """EXECUTION_STATE_MACHINE §7, known limit: Autopilot.save swallows an OSError (autopilot.py:311-314). After a
+        failed save and a restart the kept plan counts fewer rounds than the task store holds, so its next round's id
+        is one already stored, and the task store refuses that create. ``saves``: whether the plan file can be written
+        after the restart. The restarted actor, its plan's id and goal."""
+        import voice_os.autopilot as autopilot
+
+        old = autopilot.SEGMENT
+        autopilot.SEGMENT = 1  # one step a round: Pause holds the plan between rounds
+        self.addCleanup(setattr, autopilot, "SEGMENT", old)
+        goal = "tell me what windows are open and save the file"
+        actor = self._actor(_plan(["tell me what windows are open", "save the file"],
+                                  {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "save the file"}))
+        run = actor.orchestrator.hooks.run
+
+        def run_then_pause(step):
+            said = run(step)
+            actor.paused = True  # the window's Pause, pressed while the first step ran
+            return said
+
+        actor.orchestrator.hooks.run = run_then_pause
+        self.assertTrue(actor.accept(f"autopilot {goal}").endswith(
+            "Paused the plan after 1 of 2 steps. Resume listening, then say continue the plan, or stop."))
+        plan_id = actor.autopilot.held.task_id
+        # Round 2 was stored (it failed before its step ran), but the plan file that counted it was not written.
+        lost = actor.tasks.create(f"{plan_id}-2", goal, ["save the file"], [2], "autopilot")
+        actor.tasks.move(lost, "planned")
+        actor.tasks.move(lost, "failed")
+        later = self._actor()  # a restart: the plan is restored from its file, which still counts one round
+        self._refused(later, plan_id, saves)
+        return later, plan_id, goal
+
+    def _refused(self, actor, plan_id, saves):
+        from voice_os import taskstore
+
+        failing = mock.patch("voice_os.autopilot.write_private", side_effect=OSError("disk full"))
+        with contextlib.redirect_stderr(io.StringIO()), failing if not saves else contextlib.nullcontext(), \
+                self.assertRaises(taskstore.TransitionRefused) as caught:
+            actor.accept("continue the plan")
+        self.assertEqual(caught.exception.refusal, taskstore.Refusal(f"{plan_id}-2", "task", "failed", "created",
+                                                                     taskstore.STORED))
+        self.assertEqual(self.desk.keys, [])
+
+    def test_a_round_id_already_stored_is_refused_once_and_the_plan_goes_on_when_asked_again(self):
+        later, _plan_id, _goal = self._restored_behind_the_store()
+        # The refused round was counted and saved before it started, so the next one has a new id; its step never ran,
+        # so it runs now, once, after its own approve. A restart in between goes on the same way.
+        again = self._actor()
+        self.assertEqual(again.accept("continue the plan"),
+                         "Say approve to press the keys for save in the window titled parse.py - OS - Visual Studio "
+                         "Code.")
+        self.assertTrue(again.accept("approve").startswith("Pressed Ctrl+S in VS Code: parse.py is saved."))
+        self.assertEqual(self.desk.keys, [(102, "ctrl+s")])
+        self.assertEqual(again.accept("continue the plan"), "There is no paused plan.")
+
+    def test_a_round_id_already_stored_ends_with_cancel_the_task(self):
+        later, plan_id, goal = self._restored_behind_the_store(saves=False)
+        # Where the plan file still cannot be written, each restart repeats the one refusal; "cancel the task" ends it.
+        later = self._actor()
+        self._refused(later, plan_id, saves=False)
+        self.assertEqual(later.accept("cancel the task"), f"Cancelled the task {goal}. Nothing more of it will run.")
+        self.assertFalse(self.plan_file.exists())
+        self.assertEqual(later.accept("continue the plan"), "There is no paused plan.")
+        self.assertEqual(self.desk.keys, [])
+        # The plan's restored round count named round 1 as its latest, so the stored round 2 stays failed and "resume the
+        # task" offers it on its own, behind its approve (as for any failed task: unchanged behaviour).
+        self.assertEqual(later.tasks.get(f"{plan_id}-2").status, "failed")
+        self.assertTrue(later.accept("resume the task").endswith("Say approve to continue from step 1, or reject."))
+        later.accept("reject")
+        self.assertEqual(self.desk.keys, [])
+
     def test_cancel_while_pause_holds_a_plan_cancels_that_plan_not_an_older_task(self):
         import voice_os.autopilot as autopilot
 
@@ -397,6 +474,7 @@ class CancelTaskTests(unittest.TestCase):
                                   {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "save the file"}))
         older = actor.tasks.create("older", "open the old notes", ["open mousepad", "what windows are open"], [1, 0],
                                    "sentence")
+        actor.tasks.move(older, "planned")
         actor.tasks.move(older, "failed")
         run = actor.orchestrator.hooks.run
 
@@ -428,6 +506,99 @@ class CancelTaskTests(unittest.TestCase):
         # Without the question refused, "approve" ran the cancelled task again from step 1.
         self.assertEqual(actor.accept("approve"), "There is nothing to approve.")
         self.assertEqual((actor.tasks.get("t1").status, self.desk.keys), ("cancelled", []))
+
+
+class AppExitsMidPlanTests(unittest.TestCase):
+    """The app a plan's second step acts on exits after step 1 is verified and while step 2 waits for its approve
+    (sec-s3 tests/T8). The approve then acts on nothing: no key, no close, the reason said, the step not counted
+    done and the plan not reported complete. Two guards stand between the approve and the effect, each by the
+    window's X id: the step's bound target (voice_os.targets.changed, "changed since you asked") and, inside the
+    capability, voice_os.windows.moved ("is no longer the window in use"); either refusal is accepted here, so
+    the tests fail only when both are gone. A reopened window of the same app, with the same title, is another one."""
+
+    REFUSED = (r"The window titled (?P<title>.+?) (?:changed since you asked, so I did nothing|is no longer "
+               r"(?:the window in use|the front Firefox window), so I (?:pressed nothing|did not close it))\.")
+
+    PARTS = ["tell me what windows are open", "save the file"]
+
+    def setUp(self):
+        CancelTaskTests.setUp(self)
+        self.editor = [wid for wid in self.desk.windows if wid != self.desk.panel][0]
+
+    _actor = CancelTaskTests._actor
+
+    def _asked(self, *parts: str, do: str = "save the file"):
+        actor = self._actor(_plan([self.PARTS[0], *parts], {"part": 1, "do": "what windows are open"},
+                                  {"part": 2, "do": do}))
+        asked = actor.accept(f"autopilot {self.PARTS[0]} and {parts[0]}")
+        self.assertIn("Say approve to", asked)
+        return actor
+
+    def _not_done(self, actor, said: str, title: str, part: str = "save the file") -> None:
+        refused = re.search(self.REFUSED, said)
+        assert refused is not None, said
+        self.assertEqual(refused["title"].removeprefix("● "), title)
+        self.assertNotIn("Every part of the request was carried out", said)
+        self.assertIn(f"Not done: part 2, {part}", said)
+        session = actor.autopilot.last
+        self.assertEqual((sorted(session.done), session.state), (["s1"], "failed"))
+        stored = actor.tasks.recent(1)[0]
+        self.assertEqual(stored.step_states[-1], "failed")
+
+    def _exits(self, wid: int) -> None:
+        del self.desk.windows[wid]
+        self.desk.order.remove(wid)
+
+    def test_the_editor_exits_after_step_one_and_save_presses_nothing(self):
+        actor = self._asked(self.PARTS[1])
+        self._exits(self.editor)
+        self.desk.active = self.desk.panel
+        said = actor.accept("approve")
+        self.assertEqual(self.desk.keys, [])
+        self._not_done(actor, said, "parse.py - OS - Visual Studio Code")
+
+    def test_the_editor_is_reopened_with_the_same_title_and_save_presses_nothing(self):
+        actor = self._asked(self.PARTS[1])
+        title = self.desk.windows[self.editor]["title"].removeprefix("● ")
+        self._exits(self.editor)
+        reopened = self.desk.add(test_keyactions.CODE, title)
+        self.desk.active = reopened  # the new editor is the window in use: only its X id differs
+        said = actor.accept("approve")
+        self.assertEqual(self.desk.keys, [])
+        self._not_done(actor, said, title)
+
+    def test_each_guard_alone_refuses_the_reopened_editor(self):
+        # Either guard is enough: with the other one taken out, each still refuses by itself, in its own words.
+        alone = {"voice_os.targets.changed": "is no longer the window in use, so I pressed nothing.",
+                 "voice_os.windows.moved": "changed since you asked, so I did nothing."}
+        for other, words in alone.items():
+            with self.subTest(without=other):
+                self.setUp()
+                actor = self._asked(self.PARTS[1])
+                title = self.desk.windows[self.editor]["title"].removeprefix("● ")
+                self._exits(self.editor)
+                self.desk.active = self.desk.add(test_keyactions.CODE, title)
+                with contextlib.ExitStack() as stack:
+                    # keyactions imports moved by name: both names are taken out together.
+                    for name in [other] + (["voice_os.keyactions.moved"] if other.endswith("moved") else []):
+                        stack.enter_context(mock.patch(name, return_value=""))
+                    said = actor.accept("approve")
+                self.assertEqual(self.desk.keys, [])
+                self.assertIn(f"The window titled {title} {words}", said)
+                self._not_done(actor, said, title)
+
+    def test_firefox_exits_and_reopens_after_step_one_and_close_closes_nothing(self):
+        closed: list[int] = []
+        self.desk.close_window = lambda wid: (closed.append(wid), self._exits(wid))
+        self.desk.windows_by_class = lambda cls: [wid for wid, item in self.desk.windows.items() if cls in item["cls"]]
+        title = "Kalman filter - Mozilla Firefox"
+        firefox = self.desk.add(test_keyactions.FIREFOX, title)
+        actor = self._asked("close firefox", do="close firefox")
+        self._exits(firefox)
+        self.desk.add(test_keyactions.FIREFOX, title)  # Firefox started again: the same title, another window
+        said = actor.accept("approve")
+        self.assertEqual(closed, [])
+        self._not_done(actor, said, title, "close firefox")
 
 
 class PauseInRoundTests(unittest.TestCase):
@@ -604,6 +775,54 @@ class RestartPlanTests(unittest.TestCase):
         self.assertEqual(later.accept("continue the plan"), "There is no paused plan.")
         self.assertEqual(later.accept("resume the task"), "There is no interrupted task to resume.")
         self.assertEqual((later.resume_hint(), self.desk.keys), ("", []))
+
+
+class ForgetTasksTests(unittest.TestCase):
+    """"forget my tasks" deletes stored data, so it is tier 3 (AGENTS.md section 6): only "approve submit" grants it,
+    and the grant deletes exactly the tasks the question counted, never one stored after it was asked."""
+
+    def setUp(self):
+        self.path = Path(tempfile.mkdtemp()) / "tasks.sqlite3"
+        desk = BrowserDesk(["GitHub"])
+        self.actor = _actor(desk, screen=BrowserScreen(desk, {}), tasks=self.path)
+        self.actor._run_steps(["what windows are open", "what windows are open"], goal="look twice")
+        self.actor._run_steps(["what windows are open", "what windows are open"], goal="look again")
+
+    def test_plain_approve_deletes_nothing_and_approve_submit_deletes_them(self):
+        asked = self.actor.accept("forget my tasks")
+        self.assertEqual(asked, "Say approve submit to delete 2 stored tasks from state/tasks.sqlite3. "
+                                "The audit log is kept.")
+        asks = [event for event in self.actor.approvals.history if event["capability"] == "forget_tasks"]
+        self.assertEqual([(event["event"], event["tier"]) for event in asks], [("requested", 3)])
+        # Before the fix (24ad410) this "approve" emptied state/tasks.sqlite3 at tier 2.
+        self.assertEqual(self.actor.accept("approve"), "Say approve submit. Nothing has run.")
+        self.assertEqual(TaskStore(self.path).count(), 2)
+        self.assertEqual(self.actor.accept("approve submit"), "Deleted 2 stored tasks. The audit log is kept.")
+        self.assertEqual(TaskStore(self.path).count(), 0)
+
+    def test_a_task_stored_after_the_question_is_kept(self):
+        self.actor.accept("forget my tasks")
+        # Stored meanwhile (a schedule's task, another window): the question did not count it.
+        self.actor.tasks.create("later-1", "look later", ["what windows are open"], [0], "voice")
+        self.assertEqual(self.actor.accept("approve submit"), "Deleted 2 stored tasks. The audit log is kept.")
+        self.assertEqual([task.goal for task in TaskStore(self.path).recent(5)], ["look later"])
+
+    def test_only_the_chosen_tasks_budget_and_confirmation_rows_go(self):
+        from voice_os.taskstore import Budget, Confirmation
+
+        # A row whose task row is not written yet (another writer between its two statements) is not this forget's.
+        self.actor.tasks.set_budget("not-yet", Budget(5, 60.0))
+        self.actor.tasks.confirm("not-yet", Confirmation(0, "list_windows", "d1", "verified", 1.0))
+        self.actor.accept("forget my tasks")
+        self.assertEqual(self.actor.accept("approve submit"), "Deleted 2 stored tasks. The audit log is kept.")
+        # Read through the same store: opening the file again tidies rows with no task (TaskStore.__init__).
+        store = self.actor.tasks
+        self.assertEqual((store.budget("not-yet") is not None, len(store.confirmations("not-yet"))), (True, 1))
+
+    def test_reject_deletes_nothing(self):
+        self.actor.accept("forget my tasks")
+        self.assertEqual(self.actor.accept("reject"), "Rejected. Nothing ran.")
+        self.assertEqual(TaskStore(self.path).count(), 2)
 
 
 if __name__ == "__main__":

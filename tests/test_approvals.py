@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import tempfile
+import threading
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -25,7 +27,8 @@ from voice_os.task import Task
 
 # The contract every capability states (voice_os.contracts); these fakes only stand in for one.
 FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
-                 "expects": "The fake step says what it did."}
+                 "expects": "The fake step says what it did.", "effects": frozenset(),
+                 "category": "search-information", "rollback": "", "reversible": "yes"}
 
 
 class Clock:
@@ -152,7 +155,7 @@ def _note_capability(calls: list[str], tier: int = 2) -> Capability:
 class RuntimeBindingTests(unittest.TestCase):
     def setUp(self):
         self.calls: list[str] = []
-        self.runtime = Runtime(Desk(), CancelToken(), capabilities={**CAPABILITIES, "save_note": _note_capability(self.calls)})
+        self.runtime = Runtime(Desk(), CancelToken(), capabilities={**CAPABILITIES, "save_note": _note_capability(self.calls)}, gateway=memory_gateway())
 
     def test_a_step_changed_after_the_question_does_not_run_on_the_old_approve(self):
         task = Task("note", "save the note", 2, [step("save_note", {"text": "hello"})])
@@ -243,7 +246,8 @@ class Spoken:
 
     def _window(self, heard: str = "") -> SimpleNamespace:
         fake = SimpleNamespace(
-            actor=self.actor, _closed=False, _worker_alive=False, holding=True, cancel=None, speaking=False,
+            actor=self.actor, _closed=False, _worker_alive=False, _worker_lock=threading.Lock(), holding=True,
+            cancel=None, speaking=False,
             _quiet_until=0.0, hands_free=None, _set_heard=lambda _text: None, _idle_show=lambda *_args: None,
             _idle_board=lambda: None, _orb_reply=lambda _text: False, _confirm=lambda _text: None,
             _resting=lambda: ("Idle", ""), _hint=lambda: "", _finish_worker=lambda: False,
@@ -323,6 +327,156 @@ class SpokenAgentPlanTests(agentjob_tests.Fixture):
         self.assertNotEqual(said, "That approval expired.")
         self.assertTrue(agentjob_tests._wait(lambda: self.record("codex") is not None), said)
         self.assertEqual(self.board.latest("codex").agent, "codex")
+
+
+
+class TrailTwoWritersTests(unittest.TestCase):
+    """GATE-2 fix round 1, the C2 review's L3: the window and ``voice-os listen`` both write state/approvals.jsonl
+    (BC-5). Its size check, rotation and append happen under one inter-process lock, so two writers rotating at once
+    lose nothing (its P6); and a short write ends its half line and raises instead of finishing after another writer's
+    line (its P4c)."""
+
+    def test_two_writers_rotating_at_once_lose_no_line(self):
+        import os
+
+        from voice_os import approvals
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        window, listen = Broker(trail=trail), Broker(trail=trail)
+        with mock.patch.object(approvals, "TRAIL_LIMIT", 400):
+            for number in range(6):  # the trail just past its limit, with lines worth keeping
+                window.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only",
+                            task=f"kept{number}")
+            before = [json.loads(line)["task"] for line in trail.read_text().splitlines()]
+            real_lstat = os.lstat
+            other: list[threading.Thread] = []
+
+            def interleaved(path, *args, **kwargs):
+                found = real_lstat(path, *args, **kwargs)
+                if not other and Path(path) == trail:
+                    # The other process writes now, between this writer's size check and its rotation.
+                    other.append(threading.Thread(target=lambda: listen.note(
+                        "previewed", owner="forms", capability="fill_form", tier=2, reason="dry_run", task="listen")))
+                    other[0].start()
+                    other[0].join(0.05)  # it waits for the lock this writer holds
+                return found
+
+            with mock.patch("voice_os.approvals.os.lstat", side_effect=interleaved):
+                window.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only", task="window")
+            other[0].join(5)
+        old = trail.with_suffix(".old.jsonl")
+        kept = [json.loads(line)["task"] for line in old.read_text().splitlines()] if old.exists() else []
+        now = [json.loads(line)["task"] for line in trail.read_text().splitlines()]
+        self.assertEqual([task for task in before if task not in kept + now], [])
+        self.assertIn("window", now)
+        self.assertIn("listen", now)
+
+    def test_a_short_write_ends_its_line_and_another_writer_s_line_stays_whole(self):
+        import os
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        broker, other = Broker(trail=trail), Broker(trail=trail)  # the window's and the listen path's
+        real_write = os.write
+        state = {"n": 0}
+        writer: list[threading.Thread] = []
+
+        def short_then_other(fd: int, data) -> int:
+            state["n"] += 1
+            if state["n"] == 1:
+                written = real_write(fd, bytes(data[:20]))
+                # The other writer writes now, between this line's first part and the rest of it.
+                writer.append(threading.Thread(target=lambda: other.note(
+                    "previewed", owner="forms", capability="fill_form", tier=2, reason="dry_run")))
+                writer[0].start()
+                writer[0].join(0.05)
+                return written
+            return real_write(fd, data)
+
+        with mock.patch("voice_os.approvals.os.write", side_effect=short_then_other):
+            broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only")
+            writer[0].join(5)
+        whole = []
+        for line in trail.read_text().splitlines():
+            try:
+                whole.append(json.loads(line)["event"])
+            except ValueError:
+                whole.append("torn")
+        self.assertEqual(whole, ["torn", "previewed"])  # the half line is ended; the other writer's line is whole
+        broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only")
+        self.assertEqual(json.loads(trail.read_text().splitlines()[-1])["event"], "blocked")
+
+
+
+class TrailKeptTests(unittest.TestCase):
+    """GATE-2 fix round 2, the C2 re-check's N2 and N4: a line whose write finds the trail's lock busy is kept and
+    written, in its order, before the next one, and drops past the bound are counted; a wider lock file is made 600."""
+
+    @staticmethod
+    def _note(broker: Broker, task: str) -> None:
+        broker.note("blocked", owner="forms", capability="fill_form", tier=2, reason="read_only", task=task)
+
+    def test_a_line_the_busy_lock_kept_out_is_written_before_the_next_and_drops_are_counted(self):
+        import fcntl
+        import os
+
+        from voice_os import approvals
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        broker = Broker(trail=trail)
+        self._note(broker, "before")
+        held = os.open(trail.with_name(trail.name + ".lock"), os.O_RDWR)
+        fcntl.flock(held, fcntl.LOCK_EX)  # another process holds the trail's lock (a writer stopped part way)
+        try:
+            with mock.patch.object(approvals, "TRAIL_LOCK_WAIT", 0.01), mock.patch.object(approvals, "TRAIL_KEPT", 2):
+                for task in ("while-1", "while-2", "while-3"):
+                    self._note(broker, task)
+                self.assertEqual([json.loads(line)["task"] for line in trail.read_text().splitlines()], ["before"])
+                fcntl.flock(held, fcntl.LOCK_UN)
+                self._note(broker, "after")
+        finally:
+            os.close(held)
+        lines = [json.loads(line) for line in trail.read_text().splitlines()]
+        self.assertEqual([(line["task"], line.get("lost")) for line in lines],
+                         [("before", None), ("while-2", 1), ("while-3", None), ("after", None)])
+
+    def test_a_kept_line_is_written_when_the_process_ends_normally(self):
+        # Fix round 3 (the C2 re-check 2's N2 residual, its P17a): one phrase of "voice-os run" keeps a line while the
+        # window holds the lock, and ends; the line is written at its normal end, as the effect log's kept events are.
+        import fcntl
+        import os
+        import subprocess
+        import sys
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        self._note(Broker(trail=trail), "before")
+        held = os.open(trail.with_name(trail.name + ".lock"), os.O_RDWR)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        child = subprocess.Popen([sys.executable, "-c", (
+            "import sys\nfrom pathlib import Path\nfrom voice_os.approvals import Broker\n"
+            f"broker = Broker(trail=Path({str(trail)!r}))\n"
+            "broker.note('blocked', owner='forms', capability='fill_form', tier=2, reason='read_only', task='kept')\n"
+            "print('kept', flush=True)\nsys.stdin.read()\n")],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, env={**os.environ, "PYTHONPATH": "src"})
+        try:
+            self.assertEqual(child.stdout.readline().strip(), "kept")  # the line waits: the lock is held
+            self.assertEqual([json.loads(line)["task"] for line in trail.read_text().splitlines()], ["before"])
+        finally:
+            fcntl.flock(held, fcntl.LOCK_UN)
+            os.close(held)
+        child.communicate("", timeout=20)  # it ends normally
+        self.assertEqual([json.loads(line)["task"] for line in trail.read_text().splitlines()], ["before", "kept"])
+
+    def test_a_wider_lock_file_is_made_600(self):
+        import os
+        import stat
+
+        trail = Path(tempfile.mkdtemp()) / "approvals.jsonl"
+        lock = trail.with_name(trail.name + ".lock")
+        lock.write_text("")
+        os.chmod(lock, 0o644)
+        self._note(Broker(trail=trail), "one")
+        self.assertEqual(stat.S_IMODE(os.stat(lock).st_mode), 0o600)
+        self.assertEqual(len(trail.read_text().splitlines()), 1)
 
 
 if __name__ == "__main__":

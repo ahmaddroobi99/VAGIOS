@@ -147,6 +147,20 @@ class Reminders:
             parts.append(f"{item.note or 'a timer'} {when}")
         return "Set: " + "; ".join(parts) + "."
 
+    def cancel_these(self, numbers: list[int]) -> str:
+        """Cancel the timers ``numbers`` names that still wait (the approved "cancel all reminders", which named them;
+        GATE-2 fix round 1, the auth review's L-2), with cancel_all's words; "" when none still waits."""
+        with self._lock:
+            items = [self.waiting.pop(number) for number in numbers if number in self.waiting]
+        for item in items:
+            cancel = getattr(item.handle, "cancel", None)
+            if callable(cancel):
+                cancel()
+        if not items:
+            return ""
+        noun = "timer or reminder" if len(items) == 1 else "timers and reminders"
+        return f"Cancelled {len(items)} {noun}."
+
     def cancel_all(self) -> str:
         with self._lock:
             items = list(self.waiting.values())

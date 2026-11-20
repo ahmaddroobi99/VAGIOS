@@ -253,6 +253,21 @@ class RunSpecTests(unittest.TestCase):
         self.assertEqual(actor.runtime.run_spec(gone), "That step's command is no longer one I have, so I will not "
                                                        "run it.")
 
+    def test_a_stored_spec_whose_time_limit_differs_from_the_registry_is_refused_not_run(self):
+        ran: list[str] = []
+        listing = dataclasses.replace(CAPABILITIES["list_windows"], run=lambda *_: ran.append("ran") or "Ran.")
+        _desk, actor = _browser(capabilities={**CAPABILITIES, "list_windows": listing})
+        spec = actor.runtime.spec_for("what windows are open")
+        assert isinstance(spec, ActionSpec)
+        self.assertEqual(actor.runtime.spec_problem(spec), "")
+        for timeout_s in (listing.timeout_s * 10, listing.timeout_s / 2):
+            longer = dataclasses.replace(spec, timeout_s=timeout_s)
+            self.assertEqual(actor.runtime.spec_problem(longer),
+                             "That step's execution contract changed, so I will not run it as planned.")
+            self.assertEqual(actor.runtime.run_spec(longer),
+                             "That step's execution contract changed, so I will not run it as planned.")
+        self.assertEqual(ran, [])
+
 
 class OrchestratedSpecTests(unittest.TestCase):
     def test_a_sentence_of_three_steps_plans_each_phrase_once_and_runs_from_the_stored_specs(self):

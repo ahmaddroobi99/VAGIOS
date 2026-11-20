@@ -67,12 +67,13 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.clicks import (
-    _PIXEL_STEP, _PIXELS_CHANGED, CHANGE_SECONDS, _accessible, _look, changed, control_text, tier_for_label,
+    _PIXEL_STEP, _PIXELS_CHANGED, CHANGE_SECONDS, WINDOW_GONE, _accessible, control_text, tier_for_label,
 )
 from voice_os.dictation import OWN_TITLES, Target, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
 from voice_os.screen import Word
+from voice_os.visualcheck import CHANGED, GONE, judge, take
 from voice_os.text import number_word
 from voice_os.windows import BOUND, UNBOUND, binding, bound_ok, moved, unbound, window_said
 
@@ -868,7 +869,7 @@ def _send(ctx: Any, target: Target | None, chords: list[str], *, follow: bool) -
 
 def _outcome(desktop: Any, before: Pressed) -> str:
     """What changed that the check can see; "" while nothing has. A reading that failed, before or after, is no
-    evidence of a change (as voice_os.clicks.changed)."""
+    evidence of a change (as voice_os.visualcheck.difference)."""
     if before.check == TITLE:
         title = _title(desktop, before.wid)
         return "title changed" if before.title and title and title != before.title else ""
@@ -1387,7 +1388,7 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     if button in {"left", "double"}:
         if ctx.screen is None:
             return "I cannot read the screen, so I did not click."
-        seen = list(ctx.screen.control_words(under))
+        seen = list(ctx.screen.control_words(under, cancel=ctx.cancel))
         ctx.cancel.check()
         word = word_under(seen, *here)
         words = control_text(seen, word) if word is not None else ""
@@ -1405,6 +1406,14 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
                     return ("The pointer is on a control that sends, pays or deletes. Say click and its words; I "
                             "will ask for approve submit.")
                 return f"The pointer is on {said}. Say click {said}; I will ask for approve submit."
+        # I-3: a control that closes, quits or saves is tier 2 by its words (clicks.CLOSES); "click here" is tier 1,
+        # fixed before the screen was read, so it is refused and the click by its words, which asks, is offered.
+        for found, said in ((words, shown), (named, named_shown)):
+            if found and tier_for_label(found) == 2 and button == "left" and mode == "word":
+                if not said:
+                    return ("The pointer is on a control that closes, quits or saves. Say click and its words; I will "
+                            "ask for approve.")
+                return f"The pointer is on {said}. Say click {said}; I will ask for approve."
         if word is not None and context_of(target) == THUNAR and _runnable(seen, word):
             return (f"In the file manager a click opens {shown or 'that file'}, which looks like a launcher, script "
                     "or program, so I did not click. Open it yourself if you mean to.")
@@ -1425,21 +1434,27 @@ def run_click_pointer(arguments: dict[str, str], ctx: Any) -> str:
     if under == target.wid and not _bring_to_front(desktop, target):
         return f"{_capital(label)} did not take focus, so I did not click."
     ctx.cancel.check()
-    before, menus = _look(desktop, target.wid), set(popups)
+    before, menus = take(desktop, target.wid), set(popups)
     desktop.press_button(_BUTTONS[button], 2 if button == "double" else 1)
-    reason = ""
+    reason, gone = "", False
     end = time.monotonic() + CLICK_WAIT
     while True:
         ctx.cancel.check()
-        reason = changed(before, _look(desktop, target.wid))
-        if not reason and set(_popups(desktop, target.wid)) != menus:
+        # The click path's verdict (voice_os.visualcheck): a window that went away proves nothing about the click.
+        verdict = judge(before, take(desktop, target.wid))
+        gone = verdict.kind == GONE
+        reason = verdict.reason if verdict.kind == CHANGED else ""
+        if not reason and not gone and set(_popups(desktop, target.wid)) != menus:
             reason = "a menu opened or closed"
-        if reason or time.monotonic() >= end:
+        if reason or gone or time.monotonic() >= end:
             break
         time.sleep(0.2)
-    ctx.notes["pointer_click"] = reason or "nothing changed after click"
+    ctx.notes["pointer_click"] = reason or (WINDOW_GONE if gone else "nothing changed after click")
     done = {"left": "Clicked", "double": "Double-clicked", "right": "Right-clicked"}[button]
     what = f" {shown}" if shown else (" at the pointer" if button in {"left", "double"} else "")
+    if gone:
+        return (f"I {done[:1].lower()}{done[1:]}{what} in {label}, and then its window was no longer shown, so I "
+                "cannot confirm what the click did. Check it before trying again.")
     if not reason:
         return f"I {done[:1].lower()}{done[1:]}{what} in {label}, but nothing visible changed. Check it before trying again."
     return f"{done}{what} in {label}."
@@ -1459,7 +1474,7 @@ def _thumbnail(desktop: Any, wid: int) -> bytes:
 
 
 def _moved(before: bytes, after: bytes) -> bool:
-    """True when the window's picture moved, judged as voice_os.clicks.changed judges a click: a blinking caret or a
+    """True when the window's picture moved, judged as voice_os.visualcheck.difference judges a click: a blinking caret or a
     hover colour changes a pixel of the 32x32 picture by less than that, and does not count as a scroll."""
     if not before or len(after) != len(before):
         return False
@@ -1781,6 +1796,8 @@ PACK = Pack(
             target_kind="window",
             expects="The keys were pressed in the window the step was asked for.",
             retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="key_action", reversible="partial",
         ),
         PackCapability(
             name="press_keys",
@@ -1799,6 +1816,8 @@ PACK = Pack(
             target_kind="window",
             expects="The keys were pressed in the window the step was asked for.",
             retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="", reversible="no",
         ),
         PackCapability(
             name="move_pointer",
@@ -1817,6 +1836,8 @@ PACK = Pack(
             target_kind="window",
             expects="The pointer is at the {place} of the {of}.",
             retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="move_pointer", reversible="yes",
         ),
         PackCapability(
             name="nudge_pointer",
@@ -1835,6 +1856,8 @@ PACK = Pack(
             target_kind="none",
             expects="The pointer moved {direction} by the asked distance.",
             retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="nudge_pointer", reversible="yes",
         ),
         PackCapability(
             name="click_pointer",
@@ -1854,6 +1877,8 @@ PACK = Pack(
             target_kind="window",
             expects="The pointer clicked in the window the step was asked for, and the window changed.",
             retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="", reversible="no",
         ),
         PackCapability(
             name="scroll_pointer",
@@ -1872,6 +1897,8 @@ PACK = Pack(
             target_kind="window",
             expects="The window in use scrolled {direction}.",
             retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="desktop-app-control", rollback="scroll_pointer", reversible="yes",
         ),
         PackCapability(
             name="list_key_actions",
@@ -1888,6 +1915,8 @@ PACK = Pack(
             target_kind="window",
             expects="The phrases that work in the window in use are said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="", reversible="yes",
         ),
     ),
     match=match,

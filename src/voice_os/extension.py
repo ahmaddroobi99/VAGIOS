@@ -9,10 +9,12 @@ import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import urlsplit
 
-from voice_os.amo import Addon, AddonLookupError, choose
+from voice_os.amo import Addon
+from voice_os.authgate import Unauthorised, current
 from voice_os.paths import DEBUG, STATE, append_private, open_private, private_dir
 from voice_os.desktop import Desktop
 from voice_os.screen import (
@@ -27,8 +29,9 @@ from voice_os.screen import (
 HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
 SEARCH = "https://addons.mozilla.org/en-US/firefox/search/?q="
 AMO_HOST = "addons.mozilla.org"
-# A throwaway profile is a folder strictly inside this one (safe_profile): an allowlist, not a list of daily roots.
+# A throwaway profile is a folder firefox-<something> directly in this one (safe_profile): an allowlist.
 PROFILE_ROOT = STATE
+PROFILE_PREFIX = "firefox-"
 THROWAWAY_PROFILE = PROFILE_ROOT / "firefox-m3-profile"
 _DAILY_CMDLINE = "stage-desk/index.html"
 
@@ -48,16 +51,14 @@ class ExtensionInstaller:
         self.wid: int | None = None
         self.addon: Addon | None = None
 
-    def install(self, query: str) -> str:
-        try:
-            addon = choose(query)
-        except AddonLookupError as exc:
-            raise ActionError(str(exc)) from exc
-        if not (addon.publisher or "").strip():
-            raise ActionError(f"I will not install {addon.name} without a publisher.")
-        return self.install_addon(addon)
-
     def install_addon(self, addon: Addon) -> str:
+        """Install ``addon`` (GATE-2's E9: the only way in; the unchecked ``install(query)`` that looked an add-on up and
+        installed it with no question is gone). Only inside the grant of its approved step, the tier-3
+        ``install_extension`` of voice_os.installcap ("approve submit"): anything else is refused here before anything
+        is opened, the effect guard being off (RFC-01 §4.6; GATE-3 generalises this)."""
+        held = current()
+        if held is None or held[0].scope.capability != "install_extension" or held[0].tier < 3:
+            raise Unauthorised("an add-on is installed only by its approved install_extension step")
         self._check()
         if not (addon.publisher or "").strip():
             raise ActionError(f"I will not install {addon.name} without a publisher.")
@@ -65,7 +66,7 @@ class ExtensionInstaller:
             raise ActionError(f"I will not install {addon.name} without an id.")
         safe = safe_profile(self.profile)
         if safe is None:
-            raise ActionError("I will not install into the daily Firefox profile.")
+            raise ActionError(profile_refusal(self.profile))
         if not allowed_page(addon.page_url):
             raise ActionError("I will not open that page.")
         self.profile = safe
@@ -101,7 +102,7 @@ class ExtensionInstaller:
     def _open(self) -> None:
         safe = safe_profile(self.profile)
         if safe is None:
-            raise ActionError("I will not install into the daily Firefox profile.")
+            raise ActionError(profile_refusal(self.profile))
         self.profile = safe
         self._check()
         self.speaker("Opening the browser to extensions.")
@@ -172,8 +173,10 @@ class ExtensionInstaller:
         if not self._wait_addon_page(addon):
             self._note("download failed")
             raise ActionError(f"The page for {addon.name} did not open.")
-        # The button is white on blue. Give the page a few paints before falling back.
+        # The button is white on blue. Give the page a few paints before falling back. The address is read again
+        # before each try: the page may move off the site while it paints.
         for _ in range(4):
+            self._require_amo_address(addon)
             if self._click_add_button():
                 return
             time.sleep(0.6)
@@ -212,7 +215,7 @@ class ExtensionInstaller:
                     continue
             elif clicked_page < 1 and time.time() >= page_wait_until:
                 clicked_page += 1
-                if self._on_addon_page(addon) and self._click_add_button():
+                if self._on_addon_page(addon) and self._require_amo_address(addon) and self._click_add_button():
                     page_wait_until = time.time() + 3
                     time.sleep(1.2)
                     continue
@@ -222,6 +225,29 @@ class ExtensionInstaller:
             return
         self._note("settle failed")
         raise ActionError(f"{addon.name} was not installed.")
+
+    def _require_amo_address(self, addon: Addon) -> bool:
+        """The page's final address, read from the address bar, is still on addons.mozilla.org; else ActionError.
+
+        The title alone does not prove it: a redirect after load, or another site's page titled with the add-on's
+        name, would pass. Read with pagecontrol.read_address (the clipboard is put back); an address that cannot
+        be read refuses too.
+        """
+        from voice_os import pagecontrol
+        from voice_os.cancel import CancelToken
+
+        assert self.wid is not None
+        ctx = SimpleNamespace(desktop=self.desktop, screen=self.screen, cancel=self.cancel or CancelToken())
+        address, problem = pagecontrol.read_address(ctx, self.wid)
+        if not address:
+            self._note(f"address not read: {problem}")
+            raise ActionError(f"I could not read the address of the page for {addon.name} ({problem}), "
+                              "so I did not press Add to Firefox.")
+        if not allowed_page(address):
+            self._note("address left addons.mozilla.org")
+            raise ActionError(f"The page for {addon.name} is not on addons.mozilla.org any more, "
+                              "so I did not press Add to Firefox.")
+        return True
 
     def _on_addon_page(self, addon: Addon) -> bool:
         assert self.wid is not None
@@ -445,10 +471,10 @@ def prompt_screen_point(word: Word, geometry: tuple[int, int, int, int]) -> tupl
 
 
 def safe_profile(requested: str | None) -> str | None:
-    """A throwaway profile: a folder strictly inside PROFILE_ROOT (the project's state folder), resolved.
+    """A throwaway profile: a folder named firefox-<something> directly inside PROFILE_ROOT (the state folder).
 
-    An allowlist. Any other folder is refused, the daily Firefox roots (~/.mozilla/firefox, the snap's,
-    ~/.config/mozilla/firefox, the Flatpak's) among them, and so is a link inside the root to a folder outside it.
+    An allowlist. Any other folder is refused: the daily Firefox roots, the rest of the state folder (backups,
+    debug) and a link named firefox-... that leads out of it (the path is resolved first).
     """
     path = Path(requested).expanduser() if requested else THROWAWAY_PROFILE
     try:
@@ -456,12 +482,25 @@ def safe_profile(requested: str | None) -> str | None:
         root = PROFILE_ROOT.resolve()
     except (OSError, RuntimeError):
         return None
-    if resolved == root or not resolved.is_relative_to(root):
+    if resolved.parent != root or not resolved.name.startswith(PROFILE_PREFIX) or resolved.name == PROFILE_PREFIX:
         return None
     text = str(resolved)
     if any(mark in text for mark in ("\n", ";", "|", "&", "$", "`")):
         return None
     return text
+
+
+def profile_refusal(requested: str | None) -> str:
+    """Why safe_profile refused ``requested``, in words that are true for that folder."""
+    home = Path.home()
+    daily = (home / ".mozilla", home / "snap/firefox", home / ".config/mozilla", home / ".var/app/org.mozilla.firefox")
+    try:
+        resolved = Path(requested).expanduser().resolve() if requested else THROWAWAY_PROFILE
+    except (OSError, RuntimeError):
+        resolved = Path("/")
+    if any(resolved.is_relative_to(root) for root in daily):
+        return "I will not install into the daily Firefox profile."
+    return "I will only install into a throwaway Firefox profile: a folder named firefox- something in the state folder."
 
 
 def is_daily_firefox_pid(pid: int) -> bool:
@@ -534,23 +573,40 @@ def _query(name: str) -> str:
 
 
 def names_addon(words: list[Word], name: str) -> bool:
-    """True when a line of the prompt names this add-on and no longer one: "Add uBlock Origin?" for uBlock Origin,
-    not "Add uBlock Origin Lite?". The name's words must end the line or end with a question mark."""
-    wanted = [_bare(part) for part in name.split() if _bare(part)]
-    if not wanted:
+    """True when the prompt's heading is "Add <name>?": a line that starts with Add, then exactly the name's words,
+    the last one ending with a question mark ("Add uBlock Origin?", not "Add uBlock Origin Lite?", not a permission
+    line that ends with the name). A heading Firefox wrapped onto the next OCR line counts as one line, only when the
+    two look like one heading (_continues)."""
+    wanted = ["add"] + [_bare(part) for part in name.split() if _bare(part)]
+    if len(wanted) < 2:
         return False
     lines: dict[tuple[int, int, int], list[Word]] = {}
     for word in words:
         if word.conf >= 30 and _bare(word.text):
             lines.setdefault(word.line, []).append(word)
-    for line_words in lines.values():
-        ordered = sorted(line_words, key=lambda item: item.left)
-        bare = [_bare(item.text) for item in ordered]
-        for start in range(len(bare) - len(wanted) + 1):
-            end = start + len(wanted)
-            if bare[start:end] == wanted and (end == len(bare) or ordered[end - 1].text.rstrip().endswith("?")):
+    ordered = sorted((sorted(group, key=lambda item: item.left) for group in lines.values()),
+                     key=lambda group: min(item.top for item in group))
+    for index, first in enumerate(ordered):
+        candidates = [first]
+        if index + 1 < len(ordered) and _continues(first, ordered[index + 1]):
+            candidates.append(first + ordered[index + 1])
+        for heading in candidates:
+            if [_bare(item.text) for item in heading] == wanted and heading[-1].text.rstrip().endswith("?"):
                 return True
     return False
+
+
+def _continues(first: list[Word], second: list[Word]) -> bool:
+    """``second`` is the wrapped rest of heading line ``first``: no question mark in ``first``, ``second`` directly
+    below it (its top at most 1.5 line heights lower), the same left edge (within 6 px) and the same text height
+    (within 20%, at least 3 px)."""
+    if any("?" in word.text for word in first):
+        return False
+    top, second_top = min(word.top for word in first), min(word.top for word in second)
+    height, second_height = max(word.height for word in first), max(word.height for word in second)
+    left, second_left = min(word.left for word in first), min(word.left for word in second)
+    return (0 < second_top - top <= 1.5 * height and abs(second_left - left) <= 6
+            and abs(second_height - height) <= max(3, 0.2 * height))
 
 
 def _bare(text: str) -> str:

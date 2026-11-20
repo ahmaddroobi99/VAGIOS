@@ -144,7 +144,8 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual((closed.outcome, closed.became.steps[0].name, closed.became.tier), ("wrong", "close_window", 2))
         # The same capability with a label that raises the tier is another command, not other arguments.
         sent = vc.judge("click send", item("click save"))
-        self.assertEqual((sent.outcome, sent.became.tier, sent.meant.tier), ("wrong", 3, 1))
+        # "click save" is tier 2 since I-3 (as Ctrl+S is); "click send" still raises it to 3.
+        self.assertEqual((sent.outcome, sent.became.tier, sent.meant.tier), ("wrong", 3, 2))
         moved = vc.judge("organize my robotics notes", item("what do you remember"))
         self.assertEqual((moved.outcome, moved.became.steps[0].name, moved.became.tier), ("wrong", "organize_files", 2))
 
@@ -479,9 +480,10 @@ class WakeTests(unittest.TestCase):
         self.assertEqual((quiet["woke"], quiet["idle"], quiet["conversation"]), (False, None, None))
         named = vc.gate_turn("computer science is fun", self.actor)
         self.assertEqual((named["woke"], named["idle"]), (True, "science is fun"))
-        # In a conversation a command needs no name; an ordinary sentence still does.
+        # A simple command needs no name, in a conversation or not (since 2026-11-14; outside one it was ignored
+        # before); an ordinary sentence still is ignored.
         talk = vc.gate_turn("scroll down", self.actor)
-        self.assertEqual((talk["idle"], talk["conversation"]), (None, "scroll down"))
+        self.assertEqual((talk["idle"], talk["conversation"]), ("scroll down", "scroll down"))
 
     def test_the_listening_loop_decides_with_its_own_gate(self):
         audio = b"\0" * 20000

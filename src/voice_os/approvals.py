@@ -24,13 +24,20 @@ never past Stop. Nothing of tier 3 or 4 is ever leased.
 
 from __future__ import annotations
 
+import contextlib
+import errno
+import fcntl
 import hashlib
 import json
 import os
+import stat
+import atexit
+import threading
 import time
 import uuid
+import weakref
 from collections import deque
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -101,6 +108,15 @@ class Broker:
         self.lease: Lease | None = None
         # The last events, newest last, for tests and "why approval".
         self.history: deque[dict[str, Any]] = deque(maxlen=200)
+        # The trail lines a caller holds back on this thread (cancel's ``hold``), else None.
+        self._holding = threading.local()
+        # Lines whose write found the trail's lock busy or failed, kept for the next write (the C2 re-check's N2), and
+        # how many were dropped past TRAIL_KEPT since a line was last written, which the next one says (``lost``).
+        self._kept: deque[dict[str, Any]] = deque()
+        self._lost = 0
+        self._kept_lock = threading.Lock()
+        if trail is not None:
+            _BROKERS.add(self)  # its kept lines are written at the process's normal end (flush)
 
     def ask(
         self,
@@ -176,10 +192,21 @@ class Broker:
         self._end(request, "expired" if request.expired() else "rejected")
         return True
 
-    def cancel(self, reason: str = "stopped") -> bool:
-        """Stop: whatever waits is dropped, and its owner forgets it; a lease ends too."""
-        self.end_lease(reason)
-        return self._drop(reason)
+    def cancel(self, reason: str = "stopped", *, hold: list[dict[str, Any]] | None = None) -> bool:
+        """Stop: whatever waits is dropped, and its owner forgets it; a lease ends too. With ``hold``, the trail's
+        lines for it are added there instead of written, for a caller that may not touch a file yet and writes them
+        later (``write_held``): the gateway's Stop, whose first part needs no disk (the C2 re-check's R6)."""
+        self._holding.lines = hold
+        try:
+            self.end_lease(reason)
+            return self._drop(reason)
+        finally:
+            self._holding.lines = None
+
+    def write_held(self, lines: Iterable[dict[str, Any]]) -> None:
+        """Write the trail lines a caller held back (``cancel``'s ``hold``), in their order."""
+        for line in lines:
+            self._append(line)
 
     def open_lease(self, granted: Request, *, project: str, capabilities: frozenset[str], uses: int, seconds: float,
                    clock: Callable[[], float] = time.monotonic) -> Lease:
@@ -205,18 +232,38 @@ class Broker:
         self._note_lease("lease_used", capability)
         return lease.lease_id
 
+    def note(self, event: str, *, owner: str, capability: str, tier: int, digest: str = "", task: str = "",
+             step: str = "", request: str = "", reason: str = "") -> None:
+        """A decision the gateway made that no request of this broker records (RFC-01 §4.7, BC-4): ``blocked``,
+        ``previewed``, ``revoked``, ``granted_auto`` (a leased step). The same fields as every line, ids, owner,
+        capability, tier and digest only, and a reason from voice_os.authz.REASONS (a key added, never a sentence)."""
+        line: dict[str, Any] = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": event, "request": request,
+                                "owner": owner, "task": task, "step": step, "capability": capability, "tier": tier,
+                                "digest": digest}
+        if reason:
+            line["reason"] = reason
+        self._write(line)
+
     def end_lease(self, reason: str = "ended") -> None:
         if self.lease is not None:
             self._note_lease(f"lease_{reason}")
             self.lease = None
 
     def _drop(self, reason: str) -> bool:
+        """End what waits as ``reason`` and tell its owner (``on_drop``). A hook that raises is contained and recorded
+        (``drop_hook_failed``, with the exception's class name only), so the drop, and every reset Stop does after it,
+        still happens (the auth re-check's R2-1, round 3)."""
         request = self.current
         if request is None:
             return False
         self._end(request, reason)
         if request.on_drop is not None:
-            request.on_drop()
+            try:
+                request.on_drop()
+            except Exception as error:
+                line = self._line(request, "drop_hook_failed")
+                line["error"] = type(error).__name__
+                self._write(line)
         return True
 
     def _end(self, request: Request, state: str) -> None:
@@ -234,7 +281,11 @@ class Broker:
                      "tier": 2, "digest": "", "uses_left": lease.uses})
 
     def _note(self, request: Request, event: str) -> None:
-        self._write({
+        self._write(self._line(request, event))
+
+    @staticmethod
+    def _line(request: Request, event: str) -> dict[str, Any]:
+        return {
             "time": time.strftime("%Y-%m-%dT%H:%M:%S"),
             "event": event,
             "request": request.request_id,
@@ -244,18 +295,174 @@ class Broker:
             "capability": request.capability,
             "tier": request.tier,
             "digest": request.digest,
-        })
+        }
+
+    def _taken(self, line: dict[str, Any] | None) -> list[dict[str, Any]]:
+        """The lines kept back, then ``line``; the first says how many were dropped since one was last written."""
+        with self._kept_lock:
+            batch = [*self._kept, *([] if line is None else [line])]
+            self._kept.clear()
+            lost, self._lost = self._lost, 0
+        if lost and batch:
+            batch[0] = {**batch[0], "lost": lost}
+        elif lost:
+            with self._kept_lock:
+                self._lost += lost
+        return batch
+
+    def flush(self) -> None:
+        """Write the lines kept back while the lock was busy, as the next line would, within TRAIL_LOCK_WAIT: at the
+        process's normal end, as the effect log writes its kept events (the C2 re-check 2's N2 residual). A line still
+        kept out after it is lost with the process, as a kill loses it."""
+        with self._kept_lock:
+            if not self._kept:
+                return
+        self._append(None)
+
+    def _keep(self, lines: list[dict[str, Any]], *, first: bool = False) -> None:
+        """Keep ``lines`` for the next write that gets the lock (``first``: before those kept since, which are newer), at
+        most TRAIL_KEPT: the oldest past that is dropped and counted."""
+        with self._kept_lock:
+            if lines and "lost" in lines[0]:
+                head = dict(lines[0])
+                self._lost += int(head.pop("lost"))
+                lines = [head, *lines[1:]]
+            if first:
+                self._kept.extendleft(reversed(lines))
+            else:
+                self._kept.extend(lines)
+            while len(self._kept) > TRAIL_KEPT:
+                self._kept.popleft()
+                self._lost += 1
 
     def _write(self, line: dict[str, Any]) -> None:
         self.history.append(line)
+        held = getattr(self._holding, "lines", None)
+        if held is not None:
+            held.append(line)
+            return
+        self._append(line)
+
+    def _append(self, line: dict[str, Any] | None) -> None:
+        """One whole line at the end of the trail, and only into a regular file of this user: never through a link,
+        never waiting on a FIFO or a device put in its place, a wider mode made 600 (the C2 re-check's R6, as C2-11 for
+        the effect log). The window and ``voice-os listen`` both write it (BC-5), so the size check, the rotation and
+        the append happen under an exclusive ``flock`` of ``<trail>.lock``, waited for at most TRAIL_LOCK_WAIT (GATE-2
+        fix round 1, the C2 review's L3); a short write ends the half line it left and raises, as the effect log's does,
+        so no other writer's line lands inside it, and the next line always starts on a line of its own (the C2
+        re-check's L-a, round 3). A line it could not write (the lock busy past TRAIL_LOCK_WAIT, a trail it cannot write)
+        is kept and written, in its order, before the next line that gets the lock (the C2 re-check's N2, as the effect
+        log keeps its events); past TRAIL_KEPT the oldest is dropped, and the next line written says how many
+        (``lost``). This never raises."""
         if self.trail is None:
             return
         try:
             private_dir(self.trail.parent)
-            if self.trail.exists() and self.trail.stat().st_size > TRAIL_LIMIT:
-                self.trail.replace(self.trail.with_suffix(".old.jsonl"))
-            fd = os.open(self.trail, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "a", encoding="utf-8") as stream:
-                stream.write(json.dumps(line) + "\n")
+            lock = _trail_lock(self.trail, time.monotonic() + TRAIL_LOCK_WAIT)
         except OSError:
-            pass
+            lock = None
+        if lock is None:
+            self._keep([] if line is None else [line])
+            return
+        batch = self._taken(line)
+        if not batch:  # a flush with nothing kept
+            with contextlib.suppress(OSError):
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            os.close(lock)
+            return
+        written, began = 0, False
+        try:
+            try:
+                found = os.lstat(self.trail)
+            except FileNotFoundError:
+                found = None
+            if found is not None and stat.S_ISREG(found.st_mode) and found.st_size > TRAIL_LIMIT:
+                self.trail.replace(self.trail.with_suffix(".old.jsonl"))
+            fd = os.open(self.trail, os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW | os.O_NONBLOCK
+                         | os.O_CLOEXEC, 0o600)
+            try:
+                opened = os.fstat(fd)
+                if not stat.S_ISREG(opened.st_mode) or opened.st_uid != os.getuid():
+                    raise OSError(errno.EPERM, "the trail is not a regular file of this user")
+                if opened.st_mode & 0o077:
+                    os.fchmod(fd, 0o600)
+                for each in batch:
+                    data = (json.dumps(each) + "\n").encode("utf-8")
+                    if not written and opened.st_size and os.pread(fd, 1, opened.st_size - 1) != b"\n":
+                        data = b"\n" + data  # a half line left before (a write that failed, a kill): this one is whole
+                    began = True
+                    _write_all(fd, data)
+                    written, began = written + 1, False
+            finally:
+                os.close(fd)
+        except OSError:
+            # The line whose write failed is passed over, its half line ended (the C2 re-check's L-a); the lines after
+            # it, or all of them when none was begun (a trail that could not be opened), wait for the next write.
+            self._keep(batch[written + (1 if began else 0):], first=True)
+        finally:
+            with contextlib.suppress(OSError):
+                fcntl.flock(lock, fcntl.LOCK_UN)
+            os.close(lock)
+
+
+# How long a writer of the trail waits for another's lock (the effect log's LOCK_WAIT): a writer holds it only for one
+# size check, rotation and append.
+TRAIL_LOCK_WAIT = 0.2
+# How many lines a writer keeps while it cannot write them (the effect log's KEPT): past that the oldest is dropped,
+# and counted on the next line written (the C2 re-check's N2).
+TRAIL_KEPT = 256
+# The brokers that write a trail, for the lines they keep back at the process's normal end (flush).
+_BROKERS: weakref.WeakSet[Broker] = weakref.WeakSet()
+
+
+@atexit.register
+def _flush_at_exit() -> None:
+    """At the process's normal end (a kill skips it): each broker's kept trail lines, each within TRAIL_LOCK_WAIT."""
+    for broker in list(_BROKERS):
+        broker.flush()
+
+
+def _trail_lock(trail: Path, deadline: float) -> int | None:
+    """An exclusive ``flock`` of ``<trail>.lock`` (mode 600, never through a link, only a regular file of this user),
+    tried without blocking until ``deadline``; its descriptor, or None when it was not free in time."""
+    lock_path = trail.with_name(trail.name + ".lock")
+    descriptor = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600)
+    found = os.fstat(descriptor)
+    if not stat.S_ISREG(found.st_mode) or found.st_uid != os.getuid():
+        os.close(descriptor)
+        return None
+    if found.st_mode & 0o077:
+        try:
+            os.fchmod(descriptor, 0o600)  # a wider mode made 600, as effects.jsonl.lock is (the C2 re-check's N4)
+        except OSError:
+            os.close(descriptor)
+            raise
+    pause = 0.0001
+    for _try in range(1000):  # bounded even if the clock stands still
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return descriptor
+        except BlockingIOError:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                break
+            time.sleep(min(pause, left))
+            pause = min(pause * 1.25, 0.002)
+    os.close(descriptor)
+    return None
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    """Write ``data`` to ``fd`` in one write; one that fails, takes none of it, or takes only part of it raises OSError
+    after ending the half line it left (best effort), so no other writer's line lands inside it and the next line is
+    not glued to it (GATE-2 fix round 1, the C2 review's L3: a short write is no longer finished by a second one)."""
+    written = 0
+    try:
+        written = os.write(fd, data)
+        if written != len(data):
+            raise OSError(errno.EIO, "the trail took only part of the line")
+    except OSError:
+        if 0 < written < len(data):
+            with contextlib.suppress(OSError):
+                os.write(fd, b"\n")
+        raise

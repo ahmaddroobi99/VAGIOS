@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -26,6 +27,7 @@ from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.runtime import Runtime
 from voice_os.screen import Word
 from tests.test_m1 import Desk
+from tests.test_pagedraft import SitePages
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = "https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
@@ -130,7 +132,7 @@ class ProfileTests(unittest.TestCase):
         root = patch("voice_os.extension.PROFILE_ROOT", Path(folder.name))
         root.start()
         try:
-            installer = ExtensionInstaller(Quiet(), None, lambda _text: None, profile=str(Path(folder.name) / "profile"))
+            installer = ExtensionInstaller(Quiet(), None, lambda _text: None, profile=str(Path(folder.name) / "firefox-profile"))
             with self.assertRaises(RuntimeError):
                 installer._open()
         finally:
@@ -163,7 +165,7 @@ class ProcessIdentityTests(unittest.TestCase):
 
     def test_a_recycled_historical_pid_is_decided_from_its_current_process(self):
         # A throwaway profile is a folder inside the state folder (safe_profile).
-        throwaway = str(STATE / "voice-os-throwaway").encode()
+        throwaway = str(STATE / "firefox-voice-os-throwaway").encode()
         for command in (
             b"/usr/bin/python3\0script.py\0",
             b"/usr/bin/firefox\0--profile\0" + throwaway + b"\0",
@@ -349,7 +351,7 @@ class GateTests(unittest.TestCase):
             CancelToken(),
             capabilities=browser_capabilities(),
             planner=planner,
-            **runtime_flags,
+            **{"effects": memory_log(), **runtime_flags},
         )
         actor.runtime.addon_stash = planner.stash
         actor.runtime.installer = Installer()
@@ -357,7 +359,7 @@ class GateTests(unittest.TestCase):
 
     def test_default_runtime_does_not_install(self):
         spawned = []
-        runtime = Runtime(Desk(), CancelToken(), spawn=lambda argv: spawned.append(argv))
+        runtime = Runtime(Desk(), CancelToken(), spawn=lambda argv: spawned.append(argv), gateway=memory_gateway())
         self.assertEqual(runtime.command("download extension ublock origin"), "I did not catch that.")
         self.assertEqual(spawned, [])
         self.assertIsNone(tier_for("install_extension", {"name": "uBlock Origin"}, CAPABILITIES))
@@ -430,8 +432,7 @@ class GateTests(unittest.TestCase):
             CancelToken(),
             capabilities=browser_capabilities(),
             planner=planner,
-            spawn=spawn,
-        )
+            spawn=spawn, effects=memory_log())
         actor.runtime.installer = Installer()
         actor.runtime.addon_stash = planner.stash
         actor.site_mode = "youtube"
@@ -483,14 +484,15 @@ class GateTests(unittest.TestCase):
         dry, dry_calls = self._pair(dry_run=True)
         self.assertEqual(
             dry.accept("download the app called ublock origin and open git"),
-            "I would install uBlock Origin by Raymond Hill. The browser would not open. "
-            "Then GitHub would be opened.",
+            # BC-8 (Ahmad, 2026-11-18; GATE-2's E1): a dry run makes no request to the add-on store.
+            "I would look up ublock origin in the add-on store, then ask before installing it.",
         )
         self.assertEqual(dry_calls, [])
         locked, locked_calls = self._pair(read_only=True)
         self.assertEqual(
             locked.accept("download the app called ublock origin and open git"),
-            "Read only mode will not install uBlock Origin.",
+            # BC-8: read-only refuses before the store is asked, so the add-on is named by the words said.
+            "Read only mode will not install ublock origin.",
         )
         self.assertEqual(locked_calls, [])
 
@@ -498,13 +500,13 @@ class GateTests(unittest.TestCase):
         dry, dry_calls = self._pair(dry_run=True)
         self.assertEqual(
             dry.accept("download extension ublock origin"),
-            "I would install uBlock Origin by Raymond Hill. The browser would not open.",
+            "I would look up ublock origin in the add-on store, then ask before installing it.",  # BC-8
         )
         self.assertEqual(dry_calls, [])
         locked, locked_calls = self._pair(read_only=True)
         self.assertEqual(
             locked.accept("download extension ublock origin"),
-            "Read only mode will not install uBlock Origin.",
+            "Read only mode will not install ublock origin.",  # BC-8
         )
         self.assertEqual(locked_calls, [])
 
@@ -520,7 +522,7 @@ class GateTests(unittest.TestCase):
             raise AddonLookupError("More than one extension matched ublock origin: uBlock Origin and uBlock Origin Lite.")
 
         planner = browser_planner(chooser=fail)
-        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner)
+        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner, effects=memory_log())
         actor.runtime.addon_stash = planner.stash
         said = actor.accept("download extension ublock origin")
         self.assertIn("More than one extension matched", said)
@@ -528,7 +530,7 @@ class GateTests(unittest.TestCase):
 
     def test_already_installed_is_reported_and_left_in_place(self):
         with tempfile.TemporaryDirectory() as folder, patch("voice_os.extension.PROFILE_ROOT", Path(folder)):
-            profile = Path(folder) / "profile"
+            profile = Path(folder) / "firefox-profile"
             profile.mkdir()
             path = profile / "extensions.json"
             payload = {
@@ -556,7 +558,7 @@ class GateTests(unittest.TestCase):
 
         daily = str(Path.home() / "snap/firefox/common/.mozilla/firefox/fygc09xh.default")
         planner = browser_planner(profile=daily, chooser=explode)
-        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner)
+        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner, effects=memory_log())
         self.assertEqual(
             actor.accept("download extension ublock origin"),
             "I will not install into the daily Firefox profile.",
@@ -732,7 +734,7 @@ class SiteTests(unittest.TestCase):
             desk.windows[0]["title"] = "Grok — Mozilla Firefox"
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(actor.accept("open rock"), "Grok is open.")
         self.assertEqual(spawned, [("firefox", "--new-tab", "https://grok.com/")])
         self.assertEqual(actor.accept("open grok"), "Grok is open.")
@@ -748,7 +750,7 @@ class SiteTests(unittest.TestCase):
             desk.add("firefox", title)
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(actor.accept("search claude"), "Claude is open.")
         self.assertEqual(spawned, [("firefox", "--new-tab", "https://claude.ai/")])
         self.assertEqual(actor.accept("search google maps"), "Google Maps is open.")
@@ -784,7 +786,7 @@ class SiteTests(unittest.TestCase):
                 desk.add("firefox", title)
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(actor.accept("beach"), "I did not catch that.")
         self.assertEqual(spawned, [])
         self.assertEqual(actor.accept("search google maps"), "Google Maps is open.")
@@ -808,14 +810,15 @@ class SiteTests(unittest.TestCase):
         before = len(spawned)
         said = actor.accept("beach")
         self.assertIn("Claude", said)
-        self.assertIn("will not press Enter", said)
+        # This desk cannot paste; no add-on reports a field, so none is clicked either (s2-pagedraft-blind-fraction-click).
+        self.assertEqual(said, "That did not land in Claude.")
         self.assertNotIn("Google Maps", said)
         self.assertEqual(len(spawned), before)
-        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
+        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(dry.accept("search google maps for home"), "I would search Google Maps for home.")
-        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv))
+        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(locked.accept("search maps for beach"), "Read only mode will not search Google Maps.")
-        refused = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)))
+        refused = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), effects=memory_log())
         self.assertEqual(
             refused.accept("search google maps for https://evil.example"),
             "Say what to search for on Google Maps.",
@@ -842,7 +845,7 @@ class SiteTests(unittest.TestCase):
             return real_title(wid)
 
         desk.title = title
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: None)
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: None, effects=memory_log())
         self.assertEqual(actor.accept("open you tube"), "YouTube is open.")
         self.assertEqual(seen, ["YouTube — Mozilla Firefox"])
 
@@ -854,16 +857,16 @@ class SiteTests(unittest.TestCase):
             spawned.append(tuple(argv))
             desk.add("firefox", "Mozilla Firefox", 1200, 800)
 
-        actor = Actor(desk, CancelToken(), spawn=start)
+        actor = Actor(desk, CancelToken(), spawn=start, effects=memory_log())
         self.assertEqual(actor.accept("open firefox"), "Firefox is open.")
         # No profile, URL or other argument comes from speech.
         self.assertEqual(spawned, [("firefox",)])
 
     def test_dry_run_and_read_only_do_not_open_a_page(self):
         spawned = []
-        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
+        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(dry.accept("open claude"), "Claude would be opened.")
-        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv))
+        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(locked.accept("search the web for cats"), "Read only mode will not search the web.")
         self.assertEqual(locked.accept("open docs"), "Read only mode will not open Google Docs.")
         self.assertEqual(spawned, [])
@@ -881,7 +884,7 @@ class SiteTests(unittest.TestCase):
             desk.add("firefox", "cats at DuckDuckGo")
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(actor.accept("search the web for cats"), "Searching the web for cats.")
         self.assertEqual(spawned, [("firefox", "--new-tab", "https://duckduckgo.com/?q=cats")])
 
@@ -909,7 +912,7 @@ class SiteTests(unittest.TestCase):
                 desk.add("firefox", title)
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(
             actor.accept("search git hub for voice os"),
             "Searching GitHub repositories for voice os.",
@@ -933,11 +936,11 @@ class SiteTests(unittest.TestCase):
         self.assertIn("type=issues", spawned[2][2])
         self.assertIn("q=cancel+token", spawned[2][2])
         self.assertTrue(all(item[2].startswith("https://github.com/search?") for item in spawned))
-        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
+        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(dry.accept("search git hub for voice os"), "I would search GitHub repositories for voice os.")
-        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv))
+        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(locked.accept("search git hub users for ahmad"), "Read only mode will not search GitHub.")
-        refused = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)))
+        refused = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), effects=memory_log())
         self.assertEqual(refused.accept("search git hub for https://evil.example"), "Say what to search for on GitHub.")
         self.assertEqual(len(spawned), 3)
 
@@ -964,8 +967,11 @@ class SiteTests(unittest.TestCase):
         desk.paste_text = paste_text
         desk.key = key
         desk.click = click
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: (_ for _ in ()).throw(AssertionError("launched")))
-        self.assertEqual(actor.next_step(), "Say start writing. I will click the text field in Claude.")
+        desk.point = lambda x, y, window=None: None
+        # The bridge add-on reports claude.ai with its prompt field (tests/test_pagedraft.py).
+        actor = Actor(desk, CancelToken(), screen=SitePages(desk),
+                      spawn=lambda argv: (_ for _ in ()).throw(AssertionError("launched")), effects=memory_log())
+        self.assertEqual(actor.next_step(), "Say start writing. I will look for the text field in Claude.")
         said = actor.accept("start writing")
         self.assertIn("I clicked the text field", said)
         self.assertIn("I will not press Enter", said)
@@ -977,10 +983,9 @@ class SiteTests(unittest.TestCase):
         self.assertEqual(desk.keys, ["Escape", "Escape"])
         self.assertTrue(all("return" not in combo.casefold() and "enter" not in combo.casefold() for combo in desk.keys))
         self.assertEqual(len(desk.clicks), 2)
-        x, y, window = desk.clicks[-1]
-        self.assertEqual(window, wid)
-        self.assertLess(x, 360)
-        self.assertGreater(y, 450)
+        # The middle of the field the add-on reported, on the screen.
+        self.assertEqual(desk.clicks[-1], (400, 540, None))
+        self.assertEqual(desk.title(wid), "Claude — Mozilla Firefox")
         point = field_point("grok", 800, 600)
         self.assertIsNotNone(point)
         self.assertLess(point[0], 360)
@@ -1012,7 +1017,7 @@ class SiteTests(unittest.TestCase):
         desk.paste_text = paste_text
         desk.key = lambda combo: desk.keys.append(combo)
         desk.click = click
-        actor = Actor(desk, CancelToken(), spawn=lambda argv: (_ for _ in ()).throw(AssertionError("launched")))
+        actor = Actor(desk, CancelToken(), spawn=lambda argv: (_ for _ in ()).throw(AssertionError("launched")), effects=memory_log())
         said = actor.accept("start writing")
         self.assertIn("Click the text field if the cursor is not there", said)
         self.assertEqual(actor.accept("hello there"), "Typed into Wikipedia. I cannot read the page back.")
@@ -1021,7 +1026,7 @@ class SiteTests(unittest.TestCase):
 
     def test_help_and_pause_do_not_launch(self):
         spawned = []
-        actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)))
+        actor = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), effects=memory_log())
         # Short by default (the whole list took minutes to hear); the topics and the full list are a phrase away.
         said = actor.accept("what can i say")
         self.assertIn("Say help with, then a topic", said)
@@ -1076,7 +1081,7 @@ class SiteFollowTests(unittest.TestCase):
                 desk.add("firefox", title)
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(actor.accept("cats"), "I did not catch that.")
         self.assertEqual(spawned, [])
         self.assertEqual(actor.accept("search you tube"), "YouTube is open.")
@@ -1108,11 +1113,11 @@ class SiteFollowTests(unittest.TestCase):
         self.assertEqual(len(spawned), before)
         self.assertTrue(all(item[0] == "firefox" and item[1] == "--new-tab" for item in spawned))
         self.assertTrue(all(item[2].startswith("https://www.youtube.com/") for item in spawned))
-        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
+        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(dry.accept("search you tube for cats"), "I would search YouTube videos for cats.")
-        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv))
+        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(locked.accept("search you tube channels for cats"), "Read only mode will not search YouTube.")
-        refused = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)))
+        refused = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), effects=memory_log())
         self.assertEqual(
             refused.accept("search you tube for https://evil.example"),
             "Say what to search for on YouTube.",
@@ -1157,7 +1162,7 @@ class SiteFollowTests(unittest.TestCase):
                 desk.add("firefox", title)
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(actor.accept("search wikipedia"), "Wikipedia is open.")
         self.assertEqual(actor.accept("voice os"), "Searching Wikipedia for voice os.")
         self.assertEqual(spawned[-1][2], "https://www.wikipedia.org/w/index.php?search=voice+os")
@@ -1214,7 +1219,8 @@ class SiteFollowTests(unittest.TestCase):
         desk.paste_text = paste_text
         desk.key = lambda combo: desk.keys.append(combo)
         desk.click = lambda x, y, window=None: desk.clicks.append((x, y, window))
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        desk.point = lambda x, y, window=None: None
+        actor = Actor(desk, CancelToken(), spawn=spawn, screen=SitePages(desk), effects=memory_log())
         self.assertEqual(actor.accept("open rock"), "Grok is open.")
         self.assertEqual(actor.site_mode, "grok")
         self.assertIn("type", actor.next_step())
@@ -1222,8 +1228,7 @@ class SiteFollowTests(unittest.TestCase):
         self.assertEqual(desk.pastes, ["Hello there"])
         self.assertEqual(desk.keys, ["Escape", "Escape"])
         self.assertTrue(all("return" not in item.casefold() and "enter" not in item.casefold() for item in desk.keys))
-        self.assertLess(desk.clicks[-1][0], 360)
-        self.assertGreater(desk.clicks[-1][1], 450)
+        self.assertEqual(desk.clicks[-1], (400, 540, None))
         before = len(spawned)
         self.assertEqual(actor.accept("send it"), "I will not press Enter on this page.")
         self.assertEqual(len(spawned), before)
@@ -1238,7 +1243,7 @@ class SiteFollowTests(unittest.TestCase):
             desk.add("xfce4-terminal", "Voice OS terminal", 900, 600)
             return None
 
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(actor.accept("open terminal"), "Terminal is open.")
         self.assertEqual(actor.accept("hello"), "I will not type into the terminal.")
         self.assertEqual(len(spawned), 1)
@@ -1336,7 +1341,7 @@ class SiteChromeTests(unittest.TestCase):
         desk.paste_text = lambda text: desk.pastes.append(text) or True
         desk.key = lambda combo: desk.keys.append(combo)
         desk.click = lambda x, y, window=None: desk.clicks.append((x, y, window))
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        actor = Actor(desk, CancelToken(), spawn=spawn, effects=memory_log())
         self.assertEqual(actor.accept("search you tube"), "YouTube is open.")
         self.assertIn("topic", actor.next_step())
         self.assertIn("history", actor.next_step())
@@ -1443,19 +1448,23 @@ class SiteChromeTests(unittest.TestCase):
         self.assertEqual(desk.pastes, [])
         self.assertEqual(actor.accept("new chat"), "New chat is open.")
         self.assertEqual(spawned[-1][2], "https://claude.ai/new")
-        self.assertEqual(actor.accept("hello there"), "Typed into Claude. I cannot read the page back.")
+        self.assertEqual(actor.accept("hello there"), "Typed where the cursor was in Claude. I cannot read the page back.")
         self.assertEqual(actor.accept("open rock"), "Grok is open.")
         before = len(spawned)
         self.assertIn("side panel", actor.accept("new chat"))
         self.assertEqual(len(spawned), before)
-        self.assertEqual(actor.accept("hello there"), "Typed into Grok. I cannot read the page back.")
+        self.assertEqual(actor.accept("hello there"), "Typed where the cursor was in Grok. I cannot read the page back.")
         self.assertEqual(actor.accept("open google docs"), "Google Docs is open.")
         self.assertEqual(actor.accept("home"), "Docs home is open.")
         self.assertEqual(spawned[-1][2], "https://docs.google.com/document/u/0/")
         before = len(desk.pastes)
         self.assertIn("spreadsheet", actor.accept("menu"))
         self.assertEqual(len(desk.pastes), before)
-        self.assertEqual(actor.accept("hello there"), "Typed into Google Docs. I cannot read the page back.")
+        # Docs draws its page on a canvas: the add-on reports no field there, so none is clicked.
+        clicks = len(desk.clicks)
+        self.assertEqual(actor.accept("hello there"),
+                         "Typed where the cursor was in Google Docs. I cannot read the page back.")
+        self.assertEqual(len(desk.clicks), clicks)
         self.assertEqual(desk.pastes, ["Hello there", "Hello there", "Hello there"])
         self.assertTrue(all("return" not in item.casefold() and "enter" not in item.casefold() for item in desk.keys))
         before = len(spawned)
@@ -1464,13 +1473,13 @@ class SiteChromeTests(unittest.TestCase):
         self.assertEqual(len(spawned), before)
         self.assertTrue(all(item[0] == "firefox" and item[1] == "--new-tab" for item in spawned))
         self.assertTrue(all(item[2].startswith("https://") for item in spawned))
-        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv))
+        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(dry.accept("you tube history"), "YouTube History would be opened.")
         self.assertEqual(
             dry.accept("gmail trash"),
             "Gmail trash would be opened. I will not delete mail.",
         )
-        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv))
+        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(argv), effects=memory_log())
         self.assertEqual(locked.accept("you tube history"), "Read only mode will not open YouTube History.")
         self.assertEqual(len(spawned), before)
 
@@ -1514,7 +1523,8 @@ class MailAndNotesTests(unittest.TestCase):
         desk.paste_text = lambda text: desk.pastes.append(text) or True
         desk.key = lambda combo: desk.keys.append(combo)
         desk.click = lambda x, y, window=None: desk.clicks.append((x, y, window))
-        actor = Actor(desk, CancelToken(), spawn=spawn)
+        desk.point = lambda x, y, window=None: None
+        actor = Actor(desk, CancelToken(), spawn=spawn, screen=SitePages(desk), effects=memory_log())
         self.assertEqual(actor.accept("search gmail"), "Gmail is open.")
         self.assertEqual(
             actor.accept("invoices"),
@@ -1558,7 +1568,7 @@ class MailAndNotesTests(unittest.TestCase):
         )
         self.assertEqual(len(desk.pastes), before_paste)
         self.assertIn("#search/hello", spawned[-1][2])
-        notes = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)))
+        notes = Actor(Desk(), CancelToken(), spawn=lambda argv: spawned.append(tuple(argv)), effects=memory_log())
         self.assertIn("Brainstorm started", notes.accept("start a brainstorm"))
         self.assertIn("Idea noted", notes.accept("a quiet beach"))
         self.assertIn("Ideas so far", notes.accept("gather requirements"))
@@ -1568,7 +1578,7 @@ class MailAndNotesTests(unittest.TestCase):
         spoken = notes.accept("apply the notes")
         self.assertIn("did not type", spoken)
         self.assertIn("Ideas", spoken)
-        chat = Actor(desk, CancelToken(), spawn=spawn)
+        chat = Actor(desk, CancelToken(), spawn=spawn, screen=SitePages(desk), effects=memory_log())
         chat.ideas.append("a quiet beach")
         chat.session = "requirements"
         self.assertEqual(chat.accept("open chat gee pee tee"), "ChatGPT is open.")
@@ -1576,12 +1586,12 @@ class MailAndNotesTests(unittest.TestCase):
         self.assertIn("Typed into ChatGPT", applied)
         self.assertIn("quiet beach", desk.pastes[-1].casefold())
         self.assertTrue(all("return" not in item.casefold() and "enter" not in item.casefold() for item in desk.keys))
-        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(tuple(argv)))
+        dry = Actor(Desk(), CancelToken(), dry_run=True, spawn=lambda argv: spawned.append(tuple(argv)), effects=memory_log())
         self.assertEqual(
             dry.accept("new email"),
             "New email would be opened. Say the message. I will not send it.",
         )
-        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(tuple(argv)))
+        locked = Actor(Desk(), CancelToken(), read_only=True, spawn=lambda argv: spawned.append(tuple(argv)), effects=memory_log())
         self.assertEqual(locked.accept("new email"), "Read only mode will not open New email.")
         locked.ideas.append("one")
         locked.session = "ideas"
@@ -1615,7 +1625,7 @@ class MisheardFollowTests(unittest.TestCase):
                 desk.add("firefox", title)
             return None
 
-        return Actor(desk, CancelToken(), spawn=spawn), spawned
+        return Actor(desk, CancelToken(), spawn=spawn, effects=memory_log()), spawned
 
     def test_misheard_open_youtube_leaves_maps(self):
         from voice_os.parse import parse

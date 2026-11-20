@@ -434,13 +434,15 @@ def run_cli_answer(arguments: dict[str, str], ctx: Any) -> str:
 
 def verify_cli_answer(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
     """The command ran to the end with an exit code that answers, its log names it, and the answer is read from it."""
-    from voice_os.commands import CommandRun
+    from voice_os.commands import NOT_KEPT, CommandRun
 
     answered, run = ctx.notes.get(CLI_ANSWER), ctx.notes.get("command")
     if not isinstance(answered, tuple) or not isinstance(run, CommandRun):
         return False, said
     try:
-        logged = Path(run.log).read_text(encoding="utf-8", errors="replace").startswith(f"$ {run.command}  (in ")
+        # A read-only session keeps no log file (voice_os.commands.NOT_KEPT): the run's output is held in memory.
+        logged = run.log == NOT_KEPT or Path(run.log).read_text(encoding="utf-8", errors="replace").startswith(
+            f"$ {run.command}  (in ")
     except OSError:
         logged = False
     ok = answered == (run.command, said) and not run.timed_out and logged
@@ -505,6 +507,8 @@ PACK = Pack(
             target_kind="project",
             expects="The command's answer is said and its whole output is kept in a log.",
             retry_limit=0,
+            effects=frozenset({"spawn"}),
+            category="search-information", rollback="", reversible="yes",
         ),
     ),
     match=match,

@@ -102,7 +102,8 @@ class IdentityTests(unittest.TestCase):
         actor = _actor(desk)
         self.assertTrue(actor.accept("Layla, who are you").startswith("I'm Layla."))
         self.assertTrue(actor.accept("what is your name").startswith("I'm Layla."))
-        self.assertTrue(actor.accept("hey layla what can i say").startswith("I'm Layla. Say my name first"))
+        self.assertTrue(actor.accept("hey layla what can i say").startswith(
+            "I'm Layla. Simple commands such as open firefox need no name"))
         self.assertEqual(actor.accept("what are you doing"), "Layla is idle.")
         self.assertEqual(actor.accept("stop layla"), "Stopped.")
 
@@ -117,9 +118,10 @@ class IdentityTests(unittest.TestCase):
         entry = entry_text(Path("/home/ahmad/Desktop/OS/voice-os"), autostart=False)
         self.assertIn("\nName=Layla\n", entry)
         self.assertNotIn("Name=Voice OS", entry)
-        self.assertEqual(TITLES["Hands-free"], "Say “Layla” and a command")
+        self.assertEqual(TITLES["Hands-free"], "Say “Layla” or a simple command")
         self.assertIn("I'm Layla", intro_text(True))
-        self.assertIn("“Layla, open Firefox”", intro_text(True))
+        self.assertIn("“open Firefox”", intro_text(True))
+        self.assertIn("“Layla, search for robotics”", intro_text(True))
         self.assertIn("“Layla”", NOT_FOR_ME)
 
     def test_a_window_titled_with_the_old_name_is_still_skipped(self):
@@ -174,7 +176,7 @@ class HandsFreeSwitchTests(unittest.TestCase):
             actor = _actor(desk)
             actor.hands_free_switch = saved_switch(path)
             said = actor.accept("Layla, hands free on")
-            self.assertTrue(said.startswith("Hands-free is on. Say Layla, then what you want"), said)
+            self.assertTrue(said.startswith("Hands-free is on. Simple commands need no name"), said)
             self.assertEqual(json.loads(path.read_text(encoding="utf-8")), {"hands_free": True, "ui": "orb"})
             self.assertTrue(actor.accept("turn off hands free").startswith("Hands-free is off."))
             self.assertFalse(json.loads(path.read_text(encoding="utf-8"))["hands_free"])
@@ -240,26 +242,36 @@ class HandsFreeAnswersTests(unittest.TestCase):
         # The browser add-on reports the page's address (fix/sec-s1-field-send-proof: never the title alone).
         actor.field.page_address = lambda _wid: "https://chatgpt.com/"
         clock = Clock()
-        queue = ["layla start dictation", "hello there", "layla send it", "approve", "approve submit"]
+        # Unnamed "approve submit" is shown and sends nothing (sec-s2-approvals-and-audit, 2026-11-11: tier 3 needs her
+        # name or the button); "Layla, approve submit" sends.
+        queue = ["layla start dictation", "hello there", "layla send it", "approve", "approve submit",
+                 "layla approve submit"]
         replies: list[str] = []
+        ignored: list[str] = []
+        hints: list[str] = []
         loop = HandsFree(record=lambda _keep_going: bytes(MIN_AUDIO_BYTES), decode=lambda _audio: queue.pop(0),
-                         act=lambda text: replies.append(actor.accept(text)), ignored=lambda _words: None,
-                         ready=lambda: True, actor=actor, gate=Gate(clock))
-        for _ in range(5):
+                         act=lambda text: replies.append(actor.accept(text)), ignored=ignored.append,
+                         ready=lambda: True, actor=actor, gate=Gate(clock), say=hints.append)
+        for _ in range(6):
             loop.once()
             clock.now += 120
         self.assertEqual(replies[2], 'I will send "Hello there" to chatgpt.com in Firefox. Say approve '
                                      "submit to send the message in Firefox.")
         self.assertEqual(replies[3], "Say approve submit.")
+        self.assertEqual(ignored, ["approve submit"])
+        # The bare words are answered with how to give them, and nothing is sent (review of 2026-11-11).
+        self.assertEqual(hints, ["Say Layla, approve submit. Nothing has been sent."])
         self.assertEqual(replies[4], "Sent.")
         self.assertEqual(page.enters, 1)
 
     def test_stop_and_pause_by_voice_and_other_talk_is_ignored(self):
-        replies, desk, actor = self._run(["stop", "stop layla", "open firefox", "layla pause listening",
-                                          "open firefox", "layla resume listening"])
+        replies, desk, actor = self._run(["stop", "stop layla", "so i told him the meeting moved",
+                                          "layla pause listening", "open firefox", "layla resume listening"])
         self.assertEqual(replies[0], ("stop", "Stopped."))
         self.assertEqual(replies[1], ("stop layla", "Stopped."))
-        self.assertEqual(replies[2], ("open firefox", "(ignored)"))
+        # Talk that is no command is ignored (since 2026-11-14 a simple command such as "open firefox" acts without
+        # the name).
+        self.assertEqual(replies[2], ("so i told him the meeting moved", "(ignored)"))
         self.assertEqual(replies[3], ("pause listening", PAUSED_SAID))
         # While paused nothing else is acted on, and it is not even shown as heard.
         self.assertEqual(replies[4], ("resume listening", "Listening resumed."))

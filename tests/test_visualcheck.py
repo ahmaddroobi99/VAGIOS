@@ -90,6 +90,35 @@ class VerdictTests(unittest.TestCase):
                          UNCHANGED)
 
 
+def _thumbnail(frame: list[list[int]], size: int = 32) -> bytes:
+    """A size x size grey picture of ``frame`` by averaging each block of pixels (a box filter, as a resize to 32x32
+    roughly does; voice_os.desktop.Desktop.thumbnail asks ImageMagick for it)."""
+    height, width = len(frame), len(frame[0])
+    out = bytearray()
+    for row in range(size):
+        top, bottom = row * height // size, (row + 1) * height // size
+        for column in range(size):
+            left, right = column * width // size, (column + 1) * width // size
+            block = [frame[y][x] for y in range(top, bottom) for x in range(left, right)]
+            out.append(sum(block) // len(block))
+    return bytes(out)
+
+
+class ResolutionTests(unittest.TestCase):
+    """What the whole-window signature cannot see: there are no region signatures (docs/PROGRAM_PHASES_8_12.md,
+    p9-perception), so a small change in a large window is below the thumbnail's resolution."""
+
+    def test_a_small_change_in_a_large_window_is_no_change(self):
+        frame = [[0] * 1920 for _ in range(1080)]
+        before = Signature("notes.txt - Mousepad", 7, _thumbnail(frame), True)
+        # A 20x10 inline error drawn white on black, inside one thumbnail block (60x33 screen pixels).
+        for y in range(40, 50):
+            frame[y][600:620] = [255] * 20
+        after = Signature("notes.txt - Mousepad", 7, _thumbnail(frame), True)
+        self.assertEqual(sum(1 for old, new in zip(before.picture, after.picture, strict=True) if old != new), 1)
+        self.assertEqual(judge(before, after).kind, UNCHANGED)
+
+
 class WaitTests(unittest.TestCase):
     def test_any_capability_can_wait_for_its_effect(self):
         desk = Screenless()

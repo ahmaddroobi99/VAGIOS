@@ -54,6 +54,8 @@ PACK = Pack(
             target_kind="tab",
             expects="The titles of the first {count} results on the page are said.",
             retry_limit=0,
+            effects=frozenset({"keys", "network", "pointer"}),
+            category="search-information", rollback="", reversible="yes",
         ),
     ),
     match=match,

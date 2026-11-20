@@ -45,6 +45,9 @@ class Session:
     targets: list[Target] = field(default_factory=list)
     pending_extension: dict[str, Any] | None = None
     path: Path = field(default_factory=lambda: SESSION)
+    # False for a read-only or dry-run listen session (voice_os.engine): kept in memory, its file never written (the
+    # auth review's Info 5).
+    persist: bool = True
 
     @classmethod
     def load(cls, path: Path | None = None) -> Session:
@@ -65,6 +68,8 @@ class Session:
         return session
 
     def save(self) -> None:
+        if not self.persist:
+            return
         payload = {
             "mode": self.mode,
             "current": self.current,

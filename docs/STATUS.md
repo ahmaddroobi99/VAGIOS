@@ -15,8 +15,8 @@ independent review; acceptance gate**.
 
 ## Resume here
 
-- **sec-s2-addon-install-hardening, 2026-11-11:** on `fix/sec-s2-addon-install-hardening` (base `24ad410`), pending review; not merged or pushed. Add-on install is tier 3 (approve submit; SPEC §9 says 2: Ahmad's call, own commit `4055734`); the install prompt is clicked only when it names the approved add-on, on its OCR-read Add; allowed_page refuses backslash/whitespace/userinfo/port URLs; safe_profile accepts only folders inside `state/`. Live prompt click MANUAL-PENDING. Record: `state/backups/program/s2-2026-11-11/sec-s2-addon-install-hardening.md`.
-
+- **S3 security sweep, 2026-11-11:** the 3 S3 batches (autopilot reporting, memory durability and retention, process and git hardening) reproduced, fixed test-first, independently reviewed until approved (1, 2 and 4 rounds), merged on `integrate/s3`. Force quit is tier 3 (`git revert 325a8e2` restores tier 2). Records under `state/backups/program/s2-2026-11-11/`.
+- **S2 security sweep, 2026-11-11:** all 12 S2 batches reproduced, fixed test-first, independently reviewed until approved, and merged on `integrate/s2` (base `24ad410`); in main via PR #26. Full suite 2434 passed, 0 failed, 6473 subtests. Report: `docs/reports/S2_SECURITY_2026-11-11_REPORT.md`. Open: Ahmad's decisions listed there, live checks (MANUAL-PENDING).
 - **screen-capture-private (F14), 2026-11-11 00:20 MST:** on `fix/screen-capture-private` (base `8eff52d`), pending review; not merged or pushed. No OCR read keeps a window picture on disk any more: `Screen.words` deletes its screenshot as soon as it is read, the add-on installer finds its buttons in the same picture held in memory (`Screen.shot`), and its failure pictures are gone. Record: `state/backups/program/overnight-2026-11-11/screen-capture-private.md`. Old `state/debug/*.png` files stay until Ahmad deletes them.
 
 - **p8-benchmark (Phase 8 M8.5), 2026-11-11 00:30 MST:** built on `feat/p8-benchmark` (worktree
@@ -102,6 +102,16 @@ independent review; acceptance gate**.
   folds into "[Pasted text …]" is not sent, and a change to the lines under the box (a hint line) stops a send.
   The field is bound by up to 24 characters before the cursor at the start; two fields holding the very same text
   are still not told apart. In a field that was empty at the start, clear and select all need a phrase first.
+- **Approvals and audit** (2026-11-11, `fix/sec-s2-approvals-and-audit`): `forget my tasks` is tier 3 and deletes
+  only the tasks it counted; hands-free `approve submit` needs "Layla" or the button; audit values are scrubbed
+  with the shared secret predicate; "what failed" skips waiting records. Not merged.
+- **Memory write and forget** (2026-11-11, `fix/sec-s2-memory-write-and-forget`, on the approvals branch): a write
+  or forget `state/context.sqlite3` refused is retried with the next write-through; forget replies say when the file
+  kept it and are not verified then (the forget-context check reads the file); forget replies are private in the
+  audit log; restored results and summary are labelled remembered for the autopilot, summary gated by
+  `cloud_page_text`; the command line's forget says "for this run only". Review should-fixes done: forgets that wait
+  survive a crash (`state/context-forgets.json`, keys only), the queue is merged per item, result titles follow
+  choose.py's cloud rule, expired names go wherever a file is forgotten. Not merged.
 - Older stored specs (format below 4) need a fresh plan; history is retained. The separate Phase 7 form
   effect-verification issue remains open. Binding protects only the observed form snapshot.
 
@@ -127,6 +137,14 @@ microphone driving, new external APIs, or deletion of user content.
   `f50a5fd` and fixed test-first (DECISIONS and TESTLOG 2026-11-10). Not merged or pushed. A schedule file written
   before this change has no capability recorded for its commands, so those commands are refused when they fall due
   and must be scheduled again. Reminders are unaffected.
+
+## 2026-11-11 — Bridge add-on snapshot (`fix/sec-s2-bridge-addon-snapshot`, base `24ad410`)
+
+- [x] Nine Bridge findings fixed test-first (covered/hidden controls, view clipping, results filter, page identity,
+  private windows, dead poll, file: history, hidden/div text, gating tests); add-on 0.2.2 (`7cc9259`, `729c98c`,
+  `64810c4`); review rework `2b989da`, `c264a60` (profile suffix, old checkVisibility names, window bindings).
+  Not merged or pushed.
+- [ ] Live Firefox with add-on 0.2.2: MANUAL-PENDING.
 
 ## 2026-11-10 — Click resolution by page names (`fix/sec-s1-click-resolution-page-names`)
 
@@ -163,3 +181,23 @@ microphone driving, new external APIs, or deletion of user content.
   Pro is the last cloud provider on the providers line. A model without credit is skipped for 10 minutes.
 - [ ] Live check (MANUAL-PENDING): `./voice-os check` names "OpenRouter deepseek/deepseek-v4.1-flash", and one
   autopilot goal and one "propose a change" answer from DeepSeek (`state/logs/model-usage.jsonl`).
+
+## 2026-11-11 — Cloud route consent (`fix/sec-s2-cloud-route-consent`)
+
+- Worktree `/home/ahmad/Desktop/OS/.claude/worktrees/s2-cloud-route-consent`, branch `fix/sec-s2-cloud-route-consent`
+  from `24ad410`. Not merged or pushed.
+- [x] s2-local-model-is-cloud-chain: screen words and drafts stay on the local model unless `cloud_screen_text yes`;
+  project files reach a cloud model only after "approve" (tier 2 from the bound route), and the question names the
+  provider. Review rework: the question names every cloud model the run may reach, the route is checked again
+  before the run, schedules and rewrites ask. Round 2: fallback models are named and bound, routers never get
+  routed text, the question is grouped by maker. DECISIONS and TESTLOG 2026-11-11.
+- [ ] Follow-up for Ahmad: on a cloud route "fix the failing tests" stops at its first fix step's own question
+  (the job lease does not cover sending files).
+
+## 2026-11-11 — Browser navigation proof (`fix/sec-s2-browser-navigation-proof`, base `047f22a`)
+
+- [x] Seven findings fixed test-first: Return after a bar read-back, own-site-only "open <name>" checked by address,
+  PageDraft clicks only Bridge-reported fields, pick after the glide, title-only picks read the bar, downloads not
+  opened at tier 1, "open it again" without query (`92f87a4`, `40cb127`, `aab46c4`, `76dccc6`, `f7afb40`).
+  Not merged or pushed.
+- [ ] Ahmad: title-only SUCCESS policy (DECISIONS 2026-11-11). Live Firefox checks: MANUAL-PENDING.

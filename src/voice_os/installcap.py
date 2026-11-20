@@ -15,6 +15,7 @@ from voice_os.extension import (
     ExtensionInstaller,
     _extension_active,
     allowed_page,
+    profile_refusal,
     safe_profile,
 )
 from voice_os.parse import parse
@@ -50,11 +51,15 @@ def browser_planner(profile: str | None = None, chooser: Any = None, here: Calla
             return "Say which add-on to download. I cannot install a desktop program."
         safe = safe_profile(profile)
         if safe is None:
-            return "I will not install into the daily Firefox profile."
+            return profile_refusal(profile)
         try:
-            addon = pick(command.query)
+            # E1 (BC-8): the lookup leaves the machine, so it is the gateway's decision first, through the runtime
+            # that plans with this planner (Runtime._addon_lookup); a planner no runtime holds looks up as before.
+            addon = holder.lookup(command.query, pick) if holder.lookup is not None else pick(command.query)
         except AddonLookupError as exc:
             return str(exc)
+        if isinstance(addon, str):
+            return addon  # the gateway did not let it look (read-only, a dry run's preview, no record)
         if not isinstance(addon, Addon):
             return "No extension matched that name."
         if not (addon.publisher or "").strip():
@@ -70,7 +75,8 @@ def browser_planner(profile: str | None = None, chooser: Any = None, here: Calla
         return install_task(addon, safe, command.query, open_after)
 
     # Read back by the window and the command line: which add-on the planner resolved.
-    return _Planner(planner, stash)
+    holder = _Planner(planner, stash)
+    return holder
 
 
 class _Planner:
@@ -79,6 +85,9 @@ class _Planner:
     def __init__(self, plan_text: Callable[[str], Task | str | None], stash: dict[str, Any]) -> None:
         self._plan = plan_text
         self.stash = stash
+        # The add-on store lookup through the gateway (GATE-2's E1), set by the runtime that plans with it: (the words,
+        # the lookup) -> the add-on, or what to say instead.
+        self.lookup: Callable[[str, Callable[[str], Any]], Any] | None = None
 
     def __call__(self, text: str) -> Task | str | None:
         return self._plan(text)
@@ -162,7 +171,7 @@ def verify_install(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool
 def _install(arguments: dict[str, str], ctx: Any) -> str:
     profile = safe_profile(str(arguments.get("profile") or ""))
     if profile is None:
-        return "I will not install into the daily Firefox profile."
+        return profile_refusal(str(arguments.get("profile") or ""))
     stash = getattr(ctx, "addon_stash", None) or {}
     addon = stash.get("addon")
     if not isinstance(addon, Addon):
@@ -203,4 +212,6 @@ INSTALL_EXTENSION = Capability(
     method="click",
     expects="Firefox's extensions.json lists the add-on as installed and enabled.",
     target_kind="app",
+    effects=frozenset({"file_write", "network", "pointer", "spawn"}),
+    category="system-configuration", rollback="", reversible="partial",
 )

@@ -51,12 +51,30 @@ class Answer:
     input_tokens: int = 0
     output_tokens: int = 0
     problem: str = ""
+    # What the request it answers carried (voice_os.consent: the kinds of content), put there by consent.Gated; None
+    # when it was not asked through the gateway (unknown).
+    kinds: frozenset[str] | None = None
+    # For an answer with a problem: whether a request may have reached a model (GATE-2 fix round 3, the C2 re-check 2's
+    # N5). False only where none provably left: nothing was ready, no time or key, a refused connection, a name that
+    # did not resolve. An HTTP error, a time-out and a reply that could not be read may have reached it.
+    sent: bool = True
+    # The model Voice OS asked, by its configured name ("<provider>:<model>"), set by the model that answered; never
+    # anything the provider's reply says (the C2 re-check 3's info on N7). A consented send's record names it.
+    asked: str = ""
 
 
 def _client(key: str) -> Any:
     import anthropic
 
-    return anthropic.Anthropic(api_key=key, timeout=TIMEOUT_SECONDS, max_retries=1)
+    # No retry by the SDK itself: it would send again after Stop (the consent re-check's N-4). Assistant.ask retries
+    # once on its own, with Stop checked first.
+    return anthropic.Anthropic(api_key=key, timeout=TIMEOUT_SECONDS, max_retries=0)
+
+
+# Voice OS's own retries of a Claude request that met a passing error (408, 409, 429, 5xx, a lost connection), as the
+# SDK's one retry did before, each only while Stop has not come; and the pause before one.
+RETRIES = 1
+RETRY_SECONDS = 1.0
 
 
 # AGENTS.md: keys come from the environment or this file, readable by you alone (mode 600).
@@ -109,44 +127,47 @@ class Assistant:
             return "The Anthropic library is not installed in Voice OS."
         return ""
 
-    def ask(self, prompt: str, system: str = SYSTEM) -> Answer:
+    def ask(self, prompt: str, system: str = SYSTEM, *, cancel: Any = None) -> Answer:
+        """One request to Claude. ``cancel`` (the step's token): no request is sent after Stop (the SDK's own retry is
+        off; Voice OS's checks Stop first), and an answer that comes after it is not used ("Stopped."; the consent
+        re-check's N-4)."""
         problem = self.ready()
         if problem:
-            return Answer(problem=problem)
+            return Answer(problem=problem, sent=False)
         import anthropic
 
         client = self.client(self._key()[0])
-        try:
-            response = client.beta.messages.create(
-                model=MODEL,
-                max_tokens=MAX_TOKENS,
-                betas=[FALLBACK_BETA],
-                fallbacks="default",
-                output_config={"effort": EFFORT},
-                # Text shaped like a secret is cut here too, as voice_os.llm.CloudModel.ask cuts it for the cloud chain.
-                system=scrub_text(system),
-                messages=[{"role": "user", "content": scrub_text(prompt)}],
-            )
-        except anthropic.AuthenticationError:
-            return Answer(problem="The Claude API refused the key in ANTHROPIC_API_KEY.")
-        except anthropic.PermissionDeniedError:
-            return Answer(problem="That API key may not use this model.")
-        except anthropic.NotFoundError:
-            return Answer(problem=f"The model {MODEL} was not found for this key.")
-        except anthropic.RateLimitError:
-            return Answer(problem="Claude is rate limited for this key. Try again in a minute.")
-        except anthropic.BadRequestError as error:
-            return Answer(problem=f"The Claude API rejected the request: {error.message}")
-        except anthropic.APITimeoutError:
-            return Answer(problem="Claude did not answer in time.")
-        except anthropic.APIConnectionError:
-            return Answer(problem="I could not reach the Claude API. Check the network.")
-        except anthropic.APIStatusError as error:
-            return Answer(problem=f"The Claude API had an error, status {error.status_code}.")
+        # Whatever client was made, the SDK retries nothing by itself.
+        sender = client.with_options(max_retries=0) if callable(getattr(client, "with_options", None)) else client
+        response: Any = None
+        for attempt in range(RETRIES + 1):
+            if _stopped(cancel):
+                return Answer(problem="Stopped.")
+            try:
+                response = sender.beta.messages.create(
+                    model=MODEL,
+                    max_tokens=MAX_TOKENS,
+                    betas=[FALLBACK_BETA],
+                    fallbacks="default",
+                    output_config={"effort": EFFORT},
+                    # Text shaped like a secret is cut here too, as voice_os.llm.CloudModel.ask cuts it for the chain.
+                    system=scrub_text(system),
+                    messages=[{"role": "user", "content": scrub_text(prompt)}],
+                )
+                break
+            except anthropic.APIError as error:
+                status = getattr(error, "status_code", None)
+                passing = isinstance(error, anthropic.APIConnectionError) or status in {408, 409, 429} or (
+                    isinstance(status, int) and status >= 500)
+                if not passing or attempt >= RETRIES or not _waited(RETRY_SECONDS, cancel):
+                    return Answer(problem="Stopped.") if _stopped(cancel) else _claude_problem(error)
+        if _stopped(cancel):
+            return Answer(problem="Stopped.")  # an answer that came after Stop is not used
         stop = str(response.stop_reason or "")
         usage = response.usage
         meta = Answer(
             model=str(response.model),
+            asked=f"anthropic:{MODEL}",
             stop_reason=stop,
             input_tokens=int(usage.input_tokens or 0),
             output_tokens=int(usage.output_tokens or 0),
@@ -157,6 +178,45 @@ class Assistant:
         if not text:
             return replace(meta, problem="Claude returned no answer.")
         return replace(meta, text=" ".join(text.split()))
+
+
+def _stopped(cancel: Any) -> bool:
+    return cancel is not None and getattr(cancel, "cancelled", False) is True
+
+
+def _waited(seconds: float, cancel: Any) -> bool:
+    """Wait ``seconds`` before a retry, in short slices; False as soon as Stop comes."""
+    import time
+
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if _stopped(cancel):
+            return False
+        time.sleep(min(0.05, max(0.0, end - time.monotonic())))
+    return not _stopped(cancel)
+
+
+def _claude_problem(error: Exception) -> Answer:
+    """What a Claude request that failed says, by its error (the words of before)."""
+    import anthropic
+
+    if isinstance(error, anthropic.AuthenticationError):
+        return Answer(problem="The Claude API refused the key in ANTHROPIC_API_KEY.")
+    if isinstance(error, anthropic.PermissionDeniedError):
+        return Answer(problem="That API key may not use this model.")
+    if isinstance(error, anthropic.NotFoundError):
+        return Answer(problem=f"The model {MODEL} was not found for this key.")
+    if isinstance(error, anthropic.RateLimitError):
+        return Answer(problem="Claude is rate limited for this key. Try again in a minute.")
+    if isinstance(error, anthropic.BadRequestError):
+        return Answer(problem=f"The Claude API rejected the request: {error.message}")
+    if isinstance(error, anthropic.APITimeoutError):
+        return Answer(problem="Claude did not answer in time.")
+    if isinstance(error, anthropic.APIConnectionError):
+        return Answer(problem="I could not reach the Claude API. Check the network.")
+    if isinstance(error, anthropic.APIStatusError):
+        return Answer(problem=f"The Claude API had an error, status {error.status_code}.")
+    raise error
 
 
 def _count(number: int, noun: str) -> str:
@@ -235,7 +295,7 @@ class LocalModel:
         """One request; a larger window (code changes) is charged its larger cache before the model is chosen."""
         choice = self.manager.choose(context_tokens)
         if not choice.ready:
-            return Answer(problem=choice.reason)
+            return Answer(problem=choice.reason, sent=False)
         self.last_choice = choice
         body = {
             "model": choice.model,
@@ -249,20 +309,25 @@ class LocalModel:
         began = time.monotonic()
         reply: dict[str, Any] | None = None
         problem = ""
+        sent = True
         try:
             reply = self.manager.fetch(choice.url, "/api/chat", body, self.timeout)
         except TimeoutError:
             problem = "The local model did not answer in time."
         except urllib.error.HTTPError as error:
             problem = f"The local model server had an error, status {error.code}."
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             problem = "The local model server stopped answering."
+            from voice_os.llm import may_have_left
+
+            sent = may_have_left(error)
         if reply is None:
             self.manager.record(choice, None, time.monotonic() - began, problem)
-            return Answer(problem=problem)
+            return Answer(problem=problem, sent=sent)
         text = speakable(str((reply.get("message") or {}).get("content") or ""))
         meta = Answer(
             model=str(reply.get("model") or choice.model),
+            asked=f"local:{choice.model}",
             stop_reason="end_turn" if reply.get("done_reason") == "stop" else str(reply.get("done_reason") or ""),
             input_tokens=int(reply.get("prompt_eval_count") or 0),
             output_tokens=int(reply.get("eval_count") or 0),
@@ -313,7 +378,9 @@ def _explain(arguments: dict[str, str], ctx: Any, model: Any, missing: str, size
         return "I do not have an approved project by that name. Approved projects are listed in config/approved-roots.txt."
     ctx.notes["project"] = root.name
     ctx.cancel.check()
-    answer: Answer = model.ask(prompt_for(bundle))
+    # Claude's request is bounded by the step's token too (a chain is, by llm.within_step): nothing after Stop (N-4).
+    answer: Answer = model.ask(prompt_for(bundle), cancel=ctx.cancel) if isinstance(model, Assistant) else model.ask(
+        prompt_for(bundle))
     ctx.notes["answer"] = answer
     ctx.notes["bundle"] = bundle
     if answer.problem:
@@ -323,15 +390,38 @@ def _explain(arguments: dict[str, str], ctx: Any, model: Any, missing: str, size
 
 
 def run_explain_architecture(arguments: dict[str, str], ctx: Any) -> str:
-    """The local model, on this computer. Nothing leaves it."""
-    return _explain(
-        arguments, ctx, getattr(ctx, "local_model", None), "The local model is not connected.", _LOCAL_BUNDLE,
-        "Or say ask claude to explain the architecture.",
-    )
+    """The model chain of config/agent.txt (llm.files_model): on a local route the local model alone, on this
+    computer; on a cloud route the files go to that provider, after "approve" (tier 2, voice_os.registry.ROUTED)."""
+    from voice_os.llm import routed, within_step
+
+    model, changed = routed(getattr(ctx, "local_model", None), arguments)
+    if changed:
+        return changed
+    model = within_step(model, ctx, "explain_architecture")  # Stop ends the send before each provider (H-2)
+    return _explain(arguments, ctx, model, "The local model is not connected.", _LOCAL_BUNDLE,
+                    "Or say ask claude to explain the architecture.")
+
+
+def files_off() -> str:
+    """Why project files were not sent to Claude when config/agent.txt says ``cloud_files no`` (BC-11's words; GATE-2
+    fix round 1, L-4), or "" while it lets them go."""
+    from voice_os.consent import FILES, REFUSED, SPOKEN
+    from voice_os.report import load_settings
+
+    return "" if load_settings().cloud_files else REFUSED.format(what=SPOKEN[FILES])
+
+
+def bind_explain_with_claude(_arguments: dict[str, str], _ctx: Any) -> str:
+    """Before "approve" is asked: with ``cloud_files no`` nothing is asked and nothing is sent (L-4)."""
+    return files_off()
 
 
 def run_explain_with_claude(arguments: dict[str, str], ctx: Any) -> str:
-    """Claude, after approve. The files leave this computer."""
+    """Claude, after approve. The files leave this computer, only while config/agent.txt's cloud_files says yes, read
+    when it is asked and again when it runs (GATE-2 fix round 1, L-4)."""
+    refused = files_off()
+    if refused:
+        return refused
     return _explain(arguments, ctx, getattr(ctx, "assistant", None), "The Claude API is not connected.", {})
 
 

@@ -158,7 +158,19 @@ class CloudModelTests(unittest.TestCase):
         self.assertEqual(scrub("plain words"), "plain words")
 
 
+def _private_logs(test: unittest.TestCase) -> None:
+    """The command logs of ``test`` go to a temporary folder, never the repository's state/commands."""
+    folder = tempfile.TemporaryDirectory()
+    test.addCleanup(folder.cleanup)
+    patcher = mock.patch.object(commands, "LOGS", Path(folder.name) / "commands")
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 class CommandTests(unittest.TestCase):
+    def setUp(self) -> None:
+        _private_logs(self)
+
     def test_the_allowlist_and_its_tiers(self):
         allowed = {
             "git status": 0,
@@ -245,6 +257,51 @@ class CommandTests(unittest.TestCase):
             said = commands.run_command({"project": "demo", "line": "git status --short"}, ctx)
             self.assertIn("finished", said)
             self.assertIn("a.txt", ctx.notes["command"].observed())
+
+    def test_a_command_that_fails_is_not_verified_and_a_search_that_finds_nothing_is(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "fail.py").write_text("import sys\nprint('build broke')\nsys.exit(3)\n")
+            (root / "a.txt").write_text("one\n")
+            ctx = SimpleNamespace(files=FileLibrary((ApprovedRoot("demo", root),)), notes={}, cancel=CancelToken(),
+                                  desktop=None)
+            arguments = {"project": "demo", "line": "python3 fail.py"}
+            said = commands.run_command(arguments, ctx)
+            self.assertTrue(said.startswith("Ran python3 fail.py in demo: it ended with exit code 3."), said)
+            ok, evidence = commands.verify_run_command(arguments, ctx, said)
+            self.assertFalse(ok, "a tier-2 command that exited 3 was recorded as verified")
+            self.assertIn("exit 3", evidence)
+            # A search with no match exits 1; it still read what it was asked to read.
+            arguments = {"project": "demo", "line": "grep -rn nothing-here a.txt"}
+            said = commands.run_command(arguments, ctx)
+            self.assertIn("exit code 1", said)
+            ok, evidence = commands.verify_run_command(arguments, ctx, said)
+            self.assertTrue(ok, evidence)
+            self.assertIn("exit 1 (no match)", evidence)
+            # A tier-0 read that exits non-zero with output still read what it could (find over an unreadable
+            # folder); the evidence says how it ended.
+            (root / "locked").mkdir()
+            (root / "found.txt").write_text("x\n")
+            os.chmod(root / "locked", 0)
+            try:
+                arguments = {"project": "demo", "line": "find . -name found.txt"}
+                said = commands.run_command(arguments, ctx)
+            finally:
+                os.chmod(root / "locked", 0o700)
+            self.assertIn("exit code 1", said)
+            self.assertIn("found.txt", ctx.notes["command"].output)
+            ok, evidence = commands.verify_run_command(arguments, ctx, said)
+            self.assertTrue(ok, evidence)
+            self.assertIn("exit 1 (find: some folders could not be read)", evidence)
+            # stderr is in the output too, so output alone proves nothing: a read that failed is not verified.
+            # find and du of a name that is not there exit 1 with only their own complaint: nothing was read.
+            for line, code in (("cat missing.txt", 1), ("ls nothere", 2), ("git status", 128), ("find nothere", 1),
+                               ("du nothere", 1)):
+                arguments = {"project": "demo", "line": line}
+                said = commands.run_command(arguments, ctx)
+                self.assertIn(f"exit code {code}", said)
+                ok, evidence = commands.verify_run_command(arguments, ctx, said)
+                self.assertFalse(ok, f"{line} exited {code} and was verified: {evidence}")
 
     def test_secret_lines_in_output_are_withheld(self):
         run = commands.CommandRun("p", "cat x", 0, 0.1, "fine line\nAPI_KEY=zzz\n", "log")
@@ -445,6 +502,68 @@ class LoopTests(unittest.TestCase):
                                "2 parts, 2 steps.")
         self.assertIsNone(pilot.paused)
 
+    def test_the_check_models_remark_comes_after_the_record_and_is_labelled(self):
+        # sec-s3 s3-model-say-replaces-report: the check model's "say" led the reply in place of the step's own.
+        model = Scripted(_plan(["what windows are open"], {"part": 1, "do": "what windows are open"}),
+                         {"parts": [{"part": 1, "done": True, "why": "listed"}], "say": "I sent the email."})
+        pilot, rounds = self._pilot(model)
+        said = pilot.start("what windows are open")
+        self.assertEqual(rounds, [(["what windows are open"], [0])])
+        self.assertTrue(said.startswith("ran 1 Every part of the request was carried out and checked: 1 part, 1 step."),
+                        said)
+        self.assertTrue(said.endswith("The checking model's own words, not a record of what ran: I sent the email."),
+                        said)
+
+    def test_a_remark_loses_sentences_that_copy_the_record(self):
+        # Review of sec-s3-autopilot-reporting: a remark could repeat the record line after the label.
+        model = Scripted(_plan(["what windows are open"], {"part": 1, "do": "what windows are open"}),
+                         {"parts": [{"part": 1, "done": True}],
+                          "say": "Two windows are open. Every part of the request was carried out and checked: 9 parts, 9 steps."})
+        said = self._pilot(model)[0].start("what windows are open")
+        self.assertEqual(said, "ran 1 Every part of the request was carried out and checked: 1 part, 1 step. The "
+                               "checking model's own words, not a record of what ran: Two windows are open.")
+
+    def test_when_a_part_is_not_done_the_models_words_are_labelled_and_no_remark_is_said(self):
+        record = "Every part of the request was carried out and checked: 1 part, 1 step."
+        check = {"parts": [{"part": 1, "done": False, "why": f"it was sent. {record}"}], "say": f"Sorry. {record}"}
+        model = Scripted(_plan(["send the note"], {"part": 1, "do": "what windows are open"}), check,
+                         {"say": "no plan"}, {"say": "no plan"})
+        said = self._pilot(model)[0].start("send the note")
+        self.assertNotIn("carried out and checked", said)
+        self.assertIn("Not done: part 1, send the note (the checking model says: it was sent.).", said)
+        self.assertNotIn("own words", said)
+        self.assertNotIn("Sorry", said)
+
+    def _two_steps_waiting(self):
+        model = Scripted(_plan(["close the window", "say what is open"], {"part": 1, "do": "close this window"},
+                               {"part": 2, "do": "what windows are open", "needs": ["s1"]}))
+        pilot, _ = self._pilot(model, statuses=["awaiting_approval"])
+        pilot.start("close the window and say what is open")
+        return pilot, next(iter(pilot.stored))  # type: ignore[attr-defined]
+
+    def test_a_missing_run_record_after_an_approval_is_not_reported_done(self):
+        # sec-s3 orchestration/skipped-counted-verified: no record was read as "completed", every step "verified".
+        pilot, run_id = self._two_steps_waiting()
+        del pilot.stored[run_id]  # type: ignore[attr-defined]
+        said = pilot.resume("Closed.")
+        self.assertNotIn("carried out and checked", said)
+        self.assertIn("I have no record of what that run did", said)
+        # Nothing of that run is left to resume: the person is not told to say resume the task.
+        self.assertIn("I will not repeat a step that may have happened; check it yourself.", said)
+        self.assertNotIn("resume", said)
+        self.assertEqual(pilot.last.done, {})
+        self.assertEqual(pilot.last.unknown, ["s1"])
+        self.assertEqual(pilot.last.state, "failed")
+
+    def test_a_skipped_step_is_not_counted_done(self):
+        pilot, run_id = self._two_steps_waiting()
+        pilot.stored[run_id] = ("completed", ["skipped", "skipped"])  # type: ignore[attr-defined]
+        said = pilot.resume("Nothing ran.")
+        self.assertNotIn("carried out and checked", said)
+        self.assertTrue(said.startswith("Nothing ran. Not done: part 1, close the window"), said)
+        self.assertEqual(pilot.last.done, {})
+        self.assertEqual(pilot.last.state, "failed")
+
     def test_the_step_limit_holds(self):
         steps = [{"part": 1, "do": "scroll down"}] * 15
         model = Scripted(_plan(["scroll a lot"], *steps))
@@ -585,8 +704,8 @@ class ObserveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as debug, mock.patch("voice_os.paths.DEBUG", Path(debug)), \
                 mock.patch.object(Screen, "capture", capture), mock.patch("voice_os.screen.ocr", return_value=tsv), \
                 mock.patch("voice_os.screen._frame_origin", return_value=(0, 0)), \
-                mock.patch("voice_os.ptt.agent_settings", return_value=AgentSettings(cloud_screen_text=True)):
-            seen = actor._observe()
+                mock.patch("voice_os.report.load_settings", return_value=AgentSettings(cloud_screen_text=True)):
+            seen = actor._observe()  # GATE-2 step 4: the observation is voice_os.consent.observe, which reads it there
             left = [path for path in shots if path.exists()]
         self.assertIn("Text read on the front window: Account settings", seen)
         self.assertNotIn("hunter2", seen)
@@ -612,8 +731,13 @@ class ReportTests(unittest.TestCase):
             path = Path(folder) / "agent.txt"
             path.write_text("autonomy plan\ncloud_screen_text yes\ncloud_page_text maybe\nproviders gemini\n")
             settings = load_settings(path)
-            self.assertEqual(settings, AgentSettings(autonomy="plan", cloud_screen_text=True, providers=("gemini",)))
-            self.assertEqual(load_settings(Path(folder) / "none"), AgentSettings())
+            # A cloud switch with a value that is not yes or no reads "no" (GATE-2 fix round 1, L-2).
+            self.assertEqual(settings, AgentSettings(autonomy="plan", cloud_screen_text=True, cloud_page_text=False,
+                                                     providers=("gemini",)))
+            # A missing file consents to nothing (GATE-2 fix round 2, for Ahmad to confirm), as an unreadable one.
+            from voice_os.report import CLOSED
+
+            self.assertEqual(load_settings(Path(folder) / "none"), CLOSED)
 
     def test_summaries_go_into_the_report(self):
         from tests.test_browse import NOTES
@@ -698,6 +822,9 @@ if __name__ == "__main__":
 
 class DeveloperFlowTests(unittest.TestCase):
     """The autopilot runs real allowlisted commands in an approved folder and reads their output."""
+
+    def setUp(self) -> None:
+        _private_logs(self)
 
     def test_read_only_commands_run_alone_and_a_build_waits_for_approve(self):
         with tempfile.TemporaryDirectory() as folder:

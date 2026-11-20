@@ -72,6 +72,9 @@ class Installed:
     parameter_size: str = ""
     quantization: str = ""
     chat: bool = True
+    # Served from Ollama's cloud (a "-cloud" or ":cloud" name, or a remote host in /api/tags), not run here: never the
+    # local route's model (GATE-2 fix round 1, I-3).
+    remote: bool = False
 
     @property
     def size_mib(self) -> int:
@@ -93,6 +96,12 @@ class Choice:
     @property
     def ready(self) -> bool:
         return bool(self.model)
+
+
+def _is_remote(item: dict[str, Any]) -> bool:
+    """True for an Ollama model served from ollama.com rather than run on this computer (I-3)."""
+    name = str(item.get("name") or item.get("model") or "")
+    return name.endswith(("-cloud", ":cloud")) or bool(item.get("remote_host") or item.get("remote_model"))
 
 
 def _is_chat(item: dict[str, Any]) -> bool:
@@ -159,6 +168,7 @@ class ModelManager:
                 parameter_size=str(details.get("parameter_size") or ""),
                 quantization=str(details.get("quantization_level") or ""),
                 chat=_is_chat(item),
+                remote=_is_remote(item),
             ))
         result = tuple(sorted(found, key=lambda model: model.size_bytes))
         self._installed = (now, url, result)
@@ -205,7 +215,7 @@ class ModelManager:
         found = self.installed(url)
         if isinstance(found, str):
             return Choice("", url, 0, 0, False, found)
-        chats = [model for model in found if model.chat]
+        chats = [model for model in found if model.chat and not model.remote]
         if not chats:
             return Choice("", url, 0, self.free_mib(), False,
                           "No local chat model is installed. Installing one is your decision; nothing was downloaded.", found)

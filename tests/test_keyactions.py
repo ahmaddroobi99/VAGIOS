@@ -10,6 +10,7 @@ import itertools
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from voice_os import keyactions
@@ -120,7 +121,7 @@ class KeyDesk:
         return "normal"
 
     def viewable(self, wid):
-        return True
+        return not self.windows[wid].get("hidden", False)
 
     def geometry(self, wid):
         return self.windows[wid]["rect"]
@@ -178,7 +179,7 @@ class ControlScreen:
         self.words = words
         self.reads = 0
 
-    def control_words(self, wid):
+    def control_words(self, wid, cancel=None):
         self.reads += 1
         return self.words
 
@@ -200,6 +201,7 @@ def _word(text, left, top, width=60, height=20, line=(1, 1, 1)):
 
 def _actor(desk, **kwargs):
     folder = tempfile.mkdtemp()
+    kwargs.setdefault("effects", memory_log())
     return Actor(desk, CancelToken(), audit=AuditLog(Path(folder) / "audit.jsonl"), **kwargs)
 
 
@@ -1017,6 +1019,28 @@ class ClickTests(Shortcuts):
         self.assertEqual(desk.buttons, [(1, 1, (130, 210))])
         self.assertTrue(_last(actor)["verified"])
 
+    def test_a_click_after_which_its_window_is_no_longer_shown_is_unconfirmed(self):
+        # The shared verdict (voice_os.visualcheck.judge): another window in front after the window went away proves
+        # nothing about what the click did.
+        desk, wid, actor = self._click_desk([_word("Open", 100, 200)])
+        other = desk.add(MOUSEPAD, "notes.txt - Mousepad")
+        # Behind the window in use.
+        desk.order.remove(other)
+        desk.order.insert(0, other)
+
+        def close(_button):
+            desk.windows[wid]["hidden"] = True
+            desk.active = other
+
+        desk.on_click = close
+        self.assertEqual(actor.accept("click here"), "I clicked open in Firefox, and then its window was no longer "
+                                                     "shown, so I cannot confirm what the click did. Check it before "
+                                                     "trying again.")
+        self.assertEqual(len(desk.buttons), 1)
+        record = _last(actor)
+        self.assertEqual((record["capability"], record["verified"], record["evidence"]),
+                         ("click_pointer", False, "window gone after click"))
+
     def test_a_word_that_sends_is_not_clicked_from_the_pointer(self):
         for phrase in ("click here", "click anyway", "double click"):
             with self.subTest(phrase=phrase):
@@ -1360,7 +1384,7 @@ class DesktopMethodTests(unittest.TestCase):
         calls = []
 
         class Fake(Desktop):
-            def _run(self, args):
+            def _run(self, args, **_kw):
                 calls.append(args)
                 out = next((value for key, value in outputs.items() if key in args), b"")
                 return subprocess.CompletedProcess(args, 0, out, b"")

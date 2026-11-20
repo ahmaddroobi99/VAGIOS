@@ -131,6 +131,12 @@ def _file(name: str, arguments: Mapping[str, str], ctx: Any) -> TargetRef | str:
     from voice_os.projects import resolve
 
     home = Path(getattr(ctx, "home", None) or Path.home())
+    if name in {"set_editor_setting", "undo_editor_setting"}:
+        # The editor's settings.json (voice_os.editorext): its identity, size and time, as for any file written.
+        from voice_os.editorext import settings_file
+
+        path = settings_file(dict(arguments), ctx)
+        return TargetRef("file", path.name, identity=_digest(_path(path)))
     if name == "move_download":
         path = home / FOLDERS["downloads"] / arguments["file"]
         return TargetRef("file", path.name, identity=_digest([_path(path), _path(home / FOLDERS[arguments["to"]])]))

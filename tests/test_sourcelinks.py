@@ -185,5 +185,44 @@ class LinkTests(unittest.TestCase):
                 self.assertEqual(source_link(text), "")
 
 
+class SecretAddressTests(unittest.TestCase):
+    """S3 2026-11-11 memory/sanitizer-blocklist-gaps: an address that is itself a credential (a webhook, a reset or
+    sign-in link's key in the path) was kept whole next to a summary and in the memory file."""
+
+    SECRET = ("https://hooks.slack.com/services/T0000AAAA/B0000BBBB/XXXXxxxxXXXXxxxxXXXXxxxx",
+              "https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
+              "https://outlook.webhook.office.com/webhookb2/0123abcd-ffff/IncomingWebhook/abc",
+              "https://example.org/reset-password/0123456789abcdef0123456789abcdef",
+              "https://example.org/auth/magic-link/abcdefghij0123456789",
+              "https://example.org/files/AbCdEfGh12345678IjKlMnOp/view",
+              "https://ci.example.org/webhooks/9f8e7d6c5b4a/trigger")
+    PLAIN = ("https://en.wikipedia.org/wiki/COVID-19_pandemic_in_the_United_Kingdom",
+             "https://github.com/ahmad/repo/commit/0123456789abcdef0123456789abcdef01234567",
+             "https://docs.github.com/en/webhooks/about-webhooks",
+             "https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/creating-a-personal-access-token",
+             "https://stackoverflow.com/questions/12345678/how-do-i-verify-a-token",
+             "https://example.com/login", "https://arxiv.org/abs/2106.09685", URL)
+
+    def test_an_address_that_is_a_credential_is_not_kept_and_ordinary_ones_are(self):
+        for text in self.SECRET:
+            with self.subTest(text=text):
+                self.assertEqual(source_link(text), "")
+        for text in self.PLAIN:
+            with self.subTest(text=text):
+                self.assertEqual(source_link(text), text)
+
+    def test_a_summary_of_a_webhook_page_is_saved_without_its_address(self):
+        webhook = self.SECRET[0]
+        desk = AddressDesk(["Install notes"], {"Install notes": webhook})
+        actor, home = _summarizing(desk)
+        actor.accept("summarize this page")
+        actor.accept("save the summary to a text file called hook notes")
+        actor.accept("approve")
+        saved = (home / "Documents" / "hook-notes.txt").read_text(encoding="utf-8")
+        self.assertNotIn("hooks.slack.com", saved)
+        self.assertIn("It explains how to install the program.", saved)
+        self.assertNotIn("XXXXxxxx", repr(actor.runtime.notes))
+
+
 if __name__ == "__main__":
     unittest.main()

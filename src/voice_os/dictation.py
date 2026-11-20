@@ -35,6 +35,7 @@ from urllib.parse import urlsplit
 
 from voice_os import termagents
 from voice_os.pagecontrol import page_name
+from voice_os.phrases import Phrases, phrase
 from voice_os.text import apply_punctuation
 from voice_os.writing import WriteResult
 
@@ -242,6 +243,7 @@ class FieldDictation:
         self,
         desktop: Any,
         *,
+        gateway: Any,
         dry_run: bool = False,
         read_only: bool = False,
         clock: Callable[[], float] = time.monotonic,
@@ -253,6 +255,9 @@ class FieldDictation:
         proc: Path = Path("/proc"),
     ) -> None:
         self.desktop = desktop
+        # The actor's gateway (RFC-01 A7, T4): one decision per phrase, ("field", "dictate_text") at tier 1.
+        self.gateway = gateway
+        self.phrases = Phrases(gateway, "field", self)
         # The focused accessible object of a process, when VS Code exposes one.
         self.code_focus = code_focus
         # A terminal window's screen text (voice_os.screen.Screen.terminal_text), and where processes are read.
@@ -312,6 +317,7 @@ class FieldDictation:
         self.prefix = None
         self.whole = False
 
+    @phrase("dictate_text")
     def start_agent(self, target: Target | None, agent: str, *, vouched: bool) -> WriteResult:
         """Dictation into a coding agent's message box in VS Code, just opened by the agent's own entry point.
 
@@ -379,6 +385,7 @@ class FieldDictation:
             )
         return self.start(now)
 
+    @phrase("dictate_text")
     def start(self, target: Target | None) -> WriteResult:
         self.abandon()
         if target is None:
@@ -464,6 +471,7 @@ class FieldDictation:
 
     def _terminal_paste(self, text: str) -> bool:
         """Paste with Xfce Terminal's own key (Ctrl+Shift+V: one bracketed paste); the clipboard is put back."""
+        self.phrases.acting()
         if not self._still():
             return False
         try:
@@ -595,6 +603,7 @@ class FieldDictation:
         return self._result("In an agent's box in the terminal I only add words and send them. To change them, say "
                             "stop dictation and edit them yourself.", False, "terminal: edit refused", capability)
 
+    @phrase("dictate_text")
     def confirm(self, yes: bool) -> WriteResult:
         target = self.waiting
         live = self.awaiting_confirmation
@@ -660,6 +669,7 @@ class FieldDictation:
             goal=f"Start dictation in {target.label}.",
         )
 
+    @phrase("dictate_text")
     def insert(self, spoken: str, *, literal: bool = False) -> WriteResult:
         if not self.drafting or self.target is None:
             return self._result("Dictation is not on.", False, "not drafting", "insert_text", log=False)
@@ -692,6 +702,7 @@ class FieldDictation:
         self.pieces.append(text)
         return WriteResult("Wrote that.", True, "read back before the cursor", "insert_text", chars=len(text), goal=f"Write in {label}.")
 
+    @phrase("dictate_text")
     def delete_last_sentence(self) -> WriteResult:
         refused = self._terminal_only("delete_text")
         if refused is not None:
@@ -700,6 +711,7 @@ class FieldDictation:
             return self._result("There is nothing of mine to delete.", False, "nothing written", "delete_text", log=False)
         return self._remove(last_sentence(self.written), "Deleted the last sentence.", "Delete the last sentence.")
 
+    @phrase("dictate_text")
     def undo(self) -> WriteResult:
         refused = self._terminal_only("undo_text")
         if refused is not None:
@@ -709,8 +721,15 @@ class FieldDictation:
             return self._app_undo()
         if self.pieces:
             return self._remove(self.pieces[-1], "Removed the last phrase.", "Undo the last phrase.")
-        return self._app_undo()
+        if self.replaced_selection:
+            # Its own select-all or clear was the last thing it did there: the app's undo brings that text back.
+            return self._app_undo()
+        # I-3: nothing of its own is left; the app's own undo (Ctrl+Z) is tier 2 asked for as keys ("undo", "press
+        # control z"), so it is not pressed unasked here.
+        return self._result("There is nothing of mine to undo here. Say stop dictation, then undo; I will ask first.",
+                            False, "nothing of mine", "undo_text", log=False)
 
+    @phrase("dictate_text")
     def replace_last_word(self, word: str) -> WriteResult:
         refused = self._terminal_only("replace_text")
         if refused is not None:
@@ -750,6 +769,7 @@ class FieldDictation:
         self.replaced_selection = False
         return WriteResult(f"Replaced {old} with {new}.", True, "old word read back, new word read back", "replace_text", goal="Replace the last word.")
 
+    @phrase("dictate_text")
     def select_all(self) -> WriteResult:
         refused = self._terminal_only("select_all")
         if refused is not None:
@@ -797,6 +817,7 @@ class FieldDictation:
             goal="Read the field.", outcome=f"Read {len(value)} characters from the field.",
         )
 
+    @phrase("dictate_text")
     def clear_field(self) -> WriteResult:
         refused = self._terminal_only("clear_field")
         if refused is not None:
@@ -815,6 +836,7 @@ class FieldDictation:
             return self._result("The field did not clear. Check it, or say undo.", False, "text left after clearing", "clear_field")
         return WriteResult("Cleared the field. Say undo to bring it back.", True, "field read back empty", "clear_field", goal="Clear the field.")
 
+    @phrase("dictate_text")
     def replace_field(self, spoken: str) -> WriteResult:
         refused = self._terminal_only("replace_field")
         if refused is not None:
@@ -898,6 +920,7 @@ class FieldDictation:
             False, "title unchanged", "submit_form",
         )
 
+    @phrase("dictate_text")
     def next_field(self, forward: bool = True) -> WriteResult:
         """Tab to the next field on a page, then prove the cursor is in text again."""
         refused = self._terminal_only("next_field")
@@ -1208,6 +1231,7 @@ class FieldDictation:
         return text
 
     def _focus(self, wid: int) -> bool:
+        self.phrases.acting()
         try:
             self.desktop.activate(wid)
             active = self.desktop.active_window()
@@ -1232,12 +1256,14 @@ class FieldDictation:
         return _FOCUS_MOVED
 
     def _paste(self, text: str) -> bool:
+        self.phrases.acting()
         try:
             return self.desktop.paste_text(text, guard=self._still) is not False
         except Exception:
             return False
 
     def _key(self, combo: str) -> bool:
+        self.phrases.acting()
         if not self._still():
             return False
         try:
@@ -1251,6 +1277,7 @@ class FieldDictation:
 
         An empty field copies nothing, so nothing copied reads as empty.
         """
+        self.phrases.acting()
         if not self._still():
             return None
         try:
@@ -1295,6 +1322,7 @@ class FieldDictation:
         cannot tell those apart. _FOCUS_MOVED, _STOPPED and _UNREADABLE (the desktop failed, or the clipboard could
         not be read, which desktop.clipboard_text returns as ""): the box was not read at all.
         """
+        self.phrases.acting()
         lost = self._lost_focus()
         if lost:
             return None, lost

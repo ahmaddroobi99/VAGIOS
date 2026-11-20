@@ -4,10 +4,11 @@ Said by voice: "remind me in 20 minutes to stretch", "every weekday at 9 read my
 firefox", "when my download finishes tell me"; then "what is scheduled", "cancel the 9 o'clock reminder", "cancel
 schedule 2", "cancel all reminders" (voice_os.actorschedules, for voice_os.ptt.Actor).
 
-- **What a schedule is.** ``Schedule``: an id ("1", "2", … so it can be said), what to do, when, when it was made,
-  when it last ran, when it runs next, and whether it is still on. What to do is a reminder that is only said, or a
-  command phrase that is run (``RUN``), or for the download trigger the names of finished downloads. When is once at
-  a time, after a delay, every day or every weekday at a time, or an event (``When``).
+- **What a schedule is.** ``Schedule``: an id ("1", "2", … so it can be said, never given twice: the file keeps
+  the last one given), what to do, when, when it was made, when it last ran, when it runs next, and whether it is
+  still on. What to do is a reminder that is only said, or a command phrase that is run (``RUN``), or for the
+  download trigger the names of finished downloads. When is once at a time, after a delay, every day or every
+  weekday at a time, or an event (``When``).
 - **Where it lives.** state/schedules.json, replaced whole on every change (paths.write_private: mode 600, atomic).
   A file that cannot be read is set aside (paths.set_aside) and Voice OS says so once. Only the window keeps one; an
   actor without it (the command line ends after one phrase) keeps the in-memory reminders of voice_os.everyday.
@@ -27,7 +28,8 @@ schedule 2", "cancel all reminders" (voice_os.actorschedules, for voice_os.ptt.A
   kept. Words the planner does not know are kept as a reminder, and the preview says they will only be said.
 - **Missed runs are reported, never replayed.** What fell due while Voice OS was off is reported at the next start
   and not run (a repeating schedule moves on to its next time); what a command, a question or Pause held back for
-  more than ``GRACE_SECONDS`` is reported missed too.
+  more than ``GRACE_SECONDS`` is reported missed too, and what was due with a run that Stop or Quit ended is said and
+  moved on (``STOPPED``), not run.
 - **Times.** Wall-clock moments are stored in ISO 8601 with their UTC offset; a daily or weekday time is kept as
   "HH:MM" local time and each next run is worked out with the system's zone rules (``Clock.at``), so 9:00 stays 9:00
   across a daylight saving change (AIOS_FUTURE_ROADMAP.md, task 12: "wall-clock deadlines are stored with the
@@ -38,7 +40,8 @@ schedule 2", "cancel all reminders" (voice_os.actorschedules, for voice_os.ptt.A
   finished download when it was not there finished when watching began, is not hidden, is not a browser's partial
   file (.part, .crdownload, .download, .partial) and has no partial file beside it (Firefox keeps an empty
   placeholder under the final name while the .part file grows), and its size and modification time did not change
-  between two polls. Its name is said once; the trigger is then done.
+  between two polls. Its name is said once; the trigger is then done. A download that finished while Voice OS was off
+  (modified after the trigger was made) is named once at the next start, and the trigger is then done too.
 """
 
 from __future__ import annotations
@@ -47,13 +50,14 @@ import json
 import re
 import sys
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta, timezone, tzinfo
 from pathlib import Path
 from typing import Any
 
-from voice_os.paths import set_aside, write_private
+from voice_os.paths import SET_ASIDE_KEEP, prune_set_aside, set_aside, write_private
 
 SAY, RUN = "say", "run"
 ONCE, AFTER, DAILY, WEEKDAYS, EVENT = "once", "after", "daily", "weekdays", "event"
@@ -64,11 +68,17 @@ FORMAT = 1
 MAX_SCHEDULES = 20
 KEEP = 50
 MAX_WHAT = 200
+# Ids are never given twice (ScheduleBook.add), up to this one; then the lowest free one.
+MAX_ID = 999999
 MAX_AHEAD = timedelta(days=7)
 # A due schedule held back by a command, a question or Pause still runs this long after its time, never later.
 GRACE_SECONDS = 600.0
 # How often the window checks the schedules and polls Downloads while a trigger waits.
 TICK_SECONDS = 5.0
+# At start, a file in Downloads changed this recently may still be written: the watch decides when it is finished.
+SETTLED_SECONDS = 2 * TICK_SECONDS
+# At most this many names said at once; then how many more.
+MAX_NAMES = 3
 PARTIAL = (".part", ".crdownload", ".download", ".partial")
 # Words that answer a question or stop Voice OS: a schedule never says them for you.
 ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "yeah", "yep", "no",
@@ -83,10 +93,11 @@ SCREEN_METHODS = frozenset({"click", "keys", "atspi"})
 ON_SCREEN = ("I will not schedule that: it clicks, presses keys or picks on whatever the screen shows at that time, and "
              "nobody may be there to see it. Say it when you are here.")
 # What a schedule's last run did (Schedule.outcome): it ran and was verified, it failed, it was refused before anything
-# ran, it asked and waits for your approve, and what became of that question.
+# ran, it asked and waits for your approve, and what became of that question; or Stop or Quit, during a run due with
+# it, kept it from running.
 RAN, FAILED, REFUSED, ASKED = "ran", "failed", "refused", "asked"
-APPROVED, EXPIRED, REJECTED, DROPPED = "approved", "expired", "rejected", "dropped"
-OUTCOMES = frozenset({"", RAN, FAILED, REFUSED, ASKED, APPROVED, EXPIRED, REJECTED, DROPPED})
+APPROVED, EXPIRED, REJECTED, DROPPED, STOPPED = "approved", "expired", "rejected", "dropped", "stopped"
+OUTCOMES = frozenset({"", RAN, FAILED, REFUSED, ASKED, APPROVED, EXPIRED, REJECTED, DROPPED, STOPPED})
 NO_MATCH = "No schedule matches that. Say what is scheduled to hear them."
 # Grammar phrases (voice_os.parse.command_phrases): every word is in the small speech model.
 PHRASES = (
@@ -214,6 +225,8 @@ _MORNING = (("in", "the", "morning"), ("a", "m"), ("am",), ("a.m",))
 _EVENING = (("in", "the", "afternoon"), ("in", "the", "evening"), ("at", "night"), ("tonight",), ("p", "m"), ("pm",),
             ("p.m",))
 _CLOCKS = (("o", "clock"), ("o'clock",), ("oclock",))
+# Words that begin "in <unit>" with no amount: an article or a pointer before an ordinal ("in the second tab").
+_NO_QUANTITY = frozenset({"the", "this", "that", "next", "last", "my", "your", "its", "first", "second", "third"})
 _FILLER = frozenset({"the", "my", "a", "an", "to", "for", "at", "about", "that", "on", "of"})
 
 
@@ -353,6 +366,10 @@ def understand(text: str, clock: Clock) -> Request | str | None:
         return ASK_WHEN
     found = _IN_DO.match(words)
     if found:
+        if found.group("amount").split()[0] in _NO_QUANTITY:
+            # "in the second tab click save", "in the next minute view …": no amount at all, so a command, not a
+            # schedule (the planner gets it). An amount that cannot be read ("a few", "some") is still asked for.
+            return None
         return _task(found.group("what"), clock) or _after(found.group("amount"), found.group("unit"),
                                                           found.group("what"), False, now)
     found = _AT_DO.match(words) or _EVERY_DO.match(words)
@@ -583,19 +600,31 @@ FIRED = "run_schedule"
 
 def _read(path: Path) -> tuple[list[Schedule], str]:
     """The schedules in the file, and "" or why it could not be read."""
+    items, _last, why = _load(path)
+    return items, why
+
+
+def _load(path: Path) -> tuple[list[Schedule], int, str]:
+    """The schedules in the file, the highest id it ever gave ("last_id"; a file from before it was kept has its
+    highest id), and "" or why it could not be read."""
     try:
         text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return [], ""
+        return [], 0, ""
     except OSError as error:
-        return [], str(error.strerror or error)
+        return [], 0, str(error.strerror or error)
     try:
         raw = json.loads(text)
         if not isinstance(raw, dict) or raw.get("format") != FORMAT or not isinstance(raw.get("schedules"), list):
             raise ValueError("not a schedule file")
-        return [_schedule(entry) for entry in raw["schedules"]], ""
+        items = [_schedule(entry) for entry in raw["schedules"]]
+        last = raw.get("last_id", 0)
+        if type(last) is not int or not 0 <= last <= MAX_ID:
+            # Only bookkeeping: the highest id kept still keeps ids from being given twice.
+            last = 0
+        return items, max([last, *(int(item.id) for item in items)]), ""
     except (ValueError, TypeError, KeyError) as error:
-        return [], str(error) or "it is not a schedule file"
+        return [], 0, str(error) or "it is not a schedule file"
 
 
 def _schedule(entry: Any) -> Schedule:
@@ -609,7 +638,7 @@ def _schedule(entry: Any) -> Schedule:
                         entry.get("tier", 0), entry.get("outcome", ""))
     texts = (schedule.action, schedule.what, when.kind, when.at, when.event, schedule.created_at, schedule.last_run,
              schedule.next_run, schedule.capability, schedule.outcome)
-    if (not re.fullmatch(r"\d{1,4}", schedule.id) or not all(isinstance(value, str) for value in texts)
+    if (not re.fullmatch(r"[1-9]\d{0,5}", schedule.id) or not all(isinstance(value, str) for value in texts)
             or not isinstance(when.seconds, int) or not isinstance(schedule.enabled, bool)
             or schedule.action not in (SAY, RUN) or when.kind not in KINDS or len(schedule.what) > MAX_WHAT
             or "\n" in schedule.what or type(schedule.tier) is not int or schedule.tier not in range(4)
@@ -629,15 +658,25 @@ def _schedule(entry: Any) -> Schedule:
 
 
 class ScheduleBook:
-    """The schedules of state/schedules.json, kept in memory and written whole on every change."""
+    """The schedules of state/schedules.json, kept in memory and written whole on every change.
 
-    def __init__(self, path: Path, clock: Clock) -> None:
+    ``persist`` False (read-only and dry-run mode, voice_os.policy.persists): the file is read and never written, set
+    aside or pruned; a change (a schedule moved on at start) lives in memory for the session."""
+
+    def __init__(self, path: Path, clock: Clock, *, persist: bool = True) -> None:
         self.path = path
         self.clock = clock
+        self.persist = persist
         self.problem = ""
         self.lock = threading.RLock()
-        self.items, why = _read(path)
-        if why:
+        if persist:
+            # Copies of a damaged file set aside earlier: the newest paths.SET_ASIDE_KEEP, whatever their age.
+            prune_set_aside(path)
+        self.items, self.last_id, why = _load(path)
+        if why and not persist:
+            self.problem = (f"I could not read the schedules in {path.name} ({why}). This session changes no files, "
+                            "so I left it as it is and keep no schedules.")
+        elif why:
             try:
                 aside = set_aside(path)
             except OSError:
@@ -645,11 +684,14 @@ class ScheduleBook:
                                 f"aside, so none are kept until it is fixed.")
             else:
                 self.problem = (f"I could not read the schedules in {path.name}, so I set the file aside as "
-                                f"{aside.name} and started with none.")
+                                f"{aside.name} and started with none. I keep the last {SET_ASIDE_KEEP} such copies.")
 
     def save(self) -> None:
+        if not self.persist:
+            return
         with self.lock:
-            text = json.dumps({"format": FORMAT, "schedules": [asdict(item) for item in self.items]}, indent=1)
+            text = json.dumps({"format": FORMAT, "last_id": self.last_id,
+                               "schedules": [asdict(item) for item in self.items]}, indent=1)
         write_private(self.path, text + "\n")
 
     def enabled(self) -> list[Schedule]:
@@ -665,10 +707,14 @@ class ScheduleBook:
         else:
             following = when.at
         with self.lock:
-            number = max((int(item.id) for item in self.items), default=0) + 1
+            # Never a number given before, though that schedule was cancelled: "cancel schedule 2" and the audit rows
+            # that name one mean that one only.
+            used = {int(item.id) for item in self.items}
+            number = self.last_id + 1 if self.last_id < MAX_ID else min(set(range(1, MAX_ID + 1)) - used)
             schedule = Schedule(str(number), action, request.what, when, _iso(now), "", following, True, capability,
                                 tier)
-            before = list(self.items)
+            before, last = list(self.items), self.last_id
+            self.last_id = max(self.last_id, number)
             self.items.append(schedule)
             done = [item for item in self.items if not item.enabled]
             while len(self.items) > KEEP and done:
@@ -677,7 +723,7 @@ class ScheduleBook:
                 self.save()
             except OSError:
                 # Not on disk, so not kept: what is said and what the file holds stay the same.
-                self.items = before
+                self.items, self.last_id = before, last
                 raise
         return schedule
 
@@ -759,8 +805,8 @@ class Scheduler:
         self.clock = book.clock
         self.watch = DownloadWatch(downloads)
         self.finished: list[str] = []
-        self.report = self._missed_at_start()
-        if self._triggers():
+        self.report = " ".join(line for line in (self._missed_at_start(), self._arrived_at_start()) if line)
+        if self._triggers() and not self.watch.watching:
             self.watch.begin()
 
     def _triggers(self) -> list[Schedule]:
@@ -780,6 +826,31 @@ class Scheduler:
             return ""
         self.book.save()
         return f"While Voice OS was off, these did not run and will not run late: {'; '.join(parts)}."
+
+    def _arrived_at_start(self) -> str:
+        """Downloads that finished while Voice OS was off with a trigger set: modified after the trigger was made, no
+        partial file beside them, and unchanged for ``SETTLED_SECONDS`` (the poll's "size did not change" rule, read
+        from the file's own time). Named once at start, and the trigger is then done, as when one finishes while it
+        runs. A file changed more recently may still be written: the watch, begun after this, takes it as new."""
+        triggers = self._triggers()
+        moments = [moment for item in triggers if (moment := _moment(item.created_at)) is not None]
+        if not moments:
+            return ""
+        since, settled = min(moments).timestamp(), time.time() - SETTLED_SECONDS
+        entries = self.watch._entries()
+        names = sorted(name for name, (_size, modified) in entries.items() if since < modified <= settled)
+        if not names:
+            self.watch.begin()
+            for name, (_size, modified) in entries.items():
+                if modified > max(since, settled):
+                    self.watch.known.pop(name, None)
+            return ""
+        now = _iso(self.clock.now())
+        with self.book.lock:
+            for trigger in triggers:
+                trigger.enabled, trigger.last_run = False, now
+        self.book.save()
+        return f"While Voice OS was off, {said_names(names)}."
 
     def _skip(self, schedule: Schedule, first: datetime, now: datetime) -> str:
         """Move a schedule past runs that did not happen; what to say about them."""
@@ -836,6 +907,14 @@ class Scheduler:
                 schedule.next_run = _iso(following)
         self.book.save()
 
+    def stopped(self, schedules: list[Schedule]) -> str:
+        """Move on schedules that a Stop kept from running, as missed ones are; what to say about them."""
+        now = self.clock.now()
+        with self.book.lock:
+            parts = [self._skip(item, _moment(item.next_run) or now, now) for item in schedules]
+        self.book.save()
+        return "; ".join(parts)
+
     def record(self, schedule: Schedule, outcome: str) -> None:
         """What the schedule's run did (or its question became), in the file."""
         with self.book.lock:
@@ -869,6 +948,12 @@ class Scheduler:
             if not self._triggers():
                 self.watch.watching = False
                 self.finished = []
+
+
+def said_names(names: list[str]) -> str:
+    """"your download finished: a.pdf", "your downloads finished: a, b, c and 2 more" (at most ``MAX_NAMES``)."""
+    shown = ", ".join(names[:MAX_NAMES]) + (f" and {len(names) - MAX_NAMES} more" if len(names) > MAX_NAMES else "")
+    return f"your download{'s' if len(names) > 1 else ''} finished: {shown}"
 
 
 def matching(scheduler: Scheduler, words: str) -> list[Schedule]:

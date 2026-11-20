@@ -8,6 +8,7 @@ cron, systemd, the real home folder or a real window.
 from __future__ import annotations
 
 import json
+import os
 import stat
 import tempfile
 import threading
@@ -16,11 +17,14 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
+from zoneinfo import ZoneInfo
 
 from tests.test_controls import _actor
 from tests.test_windows import WindowDesk
 from tests.test_browse import BrowserScreen
 from voice_os import fuzzy
+from voice_os import schedules as sched
+from voice_os.cancel import CancelToken
 from voice_os.schedules import Clock, keep_ticking
 
 ZONE = timezone(timedelta(hours=-7), "MST")
@@ -49,14 +53,14 @@ class Scheduled:
     """An actor with a schedule file, a fake wall clock and its own Downloads folder; what it says unasked is kept."""
 
     def __init__(self, folder: Path | None = None, *, moment: datetime = SUNDAY, windows: bool = False, desk=None,
-                 **kwargs) -> None:
+                 zone=ZONE, **kwargs) -> None:
         self.folder = folder or Path(tempfile.mkdtemp())
         self.downloads = self.folder / "Downloads"
         self.downloads.mkdir(exist_ok=True)
         self.wall = Wall(moment)
         self.desk = WindowDesk() if windows else desk
         extra = {"screen": BrowserScreen(self.desk, {})} if windows else {}
-        self.actor = _actor(self.desk, schedules=self.folder / "schedules.json", schedule_clock=Clock(ZONE, self.wall),
+        self.actor = _actor(self.desk, schedules=self.folder / "schedules.json", schedule_clock=Clock(zone, self.wall),
                             downloads=self.downloads, **extra, **kwargs)
         self.heard: list[str] = []
         self.actor.notify = self.heard.append
@@ -185,13 +189,17 @@ class CreateTests(unittest.TestCase):
 
     def test_dry_run_and_read_only_keep_nothing(self):
         dry = Scheduled(dry_run=True)
-        self.assertEqual(dry.say("remind me in twenty minutes to stretch"),
-                         "I would schedule this: at 2:52 PM today, in 20 minutes, I would remind you: stretch. "
-                         "Dry run keeps nothing.")
+        self.assertEqual(dry.say("every weekday at nine read my notes"),
+                         "I would schedule this: every weekday at 9:00 AM, starting tomorrow, I would remind you: read "
+                         "my notes. That is not a command I know, so it would only be said. Dry run keeps nothing.")
         locked = Scheduled(read_only=True)
-        self.assertEqual(locked.say("remind me in twenty minutes to stretch"),
+        self.assertEqual(locked.say("every weekday at nine read my notes"),
                          "Read only mode will not schedule anything.")
         for box in (dry, locked):
+            # A reminder in so many minutes is an in-memory one there (voice_os.everyday), which writes nothing
+            # (review of 2026-11-14, tests/test_readonly_strict.py).
+            self.assertEqual(box.say("remind me in twenty minutes to stretch"),
+                             "I will remind you in 20 minutes to stretch. Reminders are lost if Voice OS closes.")
             self.assertIsNone(box.actor.approvals.current)
             self.assertFalse((box.folder / "schedules.json").exists())
 
@@ -385,11 +393,14 @@ class ListAndCancelTests(unittest.TestCase):
                          "Cancelled schedule 1: remind you: call home, tomorrow at 9:00 AM.")
         self.assertEqual(box.say("cancel the reminder at seven"), "No schedule matches that. Say what is scheduled to "
                                                                   "hear them.")
-        self.assertEqual(box.say("cancel all reminders"), "Cancelled 1 schedule.")
+        # GATE-2's E8 (BC-10): cancelling them all asks first, naming them.
+        self.assertEqual(box.say("cancel all reminders"), "That cancels 1 schedule: schedule 3, remind you: stretch, "
+                                                          "today at 2:52 PM. Say approve to cancel it, or reject.")
+        self.assertEqual(box.say("approve"), "Cancelled 1 schedule.")
         self.assertEqual(_book(box.folder), [])
         record = box.actor.runtime.audit.records[-1]
-        self.assertEqual((record["capability"], record["tier"], record["arguments"]),
-                         ("cancel_schedule", 1, {"schedules": "3"}))
+        self.assertEqual((record["capability"], record["tier"], record["arguments"]["schedule"]),
+                         ("cancel_schedule", 1, "3"))
         box.wall.move(minutes=30)
         self.assertEqual(box.tick(), [])
 
@@ -606,6 +617,277 @@ class FireBindingTests(unittest.TestCase):
         self.assertTrue(row["evidence"].endswith("verified"), row["evidence"])
         self.assertNotIn("firefox", json.dumps(row))
         self.assertEqual(_book(box.folder)[0]["outcome"], "ran")
+
+
+class ConcurrencyTests(unittest.TestCase):
+    """The schedule thread against spoken commands, Stop and Quit (security batch sec-s2-schedule-concurrency-parsing)."""
+
+    def test_a_command_said_while_a_scheduled_run_is_claimed_waits_and_approve_grants_its_own_question(self):
+        # s2-schedule-claim-not-atomic: the tick's free check and its claim were apart (scheduler.ran, an fsync, ran
+        # between them), so words accepted then ran beside the scheduled command and "approve" went to the later ask.
+        box = Scheduled(windows=True)
+        box.say("at nine pm close vs code", "approve")
+        box.wall.moment = SUNDAY.replace(hour=21, minute=0)
+        scheduler = box.actor.schedules.scheduler
+        entered, release = threading.Event(), threading.Event()
+        real = scheduler.ran
+
+        def held(schedule):
+            entered.set()
+            release.wait(5)
+            real(schedule)
+
+        spoken: list[str] = []
+        with mock.patch.object(scheduler, "ran", held):
+            ticking = threading.Thread(target=box.tick)
+            ticking.start()
+            self.assertTrue(entered.wait(5))
+            speaker = threading.Thread(target=lambda: spoken.append(box.actor.accept("close firefox")))
+            speaker.start()
+            speaker.join(0.5)
+            self.assertTrue(speaker.is_alive(), f"words ran while a schedule's run was claimed: {spoken}")
+            release.set()
+            ticking.join(5)
+            speaker.join(5)
+        # The words came after the scheduled run had asked, and said its question in full: they wait behind it as
+        # behind any waiting question, and nothing of them ran beside it.
+        # The reply names the question that waits, which came unasked from a schedule (review should-fix 2).
+        [reply] = spoken
+        self.assertTrue(reply.startswith("Schedule 1 is waiting for your answer: close vs code. I am about to close"),
+                        reply)
+        self.assertIn("Visual Studio Code", reply)
+        self.assertTrue(reply.endswith("Say approve or reject."), reply)
+        self.assertIn(box.desk.wid, box.desk.stacking())
+        self.assertEqual(box.say("reject"), "Rejected.")
+        self.assertEqual(box.say("close firefox"), "Say approve to close the window titled New Tab — Mozilla Firefox.")
+        box.say("approve")
+        self.assertNotIn(box.desk.wid, box.desk.stacking())
+        self.assertIn(box.desk.code, box.desk.stacking(), "approve granted the scheduled step's question")
+        box.tick()
+        self.assertEqual([row["outcome"] for row in _fired(box)], ["asked", "rejected"])
+
+    def test_stop_during_a_scheduled_run_ends_the_tick_and_the_rest_are_said_not_run(self):
+        # s2-stop-does-not-end-the-tick
+        box = Scheduled(windows=True)
+        box.say("at nine pm maximize firefox", "approve")
+        box.say("at nine oh one pm close vs code", "approve")
+        ran: list[str] = []
+        real = box.actor.runtime.command
+
+        def command(words: str) -> str:
+            ran.append(words)
+            box.actor.halt()
+            return real(words)
+
+        box.actor.runtime.command = command
+        box.wall.moment = SUNDAY.replace(hour=21, minute=2)
+        said = box.tick()
+        self.assertEqual(ran, ["maximize firefox"])
+        self.assertEqual(said[-1], "Stopped, so these did not run: run: close vs code, today at 9:01 PM.")
+        box.wall.move(seconds=5)
+        self.assertEqual(box.tick(), [])
+        self.assertEqual(ran, ["maximize firefox"])
+        self.assertIn(box.desk.code, box.desk.stacking())
+        kept = {item["id"]: item for item in _book(box.folder)}
+        self.assertEqual((kept["2"]["enabled"], kept["2"]["outcome"]), (False, "stopped"))
+        self.assertEqual([(row["arguments"]["schedule"], row["outcome"]) for row in _fired(box)][-1], ("2", "stopped"))
+
+    def test_quitting_during_a_scheduled_run_cancels_the_token_it_holds_and_nothing_after_it_runs(self):
+        # s2-stop-does-not-end-the-tick: the window cancelled its own token, which a run after a Stop no longer held.
+        from types import SimpleNamespace
+
+        from voice_os import panel
+
+        box = Scheduled(windows=True)
+        box.say("at nine pm maximize firefox", "approve")
+        box.say("at nine oh one pm close vs code", "approve")
+        # A Stop before the tick, through the window's token.
+        earlier = CancelToken()
+        box.actor.use_cancel(earlier)
+        earlier.cancel()
+        window = SimpleNamespace(_closed=False, _worker_alive=False, holding=False, speaking=False, cancel=earlier,
+                                 actor=box.actor, _schedule_stop=threading.Event(), _worker_lock=threading.Lock(),
+                                 _idle_board=lambda: None, _gtk=SimpleNamespace(main_quit=lambda: None))
+        seen: list[tuple[str, bool, bool]] = []
+        real = box.actor.runtime.command
+
+        def command(words: str) -> str:
+            panel.Panel._on_destroy(window)
+            seen.append((words, box.actor.cancel.cancelled, box.actor.runtime.cancel.cancelled))
+            return real(words)
+
+        box.actor.runtime.command = command
+        box.wall.moment = SUNDAY.replace(hour=21, minute=2)
+        panel.Panel._schedule_turn(window)
+        self.assertEqual(seen, [("maximize firefox", True, True)])
+        self.assertIn(box.desk.code, box.desk.stacking())
+        self.assertFalse(window._worker_alive)
+        # Quit uses up nothing else that was due: the next start reports it missed (review should-fix 3).
+        kept = {item["id"]: item for item in _book(box.folder)}
+        self.assertEqual((kept["2"]["enabled"], kept["2"]["outcome"]), (True, ""))
+        self.assertNotIn("stopped", [row["outcome"] for row in _fired(box)])
+        later = Scheduled(box.folder, windows=True, moment=SUNDAY.replace(hour=21, minute=5))
+        self.assertEqual(later.tick(), ["While Voice OS was off, these did not run and will not run late: run: close vs "
+                                        "code, today at 9:01 PM."])
+        self.assertIn(later.desk.code, later.desk.stacking())
+
+
+class ParserTests(unittest.TestCase):
+    def test_a_command_that_begins_in_the_second_is_not_taken_for_a_schedule(self):
+        # s3-schedule-parser-hijacks-commands
+        clock = Clock(ZONE, Wall(SUNDAY))
+        for phrase in ("in the second tab click save", "in the second window type hello", "in the first hour tab "
+                       "close it", "in the minute view open settings"):
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(sched.understand(phrase, clock))
+                self.assertNotEqual(Scheduled().say(phrase), sched.ASK_WHEN)
+        # A delay that reads is still a schedule, and one that does not after "remind me" is still asked for.
+        self.assertIsInstance(sched.understand("in ten minutes maximize firefox", clock), sched.Request)
+        self.assertEqual(sched.understand("remind me in the minutes to stretch", clock), sched.ASK_WHEN)
+
+    def test_a_delay_that_cannot_be_read_is_still_asked_for_and_never_planned(self):
+        # Review should-fix 1: only an amount with no quantity word ("the", "next" and an ordinal) is a command.
+        clock = Clock(ZONE, Wall(SUNDAY))
+        for phrase in ("in a few minutes open firefox", "in a couple of minutes close firefox", "in two and a half "
+                       "hours open the terminal", "in some minutes open firefox", "in zero minutes open firefox"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(sched.understand(phrase, clock), sched.ASK_WHEN)
+                box = Scheduled(windows=True)
+                self.assertEqual(box.say(phrase), sched.ASK_WHEN)
+                self.assertEqual(box.actor.runtime.audit.records, [])
+
+
+class BookTests(unittest.TestCase):
+    def test_a_cancelled_schedules_number_is_never_given_again_even_after_a_restart(self):
+        # s3-schedule-ids-reused
+        box = Scheduled()
+        box.say("remind me in twenty minutes to stretch", "approve")
+        box.say("remind me in thirty minutes to drink water", "approve")
+        self.assertEqual(box.say("cancel schedule two"), "Cancelled schedule 2: remind you: drink water, today at "
+                                                         "3:02 PM.")
+        self.assertEqual(box.say("remind me in forty minutes to call home", "approve"),
+                         "Scheduled. Schedule 3: remind you: call home, today at 3:12 PM.")
+        box.say("cancel all reminders", "approve")
+        later = Scheduled(box.folder)
+        self.assertEqual(later.say("remind me in ten minutes to stand up", "approve"),
+                         "Scheduled. Schedule 4: remind you: stand up, today at 2:42 PM.")
+        self.assertEqual(box.say("cancel schedule three"), sched.NO_MATCH)
+
+    def test_a_bad_last_id_falls_back_to_the_highest_id_and_keeps_every_schedule(self):
+        # Review should-fix 5.
+        for bad in ("7", -1, 10 ** 7, True):
+            with self.subTest(last_id=bad):
+                box = Scheduled()
+                box.say("remind me in twenty minutes to stretch", "approve")
+                book = json.loads((box.folder / "schedules.json").read_text(encoding="utf-8"))
+                book["last_id"] = bad
+                (box.folder / "schedules.json").write_text(json.dumps(book), encoding="utf-8")
+                later = Scheduled(box.folder)
+                self.assertEqual(later.actor.schedules.problem, "")
+                self.assertEqual(later.say("remind me in ten minutes to stand up", "approve"),
+                                 "Scheduled. Schedule 2: remind you: stand up, today at 2:42 PM.")
+                self.assertEqual([item["id"] for item in _book(box.folder)], ["1", "2"])
+
+
+class DownloadRestartTests(unittest.TestCase):
+    def test_a_download_that_finished_while_voice_os_was_off_is_named_once_at_start(self):
+        # s3-download-trigger-after-restart
+        folder = Path(tempfile.mkdtemp())
+        first = Scheduled(folder)
+        old = first.downloads / "old.pdf"
+        old.write_bytes(b"old")
+        os.utime(old, (SUNDAY.timestamp() - 3600,) * 2)
+        first.say("when my download finishes tell me", "approve")
+        # Voice OS is off; a download finishes, another is still under way.
+        report = first.downloads / "report.pdf"
+        report.write_bytes(b"x" * 30)
+        os.utime(report, (SUNDAY.timestamp() + 3600,) * 2)
+        (first.downloads / "movie.mkv.crdownload").write_bytes(b"x")
+        later = Scheduled(folder, moment=SUNDAY + timedelta(hours=2))
+        self.assertEqual(later.tick(), ["While Voice OS was off, your download finished: report.pdf."])
+        self.assertFalse(_book(folder)[0]["enabled"])
+        (later.downloads / "next.zip").write_bytes(b"x")
+        self.assertEqual(later.tick() + later.tick(), [])
+
+    def test_at_start_a_file_still_being_written_waits_for_the_watch_and_many_names_are_capped(self):
+        # Review should-fix 4.
+        folder = Path(tempfile.mkdtemp())
+        first = Scheduled(folder)
+        first.say("when my download finishes tell me", "approve")
+        growing = first.downloads / "big.iso"
+        growing.write_bytes(b"x")
+        later = Scheduled(folder, moment=SUNDAY + timedelta(hours=2))
+        self.assertEqual(later.tick(), [])
+        self.assertTrue(_book(folder)[0]["enabled"])
+        growing.write_bytes(b"x" * 10)
+        self.assertEqual(later.tick(), [])
+        self.assertEqual(later.tick(), ["Your download finished: big.iso."])
+        # Many finished while off: the first three are named, then how many more.
+        folder = Path(tempfile.mkdtemp())
+        first = Scheduled(folder)
+        first.say("when my download finishes tell me", "approve")
+        for name in ("a.pdf", "b.pdf", "c.pdf", "d.pdf", "e.pdf"):
+            path = first.downloads / name
+            path.write_bytes(b"x")
+            os.utime(path, (SUNDAY.timestamp() + 3600,) * 2)
+        later = Scheduled(folder, moment=SUNDAY + timedelta(hours=2))
+        self.assertEqual(later.tick(), ["While Voice OS was off, your downloads finished: a.pdf, b.pdf, c.pdf and 2 "
+                                        "more."])
+
+    def test_a_trigger_still_waiting_after_a_restart_names_the_next_download(self):
+        # s3-p12-test-gaps: a restart with a live trigger.
+        folder = Path(tempfile.mkdtemp())
+        first = Scheduled(folder)
+        first.say("when my download finishes tell me", "approve")
+        later = Scheduled(folder, moment=SUNDAY + timedelta(hours=1))
+        self.assertEqual(later.tick(), [])
+        self.assertTrue(_book(folder)[0]["enabled"])
+        (later.downloads / "next.zip").write_bytes(b"x")
+        self.assertEqual(later.tick(), [])
+        self.assertEqual(later.tick(), ["Your download finished: next.zip."])
+        self.assertFalse(_book(folder)[0]["enabled"])
+
+
+class RepeatAndDaylightTests(unittest.TestCase):
+    """s3-p12-test-gaps: a real zone's rules (America/Denver) and repeated runs through Scheduler.ran."""
+
+    def test_a_daily_nine_oclock_schedule_runs_at_nine_local_on_both_sides_of_each_change(self):
+        denver = ZoneInfo("America/Denver")
+        for before, after, offsets in ((datetime(2026, 10, 31, 9, 0), datetime(2026, 11, 1, 9, 0), ("-06:00", "-07:00")),
+                                       (datetime(2027, 3, 13, 9, 0), datetime(2027, 3, 14, 9, 0), ("-07:00", "-06:00"))):
+            with self.subTest(change=after.date().isoformat()):
+                start = (before - timedelta(hours=21)).replace(tzinfo=denver)
+                box = Scheduled(moment=start, zone=denver)
+                box.say("every day at nine read my notes", "approve")
+                self.assertEqual(_book(box.folder)[0]["next_run"], f"{before.isoformat()}{offsets[0]}")
+                for day, offset in ((before, offsets[0]), (after, offsets[1])):
+                    box.wall.moment = (day - timedelta(minutes=1)).replace(tzinfo=denver)
+                    self.assertEqual(box.tick(), [])
+                    box.wall.moment = day.replace(tzinfo=denver)
+                    self.assertEqual(box.tick(), ["Reminder: read my notes."])
+                    [kept] = _book(box.folder)
+                    self.assertEqual(kept["last_run"], f"{day.isoformat()}{offset}")
+                following = after + timedelta(days=1)
+                self.assertEqual(_book(box.folder)[0]["next_run"], f"{following.isoformat()}{offsets[1]}")
+                # Nine local is a different hour of UTC on each side.
+                self.assertEqual(datetime.fromisoformat(f"{before.isoformat()}{offsets[0]}").utcoffset()
+                                 != datetime.fromisoformat(f"{after.isoformat()}{offsets[1]}").utcoffset(), True)
+
+    def test_a_weekday_command_runs_on_each_weekday_and_skips_the_weekend(self):
+        # Friday, November 13, 2026.
+        box = Scheduled(windows=True, moment=datetime(2026, 11, 13, 8, 0, tzinfo=ZONE))
+        box.say("every weekday at nine maximize firefox", "approve")
+        box.wall.moment = datetime(2026, 11, 13, 9, 0, tzinfo=ZONE)
+        self.assertEqual(box.tick(), ["Scheduled: maximize firefox. Firefox is maximized."])
+        self.assertEqual(_book(box.folder)[0]["next_run"], "2026-11-16T09:00:00-07:00")
+        box.desk.states[box.desk.wid] = set()
+        for day in (14, 15):
+            box.wall.moment = datetime(2026, 11, day, 9, 0, tzinfo=ZONE)
+            self.assertEqual(box.tick(), [])
+        box.wall.moment = datetime(2026, 11, 16, 9, 0, tzinfo=ZONE)
+        self.assertEqual(box.tick(), ["Scheduled: maximize firefox. Firefox is maximized."])
+        self.assertEqual([row["outcome"] for row in _fired(box)], ["ran", "ran"])
+        self.assertEqual(_book(box.folder)[0]["next_run"], "2026-11-17T09:00:00-07:00")
 
 
 if __name__ == "__main__":

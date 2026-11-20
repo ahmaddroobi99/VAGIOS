@@ -42,6 +42,7 @@ from typing import Any
 
 from voice_os.contextstore import BY_NAME, OPENED_FILE, OPENED_PAGE, RETENTION_SAID
 from voice_os.options import remember_place
+from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
 
 RECALL = "recall_context"
@@ -209,7 +210,7 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
             day = datetime.fromtimestamp(entry.updated).astimezone().strftime("%A")
             said += f" (from {day})"
         if not entry.kept:
-            said += " (for this session only: it may hold a secret)"
+            said += f" (for this session only: {entry.refused or 'it may hold a secret'})"
         elif entry.item not in on_disk:
             said += " (for this session only: it could not be written)"
         parts.append(said)
@@ -219,8 +220,12 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
         kept = sum(1 for entry in entries if entry.item in on_disk)
         if kept:
             them = "them" if kept > 1 else "it"
-            lines.append(f"I keep {them} for {RETENTION_SAID}." if memory.path is not None
-                         else f"The command line keeps {them} until it ends.")
+            if getattr(memory, "restricted", False):
+                # Read-only or dry run (voice_os.policy.persists): the memory file is read, never changed.
+                lines.append("This session changes no files, so the memory file is left as it is.")
+            else:
+                lines.append(f"I keep {them} for {RETENTION_SAID}." if not memory.run_only()
+                             else f"I keep {them} for this run only, not in the memory file.")
     else:
         lines = ["I remember nothing about this task." if about_task else "I remember nothing yet."]
     extra = _session_only(ctx.notes)
@@ -247,6 +252,12 @@ def _gone_everywhere(ctx: Any, names: list[str]) -> bool:
     return not memory.failed and all(name not in memory.entries and name not in on_disk for name in names)
 
 
+def _forgotten(memory: Any) -> str:
+    """"Forgotten", and "for this run only" when the memory is not on disk (the command line keeps its own, and the
+    window's file is not changed)."""
+    return "Forgotten for this run only" if memory.run_only() else "Forgotten"
+
+
 def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(DONE_NOTE, None)
     memory = _memory(ctx)
@@ -259,13 +270,18 @@ def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     else:
         # With it, the same file or folder wherever another item names it ("also …", voice_os.contextstore).
         said = memory.forget([newest.item], ctx.notes)
+    refused = memory.not_removed(one=True)
+    if refused:
+        # Not verified: the file still holds it until a write-through succeeds.
+        return f"I forgot {'; '.join(said)} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = newest.item + (PART if newest.item in memory.entries else "")
-    return f"Forgotten: {'; '.join(said)}. {KEPT_LOG}"
+    return f"{_forgotten(memory)}: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def run_correct_wrong(_arguments: dict[str, str], ctx: Any) -> str:
     said = run_forget_last({}, ctx)
-    if said.startswith("Forgotten:"):
+    # "Forgotten:" or "Forgotten for this run only:"; not a forget the file refused ("I forgot … here, but").
+    if said.startswith("Forgotten"):
         return said.replace(f". {KEPT_LOG}", f". What should I remember instead? {KEPT_LOG}")
     return said
 
@@ -299,8 +315,12 @@ def run_clear_task(_arguments: dict[str, str], ctx: Any) -> str:
     if not entries:
         return "I remember nothing about this task, so there is nothing to clear."
     said = memory.forget([entry.item for entry in entries], ctx.notes)
+    refused = memory.not_removed(one=False)
+    if refused:
+        return f"I cleared what I remembered for this task: {'; '.join(said)} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = ",".join(entry.item for entry in entries)
-    return f"Cleared what I remembered for this task: {'; '.join(said)}. {KEPT_LOG}"
+    run_only = " for this run only" if memory.run_only() else ""
+    return f"Cleared{run_only} what I remembered for this task: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def verify_clear_task(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -320,10 +340,14 @@ def run_forget_project(_arguments: dict[str, str], ctx: Any) -> str:
         return "I do not know which project is current, so nothing was forgotten."
     scope = memory.scope_of(ctx.notes)
     said = memory.forget_scope(scope, ctx.notes)
+    refused = memory.not_removed(one=False)
+    if refused:
+        return f"I forgot for this project {'; '.join(said) or 'what I remembered'} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = scope
     if not said:
         return "I remember nothing for this project, so there is nothing to forget."
-    return f"Forgotten for this project: {'; '.join(said)}. {KEPT_LOG}"
+    run_only = ", for this run only" if memory.run_only() else ""
+    return f"Forgotten for this project{run_only}: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def verify_forget_project(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -440,11 +464,14 @@ def _reported_place(ctx: Any, wid: int, url: str) -> bool:
 def _open_page(ctx: Any, page: dict[str, str]) -> str:
     """The page's address in a new Firefox tab, as voice_os.pagecontrol opens a result read from the site, then a
     Firefox window whose title is the page's; a page that names itself otherwise (a document) by the address shown."""
-    from voice_os.pagecontrol import _firefox_windows, _focus, _title, page_name, read_address, same_place, \
-        target_browser
+    from voice_os.pagecontrol import _firefox_windows, _focus, _title, page_name, pick_tier, read_address, \
+        replay_link, same_place, target_browser
     from voice_os.sites import _spawn
 
-    title, url = page["title"], page["url"]
+    title, url = page["title"], replay_link(page["url"])
+    if not url or pick_tier({"destination": url}) >= 3:
+        # Only an https page, by host and path, opens again on "again"; never a file download (s3-download-navigation-tier-1).
+        return f"I open only a remembered https page again, so I did not open {_short(title)}."
     desktop = ctx.desktop
     wid = target_browser(desktop)
     if wid is None:
@@ -558,6 +585,8 @@ PACK = Pack(
             target_kind="none",
             expects="What Voice OS remembers is said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="persistent-memory", rollback="", reversible="yes",
         ),
         PackCapability(
             name=FORGET_LAST,
@@ -568,12 +597,16 @@ PACK = Pack(
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Forget the last thing I remembered.",
             timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
             idempotent=False,
             verify_level="effect",
             method="file",
             target_kind="none",
             expects="The newest remembered item is gone from the session and the file.",
             retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
         PackCapability(
             name=CLEAR_TASK,
@@ -584,12 +617,16 @@ PACK = Pack(
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Forget what I remembered for this task.",
             timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
             idempotent=False,
             verify_level="effect",
             method="file",
             target_kind="none",
             expects="The task's remembered items are gone from the session and the file.",
             retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
         PackCapability(
             name=CORRECT_WRONG,
@@ -600,12 +637,16 @@ PACK = Pack(
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Correct the last thing I remembered.",
             timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
             idempotent=False,
             verify_level="effect",
             method="file",
             target_kind="none",
             expects="The newest remembered item is gone from the session and the file.",
             retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
         PackCapability(
             name=FORGET_PROJECT,
@@ -616,12 +657,16 @@ PACK = Pack(
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Forget what I remember for this project.",
             timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
             idempotent=False,
             verify_level="effect",
             method="file",
             target_kind="none",
             expects="Nothing remembered for the current project is left in the session or the file.",
             retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
         PackCapability(
             name=CORRECT_PLACE,
@@ -638,6 +683,8 @@ PACK = Pack(
             target_kind="none",
             expects="The folder in use is the one named.",
             retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="partial",
         ),
         PackCapability(
             name=OPEN_AGAIN,
@@ -657,6 +704,8 @@ PACK = Pack(
             target_kind="site",
             expects="The remembered {what} is open again, in front.",
             retry_limit=0,
+            effects=frozenset({"clipboard", "keys", "network", "pointer", "spawn"}),
+            category="browser-navigation", rollback="", reversible="yes",
         ),
         PackCapability(
             name=SUMMARIZE_IT,
@@ -669,12 +718,16 @@ PACK = Pack(
             timeout_s=170.0,
             idempotent=False,
             private=True,
-            bind=bind_summarize_it,
+            bind=sends_binder(SUMMARIZE_IT, bind_summarize_it),
             verify_level="self_reported",
             method="model",
             target_kind="tab",
             expects="A summary of the remembered page, in front, is said.",
             retry_limit=0,
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
+            effects=frozenset({"clipboard", "cloud_send", "keys", "pointer"}),
+            category="search-information", rollback="", reversible="partial",
         ),
     ),
     match=match,

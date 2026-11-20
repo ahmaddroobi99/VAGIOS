@@ -47,6 +47,8 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Any
 
+from voice_os.authz import CATEGORIES, CONTRACT_SCHEMA, EFFECT_KINDS, REVERSIBLE, Category, EffectKind, Reversible
+
 
 class Outcome(str, Enum):
     SUCCEEDED = "succeeded"
@@ -66,17 +68,24 @@ STALE_SPEC = "spec no longer matches the registry"
 STALE_CONTEXT = "context stale"
 _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument",
-     STALE_SPEC, "target changed", "target unavailable", STALE_CONTEXT}
+     STALE_SPEC, "target changed", "target unavailable", STALE_CONTEXT,
+     # RFC-01's gateway refused it at the effect, before it began: no live grant, or no record of the attempt
+     # could be kept (voice_os.authgate.Unauthorised, Unrecorded; the auth review's L3).
+     "no live grant", "effect log unavailable"}
 )
 # The key may already have been pressed or the work may have started. A click after which its window was no longer
 # shown (voice_os.clicks) may have done anything.
 _UNCONFIRMED = frozenset({
     "timeout", "error", "title unchanged", "no read-back", "nothing changed after click", "window gone after click",
+    # menu_key (voice_os.menus): the key was pressed and its window was no longer shown afterwards.
+    "window gone after key",
     # send_message: Enter was pressed once and the box, or the agent's screen, did not show what it did.
     "no read-back after Enter", "screen unchanged after Enter",
     # submit_form (voice_os.forms): the form's submit button was pressed once and the form, read again, did not
     # show what the press did: still there, gone with no new window title, or not read again in its window.
     "form still there after submit", "form gone, no new title after submit", "form not read after submit",
+    # RFC-01's effect guard refused a later effect of a step that had started (enforce mode, A9; voice_os.authgate).
+    "permission ended part way",
 })
 
 
@@ -181,13 +190,34 @@ METHODS = frozenset({"keys", "click", "atspi", "bridge", "subprocess", "file", "
 BOUND_KINDS = frozenset({"window", "tab", "file", "project", "job"})
 TARGET_KINDS = BOUND_KINDS | {"folder", "app", "site", "none"}
 _PLACEHOLDER = re.compile(r"\{([a-z0-9_]+)\}")
+# A capability's name, as a rollback names it (the conformance test checks that it is registered).
+_NAME = re.compile(r"[a-z][a-z0-9_]*")
 
 
 def contract_problem(tier: int, retry_limit: int, idempotent: object, verify_level: object, method: object,
-                     expects: object, target_kind: object, arguments: frozenset[str]) -> str:
+                     expects: object, target_kind: object, arguments: frozenset[str], *, effects: object,
+                     category: object, rollback: object, reversible: object) -> str:
     """Why a capability's contract cannot stand, or "": a value outside its closed set, no expected outcome, an
     outcome naming an argument the capability does not take, a tier 3 step marked idempotent (it submits, sends,
-    deletes, publishes or installs: never repeated), or retries for a step that is not idempotent or above tier 1."""
+    deletes, publishes or installs: never repeated), retries for a step that is not idempotent or above tier 1,
+    effects that are not a frozenset of voice_os.authz's kinds (the empty set states it only reads or computes), a
+    category or reversibility outside voice_os.authz's sets, a rollback that is not a capability's name or "", an
+    irreversible action that names a rollback, or a read that is not reversible."""
+    if not isinstance(effects, frozenset):
+        return "effects must be a frozenset of effect kinds (frozenset() for an action that only reads or computes)"
+    unknown_effects = sorted(str(kind) for kind in effects - EFFECT_KINDS)
+    if unknown_effects:
+        return f"effect {unknown_effects[0]!r} is not one of {sorted(EFFECT_KINDS)}"
+    if category not in CATEGORIES:
+        return f"category {category!r} is not one of {sorted(CATEGORIES)}"
+    if reversible not in REVERSIBLE:
+        return f"reversible {reversible!r} is not one of {sorted(REVERSIBLE)}"
+    if not isinstance(rollback, str) or (rollback and not _NAME.fullmatch(rollback)):
+        return "rollback must name the capability that undoes it, or be \"\" for none"
+    if reversible == "no" and rollback:
+        return "an irreversible action names no rollback"
+    if not effects and reversible != "yes":
+        return "an action that only reads or computes is reversible"
     if not isinstance(idempotent, bool):
         return "idempotent must be true or false"
     if verify_level not in VERIFY_LEVELS:
@@ -229,6 +259,16 @@ class Capability:
     method: str = field(kw_only=True)
     expects: str = field(kw_only=True)
     target_kind: str = field(kw_only=True)
+    # What it does to the world (voice_os.authz.EffectKind, C1.1), every kind it may use for any arguments; the empty
+    # set states that it only reads or computes on this machine. ``memory``: it changes what Voice OS keeps about the
+    # person, so read-only mode blocks it even at tier 0 (voice_os.policy.gate). Runtime._log writes them into each
+    # record of its steps.
+    effects: frozenset[EffectKind] = field(kw_only=True)
+    # Which of the directive's categories it is in, whether what it does can be undone ("yes", "partial", "no"), and
+    # the capability that undoes it ("" for none) (voice_os.authz, C1.2). Runtime._log writes them too.
+    category: Category = field(kw_only=True)
+    rollback: str = field(kw_only=True)
+    reversible: Reversible = field(kw_only=True)
 
     valid: Callable[[dict[str, str]], bool] | None = None
     goal: Callable[[dict[str, str]], str] | None = None
@@ -240,7 +280,8 @@ class Capability:
 
     def __post_init__(self) -> None:
         problem = contract_problem(self.tier, self.retry_limit, self.idempotent, self.verify_level, self.method,
-                                   self.expects, self.target_kind, self.arguments)
+                                   self.expects, self.target_kind, self.arguments, effects=self.effects,
+                                   category=self.category, rollback=self.rollback, reversible=self.reversible)
         if problem:
             raise ValueError(f"{self.name}: {problem}")
 
@@ -249,6 +290,17 @@ class Capability:
         from voice_os.targets import locate
 
         return locate(self.name, self.target_kind, arguments, ctx)
+
+
+def contract_keys(capability: Capability, step_tier: int | None = None) -> dict[str, Any]:
+    """The contract keys of each audit record of ``capability``'s step (C1 §9 Q2; voice_os.runtime.Runtime._log):
+    contract data only, never the person's words or a page's text. ``step_tier``: the tier registry.tier_for computed
+    for the step, which the gate decided with; left out of a record written before it was computed. Keys are only added
+    to the audit record, never renamed (ADR-0009), so a reader of an older file finds every key it knew."""
+    keys: dict[str, Any] = {"effects": sorted(capability.effects), "category": capability.category,
+                            "reversible": capability.reversible, "rollback": capability.rollback,
+                            "contract_schema": CONTRACT_SCHEMA}
+    return keys if step_tier is None else {**keys, "step_tier": step_tier}
 
 
 def expected(expects: str, arguments: Mapping[str, str]) -> str:
@@ -530,9 +582,10 @@ def classify(record: Mapping[str, Any]) -> Outcome:
 def result_from_records(records: Iterable[Mapping[str, Any]], said: str) -> ActionResult:
     """What one spoken step achieved, judged from the audit records it wrote.
 
-    A step that wrote nothing could not be checked, so it is UNKNOWN.
+    A step that wrote nothing could not be checked, so it is UNKNOWN. A row a worker wrote late for an earlier,
+    timed-out step ("late", voice_os.runtime.Runtime._late) is not this step's and is left out.
     """
-    items = list(records)
+    items = [item for item in records if not item.get("late")]
     if not items:
         return ActionResult(Outcome.UNKNOWN, said)
     outcomes = [classify(item) for item in items]

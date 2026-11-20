@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import socket
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from dataclasses import replace
 from unittest import mock
 

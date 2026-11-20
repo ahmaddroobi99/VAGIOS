@@ -628,8 +628,8 @@ be paired for any check here.
 
 ### HW-4.2 Stop during several steps (button), and a repeated Stop
 
-- **From:** FINAL Task 8 run 8a; MIC MIC-06 (which says "stop" spoken; here the Stop button is used because a spoken
-  stop is not heard while a command runs).
+- **From:** FINAL Task 8 run 8a; MIC MIC-06 (both use the Stop button or Escape, because a spoken stop is not heard
+  while a command runs).
 - **Prerequisites:** `wmctrl -l` saved; Firefox closed by hand; scratch Mousepad and your terminal open.
 - **Steps:** "AIOS, open firefox go to my repositories open you tube". While it works, press Stop in the details
   window (or Escape there). Press Stop a second time.

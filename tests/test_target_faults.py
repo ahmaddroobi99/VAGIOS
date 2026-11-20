@@ -17,6 +17,7 @@ import shutil
 import tempfile
 import threading
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from dataclasses import replace
 from pathlib import Path
 from unittest import mock
@@ -57,7 +58,7 @@ class TargetChangedOnGrantTests(test_keyactions.Shortcuts):
                 to_front(desk, code)
                 desk.active = desk.panel
                 # No approved projects, so no real file is looked at (tests/test_save_check.py checks saves on disk).
-                runtime = Runtime(desk, CancelToken(), files=FileLibrary(()))
+                runtime = Runtime(desk, CancelToken(), files=FileLibrary(()), gateway=memory_gateway())
                 self.assertIn("Say approve to press the keys for save", runtime.command("save the file"))
                 if change == "switched":
                     faults.switch_on_grant(runtime.approvals, desk, notes)
@@ -82,7 +83,7 @@ class TargetChangedOnGrantTests(test_keyactions.Shortcuts):
         clicks = []
         click = replace(CAPABILITIES["click_control"], tier=2,
                         run=lambda args, ctx: clicks.append(ctx.desktop.active_window().id) or "Clicked.")
-        runtime = Runtime(desk, CancelToken(), capabilities={click.name: click})
+        runtime = Runtime(desk, CancelToken(), capabilities={click.name: click}, gateway=memory_gateway())
         self.assertIn("approve", runtime.command("click save"))
         faults.on_grant(runtime.approvals, lambda: desk.raise_(second))
         said = runtime.approve("approve")
@@ -106,7 +107,7 @@ class TargetChangedOnGrantTests(test_keyactions.Shortcuts):
                 screen.page = page
                 point = web_results_from(_snapshot(page))[0].screen
                 desk.opens[point] = ("tool.deb — Mozilla Firefox", address)
-                runtime = Runtime(desk, CancelToken(), screen=screen)
+                runtime = Runtime(desk, CancelToken(), screen=screen, gateway=memory_gateway())
                 self.assertIn("approve submit", runtime.command("open the first result"))
                 if changed:
                     # The person switches to another tab of the same window showing the same page and title.
@@ -130,7 +131,7 @@ class TargetChangedOnGrantTests(test_keyactions.Shortcuts):
                 source = home / "Downloads" / "report.pdf"
                 source.write_bytes(b"the approved file")
                 aside = home / "Downloads" / "approved-report.pdf"
-                runtime = Runtime(Desk(), CancelToken())
+                runtime = Runtime(Desk(), CancelToken(), gateway=memory_gateway())
                 runtime.home = home
                 task = Task("move", "Move report.pdf.", 2,
                             [step("move_download", {"file": "report.pdf", "to": "documents"})])
@@ -174,7 +175,7 @@ class TargetChangedOnGrantTests(test_keyactions.Shortcuts):
                 second = desk.add("code code", "README.md - two - Visual Studio Code")
                 desk.raise_(first)
                 with mock.patch.object(devtools, "RUNS", base / "runs"):
-                    runtime = Runtime(desk, CancelToken(), files=load_library(roots))
+                    runtime = Runtime(desk, CancelToken(), files=load_library(roots), gateway=memory_gateway())
                     self.assertIn("approve", runtime.command("run the tests"))
                     if changed:
                         # The person brings the other project's window to the front.
@@ -197,7 +198,7 @@ class TargetChangedOnGrantTests(test_keyactions.Shortcuts):
                 # Tier 2 here so that the cancel waits for an approve that can be granted (it is tier 1 in the
                 # registry, run as soon as it is asked); the run, verify and contract are the registry's own.
                 cancel = replace(CAPABILITIES["cancel_agent_job"], tier=2)
-                runtime = Runtime(Desk(), CancelToken(), capabilities={cancel.name: cancel})
+                runtime = Runtime(Desk(), CancelToken(), capabilities={cancel.name: cancel}, gateway=memory_gateway())
                 runtime.agent_jobs = board
                 self.assertIn("approve", runtime.command("cancel the codex job"))
                 if changed:

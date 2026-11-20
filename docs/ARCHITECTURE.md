@@ -27,7 +27,7 @@ Sections 2, 3 and 12 are the component, sequence and deployment diagrams that se
 flowchart TD
     MIC[Microphone] --> LISTEN["listen.py<br/>arecord: loudness segments speech,<br/>or the held button bounds it"]
     LISTEN --> STT["panel.decode_hold + stt.py<br/>Vosk small model:<br/>grammar pass, then free pass"]
-    STT -->|"hands-free"| GATE["handsfree.Gate.admit<br/>acts only on addressed speech"]
+    STT -->|"hands-free"| GATE["handsfree.Gate.admit<br/>acts on addressed speech and simple commands"]
     STT -->|"button held"| ACTOR
     GATE --> ACTOR["ptt.Actor.accept<br/>stop, approve/reject, yes/no, dictation,<br/>help, reminders, site follow-ups"]
     TYPED["voice-os run 'phrase'"] --> ACTOR
@@ -87,7 +87,7 @@ flowchart TB
         WEB["browse · pagecontrol · webresults · research ·<br/>extension · installcap · amo"]
         TXT["dictation · writing · forms · revision · rewrite · resume"]
         FIL["files · folders · homefiles · organize · makefiles"]
-        CODE["projects · editor · agents · devtools · commands · codehelp ·<br/>patches · patchfiles · fixes · testgen · projectreport · report"]
+        CODE["projects · editor · agents · devtools · commands · codehelp · readgit ·<br/>patches · patchfiles · fixes · testgen · projectreport · report"]
     end
     subgraph G8["Models"]
         LLM["llm · models · assistant · extract<br/>cloud chain with routes, local model,<br/>key sentences without a model"]
@@ -143,7 +143,7 @@ sequenceDiagram
     STT->>Gate: Gate.admit(heard words)
     alt not addressed
         Gate-->>Out: shown in the details window as not for Voice OS. Nothing runs.
-    else the name, a follow-up (8 s), the conversation (30 s), a stop word, an approval answer, dictation
+    else the name, a simple command (fixed, tier 0-1, nothing waiting), a follow-up (8 s), the conversation (30 s), a stop word, an approval answer, dictation
         Gate->>Actor: the words without the name
     end
     Actor->>Actor: stop words, yes or no to a waiting "Did you mean", approve or reject,<br/>dictation, help, several commands (agent.split_steps to the orchestrator)
@@ -198,6 +198,7 @@ flowchart LR
     E -->|"button held"| F
     C -->|"'AIOS …', 'hey AIOS …', 'computer …'<br/>or 2+ name-like sounds, or one 'ios',<br/>before a command or a sentence of commands"| F
     C -->|"stop words, approval answers,<br/>dictation while on, 8 s follow-up,<br/>30 s conversation for commands"| F
+    C -->|"a simple command: one fixed phrase,<br/>tier 0-1, no click or writing,<br/>nothing waiting (2026-11-14)"| F
     C -->|anything else| X["ignored<br/>(shown in the details window, not acted on)"]
     F["ptt._words<br/>[unk] → ignored, except stop"] --> G[ptt.Actor.accept]
     G --> S["speech.speak<br/>listening pauses while speaking"]
@@ -319,7 +320,7 @@ flowchart TD
     CAP --> PROC["procctl.py + xping.py<br/>/proc, _NET_WM_PING in a process of its own,<br/>signals through a pidfd"]
     CAP --> FILES["files.py / homefiles.py / folders.py / organize.py / makefiles.py<br/>approved roots and home folders,<br/>secret files refused, a download moves<br/>only after approve, never over a file"]
     CAP --> CODE["devtools.py / patches.py / fixes.py / autofix.py<br/>tests, reviewed patches,<br/>all-or-none apply and undo"]
-    CAP --> REPORT["projectreport.py / codehelp.py / extract.py<br/>facts from the project, git read-only,<br/>key sentences without a model"]
+    CAP --> REPORT["projectreport.py / codehelp.py / readgit.py / extract.py<br/>facts from the project, git read-only (repo config never runs),<br/>key sentences without a model"]
     WINS & APPS & INST & PAGE & PLACE & CMD & SEE & TYPE & CLK & KEYS & PROC & FILES & CODE & REPORT --> V["verify(): observed state<br/>(active window title, read-back text, saved bytes,<br/>exit code, OCR count, a picture that changed,<br/>WM_CLASS, a process gone from /proc)"]
 ```
 
@@ -339,7 +340,7 @@ A pack (`voice_os.packs`) adds capabilities as a group: each pack module holds i
 | 3 | `orb` (details window) | `show_details`, `hide_details`: 0 | fixed sets: `show the details`, `hide the details` | Fixed phrases |
 | 4 | `hints` (numbers on the screen) | `show_hints` 0, `hide_hints` 0, `click_hint` 1, raised by the bound label | `show numbers`, `hide numbers`, `click twelve` (one to sixty); claims `click number two` while numbers are drawn on the window in use | Before `keyactions`, so a click by number always reaches the numbers, never the pointer |
 | 5 | `resultlist` (results by count) | `list_first_results` 0 | `read the first five results` | The backlog slice's own order, kept |
-| 6 | `procctl` (process control) | `app_status` 0; `stop_app`, `force_stop_app`, `restart_app` 2 | `is firefox responding`, `quit mousepad`, `force quit mousepad`, `restart mousepad`; refuses `kill process 1234` | Backlog's order, kept. Before `keyactions`, so a quit of an app stays process control whatever a later pack matches (the backlog review: the first pack in `MODULES` wins) |
+| 6 | `procctl` (process control) | `app_status` 0; `stop_app`, `restart_app` 2; `force_stop_app` 3 | `is firefox responding`, `quit mousepad`, `force quit mousepad`, `restart mousepad`; refuses `kill process 1234` | Backlog's order, kept. Before `keyactions`, so a quit of an app stays process control whatever a later pack matches (the backlog review: the first pack in `MODULES` wins) |
 | 7 | `clispeak` (plain words to command lines) | `cli_answer` 0, raised by the command line's rule (4 for a line this pack did not make) | question tables: `what is my ip address`, `list the processes`, `show the last five commits`, `which branch am i on` | Fixed question tables before the broad key and pointer phrases |
 | 8 | `keyactions` (keys and pointer) | `key_action`, `press_keys`, `click_pointer` 1, raised by the keys or the click; `move_pointer`, `nudge_pointer`, `scroll_pointer` 1; `list_key_actions` 0 | `press control shift p` (1), `press enter` (3), `save the file` (2), `zoom in`, `click here`, `double click` (2), `scroll down five times`, `what can i do here` | The broadest command pack: many key and pointer verbs, so after every narrower one |
 | 8a | `choose` (choose in apps; 2026-11-03) | `read_options`, `choose_option`, `theme_status` 0; `search_here`, `open_option`, `open_best` 1; `use_option` 2; `install_option` 3 | `what are my options`, `prefer dark blue themes`, `search themes`, `open it`, `open the one about …`, `use it`, `install it`; claims `read the options`, `open number two` and `search …` while the window shows what they mean | After the keys: its phrases are narrower than nothing older, and "browse extensions" and "change the color theme" are key actions |
@@ -356,7 +357,7 @@ Why this order: narrowest first, because the first match wins. The fixed phrase 
 
 | Tier | Meaning | `policy.gate` | Words that grant it | Capabilities with this base tier (of 102) | Examples (planned read-only) |
 |---|---|---|---|---|---|
-| 0 | Reads only | `allow`, also with `--read-only` | none needed | 39 | `where am i`, `what is my ip address`, `what windows are open`, `show numbers` |
+| 0 | Reads only | `allow`, also with `--read-only` (not a step that stores: `block`) | none needed | 39 | `where am i`, `what is my ip address`, `what windows are open`, `show numbers` |
 | 1 | Reversible, ordinary | `allow`; `block` with `--read-only` | none needed | 51 | `open reddit`, `open lichess`, `zoom in`, `click here`, `click save`, `scroll down five times` |
 | 2 | Changes something that matters | `confirm`: "Say approve to …" | `approve` or `approve step`, within 15 s | 10 | `close this window`, `quit mousepad`, `save the file`, `press the delete key`, `double click`, `move my newest download to my documents folder` |
 | 3 | Leaves the computer or is final | `confirm_echo`: "Say approve submit to …" | `approve submit` only, within 15 s | 2 (`send_message`, `submit_form`) | `click send`, `click download`, `click save file`, `click save and send`, `press enter`, `press space` |
@@ -369,8 +370,10 @@ How a tier is found:
 - `Runtime._bind` runs before the tier, so "click twelve" is tiered by the label number twelve showed, and the approval covers that one control at that place.
 - `Runtime.approve` computes the tier again when the words arrive: a grant for tier 2 cannot run a step that has become tier 3.
 - `--dry-run` previews any step below tier 4 (`preview`) and runs nothing.
+- A tier-0 capability that changes what Voice OS keeps says so (the `memory` effect of `Capability.effects`, C1.1; `Capability.stores` until then: the memory forgets and corrections, `forget that`, `that is wrong`, `clear this task context`, `forget the context`, `forget this project`, `use the <name> folder`). It needs no approval, but `--read-only` blocks it like a step above tier 0 (F1, 2026-11-13).
+- In `--read-only` and `--dry-run` nothing that outlasts the session is written to protected state (Ahmad, 2026-11-14; `policy.persists`, `policy.keeps`): the task history, the context memory, the autopilot plan file, the schedule file and the agent jobs board keep changes in memory for the session only (#50). Still written: the audit trail (`policy.AUDIT_SINKS`: `audit.jsonl`, `approvals.jsonl`, `approvals.old.jsonl`) and, outside voice commands, the exceptions the owner allowed by name on 2026-11-14 (listed in `policy.py` next to `AUDIT_SINKS`): the single-instance lock at window start, the window's error log (`state/logs/panel.log`), the request file a second launch writes to bring the first window forward, autostart and launcher entries from the first-run question or the Settings switch "Start Layla when I log in", settings saved by the window's own controls, and the bridge pairing token at window start when the bridge is on. Firefox's debug logs (`state/debug/firefox.log`, `install.log`) are on the list too, but only the tier-3 add-on install writes them, so a restricted session never does.
 - With `autonomy auto` in `config/agent.txt`, plan steps of tier 0–1 run without asking; tier 2 still waits for approve and tier 3 for approve submit.
-- The actor's own questions (resume a task, run a model's plan, forget task history, the bounded `fix the failing tests` job) are tier 2 and wait 30 s. A "Did you mean" question waits 20 s, never offers tier 3 or 4, and a tier-2 command it offers still waits for approve after "yes".
+- The actor's own questions (resume a task, run a model's plan, the bounded `fix the failing tests` job) are tier 2 and wait 30 s; forget task history deletes stored data, so it is tier 3 (`approve submit`), bound to the ids of the tasks it counted (2026-11-11). Each question is classed in `policy.ACTOR_QUESTIONS`: in `--read-only` and `--dry-run` a question whose approve acts by itself (forget task history, a new schedule, the fix job, resume a task, a cloud rewrite of a draft) or one the table does not know is not asked, and a question whose approve only hands steps to the gate (a model's plan, continue a plan) is asked as before. Since C1.3 each question's tier comes from the owner table (`authz.OWNER_TIERS`), and a question the table does not list is refused in ordinary mode too, with "I cannot do that." (Ahmad's Q7: fail closed at run time). A dry run cancels no schedule (F1, 2026-11-13). A "Did you mean" question waits 20 s, never offers tier 3 or 4, and a tier-2 command it offers still waits for approve after "yes".
 
 ## 11. Permission and safety controls
 
@@ -387,7 +390,7 @@ flowchart TD
     G -->|"tier 2"| ASK["'Say approve to …'<br/>approvals.Broker: single use,<br/>expires, Stop drops all"]
     G -->|"tier 3: send, submit, pay, delete,<br/>download, install, Enter"| ECHO["'Say approve submit to …'"]
     G -->|"dry run"| PREVIEW["preview only, logged dry_run"]
-    G -->|"read-only mode, tier above 0"| BLOCK[blocked]
+    G -->|"read-only mode, tier above 0<br/>or a tier-0 step with the memory effect"| BLOCK[blocked]
     ASK --> ALLOW
     ECHO --> ALLOW
     ALLOW --> CANCEL["cancel.CancelToken checked between and<br/>during steps, tracked subprocesses killed"]
@@ -395,6 +398,43 @@ flowchart TD
 ```
 
 Untrusted text (pages, READMEs, files, command output) reaches a model only inside data blocks and cannot add a capability, raise a tier or approve anything. The one approval that covers more than one step is the lease of `fix the failing tests` (tier 2 run/apply/undo, one project, at most 7 uses, 10 minutes, ended by Stop). No key press, click or number answers a robot check: `keyactions`, `hints` and `webplace` each stop at one and say so (`pagecontrol.robot_check`, and `hints.robot_page` for picture puzzles).
+
+### Action contracts (C1: the effect model)
+
+Every action states what it does to the world, so the chain from the spoken words to the effect is visible end to end
+(`docs/gios/phase-c/C1_ACTION_REGISTRY.md`, approved 2026-11-16; Ahmad, 2026-11-17: "voice to action — effect model").
+
+- **The vocabulary** is the leaf `voice_os.authz` (standard library only, ADR-0005; RFC-01 §11 makes it the
+  gateway's contract module). `EffectKind`: `keys`, `pointer` (window requests included), `type`, `clipboard`,
+  `spawn`, `signal`, `file_write`, `cloud_send`, `memory`, `network`. The empty set states that an action only reads
+  or computes here; irreversibility is the `reversible` field, not a kind. `CONTRACT_SCHEMA` (2) versions the fields
+  and the audit keys; there is no version per action.
+- **Every capability** (`voice_os.contracts.Capability`: the registry, every pack, `install_extension`) states, with
+  no default, besides its tier, timeout, retries, idempotence, verification, method and target: `effects` (every kind
+  it may use, a passing use and the union over its arguments included), `category` (one of twelve), `reversible`
+  (yes, partial, no) and `rollback` (the capability that undoes it, or none). `contract_problem` refuses a value outside
+  the closed sets at import. `docs/CAPABILITIES.md` lists them.
+- **Readers.** The `memory` effect replaced `Capability.stores`: `Runtime._begin_step` hands it to `policy.gate`
+  (read-only blocks it at tier 0), `Runtime.spec_for` refuses it while a plan is made in read-only mode, and
+  `handsfree.direct` keeps it from acting without her name. `Runtime._log` writes `effects`, `category`,
+  `reversible`, `rollback`, `contract_schema` and `step_tier` (the tier `registry.tier_for` computed for the step,
+  which the gate decided with) into each audit record of a registered capability's step: contract data only, never
+  the person's words. Records with no step or an unknown capability keep their keys; keys are only added (ADR-0009), so
+  the readers (`recall`, `contracts.classify`, `supervise`, "what failed") read older files unchanged.
+- **The owner table** `authz.OWNER_TIERS` (RFC-01's one owner table) holds the ten actions that ask outside the
+  runtime: the actor's seven questions, form fill and submit, the writer's revision. The actor, the forms and the
+  writer read their tiers from it where they ask, and a pair it does not list is refused in every mode before anything
+  is asked or done (C1.3). Stop, halt and Quit are no owner actions and are never refused.
+- **Checked, not trusted.** `tests/test_c1_contracts.py` compares the contracts with the rules that decide for them:
+  the decisions of every capability in the four modes and the tiers each rising capability reaches over golden
+  arguments are pinned, so is the list of phrases that act without her name, and each difference between the declared
+  effects and `handsfree.direct`'s lists is a named exception with its reason (`copy_selection`, Ahmad to decide;
+  `discard_change`, I-8; `page_control`'s close tab, a per-action rule). `tests/test_c1_owners.py` holds every acting
+  path outside the runtime (60) with the same fields, names the paths of tier 2 or more that ask nothing (I-2, I-3, the
+  owner-allowed autostart writes), and ratchets every site of the four C0.x kinds and every module that acts on the
+  desktop or starts processes. The development gate runs them on every commit (`scripts/gate.py`, check `contracts`).
+- **Adding a capability** means stating all of these; its tier and its effects are reviewed when its row joins the
+  pinned tables.
 
 ## 12. Deployment
 

@@ -21,7 +21,8 @@ from voice_os.llm import agent_chain, files_model, last_use_line
 from voice_os.a11y import focused_in
 from voice_os.agent import is_step, split_steps
 from voice_os.assistant import Assistant
-from voice_os.audit import AuditLog
+from voice_os.audit import AuditLog, redact
+from voice_os.authgate import EFFECTS_FILE, EffectLog
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Desktop
 from voice_os.lifecycle import (
@@ -81,7 +82,7 @@ _COLORS = COLORS
 # A second launch asks the running window to show itself with this file (lifecycle.ask_running_window).
 DETAILS_REQUEST = STATE / "show-details.request"
 # Words heard without her name go to the details window only; the orb shows what Voice OS acts on.
-NOT_FOR_ME = " (not for me: no “Layla”)"
+NOT_FOR_ME = " (not for me: no command, and no “Layla”)"
 _OUTCOME_LAMPS = {
     "succeeded": "Done",
     "failed": "Failed",
@@ -163,10 +164,10 @@ def intro_text(hands_free: bool) -> str:
     """The first words in the conversation pane, for the way Voice OS is listening."""
     if hands_free:
         return (
-            "I'm Layla. No button needed: say “Layla” and what you want, "
-            "such as “Layla, open Firefox” or “Hey Layla, what can I say”. Then just talk: more commands, or several "
-            "in one sentence, need no name until 30 seconds of quiet. Say “that's all” to end the conversation.\n"
-            "Say “Layla, pause listening” or click Pause to turn the microphone off."
+            "I'm Layla. No button needed. Simple commands such as “open Firefox”, “scroll down” or “what can I "
+            "say” need no name; for anything else say my name first (“Layla, search for robotics”), then more "
+            "commands need no name until 30 seconds of quiet. Other talk around you is ignored.\n"
+            "Say “pause listening” or click Pause to turn the microphone off."
         )
     return (
         "I'm Layla.\n\nClick Start listening, or hold Space to speak once. Say “Layla, hands free on” to keep "
@@ -177,11 +178,11 @@ def intro_text(hands_free: bool) -> str:
 
 def talk_label(hands_free: bool) -> str:
     """The big button turns listening on and off (2026-11-01: it replaced hold-to-talk)."""
-    return "Listening · say “Layla”, then just talk — click to stop" if hands_free else "Start listening"
+    return "Listening · say a command — click to stop" if hands_free else "Start listening"
 
 
 def next_hint(hands_free: bool) -> str:
-    return "Next: say “Layla, what can I say”." if hands_free else "Next: click Start listening, or hold Space and speak."
+    return "Next: say “what can I say”." if hands_free else "Next: click Start listening, or hold Space and speak."
 
 
 def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
@@ -278,6 +279,10 @@ def run_panel(read_only: bool = False) -> int:
     # Start and stop go to the error log with the reason, so an exit is never a mystery
     # again (two ended on 2026-10-30 with nothing logged). Heard words are not written.
     _life(f"started, pid {os.getpid()}")
+    from voice_os.report import settings_problem
+
+    if settings_problem():
+        _life(settings_problem())  # config/agent.txt consents to nothing: said at start (fix round 2)
     reason = "window closed"
     try:
         panel = Panel(read_only=read_only)
@@ -343,6 +348,8 @@ class Panel:
             # Only the window keeps tasks on disk: it is the one instance, so it alone may mark open tasks interrupted.
             tasks=STATE / "tasks.sqlite3",
             approvals_log=STATE / "approvals.jsonl",
+            # Every effect is recorded here first (C2): the file the command line shares.
+            effects=EffectLog(STATE / EFFECTS_FILE, redact=redact),
             # What "it", the page opened and the summary were, kept across a restart (voice_os.contextstore).
             context=STATE / "context.sqlite3",
             # Schedules and the download trigger, run by this window only while it runs (voice_os.schedules).
@@ -372,6 +379,9 @@ class Panel:
         self.holding = False
         self._space_down = False
         self._worker_alive = False
+        # Held while _worker_alive is tested and set: the button, hands-free, the draft and the schedule thread each
+        # take the window for one command, and never two at once.
+        self._worker_lock = threading.Lock()
         self._closed = False
         self.collect_draft = False
         self.memory_note = ""
@@ -515,8 +525,8 @@ class Panel:
         self.talk = Gtk.Button(label=talk_label(self.hands_free_on))
         self.talk.get_style_context().add_class("talk")
         self.talk.set_size_request(-1, 60)
-        self.talk.set_tooltip_text("Turns listening on or off. Say “Layla” and a command; more commands need no name until "
-                                   "30 seconds of quiet, or until you say “that's all”. Holding Space still records once.")
+        self.talk.set_tooltip_text("Turns listening on or off. Simple commands need no name; say “Layla” first for "
+                                   "anything else. Holding Space still records once.")
         self.talk.connect("clicked", lambda *_: self._flip_listening())
         self.talk.connect("key-press-event", self._key_press)
         self.talk.connect("key-release-event", self._key_release)
@@ -595,9 +605,9 @@ class Panel:
         self.login_toggle.set_tooltip_text("Adds or removes ~/.config/autostart/voice-os.desktop.")
         self._sync_login_toggle()
         self.login_toggle.connect("toggled", self._toggle_autostart)
-        self.listen_toggle = Gtk.CheckButton(label="Hands-free: listen for “Layla”")
-        self.listen_toggle.set_tooltip_text("Keeps the microphone on. After “Layla” and a command, commands need no name "
-                                            "until 30 seconds of quiet.")
+        self.listen_toggle = Gtk.CheckButton(label="Hands-free: listen for commands")
+        self.listen_toggle.set_tooltip_text("Keeps the microphone on. Simple commands need no name; after “Layla” and a "
+                                            "command, more commands need none until 30 seconds of quiet.")
         self.listen_toggle.set_active(self.hands_free_on)
         self.listen_toggle.connect("toggled", self._toggle_hands_free)
         self.window_toggle = Gtk.CheckButton(label="Open this window when Layla starts")
@@ -760,10 +770,13 @@ class Panel:
         if len(targets) != 1:
             self._show("Idle", "Open exactly one Mousepad window to choose a clear destination.")
             return
+        with self._worker_lock:
+            if self._worker_alive:
+                return
+            self._worker_alive = True
         self.cancel = CancelToken()
         self.actor.use_cancel(self.cancel)
         self.actor.writer.window_id = targets[0]
-        self._worker_alive = True
         self.mode.set_sensitive(False)
         self.draft_view.set_editable(False)
         self._show("Working", "Inserting the reviewed draft into Mousepad.")
@@ -793,6 +806,7 @@ class Panel:
     def run(self) -> None:
         from gi.repository import GLib
 
+        self._adopt_agent_jobs()
         threading.Thread(target=self._load_model, daemon=True).start()
         threading.Thread(target=self._watch_screen, daemon=True).start()
         # Schedules are checked inside this process only, while it runs: no cron job, timer unit or service.
@@ -814,6 +828,17 @@ class Panel:
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, number, self._on_signal, number)
         self._gtk.main()
+
+    def _adopt_agent_jobs(self) -> None:
+        """Coding-agent jobs and pipelines a Voice OS killed outright left running are taken over as the window starts,
+        not at the first agent phrase: their time limit is watched again and Stop reaches them (voice_os.agentpipes.
+        pipelines, voice_os.agentjobs.Board.recover). A failure is logged; the window starts anyway."""
+        from voice_os.agentpipes import pipelines
+
+        try:
+            pipelines(self.actor.runtime)
+        except Exception as exc:
+            print(f"agent jobs: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
 
     def _follow(self) -> bool:
         """Every 0.7 s: a second launch's request, the window in front for the orb and the numbers, and the orb's
@@ -849,7 +874,9 @@ class Panel:
             return False
         try:
             item = sample(os.getpid())
-            record(STATE / "logs" / "memory.log", item)
+            if self.actor.persist:
+                # No telemetry is kept in read-only mode (voice_os.policy.persists); the hint still warns.
+                record(STATE / "logs" / "memory.log", item)
         except OSError:
             return True
         self.memory_note = f"Memory is low: {item.available_kib // 1024} MiB free. " if item.low else ""
@@ -867,7 +894,7 @@ class Panel:
         self.actor.halt()
         self.pause.set_label("Pause")
         if self.hands_free is not None and self.hands_free.running:
-            self._show("Hands-free", "Stopped. Still listening for “Layla”. The microphone is on.")
+            self._show("Hands-free", "Stopped. Still listening. The microphone is on.")
         else:
             self._show("Idle", "Stopped. The microphone is off.")
         self._apply_board()
@@ -897,9 +924,12 @@ class Panel:
             except ValueError as exc:
                 self._show("Idle", str(exc))
                 return
+        with self._worker_lock:
+            if self._closed or self._worker_alive:
+                return
+            self._worker_alive = True
         self.mode.set_sensitive(False)
         self.draft_view.set_editable(False)
-        self._worker_alive = True
         self.holding = True
         self.cancel = CancelToken()
         self.actor.use_cancel(self.cancel)
@@ -1046,7 +1076,7 @@ class Panel:
         finally:
             self.speaking = False
             self._quiet_until = time.monotonic() + ECHO_SECONDS
-            self.actor.approvals.heard(asked)
+            self.actor.gateway.heard(asked)
 
     def _confirm(self, text: str) -> None:
         from gi.repository import GLib
@@ -1094,11 +1124,8 @@ class Panel:
                 return "Approval", f"Waiting for you: {self.actor.about_line()} Say approve or reject. The microphone is on."
             hint = self.actor.resume_hint()
             waiting = f" {hint}" if hint else ""
-            left = self.hands_free.gate.conversing()
-            if left > 0:
-                return "Hands-free", (self.memory_note + f"In conversation: commands need no “Layla” for {int(left)} more "
-                                      "seconds of quiet; say “that's all” to end it." + waiting + " The microphone is on.")
-            return "Hands-free", self.memory_note + "Listening for “Layla”, then a command." + waiting + " The microphone is on."
+            return "Hands-free", (self.memory_note + "Listening: simple commands need no name; say “Layla” first for "
+                                  "anything else." + waiting + " The microphone is on.")
         return "Idle", self._hint()
 
     def _flip_listening(self) -> None:
@@ -1125,6 +1152,9 @@ class Panel:
         which opens or closes the microphone and changes the lamp (_toggle_hands_free)."""
         from gi.repository import GLib
 
+        if not self.actor.persist:
+            # Read-only mode (voice_os.policy.persists): a spoken setting is not saved.
+            return "This session changes no files, so I did not save the hands-free setting."
         settings = load_settings(self.settings_path)
         settings["hands_free"] = on
         save_settings(self.settings_path, settings)
@@ -1146,6 +1176,7 @@ class Panel:
             ignored=lambda heard: self._set_heard(f"{heard}{NOT_FOR_ME}"),
             ready=self._hands_free_ready,
             actor=self.actor,
+            say=self._hands_free_hint,
         )
         threading.Thread(target=self.hands_free.run, daemon=True).start()
         self._idle_show(*self._resting())
@@ -1175,11 +1206,20 @@ class Panel:
             return "paused"
         return "free" if busy else ("page" if self.actor.site_mode else "commands")
 
-    def _hands_free_act(self, text: str) -> None:
-        """What a release of the button does, for words heard without it."""
+    def _hands_free_hint(self, line: str) -> None:
+        """Tier-3 words heard without her name while one waits (handsfree.HINT): say how to give them. It grants
+        nothing and runs nothing; Stop still cuts it short."""
         if self._worker_alive or self._closed:
             return
-        self._worker_alive = True
+        self._speak(line, self.cancel)
+        self._idle_show(*self._resting())
+
+    def _hands_free_act(self, text: str) -> None:
+        """What a release of the button does, for words heard without it."""
+        with self._worker_lock:
+            if self._worker_alive or self._closed:
+                return
+            self._worker_alive = True
         token = CancelToken()
         self.cancel = token
         self.actor.use_cancel(token)
@@ -1328,18 +1368,22 @@ class Panel:
     def _schedule_turn(self) -> None:
         """One check of the schedules (Actor.tick_schedules). When something is due it runs on this thread only if no
         command of this window runs and nothing is being recorded or said, and while it runs it counts as the
-        window's command, so the button and hands-free wait for it; Stop ends it as any command."""
+        window's command, so the button and hands-free wait for it; Stop and Quit end it, and what else was due then,
+        through the token it holds, which is the window's."""
         claimed: list[bool] = []
 
         def claim() -> bool:
-            if self._closed or self._worker_alive or self.holding or self.speaking:
-                return False
-            self._worker_alive = True
+            with self._worker_lock:
+                if self._closed or self._worker_alive or self.holding or self.speaking:
+                    return False
+                self._worker_alive = True
             claimed.append(True)
+            self.cancel = CancelToken()
+            self.actor.use_cancel(self.cancel)
             return True
 
         try:
-            self.actor.tick_schedules(ready=claim)
+            self.actor.tick_schedules(ready=claim, closing=self._schedule_stop.is_set)
         finally:
             if claimed:
                 self._worker_alive = False
@@ -1350,6 +1394,8 @@ class Panel:
         self._schedule_stop.set()
         self.holding = False
         self.cancel.cancel()
+        # And the token the actor holds now, should a run have taken one of its own.
+        self.actor.cancel.cancel()
         try:
             # Coding-agent jobs run in their own session: they end now, or they would outlive Voice OS unwatched.
             self.actor.quit()

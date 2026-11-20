@@ -90,11 +90,19 @@ class ClickDesk(PageDesk):
         super().__init__()
         self._set_title(RESULTS_TITLE)
         self.points: list[tuple[int, int]] = []
+        self.hovers: list[tuple[int, int]] = []
+        self.moves_on_point: list[dict[str, object]] = []
         self.opens: dict[tuple[int, int], tuple[str, str]] = {}
         self.screen: BridgeScreen | None = None
         self.history: list[str] = []
         # Pages the add-on's content script cannot read (Firefox's own error pages): only the tab list answers.
         self.tab_only: set[tuple[int, int]] = set()
+
+    def point(self, x: int, y: int, window: int | None = None) -> None:
+        # The pointer's visible glide; a page that moves meanwhile is set by a test (``moves_on_point``).
+        self.hovers.append((x, y))
+        if self.moves_on_point and self.screen is not None:
+            self.screen.page = self.moves_on_point.pop(0)
 
     def click(self, x: int, y: int, window: int | None = None) -> None:
         self.points.append((x, y))
@@ -199,12 +207,35 @@ class PickTests(unittest.TestCase):
     def test_a_result_that_moved_before_the_click_is_clicked_where_it_is_now(self):
         moved = {result.title: result.screen for result in web_results_from(_snapshot(results_page(shift=150)))}
         # Destination binding and the two target checks observe the page first. Two further agreeing reports
-        # settle the list; only the final pre-click report moves it (an answer box loads above the results).
-        self.screen.pages = [results_page() for _ in range(5)] + [results_page(shift=150)]
+        # settle the list; then it moves and stays there (an answer box loads above the results).
+        self.screen.pages = [results_page() for _ in range(5)]
+        self.screen.page = results_page(shift=150)
         self.desk.opens[moved["Kalman filter - Wikipedia"]] = ("Kalman filter - Wikipedia — Mozilla Firefox", WIKI)
         said = self.actor.accept("open the second result")
         self.assertEqual(said, f"Opened Kalman filter - Wikipedia, at {WIKI}.")
         self.assertEqual(self.desk.points, [moved["Kalman filter - Wikipedia"]])
+
+    def test_a_page_that_moves_while_the_pointer_glides_is_pressed_where_the_link_is_then(self):
+        """bridge/relocate-then-glide: the pointer glides to the link (~320 ms) before the press; an answer box that
+        loads meanwhile moves the results. The page is read again with the pointer there, so the press is at the
+        link's new place, not the one read before the glide."""
+        stale = self.places["Kalman filter - Wikipedia"]
+        moved = {result.title: result.screen for result in web_results_from(_snapshot(results_page(shift=150)))}
+        self.desk.moves_on_point = [results_page(shift=150)]
+        self.desk.opens[moved["Kalman filter - Wikipedia"]] = ("Kalman filter - Wikipedia — Mozilla Firefox", WIKI)
+        said = self.actor.accept("open the second result")
+        self.assertEqual(said, f"Opened Kalman filter - Wikipedia, at {WIKI}.")
+        self.assertNotIn(stale, self.desk.points)
+        self.assertEqual(self.desk.points, [moved["Kalman filter - Wikipedia"]])
+        # The pointer went to the old place, then to the new one; the press came only once it held still there.
+        self.assertEqual(self.desk.hovers, [stale, moved["Kalman filter - Wikipedia"]])
+
+    def test_a_page_that_keeps_moving_under_the_pointer_is_not_pressed(self):
+        self.desk.moves_on_point = [results_page(shift=150), results_page(shift=40), results_page(shift=90)]
+        said = self.actor.accept("open the second result")
+        self.assertEqual(said, "Kalman filter - Wikipedia is no longer on the page, so I did not click. "
+                               "Say read the results.")
+        self.assertEqual(self.desk.points, [])
 
     def test_a_result_gone_before_the_click_is_not_clicked(self):
         gone = results_page()
@@ -394,6 +425,86 @@ class PickTests(unittest.TestCase):
                 self.assertEqual(said, "I cannot see results here. Search again, or say scroll down.")
                 self.assertGreater(screen.ocr_reads, 0)
                 self.assertEqual(desk.points, [])
+
+
+
+class ResultFilterTests(unittest.TestCase):
+    """bridge/ddg-result-filter-drops-results: only the search site's own links are left out of the numbered list,
+    so its numbers match the screen."""
+
+    def _titles(self, *links: dict[str, object]) -> list[str]:
+        page = results_page()
+        page["elements"] = list(links)
+        return [result.title for result in web_results_from(_snapshot(page))]
+
+    def test_results_on_other_sites_subdomains_lookalikes_and_short_titles_are_kept(self):
+        self.assertEqual(self._titles(
+            _link("Firebase Documentation Guide", "https://firebase.google.com/docs", 100),
+            _link("Cloud Storage Overview", "https://cloud.google.com/storage", 140),
+            _link("Not Google at all", "https://notgoogle.com/x", 180),
+            _link("Bing Maps help", "https://help.bing.com/maps", 220),
+            _link("NumPy", "https://numpy.org/", 260),
+            _link("YouTube", "https://youtube.com/", 300),
+            _link("Not DuckDuckGo", "https://notduckduckgo.com/a", 340)),
+            ["Firebase Documentation Guide", "Cloud Storage Overview", "Not Google at all", "Bing Maps help", "NumPy",
+             "YouTube", "Not DuckDuckGo"])
+
+    def test_the_search_sites_own_links_and_other_engines_searches_are_left_out(self):
+        self.assertEqual(self._titles(
+            _link("All regions settings", "https://duckduckgo.com/settings", 10),
+            _link("Search Assist answer", "https://html.duckduckgo.com/html", 30),
+            _link("Duck.ai chat", "https://duck.ai/chat", 50),
+            _link("Email protection", "https://duck.com/email", 70),
+            _link("Search on Google", "https://www.google.com/search", 90),
+            _link("Search on Bing", "https://www.bing.com/search", 110),
+            _link("Kalman Filter Tutorial", TUTORIAL, 130)),
+            ["Kalman Filter Tutorial"])
+
+
+class ViewportTests(unittest.TestCase):
+    """bridge/centre-outside-viewport: a result is clicked inside the visible page, never past its edge."""
+
+    def test_a_result_cut_by_the_bottom_edge_is_clicked_inside_the_page(self):
+        page = {**results_page(), "screen_y": 100, "view_width": 1200, "view_height": 700}
+        # The page shows y 100..800 on the screen; the first link runs past its bottom, the second is below it.
+        page["elements"] = [_link("Cut Result Title Here", "https://a.example/x", 695),
+                            _link("Below The Page Title", "https://b.example/y", 720)]
+        found = web_results_from(_snapshot(page))
+        self.assertEqual([result.title for result in found], ["Cut Result Title Here"])
+        _x, y = found[0].screen or (0, 0)
+        self.assertTrue(795 <= y < 800, y)
+
+    def test_an_older_add_on_without_the_view_size_keeps_the_box_centre(self):
+        found = web_results_from(_snapshot(results_page()))
+        self.assertEqual(found[0].screen, (300, 210))
+
+
+class ResultsPageIdentityTests(unittest.TestCase):
+    """bridge/page-identity-checks-loose: the add-on's results are used only for a DuckDuckGo search, by the page's
+    parsed address (host and its q), not by the word "duckduckgo" anywhere in it."""
+
+    def test_a_page_that_only_names_duckduckgo_is_not_read_as_its_results(self):
+        for address in ("https://evil.example/duckduckgo/?q=kalman", "https://duckduckgo.com.evil.example/?q=kalman",
+                        "https://duckduckgo.com/settings", "https://evil.example/?u=https://duckduckgo.com/?q=x"):
+            with self.subTest(address=address):
+                desk = ClickDesk()
+                screen = BridgeScreen(desk)
+                screen.page = {**results_page(), "url": address}
+                said = _actor(desk, screen=screen).accept("open the first result")
+                self.assertEqual(said, "I cannot see results here. Search again, or say scroll down.")
+                self.assertEqual(desk.points, [])
+
+    def test_duckduckgo_searches_are_still_read(self):
+        from types import SimpleNamespace
+
+        for address in ("https://duckduckgo.com/?q=kalman+filter&ia=web", "https://html.duckduckgo.com/html/?q=x"):
+            with self.subTest(address=address):
+                desk = ClickDesk()
+                screen = BridgeScreen(desk)
+                screen.page = {**results_page(), "url": address}
+                ctx = SimpleNamespace(screen=screen, notes={})
+                found = pagecontrol._bridge_read(ctx, desk.wid)
+                self.assertEqual(len(found or []), 3)
 
 
 if __name__ == "__main__":

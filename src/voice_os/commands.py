@@ -51,20 +51,24 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import signal
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from voice_os import readgit
+from voice_os.cancel import end_group
 from voice_os.devtools import _environment
 from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
+from voice_os.policy import keeps
 from voice_os.projects import resolve
 
 RUN_COMMAND = "run_command"
 LOGS = STATE / "commands"
+# CommandRun.log of a run in a read-only session, which keeps no log file.
+NOT_KEPT = "not kept: this session changes no files"
 READ_SECONDS = 30.0
 WORK_SECONDS = 900.0
 SPOKEN_LINES = 4
@@ -445,6 +449,11 @@ def _command_environment() -> dict[str, str]:
     return {name: value for name, value in _environment().items() if not name.startswith("GIT_CONFIG_")}
 
 
+def _git_read(command: CommandLine) -> bool:
+    """A tier-0 git read in a project (git status, diff, log ...): run through voice_os.readgit."""
+    return command.rule.prefix[0] == "git" and command.rule.tier == 0 and command.rule.project
+
+
 def _argv(command: CommandLine, root: Path | None) -> list[str]:
     """Project Python for python and pytest when the project has a virtual environment; none outside a project."""
     argv = list(command.argv)
@@ -462,9 +471,13 @@ def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
     named = [word for word in command.argv[len(command.rule.prefix):] if not word.startswith("-")]
     if command.rule.prefix != _FETCH or not named:
         return ""
+    # Read as a tier-0 git read is (voice_os.readgit): nothing the project's config names runs for the list either.
+    prepared = readgit.prepare(root.path, ["remote"], _command_environment())
+    if isinstance(prepared, str):
+        return prepared
     try:
-        listed = subprocess.run(["git", "remote"], cwd=root.path, env=_command_environment(), stdin=subprocess.DEVNULL,
-                                capture_output=True, text=True, timeout=REMOTES_SECONDS, check=False)
+        listed = subprocess.run(prepared.argv, env=prepared.env, stdin=subprocess.DEVNULL, capture_output=True,
+                                text=True, timeout=REMOTES_SECONDS, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return f"I could not list the remotes of {root.name}, so I did not fetch."
     remotes = listed.stdout.split() if listed.returncode == 0 else []
@@ -473,6 +486,65 @@ def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
     have = ", ".join(remotes) or "none"
     return (f"I did not run it: {named[0]} is not a remote of {root.name} (its remotes: {have}), and git fetch "
             "takes only a remote the project already has.")
+
+
+# The only keys of the project's own config (scope local or worktree: .git/config, config.worktree and anything they
+# include; include.path itself is not here) that git fetch may honour. Round 4: three rounds of bad names each
+# missed one (core.sshCommand ..., core.alternateRefsCommand, http.cookieFile with http.saveCookies), so any other
+# key refuses the fetch, named. What git init, git clone, git remote add, git submodule add and branch tracking
+# write, and a few settings of pull and fetch itself. Lower case, as git config --list gives names; core.worktree is
+# checked as a tier-0 read checks it (voice_os.readgit). The user's own config is not limited.
+_FETCH_KEYS = re.compile(
+    r"^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|"
+    r"worktree)|extensions\.(?:objectformat|worktreeconfig|refstorage)|"
+    r"remote\.[^\n]+\.(?:url|fetch|tagopt|prune|prunetags|mirror)|branch\.[^\n]+\.(?:remote|merge|rebase)|"
+    r"submodule\.[^\n]+\.(?:url|active)|user\.(?:name|email)|pull\.(?:rebase|ff)|fetch\.(?:prune|prunetags)|"
+    r"init\.defaultbranch)$")
+# A remote address through a transport helper: "<transport>::<address>" (git-remote-<transport>).
+_TRANSPORT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9+.-]*)::")
+# What every fetch gets on top: no hook (a planted .git/hooks/reference-transaction), no fsmonitor, no alternate refs
+# command, no fd:: or ext:: transport (also through a user's own url.insteadOf), no cookie saved (a user's own
+# http.cookieFile with http.saveCookies would let the server write it), no submodule fetch (each runs with its own
+# config) and no automatic maintenance afterwards.
+_FETCH_SETTINGS = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("core.alternateRefsCommand", ""),
+                   ("http.saveCookies", "false"), ("http.cookieFile", ""), ("protocol.fd.allow", "never"),
+                   ("protocol.ext.allow", "never"), ("fetch.recurseSubmodules", "false"),
+                   ("maintenance.auto", "false"), ("gc.auto", "0"))
+
+
+def _fetch_environment(root: ApprovedRoot, env: dict[str, str]) -> dict[str, str] | str:
+    """git fetch's environment with _FETCH_SETTINGS, or why it is refused: the project's own config sets a key that is
+    not on _FETCH_KEYS (or a core.worktree outside the project), or the config cannot be read in time (fails
+    closed)."""
+    try:
+        listed = subprocess.run(["git", "-C", str(root.path), "config", "--list", "--show-scope", "-z"], env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=REMOTES_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        listed = None
+    if listed is None or listed.returncode != 0:
+        return f"I did not run it: the git configuration of {root.name} could not be read, so I did not fetch."
+    parts = listed.stdout.decode("utf-8", errors="replace").split("\0")
+    for scope, entry in zip(parts[0::2], parts[1::2], strict=False):
+        name, _newline, value = entry.partition("\n")
+        if scope not in {"local", "worktree"}:
+            continue
+        helper = _TRANSPORT.match(value) if name.startswith("remote.") and name.endswith(".url") else None
+        if helper:
+            # fd::0,1 would talk to git's own stdin and stdout and hang until the time limit; ext:: runs a command.
+            remote = name[len("remote."):-len(".url")]
+            return (f"I did not run it: the remote {remote} of {root.name} goes through git's {helper.group(1)} "
+                    f"transport helper (an address starting with \"{helper.group(1)}::\"), which git fetch may not "
+                    "use here. Fetch it yourself in a terminal.")
+        if not _FETCH_KEYS.match(name) or (name == "core.worktree" and readgit.outside(root.path, value, env)):
+            return (f"I did not run it: {root.name}'s own git configuration sets {name}, which git fetch may not "
+                    "honour here. Fetch it yourself in a terminal, or remove that setting from the project's "
+                    ".git/config.")
+    fetched = {name: value for name, value in env.items() if not name.startswith("GIT_CONFIG_")}
+    fetched["GIT_CONFIG_COUNT"] = str(len(_FETCH_SETTINGS))
+    for number, (key, value) in enumerate(_FETCH_SETTINGS):
+        fetched[f"GIT_CONFIG_KEY_{number}"] = key
+        fetched[f"GIT_CONFIG_VALUE_{number}"] = value
+    return fetched
 
 
 def _link_problem(command: CommandLine, root: ApprovedRoot) -> str:
@@ -519,48 +591,86 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     problem = (_remote_problem(checked, root) or _link_problem(checked, root)) if root is not None else ""
     if problem:
         return problem
+    argv, env = _argv(checked, root.path if root is not None else None), _command_environment()
+    if root is not None and _git_read(checked):
+        # A tier-0 git read runs nothing the project's git config names, or does not run (voice_os.readgit).
+        prepared = readgit.prepare(root.path, argv[1:], env)
+        if isinstance(prepared, str):
+            return prepared
+        argv, env = prepared.argv, prepared.env
+    elif root is not None and checked.rule.prefix == _FETCH:
+        fetching = _fetch_environment(root, env)
+        if isinstance(fetching, str):
+            return fetching
+        env = fetching
     private_dir(LOGS)
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
     try:
         process = subprocess.Popen(
-            _argv(checked, root.path if root is not None else None), cwd=folder, env=_command_environment(),
+            argv, cwd=folder, env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
         )
     except OSError as error:
         return f"I could not start {checked.shown()}: {error.strerror or error}."
     ctx.cancel.track(process)
-    timed_out = False
-    try:
-        output_bytes, _ = process.communicate(timeout=limit)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except OSError:
-            pass
-        output_bytes, _ = process.communicate()
+    # Past its time limit it gets SIGTERM, then SIGKILL, and the wait for its output is bounded (voice_os.cancel).
+    output_bytes, timed_out = end_group(process, limit)
+    # Ended and waited for: a later Stop must not signal its process id, which may be another program's now.
+    ctx.cancel.untrack(process)
     output = output_bytes.decode("utf-8", errors="replace")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = root.name if root is not None else ""
     log = LOGS / f"{name or 'computer'}-{stamp}-{checked.argv[0]}.log"
-    # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod.
-    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
-        handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
+    kept = NOT_KEPT
+    if keeps(ctx):
+        # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod. A
+        # read-only session keeps no log (voice_os.policy.persists): the output is said and held for the session.
+        with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
+            handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
+        kept = str(log)
     ctx.cancel.check()
-    run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, str(log),
-                     timed_out)
+    run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, kept, timed_out)
     ctx.notes["command"] = run
     if root is not None:
         ctx.notes["project"] = root.name
     return run.summary()
 
 
-def verify_run_command(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+# The tier-0 reads whose exit 1 still means they read what they were asked to: what that exit says. Any other
+# non-zero exit of a read is a failure, whatever its output (stderr is in it: "cat: x: No such file").
+_READ_EXITS: dict[tuple[str, ...], str] = {
+    ("grep",): "no match",
+    ("rg",): "no match",
+    ("find",): "find: some folders could not be read",
+    ("du",): "du: some folders could not be read",
+    ("which",): "which: not found",
+    ("pip", "show"): "pip show: not installed",
+}
+# Of those, the reads that also exit 1 when they read nothing at all ("find nothere"): verified only with a line of
+# their output that is not their own complaint, so a found file or a size is there.
+_PARTIAL = frozenset({("find",), ("du",)})
+
+
+def verify_run_command(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    """Verified when the command exited 0, so a failed build, switch, script or read is never recorded as done and a
+    later plan step does not build on a state never reached. The one exception is a tier-0 read whose exit 1 means a
+    partial read or no match (_READ_EXITS; for find and du only with a result line, _PARTIAL): verified, and the
+    evidence says what that exit means."""
     run = ctx.notes.get("command")
-    if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None:
+    if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None or not said.startswith("Ran "):
         return False, said
-    return said.startswith("Ran "), f"exit {run.exit_code}; log {run.log}"
+    if run.exit_code == 0:
+        return True, f"exit 0; log {run.log}"
+    checked = parse_line(arguments.get("line", ""))
+    meaning = "" if isinstance(checked, str) or checked.tier != 0 else _READ_EXITS.get(checked.rule.prefix, "")
+    if run.exit_code == 1 and meaning and not isinstance(checked, str):
+        if checked.rule.prefix in _PARTIAL:
+            own = f"{checked.argv[0]}:"
+            if not any(line.strip() and not line.startswith(own) for line in run.output.splitlines()):
+                return False, f"exit 1 ({checked.argv[0]} read nothing); log {run.log}"
+        return True, f"exit 1 ({meaning}); log {run.log}"
+    return False, f"exit {run.exit_code}; log {run.log}"
 
 
 _SPOKEN = re.compile(r"^(?i:please\s+)?(?i:run|execute)\s+(?i:the\s+)?(?i:command)\s+(?P<line>.+)$")

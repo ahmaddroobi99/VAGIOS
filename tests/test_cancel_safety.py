@@ -1,6 +1,6 @@
 """REQ-P7-001: Stop, a step timeout and quitting Voice OS end the task's own helpers, never an application it opened.
 
-The cancel token sends SIGTERM to every process group it tracks (voice_os.cancel). Stop, Escape, the Stop button,
+The cancel token sends SIGTERM to every process group it tracks, then SIGKILL to one that ignores it (voice_os.cancel). Stop, Escape, the Stop button,
 a step that runs past its time limit and the Voice OS window closing all cancel it. These tests start real processes
 (``sleep`` in its own session, the way the launchers start Firefox, a terminal or an editor) and look at whether each
 one is still running afterwards: an application a task opened must be; a helper the task started for itself (a
@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -25,7 +26,7 @@ from tests.test_appcatalog import Context as CatalogContext
 from tests.test_appcatalog import Menu, _usual
 from tests.test_m1 import Desk
 from tests.test_m2 import step
-from voice_os import desktopitems, editor, fileagent, folderpick, folders, projectreport, projects
+from voice_os import commands, desktopitems, devtools, editor, fileagent, folderpick, folders, projectreport, projects
 from voice_os.appcatalog import run_open_installed_app
 from voice_os.apps import APPS, focus_or_launch
 from voice_os.cancel import Cancelled, CancelToken
@@ -37,7 +38,8 @@ from voice_os.task import Task
 
 # The contract every capability states (voice_os.contracts); these fakes only stand in for one.
 FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
-                 "expects": "The fake step says what it did."}
+                 "expects": "The fake step says what it did.", "effects": frozenset(),
+                 "category": "search-information", "rollback": "", "reversible": "yes"}
 
 # Found before any test narrows PATH (the app-menu fixture does).
 SLEEP = shutil.which("sleep") or "/bin/sleep"
@@ -134,7 +136,7 @@ def waiting(processes: Processes, started: dict, seconds: float) -> Capability:
 
 def runtime_for(desk: Desk, token: CancelToken, launcher: Launcher, wait: Capability, folder: str) -> Runtime:
     runtime = Runtime(desk, token, spawn=launcher,
-                      capabilities={"launch_application": CAPABILITIES["launch_application"], "wait": wait})
+                      capabilities={"launch_application": CAPABILITIES["launch_application"], "wait": wait}, gateway=memory_gateway())
     # An empty /proc stand-in: the memory check before a start passes whatever this machine has free.
     runtime.proc = Path(folder)
     return runtime
@@ -326,6 +328,159 @@ class UnrelatedProcesses(unittest.TestCase):
             self.assertTrue(running(yours), "Stop ended a program the task never started")
             self.assertTrue(running(launcher.started[0]), "Stop ended the editor that holds your file")
             self.assertEqual(notes.read_text(encoding="utf-8"), "unsaved work stays\n")
+
+
+# A helper that ignores SIGTERM, as a build or a dev server that traps it does, and leaves a mark every 20 ms.
+STUBBORN = """import os, signal, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+with open("pid", "w") as handle:
+    handle.write(str(os.getpid()))
+print("started", flush=True)
+while True:
+    with open("ticks", "a") as handle:
+        handle.write(f"{time.time()}\\n")
+    time.sleep(0.02)
+"""
+
+
+class StubbornHelpers(unittest.TestCase):
+    """AGENTS.md section 4: Stop and a time limit end a helper that ignores SIGTERM too, and Stop's last side effect
+    comes within 500 ms of it."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        (self.root / "stubborn.py").write_text(STUBBORN, encoding="utf-8")
+        self.addCleanup(self.end_ours)
+        patcher = mock.patch.object(commands, "LOGS", self.root / "logs")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(devtools, "RUNS", self.root / "runs")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def end_ours(self) -> None:
+        """Ends the helper only when that process id is still this test's script (never another program)."""
+        try:
+            pid = int((self.root / "pid").read_text())
+            cmdline = Path(f"/proc/{pid}/cmdline").read_bytes()
+        except (OSError, ValueError):
+            return
+        if str(self.root).encode() in cmdline or b"stubborn.py" in cmdline:
+            try:
+                os.killpg(pid, signal.SIGKILL)
+            except OSError:
+                pass
+
+    def started(self) -> bool:
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if (self.root / "ticks").exists():
+                return True
+            time.sleep(0.01)
+        return False
+
+    def last_tick(self) -> float:
+        lines = (self.root / "ticks").read_text().split()
+        return float(lines[-1])
+
+    def gone(self) -> bool:
+        pid = int((self.root / "pid").read_text())
+        try:
+            os.killpg(pid, 0)
+        except OSError:
+            return True
+        return False
+
+    def context(self, token: CancelToken) -> SimpleNamespace:
+        return SimpleNamespace(files=FileLibrary((ApprovedRoot("demo", self.root),)), notes={}, cancel=token,
+                               desktop=None)
+
+    def in_thread(self, work) -> tuple[threading.Thread, dict]:
+        box: dict = {}
+
+        def run() -> None:
+            try:
+                box["said"] = work()
+            except Cancelled as stop:
+                box["cancelled"] = str(stop) or True
+
+        thread = threading.Thread(target=run, daemon=True)
+        thread.start()
+        return thread, box
+
+    def test_stop_ends_a_command_that_ignores_sigterm_and_its_last_effect_is_within_half_a_second(self):
+        token = CancelToken()
+        ctx = self.context(token)
+        thread, box = self.in_thread(lambda: commands.run_command({"project": "demo", "line": "python3 stubborn.py"},
+                                                                  ctx))
+        self.assertTrue(self.started())
+        stopped = time.time()
+        token.cancel()
+        thread.join(3)
+        self.assertFalse(thread.is_alive(), "Stop did not end a command that ignores SIGTERM")
+        self.assertIn("cancelled", box)
+        time.sleep(0.2)
+        self.assertTrue(self.gone(), "the command's process group still runs after Stop")
+        self.assertLess(self.last_tick() - stopped, 0.5, "the command went on acting more than 500 ms after Stop")
+
+    def test_a_command_past_its_time_limit_that_ignores_sigterm_still_ends(self):
+        ctx = self.context(CancelToken())
+        with mock.patch.object(commands, "WORK_SECONDS", 0.3):
+            thread, box = self.in_thread(
+                lambda: commands.run_command({"project": "demo", "line": "python3 stubborn.py"}, ctx))
+            thread.join(4)
+        self.assertFalse(thread.is_alive(), "a command that ignores SIGTERM ran on past its time limit")
+        self.assertEqual(box.get("said"), "python3 stubborn.py ran too long, so I stopped it.")
+        self.assertTrue(self.gone())
+        self.assertFalse(commands.verify_run_command({"line": "python3 stubborn.py"}, ctx, box["said"])[0])
+
+    def test_a_test_run_past_its_time_limit_that_ignores_sigterm_still_ends(self):
+        ctx = self.context(CancelToken())
+        command = devtools.TestCommand(["python3", "stubborn.py"], "pytest")
+        with mock.patch.object(devtools, "TEST_SECONDS", 0.3):
+            thread, box = self.in_thread(lambda: devtools.execute_tests(ApprovedRoot("demo", self.root), command, ctx))
+            thread.join(4)
+        self.assertFalse(thread.is_alive(), "a test run that ignores SIGTERM ran on past its time limit")
+        self.assertTrue(box["said"].timed_out)
+        self.assertTrue(self.gone())
+
+    def test_a_helper_that_ended_and_was_waited_for_is_not_signalled_by_a_later_stop(self):
+        processes = Processes(self)
+        token = CancelToken()
+        helper = processes.start()
+        token.track(helper)
+        helper.kill()
+        helper.wait(timeout=5)
+        with mock.patch("voice_os.cancel.os.killpg") as killpg:
+            token.cancel()
+        killpg.assert_not_called()
+
+    def test_a_finished_command_is_no_longer_tracked(self):
+        (self.root / "a.txt").write_text("one\n")
+        token = CancelToken()
+        child = token.child()
+        ctx = self.context(child)
+        said = commands.run_command({"project": "demo", "line": "wc -l a.txt"}, ctx)
+        self.assertIn("finished", said)
+        devtools.execute_tests(ApprovedRoot("demo", self.root), devtools.TestCommand(["true"], "pytest"), ctx)
+        self.assertEqual((token._groups, child._groups), ({}, {}), "a finished helper stays on the token")
+
+    def test_stop_ends_a_tracked_helper_that_ignores_sigterm_within_half_a_second(self):
+        process = subprocess.Popen(["python3", "stubborn.py"], cwd=self.root, start_new_session=True,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.addCleanup(lambda: (self.end_ours(), process.wait(5)))
+        token = CancelToken()
+        token.track(process)
+        self.assertTrue(self.started())
+        stopped = time.time()
+        token.cancel()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            self.fail("Stop left running a helper that ignores SIGTERM")
+        self.assertLess(self.last_tick() - stopped, 0.5, "the helper went on acting more than 500 ms after Stop")
 
 
 if __name__ == "__main__":

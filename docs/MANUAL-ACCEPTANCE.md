@@ -611,8 +611,8 @@ what each area had before.
 
 97. **Force quit.** Open Mousepad, then run `kill -STOP $(pgrep -n mousepad)` in a terminal. Say
     `is mousepad responding`: “Mousepad is paused …”. Say `quit mousepad`, then `approve`: after 5 s, “Mousepad is
-    still running 5 seconds after I asked it to quit …”. Say `force quit mousepad`, then `approve`: “Forced
-    Mousepad to quit: process N ended.”, verified. Force quit works only within 2 minutes of that quit.
+    still running 5 seconds after I asked it to quit …”. Say `force quit mousepad`, then `approve submit` (a plain
+    `approve` is answered “Say approve submit.”): “Forced Mousepad to quit: process N ended.”, verified. Force quit works only within 2 minutes of that quit.
 
     Result:
 

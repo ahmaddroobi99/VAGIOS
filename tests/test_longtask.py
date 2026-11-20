@@ -280,11 +280,20 @@ class LongTaskTests(unittest.TestCase):
 
     def test_a_spent_budget_found_on_resume_ends_the_task_and_an_older_one_is_offered(self):
         _desk, actor = self._actor()
-        actor.accept("minimize this window and maximize this window")
-        older = actor.tasks.recent(1)[0]
-        actor.tasks.move(older, "interrupted")
-        actor.tasks.mark_step(older, 1, "pending")
         real = actor.orchestrator.hooks.run
+
+        def run_then_pause(words):
+            said = real(words)
+            actor.paused = True  # the window's Pause, pressed while the first step ran
+            return said
+
+        # An older task held before its second step (interrupted, that step pending), by the window's Pause: the
+        # task store refuses the completed -> interrupted move this fixture used to write (GIOS Phase C unit 2).
+        actor.orchestrator.hooks.run = run_then_pause
+        actor.accept("minimize this window and maximize this window")
+        actor.paused = False
+        older = actor.tasks.recent(1)[0]
+        self.assertEqual((older.status, older.step_states), ("interrupted", ["verified", "pending"]))
 
         def run(words):
             said = real(words)
@@ -384,7 +393,8 @@ class LongTaskTests(unittest.TestCase):
         _desk, actor = self._actor()
         actor.accept("long task minimize this window then maximize this window")
         actor.accept("forget my tasks")
-        actor.accept("approve")
+        # Deleting stored tasks is tier 3 (sec-s2-approvals-and-audit, 2026-11-11).
+        actor.accept("approve submit")
         db = sqlite3.connect(self.path)
         try:
             counts = [db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("budgets", "confirmations")]

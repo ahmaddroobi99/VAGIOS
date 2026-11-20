@@ -4,8 +4,10 @@ Read on request ("what is on my screen") and, for the window's Screen line, as
 a title every few seconds. Words come from OCR of the front window only; the
 screenshot is deleted as soon as it is read, and nothing seen is written to
 the log. "describe my screen" gives those words to the local model, which
-runs on this computer. Lines that look like keys or passwords are replaced
-before the model sees them.
+runs on this computer, unless config/agent.txt says ``cloud_screen_text yes``:
+then a cloud model of the chain may read them, only after "approve" (tier 2,
+voice_os.registry.ROUTED), and the question names it. Lines that look like
+keys or passwords are replaced before any model sees them.
 """
 
 from __future__ import annotations
@@ -32,7 +34,13 @@ SCREEN_SYSTEM = (
 
 def open_windows(desktop: Any) -> list[str]:
     """Labels of the ordinary windows, front first, without Voice OS."""
-    names: list[str] = []
+    return [name for name, _by_class in open_window_labels(desktop)]
+
+
+def open_window_labels(desktop: Any) -> list[tuple[str, bool]]:
+    """``open_windows``' labels, each with whether it is the window's class name (WM_CLASS: an app Voice OS does not
+    know, whose title gives no page name), which is not its title (GATE-2 fix round 4, B1 sweep's D1)."""
+    names: list[tuple[str, bool]] = []
     try:
         order = list(desktop.stacking())
     except Exception:
@@ -45,9 +53,10 @@ def open_windows(desktop: Any) -> list[str]:
             target = describe(desktop, wid)
         except Exception:
             continue
-        shown = target.label if target.kind != "other" else (page_name(title) or target.label)
-        if shown not in names:
-            names.append(shown)
+        named = page_name(title) if target.kind == "other" else ""
+        shown = named or target.label
+        if shown not in [name for name, _by_class in names]:
+            names.append((shown, target.kind == "other" and not named))
     return names
 
 
@@ -118,10 +127,19 @@ def verify_list_windows(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
     return isinstance(names, list), f"{len(names or [])} windows in the stacking order"
 
 
-def run_describe_screen(_arguments: dict[str, str], ctx: Any) -> str:
+def run_describe_screen(arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.assistant import Answer
+    from voice_os.llm import routed
+    from voice_os.report import load_settings
 
-    model = getattr(ctx, "local_model", None)
+    # The local models of the chain only, unless cloud_screen_text allows the cloud route that was approved.
+    model, changed = routed(getattr(ctx, "local_model", None), arguments,
+                            cloud_allowed=load_settings().cloud_screen_text)
+    if changed:
+        return changed
+    from voice_os.llm import within_step
+
+    model = within_step(model, ctx, "describe_screen")  # Stop ends the send before each provider (H-2)
     if model is None:
         return "The local model is not connected."
     problem: str = model.ready()

@@ -1,4 +1,6 @@
-// Voice OS Bridge, page side: on request, lists the visible controls of this page, or its readable text.
+// Voice OS Bridge, page side: on request, lists the visible controls of this page, or its readable text. A control
+// counts as visible when some of it is in the view, the page shows it and nothing covers its centre; its box is the
+// part in the view.
 // Reported per control: role, accessible name and box; the words it shows when the page named it otherwise, where a
 // link leads and the dialog or form it is in. Never field values (an editor or select is named only by its label,
 // placeholder or title), never password fields.
@@ -172,12 +174,47 @@ function hrefOf(el) {
   }
 }
 
-function visible(el, rect) {
-  if (rect.width <= 0 || rect.height <= 0) return false;
-  if (rect.bottom < 0 || rect.right < 0 || rect.top > window.innerHeight || rect.left > window.innerWidth) return false;
-  if (el.closest('[aria-hidden="true"], [hidden], [inert]')) return false;
+// The part of a box inside the view, or null when none of it is: Voice OS clicks the centre of what is reported, so
+// a box cut by the view's edge is reported as its visible part, never as a centre outside the page.
+function clipped(rect) {
+  const left = Math.max(rect.left, 0), top = Math.max(rect.top, 0);
+  const right = Math.min(rect.left + rect.width, window.innerWidth);
+  const bottom = Math.min(rect.top + rect.height, window.innerHeight);
+  if (right <= left || bottom <= top) return null;
+  return {x: left, y: top, width: right - left, height: bottom - top};
+}
+
+// Shown by the page itself: Firefox's checkVisibility sees a parent's display, visibility and opacity (both option
+// spellings: Firefox 106-121 know only checkOpacity and checkVisibilityCSS); without it, the element's own style
+// and its ancestors' display.
+function rendered(el, opacity) {
+  if (typeof el.checkVisibility === "function") {
+    return el.checkVisibility({visibilityProperty: true, opacityProperty: opacity,
+                               checkVisibilityCSS: true, checkOpacity: opacity});
+  }
   const style = window.getComputedStyle(el);
-  return style.visibility !== "hidden" && style.display !== "none" && style.opacity !== "0";
+  if (style.visibility === "hidden" || style.display === "none" || (opacity && style.opacity === "0")) return false;
+  for (let up = el.parentElement; up; up = up.parentElement) {
+    if (window.getComputedStyle(up).display === "none") return false;
+  }
+  return true;
+}
+
+// What a click at the box's centre would reach is the element or a part of it (its icon, its text), not an overlay
+// on top of it: a cookie banner, a modal's backdrop. Only what is drawn on top counts, so it is checked last.
+function onTop(el, box) {
+  if (typeof document.elementFromPoint !== "function") return false;
+  const hit = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+  return Boolean(hit) && (hit === el || (typeof el.contains === "function" && el.contains(hit)));
+}
+
+function visible(el, rect) {
+  if (rect.width <= 0 || rect.height <= 0) return null;
+  const box = clipped(rect);
+  if (!box) return null;
+  if (el.closest('[aria-hidden="true"], [hidden], [inert]')) return null;
+  if (!rendered(el, true)) return null;
+  return onTop(el, box) ? box : null;
 }
 
 function snapshot() {
@@ -186,13 +223,13 @@ function snapshot() {
     if (elements.length >= MAX_ELEMENTS) break;
     const role = roleOf(el);
     if (!role) continue;
-    const rect = el.getBoundingClientRect();
-    if (!visible(el, rect)) continue;
+    const box = visible(el, el.getBoundingClientRect());
+    if (!box) continue;
     const name = nameOf(el, role).slice(0, 200);
     const item = {
       role,
       name,
-      x: rect.left, y: rect.top, width: rect.width, height: rect.height,
+      x: box.x, y: box.y, width: box.width, height: box.height,
       disabled: Boolean(el.disabled) || el.getAttribute("aria-disabled") === "true",
     };
     const where = hrefOf(el);
@@ -209,12 +246,15 @@ function snapshot() {
     screen_x: window.mozInnerScreenX,
     screen_y: window.mozInnerScreenY,
     ratio: window.devicePixelRatio || 1,
+    view_width: window.innerWidth,
+    view_height: window.innerHeight,
     elements,
   };
 }
 
 // The page's readable text, for "read this page" and "scroll to the installation section": its headings (with
-// where each is now, and whether it is in view) and the text of the main part of the page, in reading order.
+// where each is now, and whether it is in view) and the text of the main part of the page, in reading order: its
+// paragraphs, lists, tables and divs that hold only words.
 // Never form fields, never hidden text, never navigation, menus or footers. Voice OS treats all of it as data.
 const MAX_HEADINGS = 200;
 const MAX_TEXT = 40000;
@@ -224,8 +264,12 @@ const SKIP = 'nav, footer, aside, form, menu, dialog, script, style, noscript, t
   '[role="navigation"], [role="banner"], [role="contentinfo"], [role="search"], [role="dialog"]';
 
 function shown(el) {
-  const style = window.getComputedStyle(el);
-  return style.visibility !== "hidden" && style.display !== "none";
+  return rendered(el, false);
+}
+
+// A div that holds words but no block of its own (pages laid out in plain divs): read as a block.
+function textDiv(el) {
+  return el.tagName.toLowerCase() === "div" && el.querySelectorAll(BLOCKS + ", div").length === 0;
 }
 
 function textReport() {
@@ -245,8 +289,9 @@ function textReport() {
   }
   const parts = [];
   let size = 0;
-  for (const el of root.querySelectorAll(BLOCKS)) {
+  for (const el of root.querySelectorAll(BLOCKS + ", div")) {
     if (size >= MAX_TEXT) break;
+    if (el.tagName.toLowerCase() === "div" && !textDiv(el)) continue;
     if (el.closest(SKIP) || !shown(el)) continue;
     // A block inside another block is read with its parent.
     if (el.parentElement && el.parentElement.closest(BLOCKS) && root.contains(el.parentElement.closest(BLOCKS))) continue;
@@ -257,7 +302,6 @@ function textReport() {
   }
   page.headings = headings;
   page.text = parts.join("\n\n").slice(0, MAX_TEXT);
-  page.view_height = window.innerHeight;
   return page;
 }
 

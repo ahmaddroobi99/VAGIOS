@@ -23,11 +23,14 @@ fine) and the audit lines from step 3.
 
 - **Purpose:** Stop cancels a running multi-step action promptly and says what did and did not complete.
 - **Setup:** Firefox closed or open; nothing else running.
-- **Say:** "AIOS, open firefox go to my repositories open you tube", then while it works: "stop".
+- **Say:** "AIOS, open firefox go to my repositories open you tube". While it works, press the **Stop** button in
+  the details window (or Escape there). A spoken "stop" is heard only between commands, not while one runs
+  (`docs/USER_GUIDE.md` section 4, "How fast"), so it is not part of this check.
 - **Expected:** It stops within about a second, says how many steps it did; the later steps do not run.
 - **Pass:** the reply names the completed steps; no step after the stop happened (no YouTube tab if it stopped
   before that step).
-- **Fail:** a later step still runs, the stop is not heard, or the reply claims all steps were done.
+- **Fail:** a later step still runs, the Stop button or Escape does not stop it, or the reply claims all steps were
+  done.
 - **Evidence:** the reply; the audit lines (the cancelled step shows as cancelled, later steps are absent).
 
 ## MIC-07 — No name, no action

@@ -18,8 +18,11 @@ file-system user ids), is part of the desktop session (NEVER), is Voice OS itsel
 - "quit mousepad" (tier 2, "approve"): SIGTERM to each of its processes, then up to STOP_SECONDS for them to end,
   checked in /proc: the PID is gone, now belongs to a newer process (another start time), or is a zombie (it
   has ended; its parent has not collected it yet).
-- "force quit mousepad" (tier 2, a second "approve"): SIGKILL, only to processes that a quit in this session
+- "force quit mousepad" (tier 3, "approve submit"): SIGKILL, only to processes that a quit in this session
   asked to end within FORCE_WITHIN seconds and that are still the same processes. Never a first step.
+- Before each approve, the terminals the app holds and the agent sessions below it (Claude Code, Codex ..., in a
+  terminal or not) are counted aloud (terminal_work), and counted again when the approve is given: if a terminal
+  or a session started or ended in between, nothing is signalled. Programs that come and go in them do not count.
 - "restart mousepad" (tier 2): the quit above, then, once its processes are gone, the app opened again as by
   "open mousepad" (voice_os.apps.focus_or_launch, with the same memory check).
 
@@ -498,7 +501,7 @@ def _stop(arguments: dict[str, str], ctx: Any, action: str) -> str:
     left = _wait_gone(system, sent, STOP_SECONDS, ctx)
     if left:
         return (f"{app.label} is still running {STOP_SECONDS:g} seconds after I asked it to quit ({_numbers(left)}). "
-                f"To end it at once, say force quit {word}, then approve; {_loss(arguments, 'will')}.")
+                f"To end it at once, say force quit {word}, then approve submit; {_loss(arguments, 'will')}.")
     ended = f"{app.label} has quit: {_numbers(sent)} ended." if sent else f"{app.label} has quit."
     if action != "restart":
         return ended
@@ -659,6 +662,108 @@ def _loss(arguments: dict[str, str], may: str) -> str:
     return (_ENDS.get(_key(arguments["app"]), "") if _app_ok(arguments) else "") or f"unsaved work in it {may} be lost"
 
 
+# Agent programs, named as the sessions they are wherever they run below the app (in its terminals, or under VS
+# Code's extension host with no terminal: they end with it), with their singular and plural names. Lower case, as
+# comm or argv[0].
+AGENTS = {"claude": ("a Claude Code session", "Claude Code sessions"), "codex": ("a Codex session", "Codex sessions"),
+          "aider": ("an Aider session", "Aider sessions"), "gemini": ("a Gemini session", "Gemini sessions"),
+          "opencode": ("an OpenCode session", "OpenCode sessions")}
+
+
+def _and(parts: list[str]) -> str:
+    return parts[0] if len(parts) == 1 else f"{', '.join(parts[:-1])} and {parts[-1]}"
+
+
+def _agent(proc: Proc) -> str:
+    """The AGENTS key the process runs, "" for any other program."""
+    for name in (proc.comm.casefold(), proc.program.casefold()):
+        if name in AGENTS:
+            return name
+    return ""
+
+
+def terminal_work(root: Path, mains: tuple[Proc, ...], key: str) -> str:
+    """What ending the app also ends besides its unsaved work, said before the approve; "" when nothing.
+
+    - Its terminals: the controlling terminals of the processes below the app's main processes that do not run the
+      app's program. A terminal the app holds (VS Code's integrated terminals) closes with it, and what runs there
+      gets its hang-up. A program the app started without a terminal (Thunar starting Firefox) keeps running and
+      is not counted.
+    - Agent sessions (AGENTS) anywhere below it, terminal or not, by kind; an agent started by another agent is that
+      session's work, not one more session.
+
+    Only these counts are said, never each program: the approve is bound to this sentence (it is computed again
+    when the approve is given), and a build or an agent at work starts and ends programs all the time."""
+    children: dict[int, list[int]] = {}
+    try:
+        listed = [int(entry.name) for entry in root.iterdir() if entry.name.isdigit()]
+    except OSError:
+        listed = []
+    ttys: dict[int, int] = {}
+    for pid in listed:
+        found = _stat(root, pid)
+        if found is None or not found[1][1].isdigit():
+            continue
+        children.setdefault(int(found[1][1]), []).append(pid)
+        tty = found[1][4]
+        ttys[pid] = int(tty) if tty.lstrip("-").isdigit() else 0
+    terminals: set[int] = set()
+    sessions: dict[str, int] = {}
+    seen = {main.pid for main in mains}
+    # (pid, whether an agent is above it)
+    queue = [(pid, False) for pid in seen]
+    while queue:
+        parent, under_agent = queue.pop()
+        for pid in children.get(parent, []):
+            if pid in seen:
+                continue
+            seen.add(pid)
+            proc = read_proc(root, pid)
+            if proc is None or proc.state in ENDED or runs_app(proc, key):
+                queue.append((pid, under_agent))
+                continue
+            if ttys.get(pid, 0) != 0:
+                terminals.add(ttys[pid])
+            agent = _agent(proc)
+            if agent and not under_agent:
+                sessions[agent] = sessions.get(agent, 0) + 1
+            queue.append((pid, under_agent or bool(agent)))
+    parts = []
+    if terminals:
+        parts.append("its terminal and what runs in it" if len(terminals) == 1
+                     else f"its {len(terminals)} terminals and what runs in them")
+    agents = [AGENTS[name][0] if count == 1 else f"{count} {AGENTS[name][1]}"
+              for name, count in sorted(sessions.items())]
+    if agents:
+        parts.append(_and(agents))
+    if not parts:
+        return ""
+    return f"Ending {APPS[key].label} also ends {', and '.join(parts)}."
+
+
+def _work_preview(force: bool) -> Callable[[dict[str, str], Any], tuple[str, bool]]:
+    """The preview of a quit, force quit or restart: the terminals and what runs in them that end with the app.
+
+    Read only from the real /proc with the real desktop, or from a test's process table (as _system decides who may
+    be signalled). Said before the approve and computed again when it is given (voice_os.runtime.Runtime.approve):
+    a terminal or session that started or ended in between changes it, and the approval no longer holds."""
+
+    def preview(arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+        if not _app_ok(arguments) or (getattr(ctx, "proc", None) is None and not _real(ctx)):
+            return "", True
+        key, root = _key(arguments["app"]), _root(ctx)
+        record = getattr(ctx, "notes", {}).get("procctl")
+        if force and isinstance(record, Stopped) and record.app == key:
+            # A force quit ends only the processes the quit asked to end.
+            mains = tuple(proc for proc in (read_proc(root, pid) for pid, _start in record.pids)
+                          if proc is not None and (proc.pid, proc.start) in record.pids)
+        else:
+            mains = _app_processes(ctx, key, root).mains
+        return terminal_work(root, mains, key), True
+
+    return preview
+
+
 PACK = Pack(
     name="process control",
     capabilities=(
@@ -677,6 +782,8 @@ PACK = Pack(
             target_kind="app",
             expects="Whether the app runs, and how busy it is, is said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="", reversible="yes",
         ),
         # Read inside "Say approve to ...", so these stay lower case.
         PackCapability(
@@ -684,6 +791,7 @@ PACK = Pack(
             tier=2,
             arguments=frozenset({"app"}),
             run=run_stop_app,
+            preview=_work_preview(force=False),
             verify=verify_stop_app,
             valid=_app_ok,
             goal=lambda arguments: f"quit {_label(arguments)}; {_loss(arguments, 'may')}",
@@ -694,12 +802,16 @@ PACK = Pack(
             target_kind="app",
             expects="The app's main processes have quit.",
             retry_limit=0,
+            effects=frozenset({"signal"}),
+            category="desktop-app-control", rollback="launch_application", reversible="partial",
         ),
         PackCapability(
             name="force_stop_app",
-            tier=2,
+            # SIGKILL leaves the app no time to save and ends its terminals' work at once: "approve submit" (S3).
+            tier=3,
             arguments=frozenset({"app"}),
             run=run_force_stop_app,
+            preview=_work_preview(force=True),
             verify=verify_force_stop_app,
             valid=_app_ok,
             goal=lambda arguments: f"force {_label(arguments)} to quit at once; {_loss(arguments, 'will')}",
@@ -710,12 +822,15 @@ PACK = Pack(
             target_kind="app",
             expects="The app's main processes are gone.",
             retry_limit=0,
+            effects=frozenset({"signal"}),
+            category="desktop-app-control", rollback="", reversible="no",
         ),
         PackCapability(
             name="restart_app",
             tier=2,
             arguments=frozenset({"app"}),
             run=run_restart_app,
+            preview=_work_preview(force=False),
             verify=verify_restart_app,
             valid=_app_ok,
             goal=lambda arguments: f"quit {_label(arguments)} and open it again; {_loss(arguments, 'may')}",
@@ -726,6 +841,8 @@ PACK = Pack(
             target_kind="app",
             expects="The app's processes quit and it is open again.",
             retry_limit=0,
+            effects=frozenset({"pointer", "signal", "spawn"}),
+            category="desktop-app-control", rollback="", reversible="partial",
         ),
     ),
     match=match,

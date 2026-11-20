@@ -267,7 +267,17 @@ class DeadlineTests(unittest.TestCase):
         pro, flash = Slow(now, _thinking(), _thinking()), Slow(now, _reply(_fenced(NEW)))
         chain = self._chain(now, pro, flash, Scripted("unused"))
         actor = _actor(self.desk, files=self.actor.runtime.files, local_model=chain)
-        said = actor.accept("propose a change to add a docstring to total")
+        # A cloud route is approved first; the question names the makers of every cloud model it may reach and the
+        # plan names each model (test_cloud_route): flash answers below, after pro times out, so it is there too, and
+        # so is flash's own fallback, gpt-4o. The step's time limit starts when it runs.
+        asked = actor.accept("propose a change to add a docstring to total")
+        self.assertTrue(asked.startswith("Say approve to send project files to DeepSeek, then OpenAI models through "
+                                         "OpenRouter, cloud models each named in the plan, to propose a code change"),
+                        asked)
+        self.assertIn(f"It may send them to, in order: {PRO} at OpenRouter, {FLASH} at OpenRouter, openai/gpt-4o at "
+                      "OpenRouter.", actor.runtime.plan_text)
+        self.assertEqual(pro.seen, [])
+        said = actor.accept("approve")
         self.assertTrue(said.startswith("Proposed change to app.py"), said)
         # propose_change has 170 s; 15 s are kept for the rest of the step. After pro's 120 s, the retry would leave no
         # room for another model, so flash answers with the 35 s left.

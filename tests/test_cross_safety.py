@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from tests.test_cancel_safety import Launcher, Processes, running
@@ -59,7 +60,7 @@ class CancellationAcrossApprovalAndWindowChange(unittest.TestCase):
         desk = ClosingDesk()
         launcher = Launcher(processes, desk, ("firefox", "Mozilla Firefox", 1200, 800))
         with tempfile.TemporaryDirectory() as folder:
-            actor = Actor(desk, CancelToken(), spawn=launcher, audit=AuditLog(Path(folder) / "audit.jsonl"))
+            actor = Actor(desk, CancelToken(), spawn=launcher, audit=AuditLog(Path(folder) / "audit.jsonl"), effects=memory_log())
             # A: Firefox was closed, so this starts Firefox itself, with every window and tab it restores.
             self.assertEqual(actor.accept("open firefox"), "Firefox is open.")
             self.assertEqual(launcher.argv, [("firefox",)])

@@ -18,6 +18,7 @@ import sys
 import tempfile
 import types
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from unittest import mock
 
@@ -96,12 +97,12 @@ class Page:
 
     def session(self) -> tuple[FormSession, AuditLog]:
         audit = AuditLog()
-        session = FormSession(audit, inspect=self.inspect, command_line=lambda _pid: "firefox")
+        session = FormSession(audit, inspect=self.inspect, command_line=lambda _pid: "firefox", gateway=memory_gateway())
         session.sleep = self.waits.append
         return session, audit
 
     def actor(self) -> Actor:
-        actor = Actor(object(), CancelToken(), inspect=self.inspect, command_line=lambda _pid: "firefox")
+        actor = Actor(object(), CancelToken(), inspect=self.inspect, command_line=lambda _pid: "firefox", effects=memory_log())
         actor.forms.sleep = self.waits.append
         return actor
 

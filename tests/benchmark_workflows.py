@@ -13,6 +13,7 @@ the person should get, observed in the world, and whether the audit log claims s
 from __future__ import annotations
 
 import time
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from typing import Any
 
@@ -137,7 +138,7 @@ def _results(b: Bench, model: Any = None, home: Path | None = None,
         desk.opens[places["Kalman filter - Wikipedia"]] = (WIKI_TITLE, WIKI)
     state = b.folder()
     actor = Actor(desk, CancelToken(), screen=screen, agent_model=model, audit=AuditLog(state / "audit.jsonl"),
-                  tasks=state / "tasks.sqlite3", context=state / "context.sqlite3")
+                  tasks=state / "tasks.sqlite3", context=state / "context.sqlite3", effects=memory_log())
     actor.runtime.home = home if home is not None else _home(b)
     b.watch(lambda: [Effect("click", _place_name(places, point), 1, f"{point}") for point in desk.points])
     return desk, screen, actor

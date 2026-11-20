@@ -85,6 +85,19 @@ class PatchTests(unittest.TestCase):
         self.assertEqual(self.actor.accept("approve"), "Put app.py back as it was before the change.")
         self.assertEqual(self._app(), ORIGINAL)
 
+    def test_a_new_proposal_while_apply_waits_is_not_what_approve_writes(self):
+        self.actor.accept("propose a change to add a docstring to total")
+        self.assertTrue(self.actor.accept("apply the change").startswith("Say approve to apply"))
+        other = 'def total(values):\n    """Something else."""\n    return 0\n'
+        self.model.answer = Answer(text=_fenced(other), model="stub", stop_reason="end_turn")
+        again = self.actor.accept("propose a change to make total return zero")
+        said = self.actor.accept("approve")
+        # While an approval waits, a new proposal is not taken; approve writes the change that was asked about.
+        self.assertEqual(again, "Say approve or reject.")
+        self.assertTrue(said.startswith("Applied the change to app.py: 1 line added"), said)
+        self.assertEqual(self._app(), NEW)
+        self.assertEqual(len(self.model.prompts), 1)
+
     def test_a_rejected_apply_writes_nothing(self):
         self.actor.accept("propose a change to add a docstring to total")
         self.actor.accept("apply the change")

@@ -7,7 +7,9 @@ stand-in add-on; nothing touches the real desktop.
 from __future__ import annotations
 
 import tempfile
+import time
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from tests.faults import Faults, ended, running
@@ -85,7 +87,7 @@ class ProcessTests(unittest.TestCase):
 class HangingStepTests(unittest.TestCase):
     def test_a_hanging_step_times_out_and_its_helper_is_ended(self):
         faults = Faults(self)
-        runtime = Runtime(KeyDesk(), CancelToken(), capabilities={"inspect_active_window": faults.hanging()})
+        runtime = Runtime(KeyDesk(), CancelToken(), capabilities={"inspect_active_window": faults.hanging()}, gateway=memory_gateway())
         said = runtime.execute(Task("t", "Read the active window.", 0, [step("inspect_active_window", {})]))
         self.assertEqual(said, "That timed out.")
         self.assertEqual(runtime.audit.records[-1]["evidence"], "timeout")
@@ -106,16 +108,27 @@ class ReadOnlyFolderTests(unittest.TestCase):
 
 
 class SilentBridgeTests(unittest.TestCase):
-    def test_a_silenced_add_on_still_looks_connected_and_answers_nothing_until_it_speaks_again(self):
+    def test_a_silenced_add_on_counts_as_gone_until_it_asks_for_work_again(self):
+        # bridge/dead-poll-and-stale-connection: after a request goes unanswered the add-on is not connected, so the
+        # next request falls back at once instead of waiting on it again; its next poll connects it again.
+        from unittest import mock
+
+        from voice_os import bridge as bridge_module
+
         faults = Faults(self)
-        bridge, addon = faults.bridge(PAGE)
-        self.assertTrue(bridge.connected)
-        self.assertEqual(getattr(bridge.snapshot(), "title", ""), PAGE["title"])
-        addon.silence()
-        self.assertEqual(bridge.snapshot(timeout=0.3), "The browser bridge add-on did not answer in time.")
-        self.assertTrue(bridge.connected)
-        addon.speak()
-        self.assertEqual(getattr(bridge.snapshot(), "title", ""), PAGE["title"])
+        with mock.patch.object(bridge_module, "POLL_SECONDS", 1.0):
+            bridge, addon = faults.bridge(PAGE)
+            self.assertTrue(bridge.connected)
+            self.assertEqual(getattr(bridge.snapshot(), "title", ""), PAGE["title"])
+            addon.silence()
+            self.assertEqual(bridge.snapshot(timeout=0.3), "The browser bridge add-on did not answer in time.")
+            self.assertFalse(bridge.connected)
+            self.assertEqual(bridge.snapshot(timeout=0.3), "The browser bridge add-on is not connected.")
+            addon.speak()
+            deadline = time.monotonic() + 3
+            while not bridge.connected and time.monotonic() < deadline:
+                time.sleep(0.02)
+            self.assertEqual(getattr(bridge.snapshot(), "title", ""), PAGE["title"])
 
 
 if __name__ == "__main__":

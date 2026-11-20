@@ -21,6 +21,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from tests.test_action_specs import _spec
@@ -58,7 +59,8 @@ def _capability(tier: int, ran: list[str], name: str = "tidy_thing", target_kind
         run=lambda _args, ctx: ran.append(ctx.desktop.active_window_title()) or "Tidied.",
         verify=lambda _args, _ctx, said: (said == "Tidied.", "tidied" if said == "Tidied." else "not tidied"),
         goal=lambda _args: "Tidy the thing.", verify_level="effect", method="file", expects="the thing is tidy",
-        target_kind=target_kind,
+        target_kind=target_kind, effects=frozenset({"file_write"}), category="filesystem", rollback="",
+        reversible="partial",
     )
 
 
@@ -147,7 +149,7 @@ class FreshnessTests(unittest.TestCase):
         desk, first, second = _desk()
         ran: list[str] = []
         cap = _capability(tier, ran)
-        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap})
+        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap}, gateway=memory_gateway())
         said = runtime.execute(Task("t1", "Tidy the thing.", tier, [step(cap.name, {}, idempotent=tier <= 1)]))
         if tier >= 2:
             self.assertIn("approve", said)
@@ -167,7 +169,7 @@ class FreshnessTests(unittest.TestCase):
         desk, _first, second = _desk()
         ran: list[str] = []
         cap = dataclasses.replace(_capability(3, ran), idempotent=False)
-        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap})
+        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap}, gateway=memory_gateway())
         said = runtime.execute(Task("t1", "Tidy the thing.", 3, [step(cap.name, {}, idempotent=False)]))
         self.assertIn("approve submit", said)
         desk.raise_(second)
@@ -191,7 +193,7 @@ class FreshnessTests(unittest.TestCase):
         desk, _first, second = _desk()
         ran: list[str] = []
         cap = _capability(1, ran)
-        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap})
+        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap}, gateway=memory_gateway())
         desk.raise_(second)
         self.assertEqual(runtime.execute(Task("t1", "Tidy.", 1, [step(cap.name, {})])), "Tidied.")
         self.assertEqual(len(ran), 1)
@@ -202,7 +204,7 @@ class FreshnessTests(unittest.TestCase):
         desk, first, second = _desk()
         ran: list[str] = []
         cap = _capability(2, ran, target_kind="window", arguments=frozenset({"wid", "title"}))
-        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap})
+        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap}, gateway=memory_gateway())
         task = Task("t1", "Tidy.", 2, [step(cap.name, {"wid": str(first), "title": "notes.txt - Mousepad"})])
         self.assertIn("approve", runtime.execute(task))
         desk.windows[first]["title"] = "renamed.txt - Mousepad"
@@ -278,7 +280,7 @@ class CheckpointTests(unittest.TestCase):
         desk, _first, _second = _desk()
         ran: list[str] = []
         cap = _capability(0, ran)
-        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap})
+        runtime = Runtime(desk, CancelToken(), capabilities={cap.name: cap}, gateway=memory_gateway())
 
         def run_one(text: str) -> tuple[str, list[dict]]:
             before = len(runtime.audit.records)
@@ -322,7 +324,7 @@ class PlanValidationTests(unittest.TestCase):
 
     def test_in_read_only_mode_a_plan_with_an_acting_step_is_refused_whole(self):
         desk, _first, _second = _desk()
-        runtime = Runtime(desk, CancelToken(), read_only=True)
+        runtime = Runtime(desk, CancelToken(), read_only=True, gateway=memory_gateway())
         refused = runtime.spec_for("open git hub")
         self.assertIsInstance(refused, str)
         self.assertIn("read-only", str(refused))

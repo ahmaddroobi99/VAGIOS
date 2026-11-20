@@ -1,0 +1,124 @@
+# module	primary plane	other planes	proposed boundary (directive section 8)	status	evidence / note (module docstring unless stated)
+__init__	X	-	-	implemented	package marker, __version__ 1.0.0 (pyproject says 0.1.0)
+__main__	P01	P12	interaction	implemented	CLI: panel (default), listen, check, memory, hear, install, uninstall, autostart, bridge, run (__main__.py:32-45)
+a11y	P08	P07	adapters/desktop	implemented	AT-SPI focus-safe fields; refuses stale frame, password field, duplicate tab
+actorschedules	P07	P01	kernel	implemented	schedules made/listed/cancelled by voice, moved out of ptt (NFR-005.2); no test imports it directly, reached through the actor
+agent	P02	P04	planning	implemented	splits one breath into commands before command verbs
+agentjobs	P05	P07 P06	agents	partial	coding agents as read-only jobs only; process identity same_process (agentjobs.py:591); S3 memory-durability branch changes it
+agentpipes	P05	P04	agents	partial	read-only pipelines, earlier answers as quoted data, one approve submit per pipeline
+agents	P05	-	adapters/coding	implemented	opens Claude Code / Codex / Copilot Chat in VS Code by fixed entry point
+amo	P07	-	adapters/browser	implemented	addons.mozilla.org search
+appcatalog	P07	P08	adapters/desktop	implemented	installed apps from desktop entries (pack)
+approvals	P06	P12	security	implemented	Broker: one waiting request, digest-bound, single use, expiry, Stop cancels, lease for LEASABLE tier 2 (approvals.py:40-260)
+apps	P07	P06	adapters/desktop	implemented	allowlisted app launch only
+assistant	P03	P10	cognition	implemented	read-only answers about an approved project, local Ollama or Claude
+audit	P12	P06 P10	observability	partial	append-only redacted JSONL (audit.py:130 redact); never rotated (no rotation code in audit.py); no trace id
+autofix	P05	P06	agents	implemented	"fix the failing tests": one approve opens a bounded tier-2 lease
+autopilot	P04	P07 P09	planning	partial	observe-plan-validate-execute-verify loop; fixed limits only; 1092 lines (budget); S3 autopilot-reporting branch changes it
+awareness	P08	P03	world_state	implemented	windows and OCR words of the front window; screenshot deleted after read
+bridge	P08	P07	adapters/browser	implemented	paired Firefox add-on (0.2.2) reports page controls; live MANUAL-PENDING
+browse	P07	P08	adapters/browser	implemented	read page, find text, tabs, GitHub READMEs (OCR)
+cancel	P07	P06	execution	implemented	CancelToken with child tokens; process-group SIGTERM then SIGKILL after grace (cancel.py:133-175)
+choose	P03	P07	cognition	implemented	choose among options a window shows (pack)
+clicks	P07	P06 P09	adapters/desktop	implemented	click by words via OCR; tier_for_label (clicks.py:149)
+clireadings	P01	-	interaction	implemented	shapes a command's scrubbed output for listening
+clispeak	P02	P07 P06	adapters/system	implemented	plain words to one allowlisted command line, no shell, no model (pack)
+codehelp	P03	P09	adapters/coding	implemented	read-only git and test-failure explanations; S3 process-and-git branch changes it
+commands	P07	P06	execution	implemented	allowlisted argv, never a shell; tier_of (commands.py:375); S3 branch hardens git reads
+context	P08	-	world_state	implemented	"where am i": app, parts, what they show (pack); OCR calibrated on one VS Code window (ARCHITECTURE section 14)
+contextstore	P10	P06	memory	partial	state/context.sqlite3 schema 2 (contextstore.py:54); pending memory writes lost on a crash (S2 report); S3 durability branch changes it
+contracts	X	P06 P07 P09	contracts	partial	Observation, ObservedTarget, DesktopContext, ActionRequest, Capability, TargetRef, ActionSpec (SPEC_FORMAT 4), ActionResult, Outcome; unversioned except ActionSpec; no GoalSpec/TaskSpec/AgentManifest
+controls	P02	P07	interaction	implemented	phrase tables to commands for page, media, volume, YouTube, computer; no model
+copying	P07	P06	adapters/desktop	implemented	copy selection; paste only into a proven field
+desktop	P07	P08	adapters/desktop	implemented	X11 keyboard, mouse, clipboard, windows (xdotool, wmctrl)
+desktopitems	P07	-	adapters/filesystem	implemented	folders on ~/Desktop by name (pack)
+devtools	P09	P07	adapters/coding	implemented	runs an approved project's declared tests; says what failed
+dictate	P01	-	interaction	experimental	prototype "voice-os listen" path only (Engine at __main__.py:200); no tier, approval or field proof, so never presses Enter
+dictation	P01	P08	interaction	implemented	dictation into the field in use; terminals never a target
+draft	P01	-	interaction	implemented	private in-memory dictation draft
+editor	P07	-	adapters/coding	implemented	open an approved project file in VS Code at a line
+engine	P01	-	interaction	experimental	prototype listen engine: transcript to writing or action; only __main__ constructs Engine (__main__.py:200)
+everyday	P01	-	interaction	implemented	time, date, timers, reminders kept in memory only
+extension	P07	P06	adapters/browser	implemented	add-on download in a throwaway profile
+extract	P03	-	cognition	implemented	Luhn key sentences, the no-model fallback
+fileagent	P08	P03	adapters/filesystem	implemented	files by what they are (pack)
+filejournal	P07	P09	execution	implemented	write-ahead journal, renameat2 NOREPLACE, verify each change, put back
+fileops	P07	P06	adapters/filesystem	implemented	organize, move, rename, put back (pack)
+fileplan	P04	-	planning	implemented	file goals as a Plan of operations before anything changes
+files	P06	P10	security	implemented	approved roots only; secret_line/secret_name/is_secret/scrub_text (files.py:440-647)
+fixes	P07	P03	adapters/coding	implemented	proposes a fix across failing files; nothing written before approve
+folderpick	P03	P08	adapters/filesystem	implemented	folders by purpose (pack)
+folders	P07	-	adapters/filesystem	implemented	open a listed home folder in Thunar, verified by window
+forms	P07	P06	adapters/browser	partial	inspect, preview fill (tier 2), submit after approve submit (tier 3); Phase 7 form effect-verification open (STATUS)
+fuzzy	P02	-	interaction	implemented	did-you-mean for misheard commands
+handsfree	P01	P06	interaction	implemented	loudness gate, addressed speech only; hands-free tier 3 needs "Layla, approve submit"
+hints	P01	P08	adapters/desktop	implemented	"show numbers" from OCR (pack)
+homefiles	P07	-	adapters/filesystem	implemented	read-only questions about home folders
+installcap	P07	P06	adapters/browser	implemented	install a named add-on; tier 3 (installcap.py:192); SPEC section 9 says tier 2 (open decision 1)
+keyactions	P07	P06	adapters/desktop	implemented	keys, pointer, wheel per app with tiers in code (pack)
+layla	P01	-	interaction	implemented	name, self-introduction, spoken settings
+lifecycle	P12	-	configuration	implemented	single instance (flock), autostart/menu entries, quiet error log, settings.json
+listen	P01	-	interaction	implemented	microphone loop (arecord); panel uses its recording functions
+llm	P03	P06	cognition	implemented	ChatModel Protocol, CloudModel, ModelChain, routes; scrub on every cloud prompt (llm.py:343-344); credits logged, never capped
+longtask	P04	P07	kernel	implemented	step and time budget, checkpoint after each verified step, resume
+makefiles	P07	-	adapters/filesystem	implemented	new folders and text files, tier 1
+media	P07	-	adapters/desktop	implemented	MPRIS playback and volume
+memwatch	P12	P08	observability	implemented	memory of Voice OS and the machine from /proc, one line a minute
+menus	P07	-	adapters/desktop	implemented	menus by Alt mnemonic per program; reached in tests through the actor (tests/test_menus.py)
+models	P03	P11	cognition	implemented	local model chosen by what is installed and fits in free memory (Ollama /api/tags, /api/ps)
+motion	P01	P07	adapters/desktop	implemented	visible pointer glide and paced typing
+options	P08	P03	world_state	implemented	options a window shows, from the accessibility tree
+orb	P01	P12	dashboard	implemented	floating orb showing what was heard and answered (pack)
+orchestrator	P07	P04	kernel	partial	several-step task, every step planned into an ActionSpec first; fixed limits 10 steps / 300 s (KNOWN_LIMITS FLOW-002)
+organize	P07	-	adapters/filesystem	implemented	move a download, tier 2, approval names the file
+packs	X	P05	contracts	implemented	capability pack loader: 20 modules via importlib (packs.py:57-77); no pack versions (INT-008)
+pagecontrol	P07	P08	adapters/browser	implemented	page keys, scrolling, YouTube results in the last-used Firefox
+pageverify	P09	-	verification	implemented	several observations compared after a browser action, never one alone
+panel	P01	P12	dashboard	implemented	the window behind the orb; Stop and Pause buttons (panel.py:880)
+parse	P02	P01	interaction	implemented	one transcript to a command; grammar phrases
+patches	P07	P06	adapters/coding	implemented	local model proposes a diff; nothing written before approve
+patchfiles	P07	P06	execution	implemented	bounded snapshots, directory fds, O_NOFOLLOW; not a compare-and-swap (docstring)
+paths	X	P06 P10	configuration	implemented	ROOT/STATE; private 600/700 state, whole-file writes (paths.py:15-40); S3 durability branch changes it
+perception	P08	P09	world_state	partial	UIElement fusion of Bridge, AT-SPI, OCR with source and confidence; feeds only "what can i click" and "where is" (PROGRAM_PHASES p9)
+planning	P04	P03	planning	implemented	model plans only in known command phrases
+policy	P06	-	security	partial	gate(tier, read_only, dry_run), 18 lines; called only from Runtime._begin_step (runtime.py:587)
+procctl	P07	P06	adapters/desktop	implemented	quit/force quit/restart allowlisted apps; S3 branch makes force quit tier 3
+projectreport	P07	P03	adapters/coding	implemented	written project summary without a model
+projects	P08	-	world_state	implemented	which approved project is meant; open in VS Code
+ptt	P01	P02 P04 P06 P07	interaction	implemented	the Actor: every turn, approvals of its own, Stop (ptt.py:1070 halt); 1945 lines, 46 imports
+recall	P10	P12	memory	implemented	recent verified actions from the audit log
+recipes	P04	-	planning	implemented	plans for common goals without a model
+recovery	P07	P09	execution	implemented	failure classes (recovery.py:27-34); bounded recovery for 3 of them
+registry	P06	P05 P09	security	implemented	CAPABILITIES (145, 70 from packs: docs/CAPABILITIES.md), validate, tier_for (registry.py:313), ROUTED consent routes (registry.py:1127)
+remember	P10	P01	memory	implemented	what is remembered, said and forgotten by voice (pack)
+report	P03	P10	configuration	implemented	AgentSettings from config/agent.txt (report.py:50-95): autonomy, cloud_* switches, providers, routes; unknown names keep defaults
+research	P07	-	adapters/browser	implemented	research sites by name
+resultlist	P07	-	adapters/browser	implemented	search results by count (pack); tested through the actor
+resume	P07	-	adapters/writing	implemented	fact-preserving local resume templates
+revision	P01	-	interaction	implemented	bounded regex typography corrections
+rewrite	P03	P01	cognition	implemented	local-model rewrites of a draft as a preview; no test imports it directly
+runtime	P07	P06 P09 P12	kernel	implemented	plan, gate, approve, bind target, run, verify, audit (runtime.py:466-845)
+schedules	P07	-	kernel	implemented	in-app schedules and download trigger; run only while Voice OS runs
+screen	P08	P07	adapters/desktop	implemented	OCR words and click points (Tesseract)
+session	P10	P01	interaction	experimental	writing session of the prototype listen engine (ARCHITECTURE section 13)
+sites	P07	P06	adapters/browser	implemented	allowlisted pages only; address never from the transcript
+snapshot	P08	P06	world_state	implemented	ContextSnapshot with a source per field, freshness by tier (snapshot.py:40-103)
+speech	P01	-	interaction	implemented	Piper voice (Amy, "layla"), espeak fallback
+stepcheck	P04	P06	planning	implemented	a model's plan step checked in code into an ActionSpec
+stt	P01	-	interaction	implemented	offline Vosk speech to text
+supervise	P07	P01	kernel	partial	show plan, pause/resume task, retry after check, why failed; speech during a step reaches it only through Actor.supervisor.handle (STATUS)
+sysinfo	P08	-	world_state	implemented	memory and disk, read-only
+targets	P06	P08	security	implemented	bind a target and compare it immediately before execution (identities and hashes only)
+task	X	P07	contracts	implemented	Task/Step dataclasses
+taskplan	P04	P02	planning	implemented	checked plan: parts, steps, dependencies; <data> rule in the prompt (taskplan.py:471)
+taskstore	P07	P10	kernel	implemented	state/tasks.sqlite3 schema 4 (taskstore.py:49), steps, specs, budgets, checkpoints
+termagents	P05	P01	adapters/coding	implemented	dictation into Claude Code's or Codex's terminal box; Enter only after approve submit (pack); no test imports it directly
+testgen	P07	P03	adapters/coding	implemented	propose a pytest file; written only after approve; no test imports it directly
+text	X	P01	interaction	implemented	spoken punctuation and phrase helpers
+visualcheck	P09	-	verification	partial	whole-window before/after Signature; region signatures not built (PROGRAM_PHASES p9)
+webcatalog	P07	-	adapters/browser	implemented	about 160 sites by name (pack)
+webplace	P07	-	adapters/browser	implemented	any other place by name (pack)
+webresults	P07	-	adapters/browser	implemented	search results by rank from page data
+windows	P07	P09	adapters/desktop	implemented	maximize/minimize/restore/close checked against the window manager
+writing	P07	P01	adapters/writing	implemented	insert into Mousepad and read it back
+xping	P08	-	adapters/desktop	implemented	_NET_WM_PING run as its own process (python -I)

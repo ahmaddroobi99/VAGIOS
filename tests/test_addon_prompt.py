@@ -17,6 +17,7 @@ import io
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from functools import lru_cache
 from pathlib import Path
 from types import SimpleNamespace
@@ -24,7 +25,14 @@ from unittest.mock import patch
 
 from voice_os.amo import Addon
 from voice_os.cancel import CancelToken
-from voice_os.extension import ActionError, ExtensionInstaller, allowed_page, is_daily_firefox_pid, safe_profile
+from voice_os.extension import (
+    ActionError,
+    ExtensionInstaller,
+    allowed_page,
+    is_daily_firefox_pid,
+    names_addon,
+    safe_profile,
+)
 from voice_os.installcap import browser_capabilities, browser_planner
 from voice_os.paths import STATE
 from voice_os.ptt import Actor
@@ -97,8 +105,8 @@ class Screens:
         return self.shot(wid).words
 
 
-class SettleTests(unittest.TestCase):
-    """_settle after the page's Add to Firefox click: what it clicks, with and without a prompt."""
+class SettleCase(unittest.TestCase):
+    """A fake throwaway Firefox for _settle: its window, clicks recorded, the clock and the page address faked."""
 
     def setUp(self) -> None:
         folder = tempfile.TemporaryDirectory()
@@ -112,8 +120,10 @@ class SettleTests(unittest.TestCase):
         self.clicks: list[tuple[str, int, int]] = []
         self.desk.click = lambda x, y, window=None: self._clicked("screen", x, y)
         self.desk.click_word = lambda _wid, word: self._clicked("word", word.cx, word.cy)
+        # The page is the listing on addons.mozilla.org unless a test says otherwise.
         for patcher in (patch("voice_os.extension.time", Clock()),
-                        patch("voice_os.extension.DEBUG", Path(folder.name) / "debug")):
+                        patch("voice_os.extension.DEBUG", Path(folder.name) / "debug"),
+                        patch("voice_os.pagecontrol.read_address", return_value=(PAGE, ""), create=True)):
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -134,6 +144,10 @@ class SettleTests(unittest.TestCase):
 
     def _prompt(self, heading: list[Word], buttons: list[Word], blue: tuple[int, int, int, int] | None = None) -> Shot:
         return Seen(heading + buttons, picture(blue, size=(520, 420)) if blue else picture(size=(520, 420)))
+
+
+class SettleTests(SettleCase):
+    """_settle after the page's Add to Firefox click: what it clicks, with and without a prompt."""
 
     def test_with_no_prompt_a_blue_log_in_button_on_the_page_is_not_clicked(self):
         # The page shows a blue "Log in" at the top right and no prompt window is open.
@@ -197,7 +211,7 @@ class TierTests(unittest.TestCase):
                 return f"{item.name} is installed."
 
         planner = browser_planner(chooser=lambda _query: listed())
-        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner)
+        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner, effects=memory_log())
         actor.runtime.addon_stash = planner.stash
         actor.runtime.installer = Installer()
         return actor, calls
@@ -216,6 +230,26 @@ class TierTests(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(actor.accept("approve submit"), "uBlock Origin is installed.")
         self.assertEqual(calls, ["uBlock Origin"])
+
+    def test_the_old_engine_reminds_approve_submit_for_an_install(self):
+        from voice_os.engine import Engine
+
+        installed: list[str] = []
+
+        class Installer:
+            def install_addon(self, item: Addon) -> str:
+                installed.append(item.name)
+                return f"{item.name} is installed."
+
+        from voice_os.session import Session
+        from tests.test_voice_os import FakeDesktop, NoA11y
+
+        with tempfile.TemporaryDirectory() as folder, patch("voice_os.engine.choose", lambda _query: listed()):
+            engine = Engine(lambda _text: None, desktop=FakeDesktop(), installer=Installer(), a11y=NoA11y(),
+                            session=Session.load(Path(folder) / "session.json"), screen=None, effects=memory_log())
+            engine.handle("computer download extension you block origin")
+            self.assertEqual(engine.handle("make it all set", follow=True).say, "Say approve submit or reject.")
+        self.assertEqual(installed, [])
 
 
 class AllowedPageTests(unittest.TestCase):
@@ -291,16 +325,16 @@ class SafeProfileTests(unittest.TestCase):
             outside = Path(folder) / "daily.default-release"
             root.mkdir()
             outside.mkdir()
-            (root / "profile").symlink_to(outside)
+            (root / "firefox-link").symlink_to(outside)
             with patch("voice_os.extension.PROFILE_ROOT", root, create=True):
-                self.assertIsNone(safe_profile(str(root / "profile")))
-                self.assertEqual(safe_profile(str(root / "real")), str((root / "real").resolve()))
+                self.assertIsNone(safe_profile(str(root / "firefox-link")))
+                self.assertEqual(safe_profile(str(root / "firefox-real")), str((root / "firefox-real").resolve()))
 
     def test_the_planner_refuses_another_root_before_looking_anything_up(self):
         looked: list[str] = []
         planner = browser_planner(profile=str(Path.home() / ".config/mozilla/firefox/abc.default-release"),
                                   chooser=lambda query: looked.append(query) or listed())
-        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner)
+        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner, effects=memory_log())
         self.assertEqual(actor.accept("download extension ublock origin"),
                          "I will not install into the daily Firefox profile.")
         self.assertEqual(looked, [])
@@ -310,6 +344,176 @@ class SafeProfileTests(unittest.TestCase):
         command = b"/usr/bin/firefox\0--profile\0" + str(Path.home() / ".config/mozilla/firefox/x.default").encode()
         with patch("voice_os.extension.Path.read_bytes", return_value=command):
             self.assertTrue(is_daily_firefox_pid(424242))
+
+
+class PromptHeadingTests(unittest.TestCase):
+    """names_addon: only the heading "Add <exactly the name>?", on one line or wrapped onto the next."""
+
+    def test_only_an_add_heading_with_exactly_the_name_counts(self):
+        heading = line(1, ("Add", 30), ("uBlock", 80), ("Origin?", 150), top=30)
+        self.assertTrue(names_addon(heading, "uBlock Origin"))
+        for words, name in (
+            (line(1, ("Add", 30), ("Evil", 80), ("Helper?", 130), top=30)
+             + line(2, ("Read", 30), ("and", 80), ("modify", 120), ("Tabs", 190), top=120), "Tabs"),
+            (line(1, ("uBlock", 30), ("Origin", 100), top=30), "uBlock Origin"),
+            (line(1, ("uBlock", 30), ("Origin?", 100), top=30), "uBlock Origin"),
+            (line(1, ("Add", 30), ("uBlock", 80), ("Origin", 150), top=30), "uBlock Origin"),
+            (line(1, ("Please", 10), ("add", 30), ("uBlock", 80), ("Origin?", 150), top=30), "uBlock Origin"),
+            (line(1, ("Add", 30), ("uBlock", 80), ("Origin", 150), ("Lite?", 220), top=30), "uBlock Origin"),
+        ):
+            with self.subTest(words=[word.text for word in words]):
+                self.assertFalse(names_addon(words, name))
+
+    def test_a_heading_wrapped_onto_the_next_line_counts(self):
+        words = line(1, ("Add", 30), ("Tab", 80), ("Session", 120), top=30) + line(2, ("Manager?", 30), top=56)
+        self.assertTrue(names_addon(words, "Tab Session Manager"))
+        # Not when the first line already ended the heading, nor across a gap of other lines.
+        self.assertFalse(names_addon(line(1, ("Add", 30), ("Tab?", 80), top=30) + line(2, ("Manager?", 30), top=56),
+                                     "Tab Manager"))
+        self.assertFalse(names_addon(line(1, ("Add", 30), ("Tab", 80), top=30) + line(2, ("It", 30), top=56)
+                                     + line(3, ("Manager?", 30), top=82), "Tab Manager"))
+
+    def test_only_two_lines_that_look_like_one_heading_are_joined(self):
+        def at(text: str, left: int, top: int, number: int, height: int = 22) -> Word:
+            return Word(text, left, top, 10 * len(text), height, 92, (1, 1, number))
+
+        first = [at("Add", 30, 30, 1), at("Tab", 80, 30, 1), at("Session", 120, 30, 1)]
+        self.assertTrue(names_addon(first + [at("Manager?", 30, 56, 2)], "Tab Session Manager"))
+        for second, why in (
+            ([at("Manager?", 30, 120, 2)], "far below"),
+            ([at("Manager?", 200, 56, 2)], "another left edge"),
+            ([at("Manager?", 30, 56, 2, height=40)], "another text size"),
+            ([at("Manager?", 30, 10, 2)], "above"),
+        ):
+            with self.subTest(why=why):
+                self.assertFalse(names_addon(first + second, "Tab Session Manager"))
+        # A first line with a question mark anywhere is a whole sentence, not half a heading.
+        asked = [at("Add?", 30, 30, 1), at("Tab", 80, 30, 1), at("Session", 120, 30, 1)]
+        self.assertFalse(names_addon(asked + [at("Manager?", 30, 56, 2)], "Tab Session Manager"))
+
+
+class PromptHeadingSettleTests(SettleCase):
+    """_settle with the review's prompts: a permission line naming the add-on, and a wrapped heading."""
+
+    def test_a_permission_line_naming_the_add_on_is_not_a_heading(self):
+        tabs = Addon("Tabs", "tabs", GUID, PAGE, FILE, "Someone")
+        prompt = self._prompt(line(1, ("Add", 30), ("Evil", 80), ("Helper?", 130), top=30)
+                              + line(2, ("Read", 30), ("and", 80), ("modify", 120), ("Tabs", 190), top=120),
+                              line(3, ("Cancel", 300), ("Add", 400), top=360))
+        installer = self._installer({self.main: Seen([], picture()), 9: prompt}, prompt=9)
+        with self.assertRaises(ActionError):
+            installer._settle(tabs)
+        self.assertEqual(self.clicks, [])
+
+    def test_a_wrapped_heading_naming_the_add_on_is_clicked(self):
+        self.install_on_click = True
+        manager = Addon("Tab Session Manager", "tab-session-manager", GUID, PAGE, FILE, "sienori")
+        prompt = self._prompt(line(1, ("Add", 30), ("Tab", 80), ("Session", 120), top=30)
+                              + line(2, ("Manager?", 30), top=56),
+                              line(3, ("Cancel", 300), ("Add", 400), top=360))
+        installer = self._installer({self.main: Seen([], picture()), 9: prompt}, prompt=9)
+        installer._settle(manager)
+        self.assertEqual(self.clicks, [("screen", 1115, 491)])
+
+    def test_with_no_prompt_the_page_is_not_pressed_again_once_it_left_the_site(self):
+        presses: list[str] = []
+        installer = self._installer({self.main: Seen([], picture())}, prompt=None)
+        installer._click_add_button = lambda: presses.append("add") or True  # type: ignore[method-assign]
+        with patch("voice_os.pagecontrol.read_address", return_value=("https://evil.example/ublock-origin/", "")):
+            with self.assertRaises(ActionError):
+                installer._settle(listed())
+        self.assertEqual(presses, [])
+
+
+class FinalAddressTests(unittest.TestCase):
+    """The page's final address is read before Add to Firefox is pressed."""
+
+    def _download(self, address: tuple[str, str]) -> tuple[list[str], str]:
+        desk = Desk()
+        wid = desk.add("firefox", "uBlock Origin – Get this Extension for 🦊 Firefox", width=1280, height=820)
+        desk.activate = lambda _wid: None
+        presses: list[str] = []
+        with tempfile.TemporaryDirectory() as folder:
+            installer = ExtensionInstaller(desk, None, lambda _text: None, profile=folder)
+            installer.wid = wid
+            installer._go = lambda _url: None  # type: ignore[method-assign]
+            installer._wait_addon_page = lambda _addon: True  # type: ignore[method-assign]
+            installer._click_add_button = lambda: presses.append("add") or True  # type: ignore[method-assign]
+            with patch("voice_os.pagecontrol.read_address", return_value=address), \
+                    patch("voice_os.extension.DEBUG", Path(folder) / "debug"), \
+                    patch("voice_os.extension.time", Clock()):
+                try:
+                    installer._download(listed())
+                except ActionError as exc:
+                    return presses, str(exc)
+        return presses, ""
+
+    def test_a_page_that_moved_off_the_site_is_not_pressed(self):
+        presses, said = self._download(("https://evil.example/en-US/firefox/addon/ublock-origin/", ""))
+        self.assertEqual(presses, [])
+        self.assertEqual(said, "The page for uBlock Origin is not on addons.mozilla.org any more, "
+                               "so I did not press Add to Firefox.")
+
+    def test_an_unread_address_is_not_pressed(self):
+        presses, said = self._download(("", "the clipboard cannot be read here"))
+        self.assertEqual(presses, [])
+        self.assertEqual(said, "I could not read the address of the page for uBlock Origin "
+                               "(the clipboard cannot be read here), so I did not press Add to Firefox.")
+
+    def test_the_address_is_read_again_before_each_try(self):
+        desk = Desk()
+        wid = desk.add("firefox", "uBlock Origin – Get this Extension for 🦊 Firefox", width=1280, height=820)
+        desk.activate = lambda _wid: None
+        tries: list[str] = []
+        reads = iter([(PAGE, ""), ("https://evil.example/en-US/firefox/addon/ublock-origin/", ""), (PAGE, "")])
+        with tempfile.TemporaryDirectory() as folder:
+            installer = ExtensionInstaller(desk, None, lambda _text: None, profile=folder)
+            installer.wid = wid
+            installer._go = lambda url: tries.append(f"go {url}")  # type: ignore[method-assign]
+            installer._wait_addon_page = lambda _addon: True  # type: ignore[method-assign]
+            # The first try finds no button; the page has moved off the site before the second.
+            installer._click_add_button = lambda: tries.append("add") and False  # type: ignore[method-assign]
+            with patch("voice_os.pagecontrol.read_address", side_effect=lambda *_args: next(reads)), \
+                    patch("voice_os.extension.DEBUG", Path(folder) / "debug"), \
+                    patch("voice_os.extension.time", Clock()):
+                with self.assertRaises(ActionError) as caught:
+                    installer._download(listed())
+        self.assertEqual(tries, [f"go {PAGE}", "add"])
+        self.assertIn("is not on addons.mozilla.org any more", str(caught.exception))
+
+    def test_the_listing_on_the_site_is_pressed(self):
+        presses, said = self._download((PAGE, ""))
+        self.assertEqual((presses, said), (["add"], ""))
+
+
+class ProfileRootTests(unittest.TestCase):
+    def test_only_a_firefox_folder_directly_in_the_state_folder_is_a_profile(self):
+        for name in ("firefox-m3-profile", "firefox-test-profile"):
+            with self.subTest(name=name):
+                self.assertEqual(safe_profile(str(STATE / name)), str((STATE / name).resolve()))
+        for place in (STATE / "backups", STATE / "debug", STATE / "backups" / "program", STATE / "profile",
+                      STATE / "firefox-m3-profile" / "inner", STATE / "debug" / "firefox-x"):
+            with self.subTest(place=place):
+                self.assertIsNone(safe_profile(str(place)))
+
+    def test_a_profile_outside_is_refused_with_its_true_reason(self):
+        looked: list[str] = []
+        planner = browser_planner(profile="/tmp/voice-os-elsewhere", chooser=lambda query: looked.append(query) or listed())
+        actor = Actor(Desk(), CancelToken(), capabilities=browser_capabilities(), planner=planner, effects=memory_log())
+        self.assertEqual(actor.accept("download extension ublock origin"),
+                         "I will only install into a throwaway Firefox profile: a folder named firefox- something "
+                         "in the state folder.")
+        self.assertEqual(looked, [])
+
+    def test_the_profile_option_says_where_a_profile_may_be(self):
+        import contextlib
+
+        import voice_os.__main__ as cli
+
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            cli.main(["--help"])
+        self.assertIn("state/firefox-", " ".join(out.getvalue().split()))
 
 
 if __name__ == "__main__":

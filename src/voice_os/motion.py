@@ -43,11 +43,13 @@ def load_motion(path: Path = AGENT_FILE) -> MotionSettings:
         lines = path.read_text(encoding="utf-8").splitlines()
     except OSError:
         return MotionSettings()
+    from voice_os.report import setting_line
+
     values: dict[str, str] = {}
     for line in lines:
-        parts = line.split("#", 1)[0].split()
+        parts = setting_line(line)  # "glide-ms 320" and "glide_ms=320" as "glide_ms 320" (fix round 3)
         if len(parts) >= 2:
-            values[parts[0].casefold()] = parts[1].casefold()
+            values[parts[0]] = parts[1]
     base = MotionSettings()
 
     def number(name: str, default: int, top: int) -> int:

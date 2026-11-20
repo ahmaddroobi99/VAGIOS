@@ -600,11 +600,38 @@ def run_forget_context(_arguments: dict[str, str], ctx: Any) -> str:
     for key in (NOTE, CHOICE, "likes", "choice_why", "results", "options_said"):
         ctx.notes.pop(key, None)
     memory = getattr(ctx, "memory", None)
+    what = ("the folder, file, options and likes I was keeping for this task, and the pages, summaries and files I "
+            "remembered")
     if memory is not None:
         memory.forget_all(ctx.notes)
+        if getattr(memory, "copies_removed", 0):
+            what += ", and the damaged copies of the memory file I had set aside"
+        refused = memory.not_removed(one=False)
+        if refused:
+            # Not verified (no DONE_NOTE): the file still holds them until a write-through succeeds.
+            return f"I forgot {what} {refused} The log of past actions is kept."
+        left = [copy.name for copy in memory.set_aside_left()] if hasattr(memory, "set_aside_left") else []
+        if left:
+            # Not verified (no DONE_NOTE): a copy that could not be deleted still holds what was remembered.
+            return (f"I forgot {what} in the memory file, but I could not delete {' and '.join(left)}: delete it "
+                    "yourself to forget what it holds. The log of past actions is kept.")
+        if memory.run_only():
+            ctx.notes[DONE_NOTE] = "context cleared for this run"
+            return (f"Forgotten for this run only: {what}. The memory file is not changed. The log of past actions "
+                    "is kept.")
     ctx.notes[DONE_NOTE] = "context cleared"
-    return ("Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, summaries "
-            "and files I remembered. The log of past actions is kept.")
+    return f"Forgotten: {what}. The log of past actions is kept."
+
+
+def verify_forget_context(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    """Done, and the memory file holds no row (read from the file, ContextStore.holds_nothing)."""
+    done, evidence = verify_done(arguments, ctx, said)
+    memory = getattr(ctx, "memory", None)
+    if not done or memory is None:
+        return done, evidence
+    if not memory.holds_nothing():
+        return False, said
+    return True, "nothing remembered in the session or the file"
 
 
 def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
@@ -662,6 +689,8 @@ PACK = Pack(
             target_kind="project",
             expects="The {kind} files of the project are said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="main_file",
@@ -679,6 +708,8 @@ PACK = Pack(
             target_kind="project",
             expects="The project's main {kind} file is said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="latest_file",
@@ -696,6 +727,8 @@ PACK = Pack(
             target_kind="project",
             expects="The newest file that fits is said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="find_in_files",
@@ -713,6 +746,8 @@ PACK = Pack(
             target_kind="project",
             expects="The files that hold the words are said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
         ),
         PackCapability(
             name="open_file_here",
@@ -729,6 +764,8 @@ PACK = Pack(
             target_kind="project",
             expects="The file found last is open in VS Code, in front.",
             retry_limit=0,
+            effects=frozenset({"pointer", "spawn"}),
+            category="desktop-app-control", rollback="", reversible="yes",
         ),
         PackCapability(
             name="project_tech",
@@ -746,6 +783,8 @@ PACK = Pack(
             target_kind="project",
             expects="What the project is made with is said.",
             retry_limit=0,
+            effects=frozenset(),
+            category="search-information", rollback="", reversible="yes",
         ),
         PackCapability(
             name="search_docs",
@@ -762,13 +801,15 @@ PACK = Pack(
             target_kind="site",
             expects="A web search for the documentation of the project's tools is in front.",
             retry_limit=0,
+            effects=frozenset({"network", "pointer", "spawn"}),
+            category="search-information", rollback="", reversible="partial",
         ),
         PackCapability(
             name="forget_context",
             tier=0,
             arguments=frozenset(),
             run=run_forget_context,
-            verify=verify_done,
+            verify=verify_forget_context,
             valid=lambda arguments: not arguments,
             goal=lambda _arguments: "Forget the task's context.",
             timeout_s=5.0,
@@ -778,6 +819,8 @@ PACK = Pack(
             target_kind="none",
             expects="The files and folders found earlier are forgotten.",
             retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
         ),
     ),
     match=match,

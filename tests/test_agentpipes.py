@@ -5,6 +5,7 @@ agent runs, nothing reaches the network, every folder is a temporary home."""
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import stat
@@ -79,6 +80,30 @@ class PipelineFixture(Fixture):
             (self.fakes / f"{name}-child").unlink(missing_ok=True)
 
 
+class StopRaceTests(PipelineFixture):
+    def test_a_stop_that_lands_as_the_pipeline_begins_starts_no_step(self):
+        """Stop after the last cancel check, before the pipeline is on the board: no step starts, Stopped is said."""
+        from voice_os import agentpipes
+
+        self.configure("codex", mode="sleep")
+        asked = self.actor.accept(PHRASE)
+        self.assertTrue(asked.startswith("Say approve submit to run a pipeline of "), asked)
+        real = agentpipes.Pipelines.begin
+
+        def begin(pipes, pipe, ctx, *args, **kwargs):
+            self.actor.halt()
+            return real(pipes, pipe, ctx, *args, **kwargs)
+
+        with mock.patch.object(agentpipes.Pipelines, "begin", begin):
+            said = self.actor.accept("approve submit")
+        self.assertEqual(said, "Stopped.")
+        time.sleep(0.5)
+        self.assertEqual(self.board.running(), [])
+        self.assertEqual(self.board.jobs(), [])
+        self.assertIsNone(self.record("codex"))
+        self.assertEqual([pipe["state"] for pipe in self.saved()], ["cancelled"])
+
+
 class PlanTests(PipelineFixture):
     def test_the_plan_names_each_step_and_one_approve_submit_waits_for_the_whole_pipeline(self):
         said = self.actor.accept(PHRASE)
@@ -86,7 +111,8 @@ class PlanTests(PipelineFixture):
                                f"Robotics-Sim ({self.sim}): step 1, Codex 0.166.0: find why the tests fail in my "
                                "robotics repository; step 2, Claude Code 2.1.317, given the answer before it as quoted "
                                "data: review that answer. No test run is available, so Codex is asked in step 1 to "
-                               "read the tests instead. Codex may read files and run commands in a read-only sandbox; "
+                               "read the tests instead. Codex may read files and run commands in a read-only sandbox, "
+                               "which can also read files outside the folder; "
                                "what it reads goes to OpenAI. Claude Code may read files there and change none; what "
                                "it reads goes to Anthropic.")
         ticket = self.actor.runtime.ticket
@@ -110,7 +136,8 @@ class PlanTests(PipelineFixture):
                                "before it as quoted data: check that answer against my apps web project; step 3, Codex "
                                f"0.166.0, in Apps-Web ({web}), given the answers before it as quoted data: say which "
                                f"answer is right. The latest test output ({log.name}) goes with step 1 as quoted data. "
-                               "Codex may read files and run commands in a read-only sandbox; what it reads goes to "
+                               "Codex may read files and run commands in a read-only sandbox, "
+                               "which can also read files outside the folder; what it reads goes to "
                                "OpenAI. Claude Code may read files there and change none; what it reads goes to "
                                "Anthropic.")
 
@@ -396,15 +423,184 @@ class StopTests(PipelineFixture):
                 self.assertNotIn("sk-abc", said)
 
 
+class DamagedFileTests(PipelineFixture):
+    """A pipeline file whose step agent is not a name (a list, a mapping) is set aside like any damaged file: every
+    pipeline phrase still answers, and quitting still ends the running jobs."""
+
+    def _damage(self) -> None:
+        self.pipes.mkdir(parents=True, mode=0o700)
+        for number, agent in enumerate((["x"], {"codex": 1}, 7), start=1):
+            steps = [{"agent": agent, "request": "r", "repo": str(self.sim), "name": "Robotics-Sim", "version": "1",
+                      "state": "running", "job": ""},
+                     {"agent": "claude", "request": "r", "repo": str(self.sim), "name": "Robotics-Sim",
+                      "version": "2.1.317", "state": "waiting", "job": ""}]
+            (self.pipes / f"p-bad-{number}.json").write_text(json.dumps(
+                {"id": f"p-bad-{number}", "state": "running", "started": time.time() - 60, "steps": steps}),
+                encoding="utf-8")
+
+    def test_every_pipeline_phrase_still_answers_and_a_new_pipeline_runs(self):
+        from voice_os import agentpipes
+
+        self._damage()
+        self.assertEqual(self.actor.accept("what are the agents doing"),
+                         f"No coding agent has a job or a pipeline yet. Say, for example, {agentpipes.EXAMPLE}.")
+        self.assertEqual(self.actor.accept("what did the pipeline find"),
+                         f"No pipeline has run yet. Say, for example, {agentpipes.EXAMPLE}.")
+        self.assertEqual(self.actor.accept("cancel the pipeline"), "No pipeline is running.")
+        self.assertTrue(self.approve().startswith("Started the pipeline on Robotics-Sim"))
+        self.assertEqual(self.settled()["state"], "done")
+
+    def test_quitting_ends_the_running_jobs_whatever_the_pipelines_folder_holds(self):
+        from voice_os import agentpipes
+
+        self._damage()
+        cases = (("a damaged file", None), ("the pipelines cannot be read", OSError(5, "Input/output error")))
+        for label, error in cases:
+            with self.subTest(label):
+                self.forget_records()
+                self.configure("codex", mode="sleep")
+                self.actor.runtime.agent_pipelines = None
+                said = self.actor.accept("ask codex to inspect my robotics repository and explain the failing tests")
+                self.assertTrue(said.startswith("Say approve submit"), said)
+                self.assertTrue(self.actor.accept("approve submit").startswith("Started Codex"))
+                self.assertTrue(_wait(lambda: (self.fakes / "codex-child").is_file()))
+                job = self.board.running("codex")[0]
+                child = int((self.fakes / "codex-child").read_text())
+                patch = (mock.patch.object(agentpipes.Pipelines, "recover", side_effect=error) if error is not None
+                         else contextlib.nullcontext())
+                with patch:
+                    self.actor.quit()
+                self.assertTrue(_gone(job.pid) and _gone(child), "the job outlives Voice OS")
+
+
+class SaveFailureTests(PipelineFixture):
+    def test_a_failed_save_as_step_one_starts_ends_its_job_and_says_why(self):
+        """The pipeline cannot be saved once step 1's job runs: that job is ended before the failure is reported, so
+        nothing runs that the board, cancel and the time limit no longer reach."""
+        from voice_os import agentpipes
+
+        self.configure("codex", mode="sleep")
+        real = agentpipes.Pipelines.save
+        calls: list[str] = []
+
+        def save(pipes, pipe):
+            calls.append(pipe.steps[0].state)
+            if len(calls) == 2:
+                raise OSError(28, "No space left on device")
+            return real(pipes, pipe)
+
+        with mock.patch.object(agentpipes.Pipelines, "save", save):
+            self.assertEqual(self.approve(), "That did not finish.")
+        self.assertEqual(calls[1], "running")
+        jobs = self.board.jobs()
+        self.assertEqual(len(jobs), 1)
+        self.assertTrue(_wait(lambda: _gone(jobs[0].pid), 5), "step 1's job runs on with no pipeline")
+        child = self.fakes / "codex-child"
+        if child.is_file():
+            self.assertTrue(_wait(lambda: _gone(int(child.read_text())), 5))
+        self.assertTrue(_wait(lambda: self.board.running() == [], 5))
+        self.assertEqual(self.board.get(jobs[0].id).state, "cancelled")
+        saved = self.saved()[0]
+        self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]), ("failed", ["failed", "skipped"]))
+        self.assertEqual(self.actor.accept("what did the pipeline find"),
+                         "The pipeline on Robotics-Sim stopped at step 1 of 2, Codex: Voice OS could not save the "
+                         "pipeline, so I stopped this step ([Errno 28] No space left on device). Step 2, Claude Code, "
+                         "was not run.")
+        self.assertEqual(self.actor.accept("cancel the pipeline"),
+                         "No pipeline is running. The last one, on Robotics-Sim, is failed.")
+        time.sleep(0.3)
+        self.assertIsNone(self.record("claude"))
+
+
+class LateCancelTests(PipelineFixture):
+    def test_cancel_after_the_step_ended_says_it_had_ended_and_claims_no_time(self):
+        """"cancel the pipeline" just after step 1's job ended, before the pipeline took its answer: nothing was
+        cancelled or measured, so no duration is said."""
+        from voice_os import agentpipes
+
+        entered, release, took = threading.Event(), threading.Event(), threading.Event()
+        going: list[bool] = []
+        real = agentpipes.Pipelines._settle
+
+        def held(pipes, pipe, index, job):
+            if index == 0:
+                entered.set()
+                release.wait(10)
+            result = real(pipes, pipe, index, job)
+            if index == 0:
+                going.append(result)
+                took.set()
+            return result
+
+        with mock.patch.object(agentpipes.Pipelines, "_settle", held):
+            before = set(threading.enumerate())
+            self.approve()
+            self.assertTrue(entered.wait(10))
+            runner = next(thread for thread in threading.enumerate()
+                          if thread.name.startswith("agent-pipeline-") and thread not in before)
+            said = self.actor.accept("cancel the pipeline")
+            release.set()
+            # The cancel saved the pipeline cancelled with step 1 cancelled; step 1 takes its answer (done) only in
+            # _settle, so the record is read once _settle has saved it, not as soon as it is no longer running.
+            self.assertTrue(took.wait(10))
+            runner.join(10)
+            self.assertFalse(runner.is_alive())
+            saved = self.settled()
+        self.assertEqual(said, "Cancelled the pipeline on Robotics-Sim; step 1 of 2, Codex, had already ended before "
+                               "the cancel reached it. Step 2, Claude Code, was not run.")
+        self.assertNotIn("seconds", self.actor.runtime.notes.get(agentpipes.CANCEL_NOTE, ""))
+        self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]), ("cancelled", ["done", "skipped"]))
+        # The pipeline's thread has ended after a settle that said not to go on: step 2 never started.
+        self.assertEqual(going, [False])
+        self.assertIsNone(self.record("claude"))
+
+
+class EarlierAnswerTests(PipelineFixture):
+    def test_a_later_step_whose_earlier_answer_is_gone_does_not_start(self):
+        """Step 1's answer is emptied or removed after step 1 answered and before step 2 starts: step 2 would review
+        nothing, so it does not start and the pipeline fails there, saying why."""
+        real = agentjobs.checked
+        for how in ("emptied", "removed"):
+            with self.subTest(how):
+                self.forget_records()
+                entered, release = threading.Event(), threading.Event()
+
+                def held(arguments, ctx, entered=entered, release=release):
+                    if arguments["agent"] == "claude" and threading.current_thread().name.startswith("agent-pipeline-"):
+                        entered.set()
+                        release.wait(10)
+                    return real(arguments, ctx)
+
+                with mock.patch.object(agentjobs, "checked", held):
+                    self.approve()
+                    self.assertTrue(entered.wait(10))
+                    codex = self.board.latest("codex")
+                    assert codex is not None
+                    answer = self.folder / "jobs" / codex.id / "answer.txt"
+                    if how == "emptied":
+                        answer.write_text(" \n", encoding="utf-8")
+                    else:
+                        answer.unlink()
+                    release.set()
+                    saved = self.settled()
+                time.sleep(0.3)
+                self.assertIsNone(self.record("claude"))
+                self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]),
+                                 ("failed", ["done", "failed"]))
+                self.assertEqual(self.actor.accept("what did the pipeline find"),
+                                 "The pipeline on Robotics-Sim stopped at step 2 of 2, Claude Code: the answer of step "
+                                 "1, Codex, is empty or gone, so I started nothing.")
+
+
 class RestartTests(PipelineFixture):
-    def _left(self, jobs: Path, first: str, second: str, job_state: str = "running") -> str:
+    def _left(self, jobs: Path, first: str, second: str, job_state: str = "running", job_error: str = "") -> str:
         """A pipeline a Voice OS left running on disk: step 1's job (its process gone) and step 2."""
         ended = subprocess.Popen([sys.executable, "-c", "pass"])
         ended.wait()
         board = Board(jobs)
         board.save(Job("j-codex", "codex", "0.166.0", str(self.sim), "Robotics-Sim", "find why the tests fail",
                        state=job_state, pid=ended.pid, started=time.time() - 30, ended=time.time() - 20,
-                       argv=["codex", "exec"]))
+                       argv=["codex", "exec"], error=job_error))
         if job_state == "done":
             (jobs / "j-codex" / "answer.txt").write_text(ANSWER, encoding="utf-8")
         pipe = {"id": "20261108-101010-pipeline-abcdef", "state": "running", "started": time.time() - 30, "ended": 0.0,
@@ -436,6 +632,27 @@ class RestartTests(PipelineFixture):
         self.assertEqual(self.actor.accept("approve submit"), "There is nothing to approve.")
         time.sleep(0.3)
         self.assertEqual((self.record("codex"), self.record("claude")), (None, None))
+
+    def test_a_step_that_failed_or_was_cancelled_while_voice_os_was_away_is_reported_with_its_reason(self):
+        """Its job had ended failed (or cancelled) and the pipeline was still marked running: the pipeline takes that
+        end, and what is said is the step's own reason, not that Voice OS stopped."""
+        reason = "it ended with exit code 3: error: the login expired"
+        cases = (("failed", reason, "failed", f"The pipeline on Robotics-Sim stopped at step 1 of 2, Codex: {reason}. "
+                                              "Step 2, Claude Code, was not run."),
+                 ("cancelled", "", "cancelled", "The pipeline on Robotics-Sim was cancelled at step 1 of 2, Codex. "
+                                                "Step 2, Claude Code, was not run."))
+        for job_state, error, state, said in cases:
+            with self.subTest(job_state):
+                path = self._left(self.folder / f"away-{job_state}", "running", "waiting", job_state=job_state,
+                                  job_error=error)
+                self.actor.runtime.agent_pipelines = None
+                self.assertEqual(self.actor.accept("what did the pipeline find"), said)
+                saved = json.loads(Path(path).read_text(encoding="utf-8"))
+                self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]),
+                                 (state, [job_state, "skipped"]))
+                self.assertEqual(saved["steps"][0]["error"], error)
+                time.sleep(0.3)
+                self.assertEqual((self.record("codex"), self.record("claude")), (None, None))
 
     def test_a_pipeline_cut_between_two_steps_is_reported_before_the_next_step_started(self):
         self._left(self.folder / "between", "running", "waiting", job_state="done")
