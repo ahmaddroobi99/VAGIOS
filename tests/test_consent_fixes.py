@@ -146,49 +146,98 @@ class DelegationTests(unittest.TestCase):
                 runs.setdefault(id(inspect.unwrap(run)), []).append(name)
         return capabilities, runs
 
+    # The delegations the walk finds that cannot run, each with why (GATE-3 step 0, the consent re-check 4's p25): a
+    # pair here is excused from the narrower-kinds check only, and its own test shows it never runs.
+    UNREACHED = {
+        ("focus_application", "open_project"): "run_focus calls _recent_project_window(app, ctx) with may_open False, "
+                                               "so open_repo_of_this_command (run_open_project) is never called",
+    }
+    DEPTH = 4
+
     @staticmethod
-    def _delegates(run: object, runs: dict[int, list[str]]) -> set[int]:
-        """The other capabilities' handlers ``run`` calls: by name, a local import or a module's attribute, and through
-        functions of its own module."""
+    def _delegates(run: object, runs: dict[int, list[str]], depth: int = 4) -> set[int]:
+        """The other capabilities' handlers ``run`` calls, through any voice_os function up to ``depth`` calls deep
+        (GATE-3 step 0, the consent re-check 4's R4-1): a name or a local or module import (``import … as`` included),
+        a dotted module path, a capability table looked up and then ``.run``, and ``getattr`` or ``__getattribute__``
+        with a literal name."""
         import ast
         import importlib
         import inspect
         import textwrap
 
-        def resolve(module: object, tree: ast.AST, node: ast.expr) -> object:
-            if isinstance(node, ast.Name):
-                for found in ast.walk(tree):
-                    if isinstance(found, ast.ImportFrom) and found.module:
-                        for alias in found.names:
-                            if (alias.asname or alias.name) == node.id:
-                                return getattr(importlib.import_module(found.module), alias.name, None)
-                return getattr(module, node.id, None)
-            if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-                base = resolve(module, tree, node.value)
-                return getattr(base, node.attr, None) if inspect.ismodule(base) else None
+        def imports(tree: ast.AST) -> dict[str, object]:
+            found: dict[str, object] = {}
+            for node in ast.walk(tree):
+                try:
+                    if isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
+                        module = importlib.import_module(node.module)
+                        for alias in node.names:
+                            value = getattr(module, alias.name, None)
+                            if value is None:
+                                value = importlib.import_module(f"{node.module}.{alias.name}")
+                            found[alias.asname or alias.name] = value
+                    elif isinstance(node, ast.Import):
+                        for alias in node.names:
+                            if alias.asname:
+                                found[alias.asname] = importlib.import_module(alias.name)
+                            else:
+                                head = alias.name.split(".")[0]
+                                importlib.import_module(alias.name)
+                                found[head] = importlib.import_module(head)
+                except ImportError:
+                    continue
+            return found
+
+        def resolve(scope: dict[str, object], module: object, node: ast.expr) -> object:
+            try:
+                if isinstance(node, ast.Name):
+                    return scope[node.id] if node.id in scope else getattr(module, node.id, None)
+                if isinstance(node, ast.Attribute):
+                    base = resolve(scope, module, node.value)
+                    return None if base is None else getattr(base, node.attr, None)
+                if isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant):
+                    base = resolve(scope, module, node.value)
+                    return base.get(node.slice.value) if isinstance(base, dict) else None
+                if isinstance(node, ast.Call) and len(node.args) >= 1 and isinstance(node.args[-1], ast.Constant) \
+                        and isinstance(node.args[-1].value, str):
+                    name = node.args[-1].value
+                    if getattr(node.func, "id", "") == "getattr" and len(node.args) >= 2:
+                        base = resolve(scope, module, node.args[0])
+                        return None if base is None else getattr(base, name, None)
+                    if isinstance(node.func, ast.Attribute) and node.func.attr == "__getattribute__":
+                        base = resolve(scope, module, node.func.value)
+                        return None if base is None else getattr(base, name, None)
+            except Exception:
+                return None
             return None
 
         first = inspect.unwrap(run)  # type: ignore[arg-type]
-        home = inspect.getmodule(first)
-        seen, found, todo = {id(first)}, set(), [first]
+        seen, found, todo = {id(first)}, set(), [(first, 0)]
         while todo:
-            function = todo.pop()
+            function, level = todo.pop()
             try:
                 tree = ast.parse(textwrap.dedent(inspect.getsource(function)))
             except (OSError, TypeError, SyntaxError):
                 continue
+            module = inspect.getmodule(function)
+            scope = imports(ast.parse(inspect.getsource(module))) if module is not None else {}
+            scope.update(imports(tree))
             for call in ast.walk(tree):
                 if not isinstance(call, ast.Call):
                     continue
-                target = resolve(inspect.getmodule(function), tree, call.func)
-                if not inspect.isfunction(target) or id(inspect.unwrap(target)) in seen:
+                target = resolve(scope, module, call.func)
+                if target is not None and not inspect.isfunction(target) and callable(getattr(target, "run", None)):
+                    target = target.run  # a capability looked up, called as a whole
+                if not inspect.isfunction(target):
                     continue
                 target = inspect.unwrap(target)
+                if id(target) in seen or not str(getattr(target, "__module__", "")).startswith("voice_os"):
+                    continue
                 seen.add(id(target))
                 if id(target) in runs:
                     found.add(id(target))
-                elif home is not None and target.__module__ == home.__name__:
-                    todo.append(target)
+                elif level + 1 < depth:
+                    todo.append((target, level + 1))
         return found
 
     def test_a_capability_that_runs_another_s_handler_carries_at_least_its_kinds(self):
@@ -199,17 +248,93 @@ class DelegationTests(unittest.TestCase):
             if not callable(run):
                 continue
             mine = consent.REPLY_KINDS.get(name, consent.ALL_KINDS)
-            for target in self._delegates(run, runs):
+            for target in self._delegates(run, runs, self.DEPTH):
                 for other in runs[target]:
                     seen.append((name, other))
-                    if not consent.REPLY_KINDS.get(other, consent.ALL_KINDS) <= mine:
+                    if not consent.REPLY_KINDS.get(other, consent.ALL_KINDS) <= mine \
+                            and (name, other) not in self.UNREACHED:
                         narrower.append((name, other))
         self.assertEqual(narrower, [])
+        self.assertLessEqual(set(self.UNREACHED), set(seen))  # an excused pair the walk no longer finds is taken off
         self.assertIn(("summarize_it", "summarize_page"), seen)  # the sweep sees the delegation it was made for
         for names in runs.values():
             with self.subTest(shared=names):
                 self.assertEqual(len({consent.REPLY_KINDS.get(name, consent.ALL_KINDS) for name in names}), 1)
         self.assertEqual(consent.REPLY_KINDS["summarize_it"], consent.REPLY_KINDS["summarize_page"])
+
+    def test_the_walk_finds_a_delegation_in_every_shape_the_re_check_named(self):
+        # GATE-3 step 0 (the consent re-check 4's R4-1, its p24 shapes): a handler that runs read_page's handler is
+        # found in each of the eight shapes, the five the walk missed included; and the walk ends at its depth.
+        import importlib.util
+        import sys
+        import tempfile
+        import textwrap
+        from pathlib import Path
+
+        from voice_os import browse
+
+        _capabilities, runs = self._runs()
+        target = id(browse.run_read_page)
+        shapes = {
+            "local from-import": "from voice_os.browse import run_read_page\n    return run_read_page(arguments, ctx)",
+            "module attribute": "from voice_os import browse\n    return browse.run_read_page(arguments, ctx)",
+            "same-module helper": "return _helper(arguments, ctx)",
+            "import as": "import voice_os.browse as page\n    return page.run_read_page(arguments, ctx)",
+            "dotted path": "import voice_os.browse\n    return voice_os.browse.run_read_page(arguments, ctx)",
+            "other-module helper": "from voice_os import gate3_mutant_helper\n"
+                                   "    return gate3_mutant_helper.read(arguments, ctx)",
+            "registry lookup": "from voice_os.registry import CAPABILITIES\n"
+                               "    return CAPABILITIES['read_page'].run(arguments, ctx)",
+            "getattr": "from voice_os import browse\n    return getattr(browse, 'run_read_page')(arguments, ctx)",
+            "__getattribute__": "from voice_os import browse\n"
+                                "    return browse.__getattribute__('run_read_page')(arguments, ctx)",
+        }
+        helper = "def read(arguments, ctx):\n    from voice_os.browse import run_read_page\n" \
+                 "    return run_read_page(arguments, ctx)\n"
+        source = "".join(f"def shape_{index}(arguments, ctx):\n    {body}\n\n\n" for index, body in
+                         enumerate(shapes.values()))
+        source += "def _helper(arguments, ctx):\n    from voice_os.browse import run_read_page\n" \
+                  "    return run_read_page(arguments, ctx)\n"
+        made: list[str] = []
+        try:
+            with tempfile.TemporaryDirectory() as folder:
+                for name, text in (("gate3_mutant_helper", helper), ("gate3_mutants", source)):
+                    path = Path(folder) / f"{name}.py"
+                    path.write_text(textwrap.dedent(text), encoding="utf-8")
+                    spec = importlib.util.spec_from_file_location(f"voice_os.{name}", path)
+                    assert spec is not None and spec.loader is not None
+                    module = importlib.util.module_from_spec(spec)
+                    sys.modules[spec.name] = module
+                    made.append(spec.name)
+                    spec.loader.exec_module(module)
+                    import voice_os
+
+                    setattr(voice_os, name, module)
+                mutants = sys.modules["voice_os.gate3_mutants"]
+                for index, shape in enumerate(shapes):
+                    with self.subTest(shape=shape):
+                        self.assertIn(target, self._delegates(getattr(mutants, f"shape_{index}"), runs), shape)
+        finally:
+            import voice_os
+
+            for name in made:
+                sys.modules.pop(name, None)
+                if hasattr(voice_os, name.rpartition(".")[2]):
+                    delattr(voice_os, name.rpartition(".")[2])
+
+    def test_a_pair_excused_as_unreached_never_runs(self):
+        # GATE-3 step 0: the widened walk finds focus_application -> open_project (the re-check 4's p25); run_focus
+        # never reaches run_open_project, since _recent_project_window gets may_open False.
+        from types import SimpleNamespace
+
+        from voice_os import registry
+
+        self.assertEqual(set(self.UNREACHED), {("focus_application", "open_project")})
+        ctx = SimpleNamespace(desktop=None, cancel=None, spawn=None)
+        with mock.patch.object(registry, "window_for_recent_repo", return_value=None), \
+                mock.patch.object(registry, "open_repo_of_this_command", side_effect=AssertionError("opened")), \
+                mock.patch.object(registry, "focus_or_launch", return_value="Visual Studio Code is open."):
+            self.assertEqual(registry.run_focus({"app": "vscode"}, ctx), "Visual Studio Code is open.")
 
 
 class ReplyKindsTests(unittest.TestCase):
@@ -557,8 +682,18 @@ LOW_SENDS = {
     ("amo", "search", "urlopen"): 1,  # the add-on lookup (E1, BC-8: a runtime decision of its own)
     ("models", "http_fetch", "urlopen"): 1,  # a model file's download, asked by the person
     ("webresults", "fetch_text", "urlopen"): 1,  # a results page, unless page_fetch no
+    # GATE-3 step 0: the request a cloud model's own two senders make, and the console's loopback client.
+    ("llm", "CloudModel._ask_model", "opener"): 1,  # the provider's chat request, inside require("cloud_send")
+    ("llm", "CloudModel._ask_prompt", "opener"): 1,  # a prompt-only provider's request, inside require("cloud_send")
+    ("console/embed", "answers", "HTTPConnection"): 1,  # 127.0.0.1 only: is the console's own server answering
+    ("console/cli", "run", "opener"): 1,  # the console's browser opener (open_own), handed the page's address: no model
 }
-SENDS = ("messages.create", "messages.stream", "_ask_model", "_ask_prompt", "urlopen")
+# GATE-3 step 0 (the consent re-check 3's K, L, N): http.client's connections, a cloud model's opener called directly
+# and the Claude SDK's message batches are sends too.
+SENDS = ("messages.create", "messages.stream", "_ask_model", "_ask_prompt", "urlopen", "opener", "batches.create",
+         "HTTPConnection", "HTTPSConnection")
+# A command line that sends by itself (the re-check 3's M): such a program named first in a literal argument list.
+SENDING_PROGRAMS = frozenset({"curl", "wget", "nc", "ncat", "socat"})
 # Each getattr whose name is computed, by call site: a computed name could reach a model's ask, so a new one fails the
 # pin until it is read and listed (N-5's residual; operator.methodcaller is refused outright).
 COMPUTED_GETATTRS = {
@@ -710,6 +845,15 @@ class ForgedConsentTests(unittest.TestCase):
             # A listed function's name in another module of the same file name is another key.
             "studio/report": ("studio/report", "class Actor:\n    def _answer(self, question):\n"
                                                "        return self.model.ask(question)\n"),
+            # GATE-3 step 0: the re-check 3's I to N.
+            "I": ("report", "def mutant(model, text):\n    return model.__getattribute__('ask')(text)\n"),
+            "J": ("report", "def mutant(model, text):\n    return type(model).__dict__['ask'](model, text)\n"),
+            "K": ("report", "import http.client\ndef mutant(body):\n"
+                            "    return http.client.HTTPSConnection('api.example.com').request('POST', '/', body)\n"),
+            "L": ("report", "def mutant(cloud, request):\n    return cloud.opener(request, 5)\n"),
+            "M": ("report", "import subprocess\ndef mutant(url, body):\n"
+                            "    return subprocess.run(['curl', '-d', body, url], check=False)\n"),
+            "N": ("report", "def mutant(client, requests):\n    return client.messages.batches.create(requests=requests)\n"),
         }
         for name, (stem, source) in mutants.items():
             with self.subTest(mutant=name):
@@ -764,6 +908,21 @@ class _Asks:
                         self.computed[where] += 1  # a computed name (N-5's residual)
                 if isinstance(child, ast.Call) and ast.unparse(child.func).endswith("methodcaller"):
                     self.hidden.append(f"{stem}:{child.lineno} {ast.unparse(child)}")
+                # GATE-3 step 0 (the re-check 3's I and J): an ask reached by __getattribute__ or through a __dict__.
+                if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute) \
+                        and child.func.attr == "__getattribute__" and child.args:
+                    if isinstance(child.args[0], ast.Constant):
+                        if child.args[0].value == "ask":
+                            self.hidden.append(f"{stem}:{child.lineno} {ast.unparse(child)}")
+                    else:
+                        self.computed[where] += 1
+                if isinstance(child, ast.Subscript) and ast.unparse(child.value).endswith("__dict__") \
+                        and (not isinstance(child.slice, ast.Constant) or child.slice.value == "ask"):
+                    self.hidden.append(f"{stem}:{child.lineno} {ast.unparse(child)}")
+                # The re-check 3's M: a program that sends by itself, named first in a literal argument list.
+                if isinstance(child, (ast.List, ast.Tuple)) and child.elts and isinstance(child.elts[0], ast.Constant) \
+                        and str(child.elts[0].value).rsplit("/", 1)[-1] in SENDING_PROGRAMS:
+                    self.hidden.append(f"{stem}:{child.lineno} {ast.unparse(child)[:60]}")
                 if isinstance(child, ast.Call):
                     called_as = ast.unparse(child.func)
                     for send in SENDS:

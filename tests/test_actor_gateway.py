@@ -168,7 +168,8 @@ class ModeTests(unittest.TestCase):
                     self.assertEqual((grant.owner, grant.scope.capability, grant.via), ("actor", capability, "spoken"))
                     self.assertEqual(kinds, authz.OWNER_CONTRACTS[("actor", capability)][0])
                     names = [event["event"] for event in _actor_events(actor, capability)]
-                    self.assertEqual(names, ["requested", "authorized", "attempted", "completed"])
+                    # GATE-3 step 0 (entry 85, N-5): then what it proved; no task ran, so nothing was.
+                    self.assertEqual(names, ["requested", "authorized", "attempted", "completed", "verification_failed"])
 
 
 class AskAnswerTests(unittest.TestCase):
@@ -189,7 +190,9 @@ class AskAnswerTests(unittest.TestCase):
         self.assertEqual((grant.owner, grant.scope.capability, grant.tier, kinds),
                          ("actor", "resume_task", 2, frozenset({"memory"})))
         events = _actor_events(actor, "resume_task")
-        self.assertEqual([event["event"] for event in events], ["requested", "authorized", "attempted", "completed"])
+        # GATE-3 step 0 (entry 85, N-5): then what it proved; task t1 is not stored, so its resume proved nothing.
+        self.assertEqual([event["event"] for event in events],
+                         ["requested", "authorized", "attempted", "completed", "verification_failed"])
         self.assertEqual(len({event["correlation_id"] for event in events}), 1)
         self.assertIsNone(authgate.current())  # held only inside the block
 
@@ -281,7 +284,9 @@ class LeaseTests(unittest.TestCase):
         self.assertLess(events.index("lease_opened"), events.index("lease_used"))
         self.assertIn("lease_done", events)
         lease_events = _actor_events(actor, "lease")
-        self.assertEqual([event["event"] for event in lease_events], ["requested", "authorized", "attempted", "completed"])
+        # GATE-3 step 0 (entry 85, N-5): the job's proof is the project's last test run, and this job ran none.
+        self.assertEqual([event["event"] for event in lease_events],
+                         ["requested", "authorized", "attempted", "completed", "verification_failed"])
         self.assertEqual(len({event["correlation_id"] for event in lease_events}), 1)
 
     def test_no_lease_opens_outside_its_question_s_block_or_from_another_grant(self):
@@ -337,8 +342,9 @@ class OutcomeTests(unittest.TestCase):
                 said = actor.accept("approve")
                 lease = _actor_events(actor, "lease")
                 outcome = authz.outcomes(actor.gateway.effects.events)[0][str(lease[-1]["correlation_id"])]
+                # GATE-3 step 0 (entry 85, N-5): its words are not its proof; no passing test run is noted.
                 self.assertEqual((said, outcome), ("Stopped.", "cancelled") if stop
-                                 else ("The tests of calc pass now.", "completed"))
+                                 else ("The tests of calc pass now.", "verification_failed"))
 
 
 class LeaseBlockTests(unittest.TestCase):
@@ -451,6 +457,78 @@ class StopOrderTests(unittest.TestCase):
         self.assertEqual([event["reason"] for event in events
                           if event["correlation_id"] == question and event["event"] == "denied"], ["dropped"])
         self.assertIn("lease_stopped", [line["event"] for line in _trail(folder)])
+
+
+class QuestionProofTests(unittest.TestCase):
+    """GATE-3 step 0 (decisions entry 85, the auth re-check's N-5): an actor question whose action returns only words
+    ends at what it proved, read back from Voice OS's own state, never at a bare "completed": a fix job that fixed
+    nothing is not proved; forgetting is proved when the tasks are gone; a task's run when it ended completed; a
+    rewrite when its proposal is held."""
+
+    def _approved(self, capability: str, action, arguments: dict[str, object]) -> tuple[list[str], str]:
+        actor, _folder_ = _logged_actor(self)
+        self.actor = actor
+        actor._ask_confirm("Say approve, or reject.", lambda: action(actor), capability, arguments)
+        actor.accept("approve")
+        events = _actor_events(actor, capability)
+        return [str(event["event"]) for event in events], str(events[-1].get("verify_level", ""))
+
+    def test_the_fix_job_is_proved_only_when_the_tests_pass_after_it(self):
+        from voice_os.devtools import TestRun
+
+        for passed, end in ((True, "verified"), (False, "verification_failed")):
+            with self.subTest(passed=passed):
+                def job(actor, passed=passed):
+                    actor.runtime.notes["tests"] = mock.Mock(spec=TestRun, exit_code=0 if passed else 1,
+                                                             timed_out=False, failed=[] if passed else ["t"])
+                    return "Round 1 did not help (1 still failing). I put it back." if not passed else "Pass now."
+
+                events, level = self._approved("lease", job, {"job": "fix the failing tests", "project": "calc"})
+                self.assertEqual(events[-2:], ["completed", end])
+                self.assertEqual(level, "effect")
+
+    def test_forgetting_is_proved_when_the_tasks_are_gone(self):
+        for deleted, end in ((True, "verified"), (False, "verification_failed")):
+            with self.subTest(deleted=deleted):
+                def forget(actor, deleted=deleted):
+                    ids = actor.tasks.ids()
+                    return f"Deleted {actor.tasks.forget(ids) if deleted else 0} stored tasks."
+
+                actor, _folder_ = _logged_actor(self)
+                actor.tasks.create("t-old", "look", ["what windows are open"], [0], "sentence")
+                ids = actor.tasks.ids()
+                actor._ask_confirm("Say approve, or reject.", lambda forget=forget, actor=actor: forget(actor),
+                                   "forget_tasks", {"tasks": ids})
+                actor.accept("approve submit")  # deleting stored data is tier 3
+                self.assertEqual([event["event"] for event in _actor_events(actor, "forget_tasks")][-2:],
+                                 ["completed", end])
+
+    def test_a_task_s_run_is_proved_when_it_ended_completed(self):
+        for capability in ("resume_task", "run_plan", "resume_plan"):
+            for status, end in (("completed", "verified"), ("failed", "verification_failed")):
+                with self.subTest(capability=capability, status=status):
+                    def run(actor, status=status, capability=capability):
+                        task = actor.tasks.create(f"t-{capability}-{status}", "look", ["what windows are open"], [0],
+                                                  "sentence")
+                        for state in ("planned", "running", *(("verifying",) if status == "completed" else ()), status):
+                            actor.tasks.move(actor.tasks.get(task.task_id), state)
+                        return "Ran."
+
+                    events, level = self._approved(capability, run, {"task": "t1"})
+                    self.assertEqual((events[-2:], level), (["completed", end], "task"))
+        events, _level = self._approved("run_plan", lambda _actor: "Nothing ran.", {"plan": "x"})
+        self.assertEqual(events[-2:], ["completed", "verification_failed"])  # no task ran: nothing proved
+
+    def test_a_rewrite_is_proved_when_its_proposal_is_held(self):
+        for held, end in ((True, "verified"), (False, "verification_failed")):
+            with self.subTest(held=held):
+                def rewrite(actor, held=held):
+                    if held:
+                        actor.writer.revision = object()
+                    return "Here is the proposal."
+
+                events, _level = self._approved("rewrite_draft", rewrite, {"phrase": "proofread", "route": "local"})
+                self.assertEqual(events[-2:], ["completed", end])
 
 
 if __name__ == "__main__":

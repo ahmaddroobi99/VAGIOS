@@ -31,3 +31,28 @@ its source, the alternatives, the reason. "For Ahmad to confirm" marks a reading
    off (`gc.collect()` first, `gc.disable()` until the second ask returns). Nothing GATE-3 changed reaches that path (a
    bare runtime step); the product holds no such heap, and real limits are seconds. For Ahmad to confirm.
    Alternatives: wider margins (rejected: that loosens what the test checks); leaving it (every gate run fails).
+3. **R4-1 and N-5's residual: the two static pins see the shapes the re-checks named** (`tests/test_consent_fixes.py`).
+   - The delegation walk (`DelegationTests._delegates`) follows calls through any voice_os function, four calls deep,
+     and resolves `import … as`, dotted module paths, a capability table looked up then `.run`, and `getattr` or
+     `__getattribute__` with a literal name (the consent re-check 4's p24 shapes, each a mutant test here). The widened
+     walk finds one pair narrower than its class, `focus_application` to `open_project` (the re-check 4's p25). It
+     cannot run: `run_focus` gives `_recent_project_window` `may_open` False, so `open_repo_of_this_command` is never
+     called. It is excused by name (`UNREACHED`) with that reason, and a test shows `run_focus` never reaches it. For
+     Ahmad to confirm. Alternative: widen `focus_application`'s reply kinds to include choices (a reply that reveals
+     nothing would be withheld on a cloud route).
+   - The ask pin also catches `__getattribute__('ask')`, `__dict__['ask']`, `http.client`'s connections, a cloud model's
+     `opener` called directly, a sending program (curl, wget, …) first in a literal argument list, and the SDK's
+     `messages.batches.create` (the re-check 3's I to N, each a mutant). The three sends of those kinds in src today are
+     listed: the two `opener` requests of `CloudModel` and the console's loopback check (`console/embed.answers`,
+     127.0.0.1 only).
+   - These pins stay the second line: GATE-3's `require("cloud_send")` at every send (step 1) is the first.
+4. **Entry 85's N-5: an actor question whose action returns words ends at what it proved** (`questions.proof`), read
+   back from Voice OS's own state after the action, never from what it said: `forget_tasks` when none of the tasks is
+   stored any more; the fix job's `lease` when the project's last test run passed (a job that fixed nothing is
+   `verification_failed`); `resume_task`, `run_plan` and `resume_plan` when every task the action started or moved ended
+   `completed` and there was one (level `task`); `rewrite_draft` when a new proposed revision is held. Nothing spoken
+   changes. For Ahmad to confirm. Alternative: the actions return `Outcome` themselves (`ptt.py` is at its line budget).
+5. **C2's information is written into the contract, not changed** (`authz.outcomes`, `approvals._flush_at_exit`,
+   `authgate._flush_at_exit`): both kinds of `cancelled` read "cancelled" alike, and the events tell them apart by
+   `execution`; with several brokers or logs on one file the exit flush writes each one's kept lines in its own order,
+   so lines of two can stand out of time order, and each carries its time. Acceptable as it is (the brief).

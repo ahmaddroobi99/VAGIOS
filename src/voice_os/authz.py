@@ -404,7 +404,12 @@ def outcomes(events: Iterable[Mapping[str, object]]) -> tuple[dict[str, str], di
     written: it may have happened); and "not_attempted" for an action no try of which began. A second end of one try
     (two of completed, failed, cancelled and recovered_unknown, or verified and verification_failed both, with the
     same ``attempt``) is a conflict: listed, never resolved by overwriting, and the outcome is read by the order
-    above. Ends of different tries are no conflict."""
+    above. Ends of different tries are no conflict.
+
+    Both kinds of ``cancelled`` read "cancelled" alike: one whose execution is ``not_started`` (Stop met the action
+    before its effect) and one whose execution is ``cancelled`` or ``returned`` (Stop met it while it ran, or after its
+    effect returned). The outcome says that Stop ended the action; its events tell the two apart by ``execution``, and
+    a reader that needs to know reads those (the C2 re-check 4's information; GATE-3 step 0: acceptable as it is)."""
     seen: set[str] = set()
     tries: dict[str, dict[int, list[str]]] = {}
     rolled_back: set[str] = set()
