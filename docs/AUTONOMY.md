@@ -44,9 +44,8 @@ Autopilot needs a model that can plan. It tries these in the order set in `confi
 
 | Provider | Key name | Where |
 |---|---|---|
-| Groq (fast, default first) | `GROQ_API_KEY` | https://console.groq.com/keys |
-| Google Gemini | `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
-| OpenRouter: `openai/gpt-4o` (paid, needs account credit) | `OPENROUTER_API_KEY` | https://openrouter.ai/keys |
+| OpenRouter: `deepseek/deepseek-v4.1-flash` first (paid, needs account credit; about $0.05/M tokens in, $0.57/M out on 2026-11-10), then `openai/gpt-4o` | `OPENROUTER_API_KEY` | https://openrouter.ai/keys |
+| OpenRouter `openrouter-pro`: `deepseek/deepseek-v4-pro` (paid, a reasoning model, about $0.96/M in, $1.91/M out). First on the `change` route; on the `providers` line it is the last cloud provider, so a request with no route reaches it only after every other cloud provider has failed | `OPENROUTER_API_KEY` | same key; there is no separate DeepSeek key |
 | Groq: `openai/gpt-oss-120b` (free, fast; the Llama models are gone) | `GROQ_API_KEY` | https://console.groq.com/keys |
 | Google Gemini: `gemini-3.5-flash`, then `gemini-flash-lite-latest`, `gemini-3.8-flash` (free; 2.5 flash is closed to new keys; 503 "high demand" hands over to the next) | `GEMINI_API_KEY` | https://aistudio.google.com/apikey |
 | Developers Digest: default model (kimi-k2.6 on 2026-11-01), 1–3 credits a request, 20 requests per 5 minutes | `DEVDIGEST_API_KEY` | https://www.developersdigest.tech/docs/api |
@@ -64,23 +63,52 @@ mkdir -p ~/.config/voice-os && touch ~/.config/voice-os/.env && chmod 600 ~/.con
 echo 'GROQ_API_KEY=paste-your-key-here' >> ~/.config/voice-os/.env
 ```
 
-If one provider is rate-limited or offline, the next is used. Model names change, so edit `config/cloud-models.txt` when a provider retires one. The default names were current when written but were **not checked live** from the build machine.
+If one provider is rate-limited or offline, the next is used. A model that answers "no credit" is skipped for 10 minutes, and the provider's next model is asked straight away. If every model of a provider answers "no credit", that provider is skipped too.
+
+### Which model answers which request (2026-11-10)
+
+| Request (`route` in `config/agent.txt`) | Asked first | Then |
+|---|---|---|
+| `plan`: autopilot plans, replans, decisions, "choose for me" | OpenRouter DeepSeek v4.1 flash (then GPT-4o) | Groq, Gemini, Developers Digest, OpenRouter free models, local |
+| `check`: which parts of a goal were done | OpenRouter DeepSeek v4.1 flash (then GPT-4o) | Groq, Gemini, OpenRouter free models, local |
+| `summary`: summarize this page | OpenRouter DeepSeek v4.1 flash (then GPT-4o) | Groq, Gemini, OpenRouter free models, local |
+| `code`: explain a file, explain test failures | OpenRouter DeepSeek v4.1 flash (then GPT-4o) | Groq, Gemini, Developers Digest, local |
+| `change`: propose a code change, propose a fix, write tests | OpenRouter DeepSeek v4 pro | DeepSeek v4.1 flash (then GPT-4o), Groq, Gemini, Developers Digest, local |
+
+Flash is fast and cheap, which matters for plans you wait on. Pro reasons before answering, so it is slower (one request may take up to 120 s) and costs more. It is asked first only for code changes, because a diff you review and apply benefits from the extra reasoning. A request with no route (an ordinary question, a rewrite) follows the `providers` line, where pro comes last of the cloud providers. A request with no `change` line uses the `code` line. A reasoning model can use its whole token budget on thinking and return no answer: DeepSeek v4 pro did that with 20 tokens. So pro gets 8,000 tokens. A reply that is empty, has reasoning and was cut at the limit is asked once more with twice the room (up to 16,000 tokens). The reasoning text is never used as the answer. A model that still gives none hands over to the next one. **One code change has a total time limit:** its step's time limit (`propose_change` 170 s, `propose_fix` and `propose_tests` 320 s) less 15 s. No request starts with less than 5 s left, and each request waits at most the time left. The reasoning retry is sent only if one more 40 s request would still fit after it. Stop, or the step's time limit, ends the chain before the next model or retry is asked. Known limit: a request already waiting on the network runs until its own timeout, which is never longer than the time left. A local model at the end of the chain is not cut short once it has started. `model status` names the model of each route, for example "Routes: plan OpenRouter deepseek/deepseek-v4.1-flash; …". Tested with fake transports only (`tests/test_deepseek_routes.py`). Not yet seen in a running Voice OS (MANUAL-PENDING). Model names change, so edit `config/cloud-models.txt` when a provider retires one. The default names were current when written but were **not checked live** from the build machine.
 
 Check it: `./voice-os run "autopilot what windows are open"`.
 
 ## What leaves your computer (config/agent.txt)
 
-With a cloud provider, the planning prompt (your goal, window titles, step results) goes to that provider. Free tiers may keep or train on what you send; read their terms. The switches:
+With a cloud provider, the planning prompt (your goal, window titles, step results) goes to that provider. Free tiers may keep or train on what you send; read their terms.
+
+**Who sees what.** The provider that answers sees everything in its request, and the table above shows which provider answers each kind of request. For OpenRouter's DeepSeek models there is a second recipient. OpenRouter passes the request to an upstream host that serves the DeepSeek model. That may be DeepSeek's own API or another company that hosts DeepSeek models, and OpenRouter chooses it. That host receives whatever OpenRouter sends, which is the whole prompt. Their data terms apply as well as OpenRouter's. What a request may contain is set by these switches:
+
+- Plans and checks: your goal and window titles always. A step's result goes only when every kind of content it holds is allowed: page text (`cloud_page_text`), command output (`cloud_command_output`), screen text (`cloud_screen_text`), and search results, folder and file lists and the options "choose for me" picks from (`cloud_choice_text`); otherwise the request says "[checked on this computer; the details stay private]" in its place (GATE-2 fix round 1, H-1). Since fix round 2 every text the autopilot keeps carries what it may reveal from where it came: each step's reply in a round, and in what it says after `approve`, the kinds of that step (a reply that cannot be told apart from the round's other words, or a step with no record, counts as every kind), each line of what it sees, and every model answer, which carries what its own request held, so a plan or decision written on this computer from private text is kept here too. Each request is built from those pieces, and a piece that may not go is left out whole; your own words (the goal, and the plan's parts written from it) go whole even where a private text repeats them.
+- Summaries: page text, only while `cloud_page_text` is `yes`, and only after `approve`: "summarize this page" asks
+  "Say approve to send this page's title and text to <makers> models through <services>, cloud models each named
+  in the plan, to summarize the page in front" when a cloud model would answer (tier 2). The same goes for "choose
+  for me", "which one is about …" and "which folder has …": your words, and the list only as the switches allow,
+  go after `approve`, each time (I-1, 2026-11-16).
+- Code and change requests: project files, only while `cloud_files` is `yes`, and only after `approve`: each of these commands asks "Say approve to send project files to <makers> models through <services>, cloud models each named in the plan, to …" when a cloud model would answer (tier 2); only the models named (fallbacks included; never a router that picks the model) may get them, and nothing is sent if they changed before you approve. With `no`, or when the local model would answer, they go to the local model and never fall through to the cloud.
+- "describe my screen" and the rewrites of a draft: the local model only, unless `cloud_screen_text` is `yes`; then a cloud description or rewrite asks first, naming the providers.
+
+To keep one kind of request away from DeepSeek, remove `openrouter` (and `openrouter-pro`) from its `route` line. To keep it off every cloud provider, use `route <purpose> local`. To use no cloud provider at all, set `providers local`. Secret-looking text is withheld before any request is sent.
+
+Every request reads `config/agent.txt` as it is when the request is decided (GATE-2 fix round 1, H-3): a provider taken off the `providers` line or a `route` line, `route <purpose> local` and `providers local` apply to the next request, with no restart, and a request decided before the edit sends nothing if its provider is gone. A provider added while Voice OS runs is used only after a restart. The file fails closed (L-2): a switch whose value is not `yes`, `no`, `true`, `false`, `on` or `off` (`cloud_page_text no.`, `cloud_files = no`, a switch with no value) reads `no`, a `providers` line with no provider reads `local`, and a file that cannot be read sends nothing to any cloud model. Since fix round 2 (for Ahmad to confirm) a missing file sends nothing too, and so does a file with a line that looks like a sharing setting but is not one (`cloud_page_text: no`, `provider local`, `providers: local`, `cloud_pages_text no`); `voice-os check` says why on its "Sharing" line, which names the line, and so does the window's start-up log. The table below gives the values of a file that leaves a setting out. A consented send's record in `state/effects.jsonl` names the model that answered it on its `completed` event, in every mode. "ask claude to explain the architecture" also follows `cloud_files`: with `no` it says so before `approve` is asked. The local model is never one that Ollama serves from its own cloud (a name ending in `-cloud` or `:cloud`, I-3).
+
+The switches:
 
 | Setting | Default | Meaning |
 |---|---|---|
 | `autonomy` | `auto` | `auto`: tier 0–1 steps run without asking. `plan`: the older "approve the plan first". |
 | `cloud_page_text` | `yes` | Page text for `summarize this page`. |
 | `cloud_command_output` | `yes` | Scrubbed output of allowlisted commands, so the model can read test failures. |
-| `cloud_screen_text` | `no` | OCR text of the front window on every round. Turn on for a more "screen-aware" agent if you accept that whatever is on screen is sent. |
+| `cloud_screen_text` | `no` | OCR text of the front window on every round, "describe my screen" (after `approve`) and the drafts you ask to rewrite. Turn on for a more "screen-aware" agent if you accept that whatever is on screen is sent. |
 | `cloud_choice_text` | `no` | The options "choose for me" picks from: extension and theme names and descriptions, folder names and what they hold. Off: only your words about what you like are sent, and the options are matched on this computer. On: the model also reads the options and can use what it knows about them. |
-| `providers` | `openrouter groq gemini devdigest cerebras openrouter-free` | Order to try; remove any you do not want; `local` keeps everything on this computer. |
-| `cloud_files` | `yes` | Project files (explanations, code changes, new tests) may go to the cloud model. |
+| `providers` | `openrouter groq gemini devdigest cerebras openrouter-free openrouter-pro` | Order to try; remove any you do not want; `local` keeps everything on this computer. |
+| `cloud_files` | `yes` | Project files (explanations, code changes, new tests) may go to the cloud model, each time after `approve`. |
 
 Anything shaped like an API key or `password: …` is replaced with `[withheld]` before a prompt is sent. Lines like that in command output are withheld too.
 
@@ -101,6 +129,7 @@ Before a click or a scroll, the pointer glides to the target along a minimum-jer
 
 ## Plans, costs and what was measured (2026-11-01)
 
+- 2026-11-10 (lead's smoke calls, not re-run here): `deepseek/deepseek-v4.1-flash` answered a one-word prompt in 0.56 s. `deepseek/deepseek-v4-pro` with `max_tokens` 20 returned content `None`, because it spent the tokens on reasoning.
 - Each goal costs one plan call, plus one check call at the end, plus replans or decisions when they are needed. With `openai/gpt-4o` that came to about $0.003–0.006 per goal (`state/logs/model-usage.jsonl`; `model status` gives today's total).
 - The OpenRouter account had no credit of its own. After $0.11 every GPT-4o request returned 402 "no credit". The spare `openrouter/free` then answers: it routes to whichever free model is up, costs nothing, is limited per day by OpenRouter, and took 9–115 s per plan.
 - Planner run on 9 goals, plan only. GPT-4o, second round: 8 planned, including the YouTube, VS Code and target-sentence goals with every part covered. 3 of those plans were weak ("organize my downloads" only opened the folder, "continue yesterday's task", "build a website"), and 1 was refused. The prompt was then tightened (`cannot`, no busy steps, decide form) before the credit ran out. The free router, after the fix, planned 7 of 9 and used `cannot` sensibly (form without values, website, unnamed repository); two attempts came back empty.

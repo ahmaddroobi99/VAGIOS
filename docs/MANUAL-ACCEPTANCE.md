@@ -551,8 +551,8 @@ what each area had before.
     Result:
 
 89. **Ads are skipped.** When the DuckDuckGo results for an `open <name>` show an advertisement, the ad must never
-    be the result clicked. If it is, look at `state/debug/latest.png` (the last picture Voice OS read) and note how
-    the ad's address line reads: Voice OS skips a result only when that line reads Ad, Ads or Sponsored.
+    be the result clicked. If it is, note how the ad's address line reads on the screen (Voice OS keeps no
+    picture of what it read): Voice OS skips a result only when that line reads Ad, Ads or Sponsored.
 
     Result:
 
@@ -611,8 +611,8 @@ what each area had before.
 
 97. **Force quit.** Open Mousepad, then run `kill -STOP $(pgrep -n mousepad)` in a terminal. Say
     `is mousepad responding`: “Mousepad is paused …”. Say `quit mousepad`, then `approve`: after 5 s, “Mousepad is
-    still running 5 seconds after I asked it to quit …”. Say `force quit mousepad`, then `approve`: “Forced
-    Mousepad to quit: process N ended.”, verified. Force quit works only within 2 minutes of that quit.
+    still running 5 seconds after I asked it to quit …”. Say `force quit mousepad`, then `approve submit` (a plain
+    `approve` is answered “Say approve submit.”): “Forced Mousepad to quit: process N ended.”, verified. Force quit works only within 2 minutes of that quit.
 
     Result:
 

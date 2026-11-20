@@ -254,9 +254,8 @@ def run_open_project(arguments: dict[str, str], ctx: Any) -> str:
             )
         ctx.cancel.check()
         launcher = ctx.spawn or _spawn_code
-        process = launcher(("code", str(root.path)))
-        if process is not None:
-            ctx.cancel.track(process)
+        # Not on the cancel token: Stop never ends the editor (voice_os.cancel).
+        launcher(("code", str(root.path)))
         end = time.monotonic() + OPEN_SECONDS
         while not shown and time.monotonic() < end:
             ctx.cancel.check()

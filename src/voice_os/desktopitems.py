@@ -68,9 +68,8 @@ def run_open_desktop_folder(arguments: dict[str, str], ctx: Any) -> str:
     if path is None:
         return problem
     ctx.cancel.check()
-    process = (ctx.spawn or _spawn)(("thunar", str(path)))
-    if process is not None:
-        ctx.cancel.track(process)
+    # Not on the cancel token: Stop never ends the file manager (voice_os.cancel).
+    (ctx.spawn or _spawn)(("thunar", str(path)))
     shown = _shown(ctx.desktop, path.name)
     end = time.monotonic() + OPEN_SECONDS
     while not shown and time.monotonic() < end:
@@ -139,12 +138,43 @@ def _name_ok(arguments: dict[str, str]) -> bool:
 PACK = Pack(
     name="desktop folders",
     capabilities=(
-        PackCapability("open_desktop_folder", 1, frozenset({"name"}), run_open_desktop_folder, verify_open_folder,
-                       _name_ok, lambda arguments: f"Open the folder {arguments.get('name', '')} on your desktop in "
-                       "the file manager.", timeout_s=15.0, idempotent=False),
-        PackCapability("list_desktop", 0, frozenset(), run_list_desktop, verify_list_desktop,
-                       lambda arguments: arguments == {}, lambda _arguments: "Say the folders on your desktop.",
-                       timeout_s=5.0),
+        PackCapability(
+            name="open_desktop_folder",
+            tier=1,
+            arguments=frozenset({"name"}),
+            run=run_open_desktop_folder,
+            verify=verify_open_folder,
+            valid=_name_ok,
+            goal=lambda arguments: f"Open the folder {arguments.get('name', '')} on your desktop in "
+                       "the file manager.",
+            timeout_s=15.0,
+            idempotent=False,
+            verify_level="effect",
+            method="subprocess",
+            target_kind="folder",
+            expects="A file manager window shows the desktop folder, in front.",
+            retry_limit=0,
+            effects=frozenset({"pointer", "spawn"}),
+            category="filesystem", rollback="close_window", reversible="yes",
+        ),
+        PackCapability(
+            name="list_desktop",
+            tier=0,
+            arguments=frozenset(),
+            run=run_list_desktop,
+            verify=verify_list_desktop,
+            valid=lambda arguments: arguments == {},
+            goal=lambda _arguments: "Say the folders on your desktop.",
+            timeout_s=5.0,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="folder",
+            expects="The folders on the desktop are said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
+        ),
     ),
     match=match,
     phrases=lambda: ("what is on my desktop", "what folders are on my desktop"),

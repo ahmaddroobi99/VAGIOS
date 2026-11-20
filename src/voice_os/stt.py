@@ -4,41 +4,19 @@ from __future__ import annotations
 
 import json
 import re
-import urllib.request
-import zipfile
 from pathlib import Path
 from dataclasses import dataclass
 
 from voice_os import paths
-from voice_os.paths import ROOT
 
 MODEL = paths.MODEL
 
-_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-en-us-0.22-lgraph.zip"
-
-
 def ensure_model() -> Path:
+    """The speech model, or a refusal: it is never downloaded here (AGENTS.md §3: no model download without approval;
+    GATE-2's E10 removed the dormant downloader, so no caller can reach the network from this module)."""
     if (MODEL / "conf").is_dir():
         return MODEL
     raise RuntimeError(f"Speech model is missing at {MODEL}. Model download requires explicit approval.")
-
-
-def _download_with_python() -> bool:
-    archive = ROOT / "models" / "vosk-small.zip"
-    archive.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        urllib.request.urlretrieve(_MODEL_URL, archive)
-        with zipfile.ZipFile(archive) as zipped:
-            zipped.extractall(ROOT / "models")
-        global MODEL
-        from voice_os import paths
-        paths.MODEL = paths._LARGE if (paths._LARGE / "conf").is_dir() else paths._SMALL
-        MODEL = paths.MODEL
-    except (OSError, zipfile.BadZipFile):
-        return False
-    finally:
-        archive.unlink(missing_ok=True)
-    return (MODEL / "conf").is_dir()
 
 
 def _result_text(raw: str) -> str:

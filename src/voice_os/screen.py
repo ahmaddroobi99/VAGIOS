@@ -2,17 +2,19 @@
 
 from __future__ import annotations
 
+import io
 import os
+import signal
 import subprocess
 import tempfile
 import threading
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from voice_os.cancel import CancelToken
 from voice_os.desktop import Desktop
-from voice_os.paths import DEBUG, private_dir
+from voice_os.paths import private_dir
 
 
 @dataclass
@@ -34,6 +36,30 @@ class Word:
     @property
     def cy(self) -> int:
         return self.origin_y + self.top + self.height // 2
+
+
+@dataclass(frozen=True)
+class Shot:
+    """What one screenshot of a window showed: its words, and the picture as PNG bytes held in memory (never a file
+    left on disk)."""
+
+    words: list[Word]
+    picture: bytes
+
+    def buttons(self) -> list[Word]:
+        """Filled Photon-blue rectangles in the picture, as find_photon_buttons finds them."""
+        return find_photon_buttons(self.picture)
+
+    def height(self, default: int = 820) -> int:
+        """The picture's height in pixels; ``default`` when there is no picture or it cannot be opened."""
+        if not self.picture:
+            return default
+        try:
+            from PIL import Image
+        except ImportError:
+            return default
+        with Image.open(io.BytesIO(self.picture)) as image:
+            return int(image.size[1])
 
 
 def find_phrase(words: list[Word], phrase: str) -> Word | None:
@@ -196,62 +222,58 @@ class Screen:
         return box.get("found")
 
     def words(self, wid: int) -> list[Word]:
-        path = DEBUG / "latest.png"
-        private_dir(path.parent)
-        self.capture(wid, path)
-        origin_x, origin_y = _frame_origin(wid)
-        return read_tsv(ocr(path), origin_x, origin_y)
+        """Words on the window from a screenshot that is deleted as soon as it is read."""
+        return self.shot(wid).words
 
-    def capture(self, wid: int, path: Path) -> None:
-        private_dir(path.parent)
-        try:
-            subprocess.run(
-                ["import", "-silent", "-window", str(wid), str(path)],
-                check=False,
-                capture_output=True,
-                timeout=8,
-                # A screenshot shows whatever the window shows: the file import makes is 600.
-                umask=0o077,
-            )
-        except subprocess.TimeoutExpired:
-            return
-
-    def words_private(self, wid: int) -> list[Word]:
-        """Words on the window from a screenshot that is deleted as soon as it is read.
-
-        For screen awareness, which looks at whatever you have open. The add-on
-        installer keeps using words(), whose latest.png it reads again.
-        """
+    def shot(self, wid: int) -> Shot:
+        """Words on the window and the picture they were read from, kept in memory only: the file is deleted as
+        soon as it is read. The add-on installer looks for its white-on-blue buttons, which OCR cannot read, in
+        that same picture."""
         handle, name = tempfile.mkstemp(prefix="voice-os-screen-", suffix=".png")
         os.close(handle)
         path = Path(name)
         try:
             self.capture(wid, path)
             origin_x, origin_y = _frame_origin(wid)
-            return read_tsv(ocr(path), origin_x, origin_y)
+            words = read_tsv(ocr(path), origin_x, origin_y)
+            try:
+                picture = path.read_bytes()
+            except OSError:
+                picture = b""
+            return Shot(words, picture)
         finally:
             path.unlink(missing_ok=True)
 
-    def control_words(self, wid: int, scale: int = 2) -> list[Word]:
+    def capture(self, wid: int, path: Path, cancel: CancelToken | None = None) -> None:
+        """The window's picture into ``path``; with ``cancel``, Stop ends the helper and raises Cancelled (_run)."""
+        private_dir(path.parent)
+        try:
+            # A screenshot shows whatever the window shows: the file import makes is 600.
+            _run(["import", "-silent", "-window", str(wid), str(path)], 8, cancel, umask=0o077)
+        except subprocess.TimeoutExpired:
+            return
+
+    def words_private(self, wid: int) -> list[Word]:
+        """The same as words(), whose screenshot is also deleted as soon as it is read (2026-11-11)."""
+        return self.words(wid)
+
+    def control_words(self, wid: int, scale: int = 2, cancel: CancelToken | None = None) -> list[Word]:
         """Words on buttons and links: a grey picture at twice the size, read as sparse text, then scaled back.
 
         The page pass (--psm 3) read a bordered “More” button as “|More|” at
         confidence 0 and missed a second “More” and “Send” on 2026-10-31; the
         same picture doubled and read as sparse text (--psm 11) gave all four
         labels at 96, in 0.34 s. The screenshot is deleted as soon as it is read.
+        With ``cancel`` (the step's token) each helper is tracked, so Stop ends
+        the screenshot, convert or tesseract at once and raises Cancelled.
         """
         handle, name = tempfile.mkstemp(prefix="voice-os-controls-", suffix=".png")
         os.close(handle)
         path = Path(name)
         try:
-            self.capture(wid, path)
-            subprocess.run(
-                ["convert", str(path), "-colorspace", "Gray", "-resize", f"{scale * 100}%", str(path)],
-                capture_output=True, timeout=10, check=False,
-            )
-            result = subprocess.run(
-                ["tesseract", str(path), "stdout", "--psm", "11", "tsv"], capture_output=True, text=True, timeout=40, check=False
-            )
+            self.capture(wid, path, cancel)
+            _run(["convert", str(path), "-colorspace", "Gray", "-resize", f"{scale * 100}%", str(path)], 10, cancel)
+            read = _run(["tesseract", str(path), "stdout", "--psm", "11", "tsv"], 40, cancel)
         except (OSError, subprocess.SubprocessError):
             return []
         finally:
@@ -269,7 +291,7 @@ class Screen:
                 origin_x=origin_x,
                 origin_y=origin_y,
             )
-            for word in read_tsv(result.stdout or "")
+            for word in read_tsv(read.decode("utf-8", errors="replace"))
         ]
 
     def bottom_text(self, wid: int, strip: int = 80) -> str:
@@ -355,6 +377,31 @@ class Screen:
         ]
 
 
+def _run(argv: list[str], timeout: float, cancel: CancelToken | None = None, *, umask: int = -1) -> bytes:
+    """A helper's standard output. Without ``cancel``, a plain subprocess.run. With it, the helper runs in its own
+    process group tracked by the token (voice_os.cancel.CancelToken.track), so Stop signals it at once; Cancelled is
+    raised when the token was cancelled, and subprocess.TimeoutExpired, after its group is ended, past ``timeout``."""
+    if cancel is None:
+        return subprocess.run(argv, capture_output=True, timeout=timeout, check=False, umask=umask).stdout or b""
+    cancel.check()
+    process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                               start_new_session=True, umask=umask)
+    cancel.track(process)
+    try:
+        output, _ = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except OSError:
+            pass
+        process.communicate()
+        raise
+    finally:
+        cancel.untrack(process)
+    cancel.check()
+    return output or b""
+
+
 def _dark(path: Path) -> bool:
     """True when a grey picture is mostly dark, as a dark theme's bar is."""
     try:
@@ -426,12 +473,6 @@ def read_tsv(tsv: str, origin_x: int = 0, origin_y: int = 0) -> list[Word]:
     return words
 
 
-def save_debug(wid: int, screen: Screen, label: str) -> None:
-    stamp = time.strftime("%H%M%S")
-    path = DEBUG / f"{stamp}-{label}.png"
-    screen.capture(wid, path)
-
-
 def _is_photon_blue(red: int, green: int, blue: int) -> bool:
     """Filled Firefox blue, including the darker shade used while the pointer is on the button.
 
@@ -443,15 +484,21 @@ def _is_photon_blue(red: int, green: int, blue: int) -> bool:
     return red < 80 and 40 <= green <= 180 and 150 <= blue <= 255 and (blue - green) >= 40 and blue > red + 40
 
 
-def find_photon_buttons(path: Path) -> list[Word]:
-    """Filled Photon-blue rectangles in a window screenshot. Coordinates match that image."""
+def find_photon_buttons(picture: Path | bytes) -> list[Word]:
+    """Filled Photon-blue rectangles in a window screenshot (a file, or its PNG bytes). Coordinates match that
+    image."""
     try:
         from PIL import Image
     except ImportError:
         return []
-    if not path.exists():
-        return []
-    image = Image.open(path).convert("RGB")
+    if isinstance(picture, bytes):
+        if not picture:
+            return []
+        image = Image.open(io.BytesIO(picture)).convert("RGB")
+    else:
+        if not picture.exists():
+            return []
+        image = Image.open(picture).convert("RGB")
     width, height = image.size
     pixels = image.load()
     if pixels is None:
@@ -526,18 +573,6 @@ def choose_page_add_button(buttons: list[Word], image_height: int) -> Word | Non
     if not candidates:
         return None
     return max(candidates, key=lambda button: button.width * button.height)
-
-
-def choose_confirm_button(buttons: list[Word]) -> Word | None:
-    """The small blue Add on the install prompt. Cancel is gray, so the blue one is Add."""
-    candidates = [
-        button
-        for button in buttons
-        if 36 <= button.width <= 260 and 20 <= button.height <= 70 and button.top < 560
-    ]
-    if not candidates:
-        return None
-    return max(candidates, key=lambda button: button.left)
 
 
 def _union(chunk: list[Word], phrase: str) -> Word:

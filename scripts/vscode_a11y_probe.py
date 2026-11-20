@@ -27,8 +27,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from field_check import free_gb, memory_refusal, wait_window  # noqa: E402
+from field_check import EFFECTS, free_gb, memory_refusal, wait_window  # noqa: E402
+from voice_os.approvals import Broker  # noqa: E402
 from voice_os.a11y import focused_in  # noqa: E402
+from voice_os.authgate import Gateway  # noqa: E402
 from voice_os.desktop import Desktop  # noqa: E402
 from voice_os.dictation import FieldDictation, describe  # noqa: E402
 from voice_os.paths import STATE  # noqa: E402
@@ -155,7 +157,7 @@ def dictate(desk: Desktop, wid: int) -> list[str]:
     started = time.monotonic()
     found = focused_in(desk.pid(wid))
     lines.append(f"dictate: focused lookup {time.monotonic() - started:.2f} s -> {found}")
-    field = FieldDictation(desk, code_focus=focused_in)
+    field = FieldDictation(desk, code_focus=focused_in, gateway=Gateway(Broker(), effects=EFFECTS))
     desk.key("ctrl+End")
     opened = field.start(describe(desk, wid))
     lines.append(f"dictate: start, no question       -> {opened.said} (verified {opened.verified})")

@@ -523,9 +523,8 @@ def launch(entry: Entry, ctx: Any) -> str:
         if tight:
             return f"I did not open {label}: {tight}."
         ctx.cancel.check()
-        process = (ctx.spawn or _default_spawn)(("gtk-launch", entry.desktop_id))
-        if process is not None:
-            ctx.cancel.track(process)
+        # Not on the cancel token: Stop never ends the app (voice_os.cancel).
+        (ctx.spawn or _default_spawn)(("gtk-launch", entry.desktop_id))
         end = time.monotonic() + START_SECONDS
         while not found and time.monotonic() < end:
             ctx.cancel.check()
@@ -586,9 +585,24 @@ OPEN_INSTALLED_APP = "open_installed_app"
 PACK = Pack(
     name="installed apps",
     capabilities=(
-        PackCapability(OPEN_INSTALLED_APP, 1, frozenset({"name"}), run_open_installed_app, verify_launch, name_ok,
-                       lambda arguments: f"Open the installed app {arguments.get('name', '')}.",
-                       timeout_s=START_SECONDS + 10, idempotent=False),
+        PackCapability(
+            name=OPEN_INSTALLED_APP,
+            tier=1,
+            arguments=frozenset({"name"}),
+            run=run_open_installed_app,
+            verify=verify_launch,
+            valid=name_ok,
+            goal=lambda arguments: f"Open the installed app {arguments.get('name', '')}.",
+            timeout_s=START_SECONDS + 10,
+            idempotent=False,
+            verify_level="effect",
+            method="subprocess",
+            target_kind="app",
+            expects="The app's window is in front.",
+            retry_limit=0,
+            effects=frozenset({"pointer", "spawn"}),
+            category="desktop-app-control", rollback="close_window", reversible="yes",
+        ),
     ),
     match=match,
     phrases=lambda: ("open calculator", "open the calculator"),

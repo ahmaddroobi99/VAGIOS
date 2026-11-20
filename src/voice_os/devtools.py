@@ -10,7 +10,10 @@ the project's code on this computer, so the step is tier 2 and waits for
 process group (Stop ends it), a time limit, and secret-looking environment
 variables left out. The full output goes to state/test-runs/ (mode 600);
 only counts and failing test names are spoken, with secret-looking lines
-withheld, because test output is untrusted text.
+withheld, because test output is untrusted text. The files these commands
+read as their configuration or run before any test (is_runner_file:
+conftest.py, package.json, build.rs, ...) are never given to the model to
+change, since applying a change runs the tests at once.
 """
 
 from __future__ import annotations
@@ -18,13 +21,13 @@ from __future__ import annotations
 import json
 import os
 import re
-import signal
 import subprocess
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from voice_os.cancel import end_group
 from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
@@ -35,6 +38,35 @@ _SECRET_NAME = re.compile(r"key|token|secret|password|passwd|auth|credential|coo
 _SECRET_LINE = re.compile(r"(api[_-]?key|token|secret|password|authorization|bearer)\s*[:=]", re.IGNORECASE)
 _PYTEST_SUMMARY = re.compile(r"(\d+ (?:passed|failed|errors?|skipped|xfailed|xpassed|deselected|warnings?)\b.*?) in [\d.]+s")
 _PYTEST_FAILED = re.compile(r"^(?:FAILED|ERROR) (\S+)")
+# Files a project's test or build command reads as its configuration or runs as code whichever tests are chosen, at
+# any depth (a workspace runs its members' too). A model's edit to one would choose what runs (package.json's test
+# script, pytest's addopts and plugins, a build.rs, a toolchain line), and "apply the change" runs the tests in the
+# same step, so voice_os.patches and voice_os.fixes never give one to the model to change. Lower case.
+RUNNER_FILES = frozenset({
+    # pytest, and Python packaging and task tools
+    "conftest.py", "pytest.ini", ".pytest.ini", "pytest.toml", ".pytest.toml", "pyproject.toml", "setup.cfg",
+    "setup.py", "tox.ini", "noxfile.py",
+    # npm test: the scripts, and npm's own settings (script-shell, node-options)
+    "package.json", ".npmrc",
+    # cargo test and go test, and the toolchain they pick
+    "cargo.toml", "build.rs", "rust-toolchain", "rust-toolchain.toml", "go.mod", "go.work",
+    # make and cmake
+    "makefile", "gnumakefile", "cmakelists.txt",
+})
+# The test tools an npm test script starts load their configuration as code: jest.config.js, vitest.config.ts,
+# vite.config.mjs, karma.conf.js, babel.config.json (babel-jest), .babelrc, .mocharc.yml.
+_TOOL_CONFIG = re.compile(r"^(?:(?:jest|vitest|vite|karma|ava|babel|playwright|cypress)\.(?:config|conf|workspace)"
+                          r"\.[a-z]+|\.(?:babelrc|mocharc)(?:\.[a-z]+)?)$")
+
+
+def is_runner_file(relative: str | Path) -> bool:
+    """True for a file a test or build command runs as its configuration (RUNNER_FILES), in any folder."""
+    parts = Path(relative).parts
+    name = parts[-1].lower() if parts else ""
+    if name in RUNNER_FILES or name.endswith((".mk", ".cmake")) or _TOOL_CONFIG.match(name):
+        return True
+    # cargo's own settings can name the command that runs the test binaries.
+    return len(parts) > 1 and parts[-2] == ".cargo" and name in {"config", "config.toml"}
 
 
 @dataclass
@@ -159,16 +191,10 @@ def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun
     except OSError as error:
         return f"I could not start {command.shown()}: {error.strerror or error}."
     ctx.cancel.track(process)
-    timed_out = False
-    try:
-        output_bytes, _ = process.communicate(timeout=TEST_SECONDS)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except OSError:
-            pass
-        output_bytes, _ = process.communicate()
+    # Past its time limit it gets SIGTERM, then SIGKILL, and the wait for its output is bounded (voice_os.cancel).
+    output_bytes, timed_out = end_group(process, TEST_SECONDS)
+    # Ended and waited for: a later Stop must not signal its process id, which may be another program's now.
+    ctx.cancel.untrack(process)
     output = output_bytes.decode("utf-8", errors="replace")
     log = RUNS / f"{root.name}-{time.strftime('%Y%m%d-%H%M%S')}.log"
     with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:

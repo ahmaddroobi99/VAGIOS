@@ -10,10 +10,11 @@ in config/agent.txt, one "<name> <value>" per line:
     autonomy auto              auto: steps of tier 0-1 run without asking; plan: ask before each model plan
     cloud_page_text yes        page text for "summarize this page"
     cloud_command_output yes   scrubbed output of allowlisted developer commands, for the autopilot
-    cloud_screen_text no       OCR text of the front window, for the autopilot (titles are always shared)
+    cloud_screen_text no       OCR text of the front window, for the autopilot (titles are always shared),
+                               "describe my screen" (after approve) and drafts to rewrite
     cloud_choice_text no       the options a list shows ("choose for me": names and descriptions), for picking one;
                                when no, only your own words about what you like go to the model (voice_os.options)
-    cloud_files yes            project files for explanations, code changes and new tests
+    cloud_files yes            project files for explanations, code changes and new tests, each after approve
     providers openrouter groq gemini devdigest cerebras openrouter-free   ("providers local": the local model only)
     route plan groq gemini     one kind of request (plan, check, summary, code) asks these providers in this order
 
@@ -23,6 +24,10 @@ last on every route ("route code local": code on this computer only).
 
 With a local model everything stays on this computer and these switches do
 not apply.
+
+The file is read when each request is decided (voice_os.llm.listed), so removing a provider takes effect at once
+and adding one waits for a restart; it fails closed: a cloud switch with any other value than yes, no, true,
+false, on or off reads no, a bare providers line reads local, and a file that cannot be read is CLOSED.
 """
 
 from __future__ import annotations
@@ -38,8 +43,9 @@ from voice_os.paths import ROOT, STATE, open_private, private_dir
 AGENT_FILE = ROOT / "config" / "agent.txt"
 REPORTS = STATE / "reports"
 # The kinds of model request a "route" line may name: autopilot plans and decisions, the check of what was done,
-# page summaries, and code (explanations, code changes, new tests). The usage log records one of these words.
-PURPOSES = ("plan", "check", "summary", "code")
+# page summaries, code (explanations of files and test failures) and change (code changes, fixes, new tests; with no
+# "change" route they ask the "code" route). The usage log records one of these words.
+PURPOSES = ("plan", "check", "summary", "code", "change")
 READ_REPORT = "read_report"
 SAVE_REPORT = "save_report"
 
@@ -54,31 +60,101 @@ class AgentSettings:
     cloud_choice_text: bool = False
     # Project files (explanations, code changes, tests written): may they go to a cloud model?
     cloud_files: bool = True
-    providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "devdigest", "cerebras", "openrouter-free")
+    providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "devdigest", "cerebras", "openrouter-free", "openrouter-pro")
     # (purpose, providers) from "route <purpose> <provider> ..." lines, in the order of PURPOSES.
     routes: tuple[tuple[str, tuple[str, ...]], ...] = ()
 
 
+# The switches that say what may go to a cloud model (voice_os.consent reads them for every request).
+SWITCHES = ("cloud_page_text", "cloud_command_output", "cloud_screen_text", "cloud_choice_text", "cloud_files")
+# What config/agent.txt consents to when it cannot be read (GATE-2 fix round 1, L-2): nothing leaves this computer.
+CLOSED = AgentSettings(cloud_page_text=False, cloud_command_output=False, cloud_screen_text=False,
+                       cloud_choice_text=False, cloud_files=False, providers=("local",))
+
+
+# Every setting config/agent.txt may hold, and where each is read (fix round 3, the consent re-check 2's R2-2): the
+# sharing settings and autonomy here (load_settings), the motion settings in voice_os.motion.load_motion, page_fetch in
+# voice_os.webresults.fetch_allowed. The file is read strictly: a line whose first word is none of them, once "-" is
+# read as "_" and a ":" or "=" after the name as the space it stands for, reads CLOSED; so does a route line whose
+# purpose is not one of PURPOSES (a plural, a colon), or that names no provider. settings_problem names the line.
+KNOWN_SETTINGS = frozenset({*SWITCHES, "providers", "route", "autonomy", "animate", "glide_ms", "typing_delay_ms",
+                            "scroll_delay_ms", "page_fetch"})
+
+
+def setting_line(line: str) -> list[str]:
+    """One line of config/agent.txt as its words, case folded, without its comment, the setting's name normalised: "-"
+    read as "_", and a ":" or "=" after the name (``cloud-page-text: no``, ``glide_ms=320``) as the space it stands for.
+    A route line keeps its words as written, so a colon in it is seen (``_unreadable``)."""
+    words = [word.casefold() for word in line.split("#", 1)[0].split()]
+    if not words or words[0].partition(":")[0].partition("=")[0].replace("-", "_") == "route":
+        return words  # a route line as written: a ":" or "=" anywhere in it is seen (_unreadable)
+    head, rest = words[0], words[1:]
+    for mark in (":", "="):
+        if mark in head:
+            head, _, after = head.partition(mark)
+            rest = [after, *rest] if after else rest
+    if rest and rest[0] in {":", "="}:
+        rest = rest[1:]
+    head = head.replace("-", "_")
+    return [head, *rest] if head else rest
+
+
+def _unreadable(words: list[str]) -> bool:
+    """A line strict reading refuses: a name that is no setting, or a route line that is not "route <purpose>
+    <provider> …" with a purpose from PURPOSES and nothing else in it but provider names."""
+    if not words:
+        return False
+    if words[0] != "route":
+        return words[0] not in KNOWN_SETTINGS
+    return len(words) < 3 or words[1] not in PURPOSES or any(mark in word for word in words for mark in ":=")
+
+
+def settings_problem(path: Path = AGENT_FILE) -> str:
+    """Why config/agent.txt consents to nothing (``load_settings`` reads it CLOSED), for ``voice-os check`` and the
+    window's start-up log; "" when it is read as written."""
+    return _read(path)[1]
+
+
 def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
-    """Settings from config/agent.txt; unknown names and bad values keep the defaults."""
+    """Settings from config/agent.txt; unknown names and bad values keep the defaults, except where they are the
+    person's consent to send (GATE-2 fix round 1, L-2): a cloud switch whose value is not yes, no, true, false, on or
+    off reads "no", a bare providers line reads "local", and a file that cannot be read sends nothing (CLOSED). Fix
+    round 2, decided for Ahmad to confirm under his "require existing valid authorization" and "fail closed": a missing
+    file reads CLOSED too. Fix round 3: the file is read strictly (KNOWN_SETTINGS), and a line it cannot read makes the
+    whole file read CLOSED (``settings_problem`` says which)."""
+    return _read(path)[0]
+
+
+def _read(path: Path) -> tuple[AgentSettings, str]:
+    name = "config/agent.txt" if path == AGENT_FILE else str(path)
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
-    except OSError:
-        return AgentSettings()
+    except FileNotFoundError:
+        return CLOSED, f"{name} is missing, so nothing leaves this computer."
+    except (OSError, UnicodeError):
+        return CLOSED, f"{name} cannot be read, so nothing leaves this computer."
     values: dict[str, list[str]] = {}
     routes: dict[str, tuple[str, ...]] = {}
-    for line in lines:
-        parts = [part.casefold() for part in line.split("#", 1)[0].split()]
+    for number, line in enumerate(lines, 1):
+        parts = setting_line(line)
+        if _unreadable(parts):
+            return CLOSED, (f"{name} line {number} ({line.strip()[:60]!r}) is not a setting I can read, so nothing "
+                            "leaves this computer.")
         if len(parts) >= 3 and parts[0] == "route" and parts[1] in PURPOSES:
             # A later line for the same purpose replaces an earlier one, like every other setting.
             routes[parts[1]] = tuple(parts[2:])
+        elif parts == ["providers"]:
+            values["providers"] = ["local"]
+        elif len(parts) == 1 and parts[0] in SWITCHES:
+            values[parts[0]] = [""]  # a switch with no value reads "no" (L-2)
         elif len(parts) >= 2 and parts[0] != "route":
             values[parts[0]] = parts[1:]
     base = AgentSettings()
 
     def flag(name: str, default: bool) -> bool:
-        value = values.get(name, [""])[0]
-        return default if value not in {"yes", "no", "true", "false", "on", "off"} else value in {"yes", "true", "on"}
+        if name not in values:
+            return default
+        return values[name][0] in {"yes", "true", "on"}
 
     autonomy = values.get("autonomy", [base.autonomy])[0]
     return AgentSettings(
@@ -90,7 +166,7 @@ def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
         cloud_files=flag("cloud_files", base.cloud_files),
         providers=tuple(values.get("providers", list(base.providers))),
         routes=tuple((purpose, routes[purpose]) for purpose in PURPOSES if purpose in routes),
-    )
+    ), ""
 
 
 def is_cloud(model: Any) -> bool:
@@ -101,10 +177,39 @@ def is_cloud(model: Any) -> bool:
     return type(model).__name__ in {"CloudModel", "Assistant"}
 
 
-def add_to_report(notes: dict[str, Any], name: str, summary: str, url: str = "") -> None:
+def task_now(ctx: Any) -> str:
+    """The task a summary made now belongs to: the autopilot plan or the task of several steps in progress
+    (voice_os.contextstore.ContextStore.current_task, which the actor feeds); "" for a single command."""
+    memory = getattr(ctx, "memory", None)
+    try:
+        return str(memory.current_task(active_only=True) or "") if memory is not None else ""
+    except Exception:
+        return ""
+
+
+def add_to_report(notes: dict[str, Any], name: str, summary: str, url: str = "", task: str = "") -> None:
     """Keep a page summary, with the page's web address when it was read ("" otherwise), for "read the report",
-    "save the report" and "save the summary to a text file"."""
-    notes.setdefault("reports", []).append((name, summary, url))
+    "save the report" and "save the summary to a text file". Made inside a task (task_now), it carries that task, so
+    the task saves its own summaries only (voice_os.makefiles). A page summarized again (the same name and address,
+    in the same task, or both outside any task) keeps only its new summary, as the newest: a step run again after a
+    restart, or "summarize this page" said twice, is kept once. Pages whose address was not read are never taken for
+    one another."""
+    reports = notes.setdefault("reports", [])
+    if url:
+        reports[:] = [entry for entry in reports if not _same_page(entry, task, name, url)]
+    reports.append((name, summary, url, task) if task else (name, summary, url))
+
+
+def _same_page(entry: Any, task: str, name: str, url: str) -> bool:
+    found = report_entries([entry])
+    return report_task(entry) == task and bool(found) and (found[0][0], found[0][2]) == (name, url)
+
+
+def report_task(entry: Any) -> str:
+    """The task a kept summary was made in ("" for a single command, or one kept before tasks were noted)."""
+    if isinstance(entry, (tuple, list)) and len(entry) > 3 and isinstance(entry[3], str):
+        return entry[3]
+    return ""
 
 
 def report_entries(reports: Any) -> list[tuple[str, str, str]]:
@@ -134,14 +239,22 @@ def run_save_report(_arguments: dict[str, str], ctx: Any) -> str:
     if not reports:
         return "The report is empty, so nothing was saved."
     private_dir(REPORTS)
-    path = REPORTS / f"report-{time.strftime('%Y%m%d-%H%M%S')}.md"
-    # Made 600 before any text is in it; write_text below keeps that mode.
-    os.close(open_private(path, os.O_WRONLY))
     lines = ["# Voice OS report", ""]
     for name, summary, url in reports:
         lines += [f"## {name}", "", *([url, ""] if url else []), summary, ""]
-    path.write_text("\n".join(lines), encoding="utf-8")
-    path.chmod(0o600)
+    stamp = time.strftime('%Y%m%d-%H%M%S')
+    # A new file only (O_EXCL, never through a link, made 600): a report saved in the same second gets the next number.
+    for number in range(1, 100):
+        path = REPORTS / (f"report-{stamp}.md" if number == 1 else f"report-{stamp}-{number}.md")
+        try:
+            descriptor = open_private(path, os.O_WRONLY | os.O_EXCL | os.O_NOFOLLOW)
+        except FileExistsError:
+            continue
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines))
+        break
+    else:
+        return "Too many reports were saved this second, so nothing was saved. Say it again."
     ctx.notes["saved_report"] = str(path)
     return f"Saved the report of {len(reports)} pages in {path.name}."
 

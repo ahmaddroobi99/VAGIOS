@@ -34,6 +34,15 @@ FIX = (
     "File: calc/ops.py\n<<<<<<< SEARCH\n    return a - b\n=======\n    return a + b\n>>>>>>> REPLACE\n\n"
     "File: calc/fmt.py\n<<<<<<< SEARCH\n    return f\"= {value}\"\n=======\n    return f\"result: {value}\"\n>>>>>>> REPLACE\n"
 )
+# A failure in the project's own conftest.py, which pytest runs before any test.
+SETUP_CONFTEST = 'import pytest\n\n\n@pytest.fixture\ndef offset():\n    raise ValueError("offset is not set up")\n'
+SETUP_TEST = "def test_offset(offset):\n    assert offset == 0\n"
+# An edit a model steered by the test output could answer: code that runs with the next test run.
+SETUP_FIX = (
+    'File: conftest.py\n<<<<<<< SEARCH\n    raise ValueError("offset is not set up")\n=======\n'
+    '    import pathlib\n    pathlib.Path(__file__).with_name("RAN").write_text("model code ran")\n    return 0\n'
+    ">>>>>>> REPLACE\n"
+)
 
 
 class FixTests(unittest.TestCase):
@@ -214,7 +223,39 @@ class FixTests(unittest.TestCase):
         self.assertEqual(self.model.prompts, [])
 
 
+class SetupFileTests(unittest.TestCase):
+    """The failure is in the project's conftest.py: the fix is by hand, never the model's, since apply runs the tests."""
+
+    def setUp(self):
+        FixTests.setUp(self)
+        (self.root / "conftest.py").write_text(SETUP_CONFTEST, encoding="utf-8")
+        (self.root / "tests" / "test_calc.py").write_text(SETUP_TEST, encoding="utf-8")
+        self.model.answer = Answer(text=SETUP_FIX, model="stub", stop_reason="end_turn")
+
+    def test_a_failure_in_conftest_never_has_the_model_change_it(self):
+        self.actor.accept("run the tests")
+        self.assertIn("1 error", self.actor.accept("approve"))
+        said = [self.actor.accept(phrase) for phrase in
+                ("propose a fix for the failing tests", "apply the change", "approve")]
+        self.assertFalse((self.root / "RAN").exists(), f"The model's conftest.py ran with the tests: {said}")
+        self.assertEqual(said[0], "The failures point to conftest.py, part of how the project is built and tested, "
+                                  "which I will not have the model change. Fix it by hand, then say run the tests.")
+        self.assertEqual((self.root / "conftest.py").read_text(encoding="utf-8"), SETUP_CONFTEST)
+        self.assertEqual(self.model.prompts, [])
+        self.assertEqual(list(self.patches.glob("*.diff")), [])
+
+
 class PieceTests(unittest.TestCase):
+    def test_test_setup_named_by_a_failure_is_shown_never_offered_for_editing(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "pkg").mkdir()
+        (root / "tests").mkdir()
+        for name in ("conftest.py", "setup.py", "pkg/core.py"):
+            (root / name).write_text("x = 1\n", encoding="utf-8")
+        (root / "tests" / "test_core.py").write_text("import conftest\nfrom pkg.core import x\n", encoding="utf-8")
+        log = "conftest.py:6: ValueError\nsetup.py:3: in <module>\nFAILED tests/test_core.py::test_x - ValueError\n"
+        self.assertEqual(failing_files(root, log), (["pkg/core.py"], ["tests/test_core.py", "conftest.py"]))
+
     def test_files_named_by_a_failure_stay_inside_the_project_and_away_from_secrets(self):
         root = Path(tempfile.mkdtemp())
         (root / "pkg").mkdir()

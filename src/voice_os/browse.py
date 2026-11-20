@@ -25,6 +25,8 @@ from voice_os.webcatalog import BY_KEY as WEB_SITES
 
 # Tab strip and toolbar height at 96 dpi; their words are not the page.
 CHROME = 90
+# A text report shorter than this (characters) is checked against the screen's words before it is read out.
+SHORT_REPORT = 60
 MAX_TABS = 15
 SPOKEN_LIMIT = 600
 # "my repository" means this account. Only the name is read; no token or password.
@@ -109,25 +111,38 @@ def _browser(ctx: Any) -> tuple[int | None, str, str]:
     return wid, _title(desktop, wid) or "", ""
 
 
-def _navigate(ctx: Any, wid: int, url: str) -> bool:
-    """Open an address made in code, in this window's current tab: address bar, paste, Enter."""
+def _navigate(ctx: Any, wid: int, url: str, what: str = "open it") -> str:
+    """Open an address made in code, in this window's current tab: address bar, paste, Enter. "" when Enter was
+    pressed in the address bar, otherwise the sentence to say.
+
+    Enter goes only after the bar is read back (``bar_text``: Ctrl+L, copy) and holds exactly this address. When
+    Ctrl+L did not reach the bar (a page or web app that takes the key, a focused page field), the paste went into
+    the page and Enter there could post it, so nothing more is pressed and the person is told
+    (s2-navigate-enter-without-address-bar-proof).
+    """
+    from voice_os.pagecontrol import bar_text
+
     desktop = ctx.desktop
+    lost = f"Firefox lost focus, so I did not {what}."
 
     def still() -> bool:
         active = desktop.active_window()
         return active is not None and active.id == wid and not ctx.cancel.cancelled
 
     if not still():
-        return False
+        return lost
     desktop.key("ctrl+l")
     time.sleep(0.2)
     if not desktop.paste_text(url, guard=still):
-        return False
+        return lost
+    held, _why = bar_text(ctx, wid)
     if not still():
-        return False
-    # Enter in the address bar loads the address. It is never pressed in a page field.
+        return lost
+    if held != url:
+        return (f"The address bar did not take the address, so I did not press Enter to {what}. "
+                "Check the page for pasted text.")
     desktop.key("Return")
-    return True
+    return ""
 
 
 def _wait_until(ctx: Any, wid: int, before: str, accept: Callable[[str], bool], seconds: float) -> str:
@@ -153,11 +168,15 @@ def run_read_page(_arguments: dict[str, str], ctx: Any) -> str:
         return problem
     ctx.notes.pop("read_page", None)
     report = _bridge_text(ctx, wid)
-    if report:
+    if report and len(report) >= SHORT_REPORT:
         # The page's own text from the bridge add-on: the article from its start, exact, with no OCR.
         text, via = report, "the browser bridge"
     else:
+        # No text from the add-on, or only a few words (a page whose text the add-on reads only part of): the
+        # screen is read, and its words are used when they hold more (bridge/text-report-hidden-and-missed-text).
         text, via = page_text(ctx.screen.words(wid)), "OCR"
+        if report and len(text) < 2 * len(report):
+            text, via = report, "the browser bridge"
     if not text:
         return "I could not read any text on this page."
     spoken = _short(text)
@@ -363,8 +382,8 @@ def run_find_repository(arguments: dict[str, str], ctx: Any) -> str:
     if problem or wid is None:
         return problem
     url = f"https://github.com/search?q={urllib.parse.quote_plus(query)}&type=repositories"
-    if not _navigate(ctx, wid, url):
-        return "Firefox lost focus, so I did not search."
+    if problem := _navigate(ctx, wid, url, "search"):
+        return problem
     if not _wait_until(ctx, wid, before, lambda seen: "github" in seen.casefold(), 15.0):
         return "The GitHub search did not open."
     return _pick_repository(ctx, wid, query)
@@ -389,8 +408,8 @@ def run_open_readme(_arguments: dict[str, str], ctx: Any) -> str:
         return "Open a GitHub repository first."
     owner, repo = found
     ctx.notes["repo"] = found
-    if not _navigate(ctx, wid, f"https://github.com/{owner}/{repo}/blob/HEAD/README.md"):
-        return "Firefox lost focus, so I did not open it."
+    if problem := _navigate(ctx, wid, f"https://github.com/{owner}/{repo}/blob/HEAD/README.md"):
+        return problem
     if _wait_until(ctx, wid, title, lambda seen: "readme" in seen.casefold(), 15.0):
         return f"Opened the README of {owner}/{repo}."
     return f"The README of {owner}/{repo} did not open."
@@ -437,15 +456,15 @@ def run_open_own_repository(arguments: dict[str, str], ctx: Any) -> str:
     if here is not None and here[0].casefold() == owner.casefold() and _squash(here[1]) == _squash(guess):
         ctx.notes["repo"] = here
         return f"Already on {here[0]}/{here[1]}."
-    if not _navigate(ctx, wid, f"https://github.com/{owner}/{guess}"):
-        return "Firefox lost focus, so I did not open it."
+    if problem := _navigate(ctx, wid, f"https://github.com/{owner}/{guess}"):
+        return problem
     title = _wait_until(ctx, wid, before, lambda seen: repo_from_title(seen) is not None or _not_found(seen), 15.0)
     found = repo_from_title(title)
     alike = _project_alike(ctx, name)
     if (found is None or found[0].casefold() != owner.casefold()) and alike and _squash(alike) != _squash(guess):
         # The speech model bent the name ("close resume o s"); an approved project's folder sounds like it.
-        if not _navigate(ctx, wid, f"https://github.com/{owner}/{alike}"):
-            return "Firefox lost focus, so I did not open it."
+        if problem := _navigate(ctx, wid, f"https://github.com/{owner}/{alike}"):
+            return problem
         title = _wait_until(ctx, wid, title or before, lambda seen: repo_from_title(seen) is not None or _not_found(seen), 15.0)
         found = repo_from_title(title)
     if found is not None and found[0].casefold() == owner.casefold():
@@ -455,8 +474,8 @@ def run_open_own_repository(arguments: dict[str, str], ctx: Any) -> str:
     if ctx.screen is None:
         return f"I did not find {name} at github.com/{owner}."
     search = urllib.parse.quote_plus(f"{query} user:{owner}")
-    if not _navigate(ctx, wid, f"https://github.com/search?q={search}&type=repositories"):
-        return "Firefox lost focus, so I did not search."
+    if problem := _navigate(ctx, wid, f"https://github.com/search?q={search}&type=repositories", "search"):
+        return problem
     if not _wait_until(ctx, wid, title or before, lambda seen: "search" in seen.casefold(), 15.0):
         # Signed out, GitHub limits searches; say what it showed instead.
         return f"The GitHub search did not open. The page is {page_name(_title(ctx.desktop, wid) or '') or 'blank'}."
@@ -493,8 +512,8 @@ def run_open_own_repositories(_arguments: dict[str, str], ctx: Any) -> str:
     if problem or wid is None:
         return problem
     ctx.notes["owner"] = owner
-    if not _navigate(ctx, wid, f"https://github.com/{owner}?tab=repositories"):
-        return "Firefox lost focus, so I did not open it."
+    if problem := _navigate(ctx, wid, f"https://github.com/{owner}?tab=repositories"):
+        return problem
     if _wait_until(ctx, wid, before, lambda seen: _owner_list(seen, owner), 15.0):
         return f"Opened the repositories of {owner}."
     return f"The repositories of {owner} did not open."

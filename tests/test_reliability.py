@@ -28,7 +28,11 @@ class StopTests(unittest.TestCase):
         actor.accept("start dictation")
         actor.accept("next field")
         actor.accept("hello")
-        self.assertEqual(actor.accept("submit the form"), "Say approve submit to submit the form in Firefox.")
+        self.assertEqual(
+            actor.accept("submit the form"),
+            'The field in Firefox ends with "Hello"; I will press Enter there once. '
+            "Say approve submit to submit the form in Firefox.",
+        )
         self.assertEqual(actor.accept("stop"), "Stopped.")
         # The window gives every hold a fresh stop token.
         actor.use_cancel(CancelToken())

@@ -1,7 +1,68 @@
 # Phase 7 — Final report (local release candidate)
 
-**Branch:** `feat/phase7-bridge-memory` (worktree `.claude/worktrees/phase7`), from main `e8fc9a3`. **Not merged into
-main, not pushed.** Briefs: Ahmad, 2026-11-04 (Phase 7 execution prompt) and 2026-11-06 (continue, validate,
+## Status on 2026-11-08
+
+Everything after this section is the report as it stood at the release-candidate stage (2026-11-06, commit dbde9cb). It is
+kept as the record of that stage and is not rewritten. Where it says "not merged, not pushed", "1470 passed" or "local",
+that was true then. This section is the current state, from `git` and `gh` (read only) on 2026-11-08. It was written at
+the same time as the documents it links to.
+
+**Phase 7 is in `main`.**
+- The branch was pushed on 2026-11-06 at 22:26 MST (`git push -u origin feat/phase7-bridge-memory`; `main` was pushed at
+  22:26:24, `542dd22..e8fc9a3`, per `docs/TESTLOG.md`). Pull request 6, "Phase 7: Firefox Bridge, verified web picks, memory,
+  reversible file operations, agent jobs", was opened at 22:26:53 MST.
+- Ahmad merged pull requests 6 to 14 on GitHub on 2026-11-07 between 08:50 and 08:58 MST. The Phase 7 work itself entered
+  `main` with pull request 7 (`fix/p7-memory`, merge 43e3617, 08:50:11, 40 commits, whose branch history held the Phase 7
+  work) and pull request 6 (merge b190ffe, 08:50:54, the last two commits). Pull requests 8 to 14 added the first fixes.
+- One of those merges (71c9c72, a GitHub web merge) left an unterminated docstring in `src/voice_os/report.py`, so `main` did
+  not import. Pull request 15 (c859e5d, merge a4bf428, 2026-11-08 13:45:20 MST) repaired it.
+- Pull request 16, "Phase 7 closure" (merge e1b9358, 2026-11-08 14:45:16 MST), added the safety fixes for REQ-P7-001 to 005, the
+  remaining reviewed fixes and the Phase 8 design. Pull requests 17 to 20 (Phases 9, 10, 12 and 8, 15:17 to 16:24 MST) came
+  after. `main` is 4b3efc8 (merge of pull request 20, 2026-11-08 16:24:44 MST).
+- Details, merge by merge: `docs/PHASE7_INTEGRATION_REPORT.md`.
+
+**Latest full-suite result on `main` with a record.** `state/backups/program/junit-p8a-02301a7.xml`: 1741 test cases, 4997
+subtests, 0 failed, 0 errors, 0 skipped (run started 2026-11-08 16:21:11 MST, 180.8 s). It belongs to commit 02301a7, the
+second parent of the merge 4b3efc8; `git diff --stat 02301a7 4b3efc8` prints nothing, so `main` has the same files.
+`docs/TESTLOG.md` has no entry that describes this run. The last run in the TESTLOG for the Phase 7 closure is 87cc695: 1611
+passed, 4880 subtests, 0 failed, `mypy --strict src` no issues (111 files), `ruff check src tests scripts` clean. The count
+in section 4 below (1470) is the release-candidate figure. I read these records; I did not re-run the suite.
+
+**Acceptance that remains pending (none has a record; none is marked passed anywhere):**
+1. The Firefox Bridge has not been paired, so the live Bridge checks P7-1 to P7-4 and the 20 live browser trials
+   (`scripts/browser_trials.py --live --yes-drive-my-desktop`) have not run. Only the simulated 20-trial run exists.
+2. Microphone acceptance: MIC-06 to MIC-12 and Test I (`docs/PHASE7_MICROPHONE_ACCEPTANCE.md`). The synthetic-speech results
+   are not microphone results.
+3. One approved live coding-agent job (it calls the agents' APIs and needs Ahmad's word).
+Also open from the records: the form-submit path (`forms.py` `confirm_submit`) did not get REQ-P7-002's treatment; the
+work-in-progress commits on the `fix/p7-*` branches are not merged; the live steps in `docs/phase7/memory.md`, `fileops.md`
+and `agents.md`.
+
+**Where each status stands, in the words Ahmad asked to keep apart.** Implemented and Automatically tested: the features in
+section 1, with the fixes of the audit (`docs/PHASE7_AUDIT_FINDINGS.md`). Live tested: none. User accepted: none. Blocked or
+pending: items 1 to 3 above.
+
+**Documents written with this status** (written at the same time by other writers):
+- [PHASE7_ACCEPTANCE_MATRIX.md](PHASE7_ACCEPTANCE_MATRIX.md): one row per feature area and per requirement REQ-P7-001 to 007, with the status words kept apart.
+- [PHASE7_FINAL_ACCEPTANCE.md](PHASE7_FINAL_ACCEPTANCE.md): the acceptance procedures only Ahmad can run (real desktop, microphone, paired add-on).
+- [PHASE7_AUDIT_FINDINGS.md](PHASE7_AUDIT_FINDINGS.md): 173 audit findings, their verification, fixes and reviews, generated from the records.
+- [PHASE7_SECURITY_REVIEW.md](PHASE7_SECURITY_REVIEW.md): the combined implementation reviewed for ten classes, and a scan of the repository history for credentials.
+- [PHASE7_INTEGRATION_REPORT.md](PHASE7_INTEGRATION_REPORT.md): how Phase 7 reached `main`.
+- [PHASE7_BROWSER_TRIALS.md](PHASE7_BROWSER_TRIALS.md): the 20 browser navigation trials (simulated run; live run not done).
+- [PHASE7_SPEECH_RESULTS.md](PHASE7_SPEECH_RESULTS.md): synthetic speech results (not microphone acceptance).
+
+**Correction of estimated times.** Two test-log entries of 2026-11-06 carried times that were estimates, not clock readings;
+`docs/TESTLOG.md`, entry "Correction (written 2026-11-06 22:52 MST) — estimated times in two earlier entries", made in commit
+a3cf624 (2026-11-06 22:50:46 MST by git), gives the supported window (development 21:09 to 22:01, integration and final
+checks 22:02 to 22:15 on 2026-11-06).
+
+---
+
+## Release-candidate report, as written on 2026-11-06
+
+**Branch:** `feat/phase7-bridge-memory` (worktree `.claude/worktrees/phase7`), from main `e8fc9a3`. **At the time this
+report was written (2026-11-06, last commit dbde9cb at 22:15:51 MST) the branch was not merged into main and not pushed.
+Both statements are out of date: see "Status on 2026-11-08" above.** Briefs: Ahmad, 2026-11-04 (Phase 7 execution prompt) and 2026-11-06 (continue, validate,
 complete). Engineering work is done to the extent the repository's gates allow; **acceptance is not complete**: the
 live and human-only checks below are pending.
 
@@ -22,7 +83,8 @@ live and human-only checks below are pending.
 ## 2. Architecture changes
 
 `docs/ARCHITECTURE.md` §16. No new service, port, dependency or background process: the Bridge listener is the
-existing opt-in one (`./voice-os bridge on`); agent jobs are child processes of Voice OS that Stop ends. New state:
+existing opt-in one (`./voice-os bridge on`); agent jobs are child processes of Voice OS that Stop ends, and quitting
+Voice OS ends them too (they run in their own session; only a Voice OS killed outright leaves one running). New state:
 `state/context.sqlite3`, `state/fileops/`, `state/agentjobs/` (all mode 600, folders 700).
 
 ## 3. Important design decisions
@@ -101,8 +163,9 @@ Also: the live benchmark; one approved live agent job; the live steps in `docs/p
 
 - No new network listener; the Bridge stays opt-in, loopback-only, token-paired; the add-on gained no permission.
 - Page text, link names and agent answers are data: read out, never followed (tests feed injected instructions).
-- Nothing persisted holds a password, token, cookie, secret variable or credential URL (raw-byte tests); addresses go
-  through `source_link`.
+- Nothing persisted holds a password, token, cookie, secret variable or credential URL of the shapes the sanitizer
+  knows (raw-byte tests); addresses go through `source_link`. (2026-11-11: a blocklist of known shapes, not proof
+  that no secret can be kept; see `docs/architecture/security.md`.)
 - File operations cannot delete, overwrite, follow links out of scope, or touch protected paths (hidden, secret,
   Voice OS state, git projects, `~/Documents/robotics-notes*.txt`); approval is bound to the exact plan.
 - Agent jobs are read-only by construction and checked again (`unsafe()`) before every start; no Voice OS key is in
@@ -112,12 +175,15 @@ Also: the live benchmark; one approved live agent job; the live steps in `docs/p
 
 ## 9. Recovery instructions
 
-- Undo Phase 7 entirely: main is untouched (`e8fc9a3`); the branch can simply not be merged.
+- Undo Phase 7 entirely: main is untouched (`e8fc9a3`); the branch can simply not be merged. [Out of date: Phase 7 was merged on 2026-11-07, see Status on 2026-11-08]
 - Before-work checkpoints: `refs/checkpoints/phase7-wip-2026-11-06`, `refs/checkpoints/main-docs-2026-11-04`, and
   `state/backups/2026-11-06-phase7/`.
 - File changes made by voice: "put everything back" (from the journal, after a restart too); journals in
   `state/fileops/`.
-- Remembered context: "forget the context" or delete `state/context.sqlite3`; a corrupt one is set aside by itself.
+- Remembered context: "forget the context" or delete `state/context.sqlite3` while Voice OS is stopped (deleted while
+  it runs, the file is made again, empty and private, at the next write, and what the session still holds stays
+  until the restart); a corrupt one is set aside by itself and the copy deleted after 7 days or by "forget the
+  context".
 - A running agent job: Stop, or "cancel the codex job".
 
 ## 10. Commits
@@ -137,7 +203,7 @@ commit of this report.
    --yes-drive-my-desktop`).
 2. Ahmad: microphone acceptance (MIC-06–12, Test I).
 3. Ahmad's word for one live agent job (it sends a request to Anthropic's / OpenAI's service).
-4. Ahmad's word to merge `feat/phase7-bridge-memory` into `main`, and separately to push.
+4. Ahmad's word to merge `feat/phase7-bridge-memory` into `main`, and separately to push. [Out of date: Phase 7 was merged on 2026-11-07, see Status on 2026-11-08]
 5. Clean-ups that need his word: old worktrees and branches (including the three Phase 7 stage branches, now merged
    into the Phase 7 branch).
 

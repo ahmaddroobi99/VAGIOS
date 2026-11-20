@@ -561,9 +561,8 @@ def open_in_editor(ctx: Any, path: Path) -> str:
         return (f"I open only text, code, documents and pictures by voice; {path.name} could run or install "
                 "something. Say open that folder instead.")
     ctx.cancel.check()
-    process = (ctx.spawn or _spawn)(argv)
-    if process is not None:
-        ctx.cancel.track(process)
+    # Not on the cancel token: Stop never ends the viewer or the editor (voice_os.cancel).
+    (ctx.spawn or _spawn)(argv)
     end = time.monotonic() + OPEN_SECONDS
     while time.monotonic() < end:
         ctx.cancel.check()
@@ -601,11 +600,38 @@ def run_forget_context(_arguments: dict[str, str], ctx: Any) -> str:
     for key in (NOTE, CHOICE, "likes", "choice_why", "results", "options_said"):
         ctx.notes.pop(key, None)
     memory = getattr(ctx, "memory", None)
+    what = ("the folder, file, options and likes I was keeping for this task, and the pages, summaries and files I "
+            "remembered")
     if memory is not None:
         memory.forget_all(ctx.notes)
+        if getattr(memory, "copies_removed", 0):
+            what += ", and the damaged copies of the memory file I had set aside"
+        refused = memory.not_removed(one=False)
+        if refused:
+            # Not verified (no DONE_NOTE): the file still holds them until a write-through succeeds.
+            return f"I forgot {what} {refused} The log of past actions is kept."
+        left = [copy.name for copy in memory.set_aside_left()] if hasattr(memory, "set_aside_left") else []
+        if left:
+            # Not verified (no DONE_NOTE): a copy that could not be deleted still holds what was remembered.
+            return (f"I forgot {what} in the memory file, but I could not delete {' and '.join(left)}: delete it "
+                    "yourself to forget what it holds. The log of past actions is kept.")
+        if memory.run_only():
+            ctx.notes[DONE_NOTE] = "context cleared for this run"
+            return (f"Forgotten for this run only: {what}. The memory file is not changed. The log of past actions "
+                    "is kept.")
     ctx.notes[DONE_NOTE] = "context cleared"
-    return ("Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, summaries "
-            "and files I remembered. The log of past actions is kept.")
+    return f"Forgotten: {what}. The log of past actions is kept."
+
+
+def verify_forget_context(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    """Done, and the memory file holds no row (read from the file, ContextStore.holds_nothing)."""
+    done, evidence = verify_done(arguments, ctx, said)
+    memory = getattr(ctx, "memory", None)
+    if not done or memory is None:
+        return done, evidence
+    if not memory.holds_nothing():
+        return False, said
+    return True, "nothing remembered in the session or the file"
 
 
 def claim(phrase: str, ctx: Any) -> tuple[str, dict[str, str]] | None:
@@ -647,30 +673,155 @@ def _valid_list(arguments: dict[str, str]) -> bool:
 PACK = Pack(
     name="files by meaning",
     capabilities=(
-        PackCapability("list_files", 0, frozenset({"kind", "where"}), run_list_files, verify_done, _valid_list,
-                       lambda arguments: f"List the {arguments.get('kind', '')} files in {arguments.get('where', '')}.",
-                       timeout_s=15.0, private=True),
-        PackCapability("main_file", 0, frozenset({"kind"}), run_main_file, verify_done,
-                       lambda arguments: set(arguments) == {"kind"} and arguments.get("kind") in _ENTRY_NAMES,
-                       lambda arguments: f"Find the main {arguments.get('kind', '')} file.", timeout_s=15.0,
-                       private=True),
-        PackCapability("latest_file", 0, frozenset({"words"}), run_latest_file, verify_done, _valid_words,
-                       lambda arguments: f"Find the newest file named {arguments.get('words', '')}.", timeout_s=20.0,
-                       private=True),
-        PackCapability("find_in_files", 0, frozenset({"words"}), run_find_in_files, verify_done, _valid_words,
-                       lambda arguments: f"Find the project whose code mentions {arguments.get('words', '')}.",
-                       timeout_s=30.0, private=True),
-        PackCapability("open_file_here", 1, frozenset(), run_open_file_here, verify_done, lambda arguments: not arguments,
-                       lambda _arguments: "Open the file in use in VS Code.", timeout_s=20.0),
-        PackCapability("project_tech", 0, frozenset(), run_project_tech, verify_done, lambda arguments: not arguments,
-                       lambda _arguments: "Say what the project in use is built with.", timeout_s=15.0, private=True),
-        PackCapability("search_docs", 1, frozenset(), run_search_docs, verify_search_docs,
-                       lambda arguments: not arguments,
-                       lambda _arguments: "Search the web for the documentation of what the project uses.",
-                       timeout_s=30.0),
-        PackCapability("forget_context", 0, frozenset(), run_forget_context, verify_done,
-                       lambda arguments: not arguments, lambda _arguments: "Forget the task's context.",
-                       timeout_s=5.0),
+        PackCapability(
+            name="list_files",
+            tier=0,
+            arguments=frozenset({"kind", "where"}),
+            run=run_list_files,
+            verify=verify_done,
+            valid=_valid_list,
+            goal=lambda arguments: f"List the {arguments.get('kind', '')} files in {arguments.get('where', '')}.",
+            timeout_s=15.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="project",
+            expects="The {kind} files of the project are said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="main_file",
+            tier=0,
+            arguments=frozenset({"kind"}),
+            run=run_main_file,
+            verify=verify_done,
+            valid=lambda arguments: set(arguments) == {"kind"} and arguments.get("kind") in _ENTRY_NAMES,
+            goal=lambda arguments: f"Find the main {arguments.get('kind', '')} file.",
+            timeout_s=15.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="project",
+            expects="The project's main {kind} file is said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="latest_file",
+            tier=0,
+            arguments=frozenset({"words"}),
+            run=run_latest_file,
+            verify=verify_done,
+            valid=_valid_words,
+            goal=lambda arguments: f"Find the newest file named {arguments.get('words', '')}.",
+            timeout_s=20.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="project",
+            expects="The newest file that fits is said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="find_in_files",
+            tier=0,
+            arguments=frozenset({"words"}),
+            run=run_find_in_files,
+            verify=verify_done,
+            valid=_valid_words,
+            goal=lambda arguments: f"Find the project whose code mentions {arguments.get('words', '')}.",
+            timeout_s=30.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="project",
+            expects="The files that hold the words are said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="open_file_here",
+            tier=1,
+            arguments=frozenset(),
+            run=run_open_file_here,
+            verify=verify_done,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Open the file in use in VS Code.",
+            timeout_s=20.0,
+            idempotent=True,
+            verify_level="self_reported",
+            method="subprocess",
+            target_kind="project",
+            expects="The file found last is open in VS Code, in front.",
+            retry_limit=0,
+            effects=frozenset({"pointer", "spawn"}),
+            category="desktop-app-control", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="project_tech",
+            tier=0,
+            arguments=frozenset(),
+            run=run_project_tech,
+            verify=verify_done,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Say what the project in use is built with.",
+            timeout_s=15.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="project",
+            expects="What the project is made with is said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="search-information", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="search_docs",
+            tier=1,
+            arguments=frozenset(),
+            run=run_search_docs,
+            verify=verify_search_docs,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Search the web for the documentation of what the project uses.",
+            timeout_s=30.0,
+            idempotent=False,
+            verify_level="effect",
+            method="subprocess",
+            target_kind="site",
+            expects="A web search for the documentation of the project's tools is in front.",
+            retry_limit=0,
+            effects=frozenset({"network", "pointer", "spawn"}),
+            category="search-information", rollback="", reversible="partial",
+        ),
+        PackCapability(
+            name="forget_context",
+            tier=0,
+            arguments=frozenset(),
+            run=run_forget_context,
+            verify=verify_forget_context,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Forget the task's context.",
+            timeout_s=5.0,
+            idempotent=True,
+            verify_level="self_reported",
+            method="file",
+            target_kind="none",
+            expects="The files and folders found earlier are forgotten.",
+            retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
+        ),
     ),
     match=match,
     phrases=lambda: ("show me the python files in it", "show me its python files", "find the main python file",

@@ -68,7 +68,9 @@ class ResultsPageTests(unittest.TestCase):
             self.desk._show("Robotics Research | NVIDIA")
 
         self.desk.click_word = click
-        self.assertEqual(self.actor.accept("open the third result"), "Opened Robotics Research | NVIDIA.")
+        # No add-on and no address in the bar: the title alone is said as unchecked (tests/T3).
+        self.assertEqual(self.actor.accept("open the third result"),
+                         "Opened Robotics Research | NVIDIA (I could not check its address).")
         self.assertEqual(clicked, [("|", 598)])
 
     def test_fewer_results_than_asked_are_said_as_what_is_there(self):

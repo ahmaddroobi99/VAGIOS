@@ -108,7 +108,7 @@ def _round(actor: object, desk: BrowserDesk, number: int) -> list[str]:
     expect("model status", "Local model")
     if number % 3 == 0:
         # Read-only commands added 2026-10-31 and 2026-11-01: help topics, downloads, finding a file by name.
-        expect("what can i say", "You can say AIOS first")
+        expect("what can i say", "Say my name first")
         expect("help with code", "Say open classroom os in vs code")
         expect("what did i download", "Your newest download is notes.txt")
         expect("where is the file notes dot txt", "notes.txt is in Downloads")

@@ -1,16 +1,24 @@
 """What Voice OS remembers, said and forgotten by voice, and "it" after a restart: "what do you remember (about this
-task)", "forget that", "clear this task context", "open it again", "summarize it".
+task)", "forget that", "that is wrong", "clear this task context", "forget this project", "no the folder is …",
+"open it again", "summarize it".
 
 What is remembered is the task context of voice_os.contextstore: the session's notes on its allowlist, written
 through to state/context.sqlite3 by the window. Capabilities, each tier computed here:
 
 - recall_context (0): what is remembered, newest first, from the session and from the file (which items the file
   holds is read from it), what the session alone holds (options read, what you like, a move to undo), and, for the
-  whole memory, the last actions from the audit log (voice_os.recall). Private: the reply names titles and folders,
-  so the audit log keeps only its length.
-- forget_last (0): the newest remembered item, from the session and the file.
+  whole memory, the last actions from the audit log (voice_os.recall). An item last changed more than a day ago says
+  its day ("from Sunday"). Private: the reply names titles and folders, so the audit log keeps only its length.
+- forget_last (0): the newest remembered item, from the session and the file, and the same file or folder wherever
+  another item names it (the file opened is also the file in use). For the page summaries, only the newest summary:
+  the rest of the report stays.
+- correct_wrong_memory (0), "that is wrong": forget_last, then asks what to remember instead.
 - clear_task_context (0): the items of this task (contextstore.ContextStore.current_task), from both.
   "forget the context" (voice_os.fileagent) forgets everything, both too.
+- forget_project_context (0), "forget this project": every item of the project in use (its scope, Phase 8
+  REQ-P8-005.4), from both; another project's are left. With no project in use nothing is forgotten.
+- correct_remembered_place (0), "no the folder is …", "use the … folder": the folder in use becomes the one visible
+  folder of that spoken name (voice_os.folderpick.correction_folder); with none or several, nothing changes.
 - open_again (1): the page or the file opened last, opened again through the paths that opened it: the page by its
   remembered address in a new Firefox tab, checked by its title (or, for a page whose title is not the result's, by
   the address Firefox then shows), as voice_os.pagecontrol opens a result it read from the site; the file through
@@ -26,21 +34,28 @@ replies say so.
 
 from __future__ import annotations
 
+import re
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from voice_os.contextstore import OPENED_FILE, OPENED_PAGE, RETENTION_SAID
+from voice_os.contextstore import BY_NAME, OPENED_FILE, OPENED_PAGE, RETENTION_SAID
 from voice_os.options import remember_place
+from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
 
 RECALL = "recall_context"
 FORGET_LAST = "forget_last"
+CORRECT_WRONG = "correct_wrong_memory"
 CLEAR_TASK = "clear_task_context"
+FORGET_PROJECT = "forget_project_context"
 OPEN_AGAIN = "open_again"
 SUMMARIZE_IT = "summarize_it"
+CORRECT_PLACE = "correct_remembered_place"
 DONE_NOTE = "remember_done"
+# Marks a forget_last that forgot only the newest part of an item (one page summary of the report).
+PART = ":part"
 # The window title "open it again" took for the page, checked again by verify.
 SHOWN_NOTE = "remember_shown"
 # Seconds for a page opened again to show its title; then, once a title changed, for the right one to settle.
@@ -56,9 +71,13 @@ _RECALL_TASK = frozenset({"what do you remember about this task", "what do you r
                           "what do you remember for this task", "what do you remember about this"})
 _FORGET_LAST = frozenset({"forget that", "forget that one", "forget the last thing",
                           "forget the last thing you remembered"})
+_CORRECT_WRONG = frozenset({"that is wrong", "that's wrong"})
 _CLEAR_TASK = frozenset({"clear this task context", "clear the task context", "forget this task context",
                          "forget the task context", "clear the context of this task",
                          "forget what you remember about this task"})
+_FORGET_PROJECT = frozenset({"forget this project", "forget what you remember about this project"})
+# "no the folder is documents" as heard (speech has no comma), or typed with one; "use the documents folder".
+_CORRECT_PLACE = re.compile(r"no,? the folder is (?P<named>.+)|use the (?P<used>.+) folder")
 _AGAIN = {"open it again": "it", "open that again": "it", "reopen it": "it", "open the page again": "page",
           "open that page again": "page", "open the web page again": "page", "open the file again": "file",
           "open that file again": "file"}
@@ -73,8 +92,14 @@ def match(phrase: str) -> Match:
         return RECALL, {"scope": "task"}
     if phrase in _FORGET_LAST:
         return FORGET_LAST, {}
+    if phrase in _CORRECT_WRONG:
+        return CORRECT_WRONG, {}
     if phrase in _CLEAR_TASK:
         return CLEAR_TASK, {}
+    if phrase in _FORGET_PROJECT:
+        return FORGET_PROJECT, {}
+    if _CORRECT_PLACE.fullmatch(phrase):
+        return CORRECT_PLACE, {"phrase": phrase}
     if phrase in _AGAIN:
         return OPEN_AGAIN, {"what": _AGAIN[phrase]}
     if phrase in _SUMMARIZE_IT:
@@ -132,6 +157,43 @@ def _history(ctx: Any) -> list[str]:
     return recent_actions(records, datetime.now().astimezone(), HISTORY)
 
 
+def _apply_correction(phrase: str, notes: dict[str, Any], home: Path) -> str:
+    """The folder in use becomes the one visible folder the phrase names; that folder, or "" when none or several
+    have the name. Only the session changes here: the step's own write-through (Runtime._run, ContextStore.after)
+    remembers it with the step's capability, task and verification."""
+    found = _CORRECT_PLACE.fullmatch(" ".join(phrase.lower().split()))
+    wanted = (found["named"] or found["used"] or "").strip() if found is not None else ""
+    if wanted:
+        from voice_os.folderpick import correction_folder
+
+        option = correction_folder(wanted, home)
+        if option is None:
+            return ""
+        # As any new folder does, the correction drops the old folder's file (REQ-P8-005.3).
+        remember_place(notes, folder=Path(option.raw))
+        return option.raw
+    return ""
+
+
+def run_correct_place(arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    home = Path(getattr(ctx, "home", None) or Path.home())
+    target = _apply_correction(arguments["phrase"], ctx.notes, home)
+    if not target:
+        return "I could not find exactly one visible folder with that name, so I left the remembered folder unchanged."
+    ctx.notes[DONE_NOTE] = target
+    return f"I will use {Path(target).name} as the folder in use."
+
+
+def verify_correct_place(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    target = ctx.notes.get(DONE_NOTE)
+    if not isinstance(target, str):
+        return False, said
+    place = ctx.notes.get("place")
+    matched = isinstance(place, dict) and place.get("folder") == target and Path(target).is_dir()
+    return matched, f"the folder in use is {Path(target).name}"
+
+
 def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(DONE_NOTE, None)
     memory = _memory(ctx)
@@ -144,8 +206,11 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
     parts = []
     for entry in entries:
         said = entry.said()
+        if memory.clock() - entry.updated > 24 * 60 * 60:
+            day = datetime.fromtimestamp(entry.updated).astimezone().strftime("%A")
+            said += f" (from {day})"
         if not entry.kept:
-            said += " (for this session only: it may hold a secret)"
+            said += f" (for this session only: {entry.refused or 'it may hold a secret'})"
         elif entry.item not in on_disk:
             said += " (for this session only: it could not be written)"
         parts.append(said)
@@ -155,8 +220,12 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
         kept = sum(1 for entry in entries if entry.item in on_disk)
         if kept:
             them = "them" if kept > 1 else "it"
-            lines.append(f"I keep {them} for {RETENTION_SAID}." if memory.path is not None
-                         else f"The command line keeps {them} until it ends.")
+            if getattr(memory, "restricted", False):
+                # Read-only or dry run (voice_os.policy.persists): the memory file is read, never changed.
+                lines.append("This session changes no files, so the memory file is left as it is.")
+            else:
+                lines.append(f"I keep {them} for {RETENTION_SAID}." if not memory.run_only()
+                             else f"I keep {them} for this run only, not in the memory file.")
     else:
         lines = ["I remember nothing about this task." if about_task else "I remember nothing yet."]
     extra = _session_only(ctx.notes)
@@ -183,20 +252,56 @@ def _gone_everywhere(ctx: Any, names: list[str]) -> bool:
     return not memory.failed and all(name not in memory.entries and name not in on_disk for name in names)
 
 
+def _forgotten(memory: Any) -> str:
+    """"Forgotten", and "for this run only" when the memory is not on disk (the command line keeps its own, and the
+    window's file is not changed)."""
+    return "Forgotten for this run only" if memory.run_only() else "Forgotten"
+
+
 def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(DONE_NOTE, None)
     memory = _memory(ctx)
     newest = None if memory is None else memory.newest()
     if newest is None:
         return "I remember nothing, so there is nothing to forget."
-    said = memory.forget([newest.item], ctx.notes)
-    ctx.notes[DONE_NOTE] = newest.item
-    return f"Forgotten: {said[0]}. {KEPT_LOG}"
+    if newest.item == "summaries":
+        # The newest page summary only: the report's other summaries stay.
+        said = memory.forget_summary(ctx.notes)
+    else:
+        # With it, the same file or folder wherever another item names it ("also …", voice_os.contextstore).
+        said = memory.forget([newest.item], ctx.notes)
+    refused = memory.not_removed(one=True)
+    if refused:
+        # Not verified: the file still holds it until a write-through succeeds.
+        return f"I forgot {'; '.join(said)} {refused} {KEPT_LOG}"
+    ctx.notes[DONE_NOTE] = newest.item + (PART if newest.item in memory.entries else "")
+    return f"{_forgotten(memory)}: {'; '.join(said)}. {KEPT_LOG}"
+
+
+def run_correct_wrong(_arguments: dict[str, str], ctx: Any) -> str:
+    said = run_forget_last({}, ctx)
+    # "Forgotten:" or "Forgotten for this run only:"; not a forget the file refused ("I forgot … here, but").
+    if said.startswith("Forgotten"):
+        return said.replace(f". {KEPT_LOG}", f". What should I remember instead? {KEPT_LOG}")
+    return said
+
+
+def verify_correct_wrong(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    return verify_forget_last(arguments, ctx, said)
 
 
 def verify_forget_last(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
-    name = ctx.notes.get(DONE_NOTE)
-    if not isinstance(name, str) or not _gone_everywhere(ctx, [name]):
+    done = ctx.notes.get(DONE_NOTE)
+    memory = _memory(ctx)
+    if not isinstance(done, str) or memory is None:
+        return False, said
+    name = done.removesuffix(PART)
+    if name != done:
+        # Only its newest part was forgotten: the rest is in the file as it is in the session.
+        if name not in BY_NAME or not memory.written(name, ctx.notes):
+            return False, said
+        return True, f"the rest of {name} is in the file as in the session"
+    if not _gone_everywhere(ctx, [name]):
         return False, said
     return True, f"{name} is in neither the session nor the file"
 
@@ -210,8 +315,12 @@ def run_clear_task(_arguments: dict[str, str], ctx: Any) -> str:
     if not entries:
         return "I remember nothing about this task, so there is nothing to clear."
     said = memory.forget([entry.item for entry in entries], ctx.notes)
+    refused = memory.not_removed(one=False)
+    if refused:
+        return f"I cleared what I remembered for this task: {'; '.join(said)} {refused} {KEPT_LOG}"
     ctx.notes[DONE_NOTE] = ",".join(entry.item for entry in entries)
-    return f"Cleared what I remembered for this task: {'; '.join(said)}. {KEPT_LOG}"
+    run_only = " for this run only" if memory.run_only() else ""
+    return f"Cleared{run_only} what I remembered for this task: {'; '.join(said)}. {KEPT_LOG}"
 
 
 def verify_clear_task(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
@@ -219,6 +328,37 @@ def verify_clear_task(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[
     if not isinstance(names, str) or not _gone_everywhere(ctx, names.split(",")):
         return False, said
     return True, f"{names} in neither the session nor the file"
+
+
+def run_forget_project(_arguments: dict[str, str], ctx: Any) -> str:
+    ctx.notes.pop(DONE_NOTE, None)
+    memory = _memory(ctx)
+    if memory is None:
+        return "I keep no memory here."
+    if not str(ctx.notes.get("project", "")).strip():
+        ctx.notes[DONE_NOTE] = ""
+        return "I do not know which project is current, so nothing was forgotten."
+    scope = memory.scope_of(ctx.notes)
+    said = memory.forget_scope(scope, ctx.notes)
+    refused = memory.not_removed(one=False)
+    if refused:
+        return f"I forgot for this project {'; '.join(said) or 'what I remembered'} {refused} {KEPT_LOG}"
+    ctx.notes[DONE_NOTE] = scope
+    if not said:
+        return "I remember nothing for this project, so there is nothing to forget."
+    run_only = ", for this run only" if memory.run_only() else ""
+    return f"Forgotten for this project{run_only}: {'; '.join(said)}. {KEPT_LOG}"
+
+
+def verify_forget_project(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    scope = ctx.notes.get(DONE_NOTE)
+    memory = _memory(ctx)
+    if not isinstance(scope, str) or memory is None:
+        return False, said
+    if not scope:
+        return True, "no project selected; memory unchanged"
+    empty = not memory.ordered(scope=scope) and not memory.stored(scope=scope)
+    return empty and not memory.failed, f"project scope {scope} is empty"
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -324,11 +464,14 @@ def _reported_place(ctx: Any, wid: int, url: str) -> bool:
 def _open_page(ctx: Any, page: dict[str, str]) -> str:
     """The page's address in a new Firefox tab, as voice_os.pagecontrol opens a result read from the site, then a
     Firefox window whose title is the page's; a page that names itself otherwise (a document) by the address shown."""
-    from voice_os.pagecontrol import _firefox_windows, _focus, _title, page_name, read_address, same_place, \
-        target_browser
+    from voice_os.pagecontrol import _firefox_windows, _focus, _title, page_name, pick_tier, read_address, \
+        replay_link, same_place, target_browser
     from voice_os.sites import _spawn
 
-    title, url = page["title"], page["url"]
+    title, url = page["title"], replay_link(page["url"])
+    if not url or pick_tier({"destination": url}) >= 3:
+        # Only an https page, by host and path, opens again on "again"; never a file download (s3-download-navigation-tier-1).
+        return f"I open only a remembered https page again, so I did not open {_short(title)}."
     desktop = ctx.desktop
     wid = target_browser(desktop)
     if wid is None:
@@ -425,28 +568,176 @@ def verify_summarize_it(arguments: dict[str, str], ctx: Any, said: str) -> tuple
 PACK = Pack(
     name="remembered context",
     capabilities=(
-        PackCapability(RECALL, 0, frozenset({"scope"}), run_recall_context, verify_done,
-                       lambda arguments: set(arguments) == {"scope"} and arguments["scope"] in {"all", "task"},
-                       lambda arguments: ("Say what I remember about this task." if arguments.get("scope") == "task"
-                                          else "Say what I remember."), timeout_s=5.0, private=True),
-        PackCapability(FORGET_LAST, 0, frozenset(), run_forget_last, verify_forget_last, lambda arguments: not arguments,
-                       lambda _arguments: "Forget the last thing I remembered.", timeout_s=5.0, idempotent=False),
-        PackCapability(CLEAR_TASK, 0, frozenset(), run_clear_task, verify_clear_task, lambda arguments: not arguments,
-                       lambda _arguments: "Forget what I remembered for this task.", timeout_s=5.0, idempotent=False),
-        PackCapability(OPEN_AGAIN, 1, frozenset({"what"}), run_open_again, verify_open_again,
-                       lambda arguments: set(arguments) == {"what"} and arguments["what"] in {"it", "page", "file"},
-                       lambda arguments: {"page": "Open the page I opened last again.",
+        PackCapability(
+            name=RECALL,
+            tier=0,
+            arguments=frozenset({"scope"}),
+            run=run_recall_context,
+            verify=verify_done,
+            valid=lambda arguments: set(arguments) == {"scope"} and arguments["scope"] in {"all", "task"},
+            goal=lambda arguments: ("Say what I remember about this task." if arguments.get("scope") == "task"
+                                          else "Say what I remember."),
+            timeout_s=5.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="none",
+            expects="What Voice OS remembers is said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="persistent-memory", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name=FORGET_LAST,
+            tier=0,
+            arguments=frozenset(),
+            run=run_forget_last,
+            verify=verify_forget_last,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Forget the last thing I remembered.",
+            timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
+            idempotent=False,
+            verify_level="effect",
+            method="file",
+            target_kind="none",
+            expects="The newest remembered item is gone from the session and the file.",
+            retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
+        ),
+        PackCapability(
+            name=CLEAR_TASK,
+            tier=0,
+            arguments=frozenset(),
+            run=run_clear_task,
+            verify=verify_clear_task,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Forget what I remembered for this task.",
+            timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
+            idempotent=False,
+            verify_level="effect",
+            method="file",
+            target_kind="none",
+            expects="The task's remembered items are gone from the session and the file.",
+            retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
+        ),
+        PackCapability(
+            name=CORRECT_WRONG,
+            tier=0,
+            arguments=frozenset(),
+            run=run_correct_wrong,
+            verify=verify_correct_wrong,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Correct the last thing I remembered.",
+            timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
+            idempotent=False,
+            verify_level="effect",
+            method="file",
+            target_kind="none",
+            expects="The newest remembered item is gone from the session and the file.",
+            retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
+        ),
+        PackCapability(
+            name=FORGET_PROJECT,
+            tier=0,
+            arguments=frozenset(),
+            run=run_forget_project,
+            verify=verify_forget_project,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Forget what I remember for this project.",
+            timeout_s=5.0,
+            # What was forgotten is named in the reply: the audit log keeps its length only.
+            private=True,
+            idempotent=False,
+            verify_level="effect",
+            method="file",
+            target_kind="none",
+            expects="Nothing remembered for the current project is left in the session or the file.",
+            retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="no",
+        ),
+        PackCapability(
+            name=CORRECT_PLACE,
+            tier=0,
+            arguments=frozenset({"phrase"}),
+            run=run_correct_place,
+            verify=verify_correct_place,
+            valid=lambda arguments: set(arguments) == {"phrase"} and bool(arguments["phrase"]),
+            goal=lambda arguments: f"Correct the remembered folder using '{arguments.get('phrase', '')}'.",
+            timeout_s=5.0,
+            idempotent=True,
+            verify_level="effect",
+            method="file",
+            target_kind="none",
+            expects="The folder in use is the one named.",
+            retry_limit=0,
+            effects=frozenset({"memory"}),
+            category="persistent-memory", rollback="", reversible="partial",
+        ),
+        PackCapability(
+            name=OPEN_AGAIN,
+            tier=1,
+            arguments=frozenset({"what"}),
+            run=run_open_again,
+            verify=verify_open_again,
+            valid=lambda arguments: set(arguments) == {"what"} and arguments["what"] in {"it", "page", "file"},
+            goal=lambda arguments: {"page": "Open the page I opened last again.",
                                           "file": "Open the file I opened last again."}.get(
                                               arguments.get("what", ""), "Open what I opened last again."),
-                       timeout_s=25.0, idempotent=False, bind=bind_open_again),
-        PackCapability(SUMMARIZE_IT, 0, frozenset(), run_summarize_it, verify_summarize_it,
-                       lambda arguments: not arguments, lambda _arguments: "Summarize the page I opened last.",
-                       timeout_s=170.0, idempotent=False, private=True, bind=bind_summarize_it),
+            timeout_s=25.0,
+            idempotent=False,
+            bind=bind_open_again,
+            verify_level="effect",
+            method="subprocess",
+            target_kind="site",
+            expects="The remembered {what} is open again, in front.",
+            retry_limit=0,
+            effects=frozenset({"clipboard", "keys", "network", "pointer", "spawn"}),
+            category="browser-navigation", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name=SUMMARIZE_IT,
+            tier=0,
+            arguments=frozenset(),
+            run=run_summarize_it,
+            verify=verify_summarize_it,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Summarize the page I opened last.",
+            timeout_s=170.0,
+            idempotent=False,
+            private=True,
+            bind=sends_binder(SUMMARIZE_IT, bind_summarize_it),
+            verify_level="self_reported",
+            method="model",
+            target_kind="tab",
+            expects="A summary of the remembered page, in front, is said.",
+            retry_limit=0,
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
+            effects=frozenset({"clipboard", "cloud_send", "keys", "pointer"}),
+            category="search-information", rollback="", reversible="partial",
+        ),
     ),
     match=match,
-    phrases=lambda: ("what do you remember", "what do you remember about this task", "forget that",
-                     "clear this task context", "open it again", "open the page again", "open the file again",
-                     "summarize it"),
-    commands=("what do you remember | what do you remember about this task | forget that | clear this task context | "
-              "open it again | open the page again | open the file again | summarize it"),
+    # Speakable words only (the small model drops a word it does not know): a folder's name is not a grammar word, so
+    # the corrections are in the planner's commands below, not here.
+    phrases=lambda: ("what do you remember", "what do you remember about this task", "forget that", "that is wrong",
+                     "clear this task context", "forget this project", "open it again", "open the page again",
+                     "open the file again", "summarize it"),
+    commands=("what do you remember | what do you remember about this task | forget that | that is wrong | "
+              "clear this task context | "
+            "forget this project | no the folder is <name> | use the <name> folder | open it again | "
+            "open the page again | open the file again | summarize it"),
 )

@@ -9,6 +9,7 @@ import os
 import tempfile
 import threading
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from voice_os import context
@@ -609,7 +610,7 @@ class PrivacyTests(unittest.TestCase):
         desk = Desk()
         wid = desk.add("code Code", CODE_TITLE)
         with tempfile.TemporaryDirectory() as folder:
-            runtime = Runtime(desk, CancelToken(), audit=AuditLog(), screen=_code_screen(), files=_library(Path(folder)))
+            runtime = Runtime(desk, CancelToken(), audit=AuditLog(), screen=_code_screen(), files=_library(Path(folder)), gateway=memory_gateway())
             said = runtime.command("where am i")
             self.assertTrue(said.startswith("You are in VS Code, in the OS workspace"), said)
             record = runtime.audit.records[-1]

@@ -14,7 +14,7 @@ Nothing changes before the preview and the approval. Nothing is deleted or writt
 
 | Say | Capability (tier) | What happens |
 |---|---|---|
-| `organize my robotics notes` (`documents`, `pictures`, `pdf files`, `python files`, `files`) | `organize_files` (2) | Visible files below home (4 levels) whose names hold every topic word, of the kind, go into `Documents/Robotics` (made when missing; an existing `robotics` folder in any letter case is used) |
+| `organize my robotics notes` (`documents`, `pictures`, `pdf files`, `python files`, `files`) | `organize_files` (2) | Visible files below home (4 levels) whose names hold every topic word as a whole word (a plural s either way; a name is split where a capital or a digit joins two words), of the kind, go into `Documents/Robotics` (made when missing; an existing `robotics` folder in any letter case is used) |
 | `move these documents into a folder called reports`, `put these pictures in a folder called trip` | `move_files` (2) | "These": the list just shown (`show me the pdf files in downloads`), else the files directly in the folder in use, else Voice OS asks which files. Destination: a folder of that name beside them |
 | `move the pdf files in downloads into a folder called invoices` | `move_files` (2) | The same for the files directly in a named folder |
 | `rename these files consistently`, `rename the files in documents consistently`, `give these files consistent names` | `rename_files` (2) | Each file renamed where it is by the one scheme below |
@@ -166,7 +166,9 @@ For each move (`filejournal._move`):
 7. `fsync` both folders, then write `done`.
 
 The first surprise stops the batch: identity changed, file gone, name taken now, permission denied, another disk, or a
-link on the way. Stop is checked between operations. One batch runs at a time across processes (`flock` on
+link on the way. Stop is checked between operations; a batch stopped part way is said as "Stopped after N of M
+files ... say put everything back". In a dry run or read-only session no plan list is written and no cut-off batch
+is resolved. One batch runs at a time across processes (`flock` on
 `state/fileops/lock`).
 
 ## Undo
@@ -223,7 +225,7 @@ Each decision gives the alternatives and the reason.
 
 **1. Moves are `renameat2(RENAME_NOREPLACE)` through directory descriptors.**
 - Alternatives:
-  - (a) `organize._relink`: a hard link, then unlink of the old name;
+  - (a) a hard link, then unlink of the old name (what `voice_os.organize` did until 2026-11-11; it now moves this way too);
   - (b) `os.rename` after an existence check;
   - (c) copy then delete.
 - Reason:

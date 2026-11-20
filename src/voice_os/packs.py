@@ -23,34 +23,13 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Any
 
+from voice_os.contracts import Capability
+
+# Compatibility name; packs and the registry hold the same object and contract.
+PackCapability = Capability
+
 # A phrase's match: (capability name, arguments), a refusal to say, or None.
 Match = tuple[str, dict[str, str]] | str | None
-
-
-@dataclass(frozen=True)
-class PackCapability:
-    name: str
-    tier: int
-    arguments: frozenset[str]
-    run: Callable[[dict[str, str], Any], str]
-    verify: Callable[[dict[str, str], Any, str], tuple[bool, str]]
-    # The argument check (registry.validate): False refuses the step before it runs.
-    valid: Callable[[dict[str, str]], bool]
-    # The goal line of the step, as shown in a plan, "Say approve to …", and the audit log.
-    goal: Callable[[dict[str, str]], str]
-    timeout_s: float = 15.0
-    retry_limit: int = 0
-    idempotent: bool = True
-    # A tier that depends on the arguments ("press enter" is tier 3); never lower than ``tier``.
-    tier_of: Callable[[dict[str, str]], int] | None = None
-    # The reply says what the screen shows (words read by OCR, titles): the audit log keeps its length, never its
-    # words, whether or not it was verified (voice_os.runtime).
-    private: bool = False
-    # Makes the step's arguments exact before its tier is computed and anything is asked (Runtime._bind), as "my
-    # newest download" becomes one file name: "click twelve" becomes the label that number twelve showed. It
-    # changes the arguments in place and returns "" when bound, else what to say instead of running the step.
-    # valid() and tier_of see the bound arguments, so an approval covers exactly what will be done.
-    bind: Callable[[dict[str, str], Any], str] | None = None
 
 
 def _no_phrases() -> Iterable[str]:
@@ -80,11 +59,17 @@ class Pack:
 MODULES: tuple[str, ...] = (
     "voice_os.desktopitems", "voice_os.context", "voice_os.orb", "voice_os.hints", "voice_os.resultlist",
     "voice_os.procctl", "voice_os.clispeak", "voice_os.keyactions", "voice_os.choose", "voice_os.fileagent", "voice_os.termagents",
-    "voice_os.remember", "voice_os.agentjobs",
+    # Pipelines before single jobs: "ask codex to …, then ask claude code to …" is one pipeline, not one Codex request.
+    "voice_os.remember", "voice_os.agentpipes", "voice_os.agentjobs",
     "voice_os.folderpick",
     "voice_os.webcatalog",
     "voice_os.webplace", "voice_os.appcatalog",
     "voice_os.fileops",
+    "voice_os.perception",
+    "voice_os.console.pack",
+    # Editor extensions by their properties and the desktop's settings (docs/aios/GENERAL_OS_DESIGN.md §6): last, so
+    # no older phrase changes meaning.
+    "voice_os.editorext", "voice_os.ossettings",
 )
 
 _loaded: tuple[Pack, ...] | None = None

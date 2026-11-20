@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.test_assistant import FakeAssistant
 from tests.test_controls import _actor
@@ -125,3 +127,205 @@ class SaveSummaryTests(unittest.TestCase):
         self.assertTrue((home / "Documents" / "robotics-findings-2.txt").read_text().endswith(
             "Page three\n(web address not read)\nThird finding.\n"))
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+
+
+    def test_summaries_longer_than_a_file_holds_are_said_to_be_cut_before_and_after(self):
+        home = Path(tempfile.mkdtemp())
+        (home / "Documents").mkdir()
+        actor = _actor(Desk())
+        actor.runtime.home = home
+        actor.runtime.notes["reports"] = [("Big", "word " * 60000, "https://example.org/big")]
+        said = actor.accept("save the summary to a text file called big")
+        self.assertIn("about 60000 words; only its first 20000 characters, about 3997 words, are kept", said)
+        said = actor.accept("approve")
+        self.assertEqual(said, "Made the file big.txt in Documents with 1 summary and its web address. "
+                               "Only its first 20000 characters were kept.")
+        self.assertEqual(len((home / "Documents" / "big.txt").read_text()), 20001)
+        self.assertTrue(actor.runtime.audit.records[-1]["verified"])
+
+class GoalScopeTests(unittest.TestCase):
+    """A task (an autopilot plan, a task of several steps) saves the summaries it made, never an earlier goal's
+    (audit: summaries-accumulate-across-goals)."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "Documents").mkdir()
+        self.actor = _actor(Desk())
+        self.actor.runtime.home = self.home
+
+    def test_a_second_goal_in_the_same_session_saves_only_its_own_summaries(self):
+        from voice_os.report import add_to_report
+
+        notes = self.actor.runtime.notes
+        add_to_report(notes, "Page one", "First finding.", "https://example.org/one", "plan1")
+        add_to_report(notes, "Page two", "Second finding.", "https://example.org/two", "plan1")
+        add_to_report(notes, "Page three", "Third finding.", "https://example.org/three", "plan2")
+        self.actor.runtime.memory.task_source = lambda: "plan2"
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 1 summary (Page three), about 2 words", said)
+        self.actor.accept("approve")
+        self.assertEqual((self.home / "Documents" / "robotics-findings.txt").read_text(),
+                         "Page three\nhttps://example.org/three\nThird finding.\n")
+        # The report itself keeps all three, for "read the report".
+        self.assertTrue(self.actor.accept("read the report").startswith("Report of 3 pages."))
+
+    def test_a_plan_continued_after_a_restart_still_knows_its_own_summaries(self):
+        from types import SimpleNamespace
+
+        from voice_os.contextstore import ContextStore
+        from voice_os.makefiles import preview_save_summary
+        from voice_os.report import add_to_report
+
+        path = Path(tempfile.mkdtemp()) / "context.sqlite3"
+        notes: dict[str, object] = {}
+        add_to_report(notes, "Old page", "An older finding.", "https://example.org/old")
+        add_to_report(notes, "Page one", "First finding.", "https://example.org/one", "plan1")
+        add_to_report(notes, "Page two", "Second finding.", "https://example.org/two", "plan2")
+        ContextStore(path, task=lambda: "plan2").sync(notes)
+        restored: dict[str, object] = {}
+        ContextStore(path).restore(restored)
+        self.assertEqual(restored["reports"], notes["reports"])
+        ctx = SimpleNamespace(notes=restored, home=self.home,
+                              memory=SimpleNamespace(current_task=lambda active_only=False: "plan2"))
+        said, ready = preview_save_summary({"name": "notes", "where": "documents"}, ctx)
+        self.assertTrue(ready)
+        self.assertIn("will hold 1 summary (Page two)", said)
+
+    def test_the_same_page_summarized_again_in_one_task_is_kept_once(self):
+        from voice_os.report import add_to_report, report_entries
+
+        notes: dict[str, object] = {}
+        add_to_report(notes, "Page one", "First try.", "https://example.org/one", "plan1")
+        add_to_report(notes, "Page one", "Once more, after a restart.", "https://example.org/one", "plan1")
+        add_to_report(notes, "Page one", "Another goal's summary.", "https://example.org/one", "plan2")
+        add_to_report(notes, "Page one", "A single command's.", "https://example.org/one")
+        # Two pages whose addresses were not read may be different pages: both are kept.
+        add_to_report(notes, "this page", "One page.", "", "plan1")
+        add_to_report(notes, "this page", "Another page.", "", "plan1")
+        self.assertEqual(report_entries(notes["reports"]),
+                         [("Page one", "Once more, after a restart.", "https://example.org/one"),
+                          ("Page one", "Another goal's summary.", "https://example.org/one"),
+                          ("Page one", "A single command's.", "https://example.org/one"),
+                          ("this page", "One page.", ""), ("this page", "Another page.", "")])
+
+
+class EarlierSummaryTests(unittest.TestCase):
+    """When a save holds summaries made before the request (by an earlier goal, or all of them for a task that made
+    none), its preview says how many (audit: save-summary-includes-earlier-summaries)."""
+
+    def setUp(self):
+        from voice_os.report import add_to_report
+
+        self.home = Path(tempfile.mkdtemp())
+        (self.home / "Documents").mkdir()
+        self.actor = _actor(Desk())
+        self.actor.runtime.home = self.home
+        self.notes = self.actor.runtime.notes
+        add_to_report(self.notes, "Page one", "First finding.", "https://example.org/one", "plan1")
+        add_to_report(self.notes, "Page two", "Second finding.", "https://example.org/two", "plan1")
+
+    def test_a_single_save_says_how_many_an_earlier_goal_made(self):
+        from voice_os.report import add_to_report
+
+        add_to_report(self.notes, "Page three", "Third finding.", "https://example.org/three")
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 3 summaries (Page one; Page two; Page three), including 2 from earlier, about 6 words",
+                      said)
+
+    def test_a_goal_that_summarized_nothing_says_they_are_all_from_earlier(self):
+        self.actor.runtime.memory.task_source = lambda: "plan2"
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 2 summaries (Page one; Page two), all from earlier, about 4 words", said)
+
+    def test_after_a_restart_the_earlier_ones_are_still_counted(self):
+        from types import SimpleNamespace
+
+        from voice_os.contextstore import ContextStore
+        from voice_os.makefiles import preview_save_summary
+        from voice_os.report import add_to_report
+
+        add_to_report(self.notes, "Page three", "Third finding.", "https://example.org/three")
+        path = Path(tempfile.mkdtemp()) / "context.sqlite3"
+        ContextStore(path).sync(self.notes)
+        restored: dict[str, object] = {}
+        ContextStore(path).restore(restored)
+        ctx = SimpleNamespace(notes=restored, home=self.home,
+                              memory=SimpleNamespace(current_task=lambda active_only=False: ""))
+        said, ready = preview_save_summary({"name": "notes", "where": "documents"}, ctx)
+        self.assertTrue(ready)
+        self.assertIn("will hold 3 summaries (Page one; Page two; Page three), including 2 from earlier", said)
+
+    def test_a_goal_s_own_summaries_are_not_from_earlier(self):
+        self.actor.runtime.memory.task_source = lambda: "plan1"
+        said = self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertIn("will hold 2 summaries (Page one; Page two), about 4 words", said)
+        self.assertNotIn("earlier", said)
+
+
+class FailedWriteTests(unittest.TestCase):
+    """A file whose text cannot be written (a full disk) is not left behind empty, and why is kept
+    (audit: failed-write-leaves-empty-file)."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp())
+        self.documents = self.home / "Documents"
+        self.documents.mkdir()
+        self.actor = _actor(Desk())
+        self.actor.runtime.home = self.home
+
+    def _full_disk(self):
+        """os.fdopen whose writes of any bytes into this test's Documents fail as on a full disk (ENOSPC)."""
+        real = os.fdopen
+        documents = os.path.realpath(self.documents) + os.sep
+
+        class Full:
+            def __init__(self, handle):
+                self.handle = handle
+
+            def write(self, data):
+                if data:
+                    raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+                return 0
+
+            def __getattr__(self, name):
+                return getattr(self.handle, name)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                self.handle.close()
+                return False
+
+        def fdopen(fd, *args, **kwargs):
+            where = os.readlink(f"/proc/self/fd/{fd}")
+            handle = real(fd, *args, **kwargs)
+            return Full(handle) if where.startswith(documents) else handle
+
+        return mock.patch("os.fdopen", fdopen)
+
+    def test_a_summary_file_that_cannot_be_written_is_removed_and_the_cause_kept(self):
+        self.actor.runtime.notes["reports"] = [("Page one", "First finding.", "https://example.org/one")]
+        self.actor.accept("save the summary to a text file called robotics findings")
+        with self._full_disk():
+            said = self.actor.accept("approve")
+        self.assertEqual(sorted(self.documents.iterdir()), [])
+        self.assertIn("No space left on device", said)
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"]), ("save_summary_file", False))
+        self.assertIn("ENOSPC", record["evidence"])
+        self.assertIn("ENOSPC", self.actor.accept("what failed"))
+        # Once there is room the same name is free again: no "-2" beside an empty file.
+        self.actor.accept("save the summary to a text file called robotics findings")
+        self.assertEqual(self.actor.accept("approve"),
+                         "Made the file robotics-findings.txt in Documents with 1 summary and its web address.")
+
+    def test_a_text_file_that_cannot_be_written_is_removed_too(self):
+        with self._full_disk():
+            said = self.actor.accept("create a text file called plan dot txt in my documents folder saying first draft")
+        self.assertEqual(sorted(self.documents.iterdir()), [])
+        self.assertIn("No space left on device", said)
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["verified"]), ("create_file", False))
+        self.assertIn("ENOSPC", record["evidence"])
+

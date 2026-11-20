@@ -3,21 +3,39 @@
 from __future__ import annotations
 
 import time
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
-from voice_os.approvals import EXPIRED, Broker, Request
+from voice_os import authz
+from voice_os.approvals import EXPIRED, Request
+from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
+from voice_os.authz import AuthorisationRequest, Refusal, Verdict
+from voice_os.cancel import tracking
+from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
 from voice_os.revision import Revision, cleanup, replace_words
 from voice_os.desktop import Desktop
+from voice_os.phrases import Phrases, phrase
 
 # These processes are never typed into. The check is local on purpose:
 # this module must not import the browser installer.
 _BLOCKED_PIDS = {301690, 275136}
 _DAILY_MARK = "stage-desk/index.html"
 _SENTINEL = "\u2063voice-os\u2063"
+# What replacing the draft does (the gateway holds it while it acts; voice_os.authz.OWNER_CONTRACTS).
+_REPLACE_EFFECTS = frozenset({"clipboard", "keys", "pointer", "type"})
+# BC-9 said again once the clipboard no longer holds the original it named (GATE-2 fix round 2, the C2 re-check's N3;
+# new words, for Ahmad to confirm).
+CLIPBOARD_CHANGED = ("The undo did not finish, so the draft may be partly changed. I put the original draft on the "
+                     "clipboard, but it holds something else now. Check Mousepad before retrying.")
 
+
+# The words that resume paused writing (voice_os.ptt), "continue writing" too (review re-check of 0139db7: hands-free
+# admitted it while paused, and the actor did not know it).
+RESUME_WRITING = frozenset({"resume writing", "resume dictation", "resume dictating", "continue writing",
+                            "continue dictation"})
 
 @dataclass(frozen=True)
 class WriteResult:
@@ -30,6 +48,11 @@ class WriteResult:
     outcome: str = ""
     goal: str = "Write in Mousepad."
     tier: int = 1
+    # How well ``verified`` was checked (contracts.VERIFY_LEVELS): the text read back ("effect"), or only that the
+    # paste or click was delivered ("delivered", a page that cannot be read back). A phrase reports it to the gateway
+    # after its block (voice_os.phrases; GATE-2 fix round 1, the C2 review's M1); "" claims no proof, so none is
+    # reported (a page aim that clicked nothing, fix round 2).
+    level: str = "effect"
 
     @property
     def logged_outcome(self) -> str:
@@ -40,14 +63,22 @@ class Writer:
     """Type only when the active window id is a real Mousepad window."""
 
     def __init__(self, desktop: Any, *, dry_run: bool = False, read_only: bool = False, command_line: Any = None,
-                 reader: Any = None, clock: Any = None, cancel: Any = None, approvals: Broker | None = None):
+                 reader: Any = None, clock: Any = None, cancel: Any = None, gateway: Gateway):
         self.clock = clock or time.monotonic
         self.cancel = cancel
-        # Replacing the draft (tier 2) waits in the actor's shared broker (voice_os.approvals).
-        self.approvals = approvals if approvals is not None else Broker()
+        # Replacing the draft (tier 2) is decided by the actor's gateway (voice_os.authgate) and waits in its broker;
+        # the composition root's, always (RFC-01 A10: no private broker, no memory log of its own).
+        self.gateway = gateway
+        self.approvals = self.gateway.broker
+        # Its Mousepad typing and Ctrl+Z ask the same gateway once per phrase (GATE-2's A7+, voice_os.phrases).
+        self.phrases = Phrases(gateway, "writer", self)
         self.ticket: Request | None = None
         self.revision: Revision | None = None
+        # The revision an undo would restore, with the approved replace_text decision it came from (its decision_id,
+        # set wherever it is set: the undo names it and its grant is derived from it, E7); and the BC-9 reply of an
+        # undo that began changing the draft and did not finish, said again when the undo is asked again (L-4).
         self.recovery: Revision | None = None
+        self.unfinished: WriteResult | None = None
         self.desktop = desktop
         self.dry_run = dry_run
         self.read_only = read_only
@@ -91,11 +122,13 @@ class Writer:
     def abandon(self) -> None:
         self.revision = None
         self.recovery = None
+        self.unfinished = None
         self.drafting = False
         self.paused = False
         self.window_id = None
         self.chunks.clear()
 
+    @phrase("type_text")
     def insert(self, spoken: str, *, literal: bool = False) -> WriteResult:
         if self.drafting and self.paused:
             return WriteResult("Writing is paused.", False, "paused", "insert_text", log=False)
@@ -173,6 +206,7 @@ class Writer:
             outcome="Read Mousepad." if shown else "Mousepad is empty.",
         )
 
+    @phrase("undo_typing")
     def scratch(self) -> WriteResult:
         if not self.chunks:
             return WriteResult("Nothing to scratch.", False, "empty", "scratch_text", log=False)
@@ -191,9 +225,23 @@ class Writer:
 
     def propose_revision(self, old: str = "", new: str = "", rewrite: Any = None) -> WriteResult:
         self.revision = None
+        # The gateway decides before Mousepad is touched (RFC-01 A5; read-only blocks, a dry run previews, recorded,
+        # BC-4); the question is put once the revision is known (Gateway.ask). The words stay the mode's first.
+        decision = self.gateway.authorise(AuthorisationRequest(
+            owner="writer", capability="replace_text", tier=authz.owner_tier("writer", "replace_text"),
+            tier_source="code", arguments={}, summary="replace the draft in Mousepad", seconds=15.0,
+            read_only=self.read_only, dry_run=self.dry_run, ask_now=False, clock=self.clock,
+            rollback="restore_text"))  # its undo (E7) is granted only as derived from this decision
         if self.dry_run or self.read_only:
             return WriteResult("Revision preview is disabled in dry-run or read-only mode.", False,
                                "read-only preview", "preview_revision", log=False)
+        if decision.verdict not in ASKS:
+            # Not in the owner table (C1.3), or no record possible: Mousepad is not touched and nothing is asked.
+            if decision.reason == "stopped":
+                return WriteResult("Stopped.", False, "cancelled", "preview_revision", log=False)
+            if decision.reason == "unrecorded":
+                return WriteResult(UNRECORDED, False, Unrecorded.evidence, "preview_revision", log=False)
+            return WriteResult(UNLISTED, False, "unlisted owner action", "preview_revision", log=False)
         wid, error = self._lock()
         if error or wid is None:
             return self._refused(error or "The editor is not in focus.")
@@ -214,10 +262,15 @@ class Writer:
                                "unchanged", "preview_revision", outcome="No correction needed.")
         if len(proposed) > 600:
             return WriteResult("The proposed draft is too long for a complete preview.", False, "preview limit", "preview_revision")
-        self.ticket = self.approvals.ask(
-            "writer", capability="replace_text", arguments=_revision_arguments(wid, original, proposed), tier=2,
-            summary="replace the draft in Mousepad", seconds=15.0, clock=self.clock, on_drop=self._dropped,
-        )
+        decision = self.gateway.ask(decision, arguments=_revision_arguments(wid, original, proposed),
+                                    summary="replace the draft in Mousepad", on_drop=self._dropped)
+        if decision.request is None and decision.reason == "stopped":
+            # Stop came while the revision was prepared (a model's rewrite takes seconds): said as Stop, as before it.
+            return WriteResult("Stopped.", False, "cancelled", "preview_revision", log=False)
+        if decision.request is None:
+            return WriteResult(UNRECORDED if decision.reason == "unrecorded" else UNLISTED, False,
+                               f"gateway {decision.reason}", "preview_revision")
+        self.ticket = decision.request
         self.revision = Revision(wid, original, proposed, self.clock() + 15.0)
         self.paused = self.drafting
         preview = proposed
@@ -231,39 +284,147 @@ class Writer:
         ticket, self.ticket = self.ticket, None
         if revision is None:
             return WriteResult("There is no revision to approve.", False, "no proposal", "replace_text", log=False)
-        problem = self.approvals.grant(
-            ticket, "approve", "replace_text", _revision_arguments(revision.window_id, revision.original, revision.proposed), 2
+        granted = self.gateway.confirm(
+            ticket, "approve", _revision_arguments(revision.window_id, revision.original, revision.proposed),
+            authz.owner_tier("writer", "replace_text"), "replace_text",
         )
+        problem = granted.why if isinstance(granted, Refusal) else ""
         if problem == EXPIRED:
             return WriteResult("Revision approval expired. Ask for a new preview.", False, "expired", "replace_text")
-        if problem:
+        if problem == "stopped":
+            return WriteResult("Stopped.", False, "cancelled", "replace_text", tier=2)
+        if problem or isinstance(granted, Refusal):
             return WriteResult("That approval is no longer valid. The draft is unchanged.", False, f"approval {problem}",
                                "replace_text")
-        result = self._replace_revision(revision, undo=False)
+        try:
+            # The replacement, holding its grant (RFC-01 A5; attempted recorded first, C2); a Stop that came while
+            # that record was written means the draft is not touched.
+            with self.gateway.executing(granted, _REPLACE_EFFECTS,
+                                        stopped=lambda: self.cancel is not None and self.cancel.cancelled), \
+                    tracking(self.cancel):
+                result = self._replace_revision(revision, undo=False, decision_id=granted.decision_id)
+        except Stopped:
+            return WriteResult("Stopped.", False, "cancelled", "replace_text", tier=2)
+        except Refused as refused:
+            if refused.part_way:
+                # The effect guard refused part way (A9): the draft may be partly replaced; recovery kept, with the
+                # decision it came from.
+                self.recovery = replace(revision, decision_id=granted.decision_id)
+                self.unfinished = None
+                return WriteResult(PART_WAY, False, "permission ended part way", "replace_text", tier=2)
+            return WriteResult(UNRECORDED if isinstance(refused, Unrecorded) else
+                               "That approval is no longer valid. The draft is unchanged.", False, refused.evidence,
+                               "replace_text")
+        self.gateway.verified(granted, ok=result.verified, level="effect")
         if result.verified:
-            self.recovery = revision
             self.chunks.clear()
         return result
 
     def reject_revision(self) -> None:
-        if self.ticket is not None:
-            self.approvals.reject(self.ticket)
+        """Forgotten first, then its question ended, whose record may wait for the effect log (at most
+        authgate.LOCK_WAIT; the C2 re-check's N1)."""
+        ticket = self.ticket
         self._dropped()
+        if ticket is not None:
+            self.gateway.reject(ticket)
 
     def _dropped(self) -> None:
         self.revision = None
         self.ticket = None
 
     def undo_revision(self) -> WriteResult:
+        """"undo that" after an approved revision (GATE-2's E7, BC-9): no question only when all four hold: the
+        approved replace_text decision is named (the undo's ``recovers``); the same editor still holds exactly the
+        revision; the exact original is held, put back and read back exactly; and the undo holds a single-use grant
+        the gateway derives from that decision (authz.DERIVED_PAIRS), inside ``executing``. Otherwise nothing is
+        replaced and today's words say so. A replacement that fails part way keeps the original and puts it on the
+        clipboard, and the undo is recorded ``rollback_failed``."""
         revision = self.recovery
         if revision is None:
             return WriteResult("There is no revision to undo.", False, "no recovery", "restore_text", log=False)
-        result = self._replace_revision(revision, undo=True)
+        decision = self.gateway.authorise(AuthorisationRequest(
+            owner="writer", capability="restore_text", tier=authz.owner_tier("writer", "restore_text"),
+            tier_source="code", arguments=_revision_arguments(revision.window_id, revision.proposed, revision.original),
+            summary="restore the draft in Mousepad", seconds=15.0, read_only=self.read_only, dry_run=self.dry_run,
+            undoes_action=revision.decision_id, clock=self.clock))
+        grant = decision.grant
+        if grant is None:
+            if decision.verdict is Verdict.PREVIEW or decision.reason == "read_only":
+                return self._replace_revision(revision, undo=True)  # its own words, before any effect
+            if decision.reason in {"stopped", "unrecorded"}:
+                return WriteResult("Stopped." if decision.reason == "stopped" else UNRECORDED, False,
+                                   f"undo {decision.reason}", "restore_text", tier=2)
+            if decision.reason == "used" and self.unfinished is not None:
+                return self._unfinished_again()  # the undo began and did not finish: BC-9's words again (L-4, N3)
+            return WriteResult("That approval is no longer valid. The draft is unchanged.", False,
+                               f"undo {decision.reason}", "restore_text", tier=2)
+        changed: list[bool] = []
+
+        def changing() -> None:
+            # The draft is about to change: the derivation is spent now, not when it was granted (the C2 review's M3).
+            changed.append(True)
+            self.gateway.spend(grant)
+
+        try:
+            with self.gateway.executing(grant, _REPLACE_EFFECTS,
+                                        stopped=lambda: self.cancel is not None and self.cancel.cancelled), \
+                    tracking(self.cancel):
+                result = self._replace_revision(revision, undo=True, before_change=changing)
+                if not result.verified and changed:
+                    result = self._original_kept(revision, result)
+        except Stopped:
+            return WriteResult("Stopped.", False, "cancelled", "restore_text", tier=2)
+        except Refused as refused:
+            if refused.part_way:
+                return WriteResult(PART_WAY, False, "permission ended part way", "restore_text", tier=2)
+            return WriteResult(UNRECORDED if isinstance(refused, Unrecorded) else
+                               "That approval is no longer valid. The draft is unchanged.", False, refused.evidence,
+                               "restore_text", tier=2)
+        finally:
+            if not changed:
+                self.gateway.give_back(grant)  # nothing changed: the revision may be undone again (M3)
+        self.gateway.verified(grant, ok=result.verified, level="effect")
         if result.verified:
             self.recovery = None
+            self.unfinished = None
+        elif changed:
+            self.unfinished = result
         return result
 
-    def _replace_revision(self, revision: Revision, *, undo: bool) -> WriteResult:
+    def _unfinished_again(self) -> WriteResult:
+        """The undo that began and did not finish, said again: BC-9's sentence only while the clipboard still holds the
+        original it names; otherwise that it was put there and the clipboard holds something else now (the C2
+        re-check's N3; new words, for Ahmad). The clipboard is only read, and the original stays in ``recovery``."""
+        said, revision = self.unfinished, self.recovery
+        if said is None or revision is None or not said.evidence.endswith("original on the clipboard"):
+            return said if said is not None else WriteResult("There is no revision to undo.", False, "no recovery",
+                                                             "restore_text", log=False)
+        try:
+            held = self.desktop.clipboard_text()
+        except Exception:
+            held = None
+        if held == revision.original:
+            return said
+        return WriteResult(CLIPBOARD_CHANGED, False, f"{said.evidence}; the clipboard holds other text now",
+                           "restore_text", tier=2)
+
+    def _original_kept(self, revision: Revision, failed: WriteResult) -> WriteResult:
+        """An undo that failed part way (BC-9): the original stays in ``recovery`` and goes on the clipboard, under the
+        undo's own grant, so the person can paste it back; said so."""
+        try:
+            self.desktop.set_clipboard_text(revision.original)
+        except Exception:
+            return WriteResult("The undo did not finish, so the draft may be partly changed, and I could not put the "
+                               "original on the clipboard. Check Mousepad before retrying.", False,
+                               f"{failed.evidence}; original kept, clipboard failed", "restore_text", tier=2)
+        return WriteResult("The undo did not finish, so the draft may be partly changed. The original draft is on the "
+                           "clipboard: paste it into Mousepad.", False, f"{failed.evidence}; original on the clipboard",
+                           "restore_text", tier=2)
+
+    def _replace_revision(self, revision: Revision, *, undo: bool, decision_id: str = "",
+                          before_change: Callable[[], None] | None = None) -> WriteResult:
+        """The replacement (``undo`` False: the approved ``decision_id``'s) or the undo, in the exact editor; just
+        before the draft starts to change, ``before_change`` (the undo spends its derivation there)."""
         capability = "restore_text" if undo else "replace_text"
         expected = revision.proposed if undo else revision.original
         replacement = revision.original if undo else revision.proposed
@@ -287,10 +448,20 @@ class Writer:
             return failure("The draft changed. Ask for a new preview; nothing was replaced.", "stale content")
         if not self._key(revision.window_id, "ctrl+a"):
             return failure("The editor is not in focus.", "focus refused")
-        if not self._deliver(revision.window_id, replacement):
+        if before_change is not None:
+            before_change()
+        delivered = self._deliver(revision.window_id, replacement)
+        # Keep recovery even on read-back failure, and when the paste reported a failure (a helper that hung after its
+        # ctrl+v reports one though the text may have landed; the auth re-check's N-6): report uncertainty, never retry
+        # blindly; the undo acts only on exactly the proposed text. A replacement's recovery carries the decision it
+        # came from (the auth review's M-2, the C2 review's H1). A paste not attempted (the editor lost focus before
+        # Ctrl+V), or one that reported a failure and left the editor holding exactly this revision's original, changed
+        # nothing: an earlier revision's recovery stays (the auth re-checks 2 and 3, R2-1).
+        if not undo and (delivered or (delivered is False and self._copy(revision.window_id) != revision.original)):
+            self.recovery = replace(revision, decision_id=decision_id)
+            self.unfinished = None
+        if not delivered:
             return failure("Replacement did not finish. Check the editor before retrying.", "paste failed")
-        # Keep recovery even on read-back failure: report uncertainty, never retry blindly.
-        self.recovery = revision
         copied = self._copy(revision.window_id)
         if copied != replacement:
             return failure("I could not verify the replacement. Check the editor; do not retry blindly.", "read-back differed")
@@ -320,6 +491,7 @@ class Writer:
             if self.window_id not in self._candidates():
                 self.abandon()
                 return None, "The editor is gone."
+            self.phrases.acting()
             try:
                 self.desktop.activate(self.window_id)
             except Exception:
@@ -332,9 +504,13 @@ class Writer:
             return None, "The editor is not in focus."
         return wid, ""
 
-    def _deliver(self, wid: int, text: str) -> bool:
+    def _deliver(self, wid: int, text: str) -> bool | None:
+        """Paste ``text`` into the editor: True when it was delivered, False when the paste reported a failure (it may
+        have landed), None when it was not attempted: the editor was no longer in front, so no Ctrl+V was pressed (the
+        auth re-check 3's R2-1)."""
+        self.phrases.acting()
         if not self._still(wid):
-            return False
+            return None
         try:
             if isinstance(self.desktop, Desktop):
                 delivered = self.desktop.paste_text(text, guard=lambda: self._still(wid))
@@ -345,6 +521,7 @@ class Writer:
         return delivered is not False
 
     def _copy(self, wid: int) -> str | None:
+        self.phrases.acting()
         try:
             previous = self.desktop.clipboard_text()
         except Exception:
@@ -376,6 +553,7 @@ class Writer:
                 pass
 
     def _key(self, wid: int, combo: str) -> bool:
+        self.phrases.acting()
         if not self._still(wid):
             return False
         try:

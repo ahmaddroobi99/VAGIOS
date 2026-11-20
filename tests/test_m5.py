@@ -6,6 +6,7 @@ import ast
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from voice_os.cancel import CancelToken
@@ -43,10 +44,28 @@ def _form(pid=50):
         return True
 
     snapshot = Snapshot("Voice OS form", pid, fields, [Button("Submit", press)])
+    # The window the form is in, as the window manager names it.
+    snapshot.window = "Voice OS form — Mozilla Firefox"
     return snapshot, presses
 
 
+def _goes_to(snapshot, title="Thank you — Mozilla Firefox"):
+    """The page sends the form when its submit button is pressed: read again, the window is titled ``title``
+    and shows no form. That is what "Submitted the form" needs (REQ-P7-002); a press the form does not show
+    is unconfirmed (tests/test_form_submit.py)."""
+    button = snapshot.buttons[0]
+    press = button.press
+
+    def submit():
+        pressed = press()
+        snapshot.fields, snapshot.buttons, snapshot.window = [], [], title
+        return pressed
+
+    button.press = submit
+
+
 def _actor(snapshot, **kwargs):
+    kwargs.setdefault("effects", memory_log())
     return Actor(object(), CancelToken(), inspect=lambda: snapshot, **kwargs)
 
 
@@ -117,6 +136,9 @@ class FillTests(unittest.TestCase):
 
     def test_yes_and_submit_do_not_press_the_button(self):
         snapshot, presses = _form()
+        # Changed 2026-11-08: the page really sends the form when pressed. A press alone was "Submitted the
+        # form." here, the false success REQ-P7-002 forbids; that needs the form gone and the title changed.
+        _goes_to(snapshot)
         actor = _actor(snapshot)
         actor.accept("fill the form my first name is ada")
         self.assertEqual(actor.accept("submit the form"), "Approve the fill before submitting.")
@@ -128,12 +150,15 @@ class FillTests(unittest.TestCase):
         # Changed 2026-11-02: the armed submit is tier 3, so plain approve asks for approve submit, as a step does.
         self.assertEqual(actor.accept("approve"), "Say approve submit.")
         self.assertEqual(presses, [])
-        self.assertEqual(actor.accept("approve submit"), "Submitted the form.")
+        self.assertEqual(actor.accept("approve submit"),
+                         "Submitted the form: the form is gone and the page is now Thank you.")
         self.assertEqual(presses, [True])
         record = actor.runtime.audit.records[-1]
         self.assertEqual(record["capability"], "submit_form")
         self.assertEqual(record["tier"], 3)
         self.assertEqual(record["approval"], "spoken")
+        self.assertEqual((record["verified"], record["evidence"]),
+                         (True, "form gone and window title changed after submit"))
 
     def test_approval_expires(self):
         snapshot, _presses = _form()
@@ -222,7 +247,7 @@ class SafetyTests(unittest.TestCase):
         def explode():
             raise AssertionError("inspected")
 
-        actor = Actor(object(), CancelToken(), inspect=explode)
+        actor = Actor(object(), CancelToken(), inspect=explode, effects=memory_log())
         self.assertEqual(actor.accept("make me a sandwich"), "I did not catch that.")
         self.assertEqual(actor.accept(""), "I did not catch that.")
 

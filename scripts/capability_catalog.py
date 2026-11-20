@@ -1,11 +1,12 @@
-"""Write docs/CAPABILITIES.md: every capability the runtime knows, its tier and arguments, and phrases that reach it.
+"""Write docs/CAPABILITIES.md: every capability the runtime knows, its contract and the phrases that reach it.
 
     .venv/bin/python scripts/capability_catalog.py           # rewrite docs/CAPABILITIES.md from the current code
     .venv/bin/python scripts/capability_catalog.py --check   # exit 1 when the file is out of date
 
 The catalog is read from the code, never written by hand: the capabilities and their tiers come from
 voice_os.registry.CAPABILITIES (packs included), and the example phrases are the recorded phrases of
-tests/fixtures/parse-golden.json, each planned by voice_os.runtime.plan as the actor would plan it. A phrase's tier
+tests/fixtures/parse-golden.json, each planned by voice_os.runtime.plan as the actor would plan it. The contract
+columns (category, effects, reversible, rollback; voice_os.authz, C1) are the capability's own fields. A phrase's tier
 is the one computed for it (registry.tier_for), so "press enter" shows tier 3 even when its capability starts at 1.
 Nothing is run and nothing on the desktop is touched.
 """
@@ -21,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from voice_os import packs  # noqa: E402
+from voice_os.authz import CONTRACT_SCHEMA  # noqa: E402
 from voice_os.parse import strip_aios  # noqa: E402
 from voice_os.ptt import _words  # noqa: E402
 from voice_os.registry import CAPABILITIES  # noqa: E402
@@ -72,17 +74,31 @@ def render() -> str:
         "\"No recorded phrase\" means the capability is reached through the actor (approvals, follow-ups, intents)",
         "or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.",
         "",
+        f"Each capability states its contract (`voice_os.contracts.Capability`, schema {CONTRACT_SCHEMA}, "
+        "`voice_os.authz.CONTRACT_SCHEMA`):",
+        "its category; its effects (what it does to the world: keys, pointer, type, clipboard, spawn, signal, "
+        "file_write,",
+        "cloud_send, memory, network; \"none\" when it only reads or computes on this computer); whether it can be "
+        "undone",
+        "(yes, partial, no); and the capability that undoes it. Each audit record of its steps carries them "
+        "(`Runtime._log`).",
+        "",
         f"{len(CAPABILITIES)} capabilities, {len(owner)} of them from capability packs.",
         "",
-        "| Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |",
-        "|---|---|---|---|---|---|---|",
+        "| Capability | Base tier | Category | Effects | Reversible | Rollback | Repeat-safe | Timeout | Target | Method "
+        "| Verification | Arguments | Pack | Example phrases (tier) |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for name in sorted(CAPABILITIES, key=lambda key: (CAPABILITIES[key].tier, key)):
         capability = CAPABILITIES[name]
         examples = "; ".join(f"{spoken} ({tier})" for spoken, tier in phrases.get(name, [])[:EXAMPLES]) or "no recorded phrase"
         arguments = ", ".join(sorted(capability.arguments)) or "none"
+        effects = ", ".join(sorted(capability.effects)) or "none"
+        rollback = f"`{capability.rollback}`" if capability.rollback else ""
         lines.append(
-            f"| `{name}` | {capability.tier} | {'yes' if capability.idempotent else 'no'} | {capability.timeout_s:g} s "
+            f"| `{name}` | {capability.tier} | {capability.category} | {effects} | {capability.reversible} | {rollback} "
+            f"| {'yes' if capability.idempotent else 'no'} | {capability.timeout_s:g} s "
+            f"| {capability.target_kind} | {capability.method} | {capability.verify_level} "
             f"| {arguments} | {owner.get(name, '')} | {examples} |"
         )
     return "\n".join(lines) + "\n"

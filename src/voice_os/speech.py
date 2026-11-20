@@ -1,10 +1,13 @@
 """Spoken replies.
 
-Ryan is the Piper voice ``en_US-ryan-medium`` (US English, male). Amy is
-``en_US-amy-medium``. Both files are already on this machine. SoundCloud does
-not publish either file. One Piper process loads the selected file and stays
-up for this Voice OS process. espeak speaks if the file, Piper, or aplay is
-missing. There is no shell.
+Layla is the assistant's voice: the Piper voice ``en_US-amy-medium`` (US
+English, female), chosen over ``en_US-lessac-medium`` (also female) because
+the small command model heard Amy's commands better (docs/DECISIONS.md,
+2026-11-10). Ryan (``en_US-ryan-medium``, male) and Lessac stay selectable.
+The files are already on this machine; nothing is downloaded. One Piper
+process loads the selected file and stays up for this Voice OS process.
+espeak speaks if the file, Piper, or aplay is missing, with a female variant
+while Layla is the voice. There is no shell.
 """
 
 from __future__ import annotations
@@ -20,13 +23,17 @@ from voice_os.cancel import CancelToken
 
 _VOICES = Path("/home/ahmad/Projects/ClassroomOS/services/classroom-api/data/voices")
 _AMY = _VOICES / "en_US-amy-medium.onnx"
+_LESSAC = _VOICES / "en_US-lessac-medium.onnx"
 _RYAN = _VOICES / "en_US-ryan-medium.onnx"
-# Ryan is the current voice. Amy remains on disk.
-_ACTIVE = "ryan"
+# Layla speaks with Amy's file; the others remain on disk and selectable by voice.
+_FILES = {"layla": _AMY, "lessac": _LESSAC, "ryan": _RYAN}
+_NAMES = {"layla": "Layla", "lessac": "Lessac", "ryan": "Ryan"}
+_ACTIVE = "layla"
+# espeak's female English variant (espeak 1.48 ships "+f1" to "+f5"); its default voice is male.
+_ESPEAK_FEMALE = ["-v", "en-us+f3"]
 _PIPER = Path("/home/ahmad/Projects/ClassroomOS/services/classroom-api/.venv/bin/piper")
 _MAX_TEXT = 20000
 _MAX_WAV = 8_000_000
-
 # Runs under the Piper interpreter, which is not this process.
 _WORKER = """
 import sys
@@ -68,29 +75,28 @@ def _ready(path: Path) -> bool:
 
 
 def _selected_model() -> Path | None:
-    """The voice file for the current choice. Amy is the fallback."""
-    first = _RYAN if _ACTIVE == "ryan" else _AMY
-    second = _AMY if first == _RYAN else _RYAN
-    if _ready(first):
-        return first
-    if _ready(second):
-        return second
-    return None
+    """The voice file for the current choice; another voice's file when it is missing (Layla's first)."""
+    order = [_FILES.get(_ACTIVE, _AMY), *_FILES.values()]
+    return next((path for path in order if _ready(path)), None)
 
 
 def use_voice(name: str) -> str:
-    """Select Amy or Ryan. The next reply loads that file. Nothing is downloaded."""
+    """Select Layla (Amy's file, also called "amy"), Lessac or Ryan. The next reply loads that file. Nothing is
+    downloaded."""
     global _ACTIVE
-    key = "ryan" if name == "ryan" else "amy"
-    path = _RYAN if key == "ryan" else _AMY
-    if not _ready(path):
-        who = "Ryan" if key == "ryan" else "Amy"
-        return f"{who} is not on this computer."
+    key = name if name in _FILES else "layla"
+    who = _NAMES[key]
+    if not _ready(_FILES[key]):
+        return f"{who}'s voice is not on this computer."
     if _ACTIVE != key:
         _ACTIVE = key
         _ENGINE.reset()
-    who = "Ryan" if key == "ryan" else "Amy"
     return f"{who} is speaking."
+
+
+def _espeak(text: str) -> list[str]:
+    female = _ESPEAK_FEMALE if _ACTIVE != "ryan" else []
+    return ["espeak", *female, "-s", "155", text]
 
 
 def speak_argv(
@@ -109,16 +115,16 @@ def speak_argv(
         if piper_path.is_file() and os.access(piper_path, os.X_OK) and model_path.is_file() and config.is_file():
             return [str(piper_path), "-m", str(model_path), "-c", str(config)]
     if shutil.which("espeak"):
-        return ["espeak", "-s", "155", text]
+        return _espeak(text)
     return []
 
 
 def voice_label() -> str:
-    """Name of the voice the next reply will use."""
+    """Name of the voice the next reply will use: "Layla (en_US-amy-medium)", "Ryan (en_US-ryan-medium)"."""
     argv = speak_argv("ready")
     if argv and Path(argv[0]).name == "piper":
         model = Path(argv[argv.index("-m") + 1])
-        who = "Ryan" if "ryan" in model.name else "Amy"
+        who = next((_NAMES[key] for key, path in _FILES.items() if path.name == model.name), model.stem)
         return f"{who} ({model.stem})"
     if argv and Path(argv[0]).name == "espeak":
         return "espeak"
@@ -227,7 +233,7 @@ def speak(text: str, token: CancelToken | None = None) -> None:
         if token is not None and token.cancelled:
             return
     if shutil.which("espeak"):
-        _speak_direct(["espeak", "-s", "155", words], token)
+        _speak_direct(_espeak(words), token)
 
 
 def _play(wav: bytes, token: CancelToken | None) -> bool:

@@ -24,7 +24,8 @@ sys.path.insert(0, str(HERE))
 from voice_eval import pcm16k  # noqa: E402
 
 from voice_os import speech  # noqa: E402
-from voice_os.audit import AuditLog  # noqa: E402
+from voice_os.audit import AuditLog, redact  # noqa: E402
+from voice_os.authgate import EFFECTS_FILE, EffectLog  # noqa: E402
 from voice_os.cancel import CancelToken  # noqa: E402
 from voice_os.desktop import Desktop  # noqa: E402
 from voice_os.installcap import browser_capabilities, browser_planner  # noqa: E402
@@ -101,6 +102,8 @@ def main() -> int:
         volume=Volume(),
         screen=Screen(desktop),
         system=SystemInfo(),
+        # Its effects on the real desktop, recorded with the window's (voice_os.authgate; the C2 re-check's N3).
+        effects=EffectLog(STATE / EFFECTS_FILE, redact=redact),
     )
     actor.runtime.addon_stash = planner.stash
     started = time.monotonic()

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,8 @@ from voice_os.ptt import Actor
 
 GOAL = "research kalman filter, summarize two articles, and save them in my notes"
 FIRST, SECOND = "The tutorial builds the filter step by step.", "The article derives the filter's equations."
+# What the same two pages are summarized as by a second goal, to tell its summaries from the first goal's.
+THIRD, FOURTH = "The tutorial tracks a train with the filter.", "The article covers the extended filter."
 CHECK = json.dumps({"parts": [{"part": 1, "done": True, "why": "two pages summarized and saved"}],
                     "say": "Saved two summaries."})
 
@@ -75,7 +78,7 @@ class ResearchFlowTests(unittest.TestCase):
 
         actor = Actor(desk, CancelToken(), spawn=spawn, screen=screen, agent_model=model,
                       audit=AuditLog(self.state / "audit.jsonl"), tasks=self.state / "tasks.sqlite3",
-                      context=self.state / "context.sqlite3")
+                      context=self.state / "context.sqlite3", effects=memory_log())
         actor.runtime.home = self.home
         return actor, desk, spawned
 
@@ -103,6 +106,53 @@ class ResearchFlowTests(unittest.TestCase):
         again, _desk, _spawned = self._actor(Scripted())
         remembered = again.accept("what do you remember")
         self.assertIn("kalman-filter-notes.txt", remembered)
+
+    def test_the_same_goal_after_a_restart_saves_only_its_own_two_summaries(self):
+        """The first goal's summaries are remembered for a week and come back after a restart; the second goal's file
+        holds the two pages it summarized, not those as well (audit: summaries-accumulate-across-goals)."""
+        actor, _desk, _spawned = self._actor(Scripted(FIRST, SECOND, CHECK))
+        actor.accept(GOAL)
+        actor.accept("approve")
+        notes = self.home / "Documents"
+        self.assertTrue((notes / "kalman-filter-notes.txt").exists())
+        again, _desk, _spawned = self._actor(Scripted(THIRD, FOURTH, CHECK))
+        self.assertEqual(len(again.runtime.notes.get("reports") or []), 2)
+        said = again.accept(GOAL)
+        self.assertIn("will hold 2 summaries (Kalman Filter Tutorial; Kalman filter - Wikipedia)", said)
+        said = again.accept("approve")
+        text = (notes / "kalman-filter-notes-2.txt").read_text(encoding="utf-8")
+        self.assertEqual(text, f"Kalman Filter Tutorial\n{TUTORIAL}\n{THIRD}\n\n"
+                               f"Kalman filter - Wikipedia\n{WIKI}\n{FOURTH}\n")
+        self.assertIn("with 2 summaries", said)
+        self.assertIn("checked", said)
+        # The first file is as it was.
+        self.assertEqual((notes / "kalman-filter-notes.txt").read_text(encoding="utf-8"),
+                         f"Kalman Filter Tutorial\n{TUTORIAL}\n{FIRST}\n\nKalman filter - Wikipedia\n{WIKI}\n{SECOND}\n")
+
+    def test_without_page_text_for_the_model_the_file_holds_one_summary_per_page(self):
+        """cloud_page_text no: each page's own key sentences are its summary. The file holds one per page summarized,
+        as the plan's count of checked summarize steps says, not only the last page's."""
+        from unittest import mock
+
+        from tests.test_browse import sentence, word
+        from voice_os.report import AgentSettings
+
+        page = [word("kalmanfilter.net", 300, 40, (1, 1, 1))]
+        for index, line in enumerate(("Kalman filters estimate the state of a moving robot from noisy sensors.",
+                                      "The filter predicts the state, then corrects the prediction with each reading.",
+                                      "Many people enjoy coffee in the morning before work starts.")):
+            page += sentence(line, 200 + 40 * index, (2 + index, 1, 1))
+        with mock.patch("voice_os.report.load_settings", return_value=AgentSettings(cloud_page_text=False)):
+            actor, desk, _spawned = self._actor(Scripted(CHECK, cloud=True))
+            desk.screen.words = lambda wid: [] if "DuckDuckGo" in desk.title(wid) else list(page)
+            said = actor.accept(GOAL)
+            self.assertIn("will hold 2 summaries (Kalman Filter Tutorial; Kalman filter - Wikipedia)", said)
+            said = actor.accept("approve")
+        text = (self.home / "Documents" / "kalman-filter-notes.txt").read_text(encoding="utf-8")
+        blocks = text.split("\n\n")
+        self.assertEqual([block.split("\n")[:2] for block in blocks],
+                         [["Kalman Filter Tutorial", TUTORIAL], ["Kalman filter - Wikipedia", WIKI]])
+        self.assertIn("with 2 summaries", said)
 
 
 if __name__ == "__main__":

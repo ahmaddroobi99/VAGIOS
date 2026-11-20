@@ -12,7 +12,7 @@ from typing import Any
 
 from tests.test_bridge import PAGE, TOKEN, FirefoxDesk, NoTree, _request
 from tests.test_controls import _actor
-from voice_os.bridge import BridgedScreen, BrowserBridge, parse_snapshot, parse_tab
+from voice_os.bridge import BridgedScreen, BrowserBridge, controls_from, parse_snapshot, parse_tab
 
 TAB = {"id": 7, "window_id": 3, "index": 1, "count": 4, "status": "complete",
        "history": ["https://example.org/start", "https://www.example.org/start"]}
@@ -193,6 +193,322 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(actor.runtime.notes["read_page_via"], "the browser bridge")
         # The page's words are read out as data; nothing in them became a command.
         self.assertEqual([record["capability"] for record in actor.runtime.audit.records], ["read_page"])
+
+
+# s1-click-target-from-page-controlled-name: the page names a "Place order" button "Learn more", and a "Continue" link
+# leads to /account/delete inside a dialog that asks to delete the account.
+DECOY = {**PAGE, "elements": [
+    {"role": "button", "name": "Learn more", "text": "Place order", "x": 300, "y": 200, "width": 120, "height": 30,
+     "disabled": False},
+]}
+DELETE_LINK = {**PAGE, "elements": [
+    {"role": "link", "name": "Continue", "href": "https://x.test/account/delete", "context": "Delete this account?",
+     "x": 300, "y": 200, "width": 120, "height": 30, "disabled": False},
+]}
+
+
+class PageNamedControlTests(unittest.TestCase):
+    """A page-chosen name never lowers a click's tier: the control found is judged by what it shows and where it
+    leads, and the approval names those words."""
+
+    setUp = ScreenTests.setUp
+    _connect = ScreenTests._connect
+
+    def test_the_report_keeps_a_controls_visible_text_and_its_dialog_or_form(self):
+        report = parse_snapshot(DELETE_LINK)
+        assert not isinstance(report, str), report
+        self.assertEqual((report.elements[0].href, report.elements[0].context),
+                         ("https://x.test/account/delete", "Delete this account?"))
+        decoy = parse_snapshot(DECOY)
+        assert not isinstance(decoy, str), decoy
+        self.assertEqual(decoy.elements[0].text, "Place order")
+        for broken in ({"text": 5}, {"text": "x" * 421}, {"context": ["dialog"]}, {"context": "x" * 401}):
+            with self.subTest(broken=str(broken)[:30]):
+                self.assertIsInstance(parse_snapshot({**PAGE, "elements": [{**DECOY["elements"][0], **broken}]}),
+                                      str)
+
+    def test_learn_more_on_a_place_order_button_waits_for_approve_submit(self):
+        self._connect({"snapshot": DECOY})
+        actor = _actor(self.desk, screen=self.screen)
+        self.desk.on_click = lambda x, y: setattr(self.desk, "picture", bytes([255]) * 1024)
+        self.assertEqual(actor.accept("click learn more"),
+                         "Say approve submit to click the learn more control, which the page also labels order.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual(self.desk.clicks, [])
+        self.assertEqual(actor.accept("click learn more"),
+                         "Say approve submit to click the learn more control, which the page also labels order.")
+        self.assertEqual(actor.accept("approve submit"), "Clicked learn more in Firefox.")
+        self.assertEqual(self.desk.clicks, [(370, 315)])
+        record = [item for item in actor.runtime.audit.records if item["capability"] == "click_control"][-1]
+        self.assertEqual(record["tier"], 3)
+
+    def test_continue_on_a_link_to_account_delete_waits_for_approve_submit(self):
+        self._connect({"snapshot": DELETE_LINK})
+        actor = _actor(self.desk, screen=self.screen)
+        self.assertEqual(actor.accept("click continue"),
+                         "Say approve submit to click the continue control, which the page also labels account "
+                         "delete.")
+        self.assertEqual(actor.accept("reject"), "Rejected.")
+        self.assertEqual(self.desk.clicks, [])
+
+    def test_a_forged_control_argument_is_replaced_by_what_the_page_shows(self):
+        self._connect({"snapshot": DECOY})
+        actor = _actor(self.desk, screen=self.screen)
+        spec = actor.runtime.spec_for("click learn more")
+        forged = type(spec)(**{**spec.__dict__, "arguments": {**spec.arguments, "control": "print"}})
+        self.assertEqual(actor.runtime.run_spec(forged),
+                         "Say approve submit to click the learn more control, which the page also labels order.")
+        self.assertEqual(self.desk.clicks, [])
+
+    def test_a_control_the_page_marks_risky_after_the_approval_is_not_clicked(self):
+        # Bound when the page said "Read more" (tier 1); the page says "Place order" when the click runs.
+        from voice_os.clicks import run_click
+
+        self._connect({"snapshot": DECOY})
+        actor = _actor(self.desk, screen=self.screen)
+        said = run_click({"label": "learn more", "index": "only", "context": "window"}, actor.runtime)
+        self.assertEqual(said, "The page also labels learn more order now, so I did not click. Say click learn more "
+                               "again; I will ask for approve submit.")
+        self.assertEqual(self.desk.clicks, [])
+
+    def test_a_run_together_path_names_its_effect(self):
+        # Review: /deleteAccount and /DeleteAccount are "delete account".
+        addon = self._connect({"snapshot": None})
+        for path in ("deleteAccount", "DeleteAccount", "account.delete2"):
+            with self.subTest(path=path):
+                addon.pages["snapshot"] = {**PAGE, "elements": [{**DELETE_LINK["elements"][0], "name": "Close",
+                                                                 "context": "", "href": f"https://x.test/{path}"}]}
+                actor = _actor(self.desk, screen=self.screen)
+                said = actor.accept("click close")
+                self.assertTrue(said.startswith("Say approve submit to click the close control, which the page also "
+                                                "labels "), said)
+                self.assertIn("delete", said)
+                self.assertEqual(actor.accept("reject"), "Rejected.")
+                self.assertEqual(self.desk.clicks, [])
+
+    def test_an_ordinary_control_with_plain_text_and_link_stays_tier_one(self):
+        page = {**PAGE, "elements": [
+            {"role": "link", "name": "Learn more", "text": "Learn more about plans", "href": "https://x.test/plans",
+             "context": "Pricing", "x": 300, "y": 200, "width": 120, "height": 30, "disabled": False}]}
+        self._connect({"snapshot": page})
+        actor = _actor(self.desk, screen=self.screen)
+        self.desk.on_click = lambda x, y: setattr(self.desk, "picture", bytes([255]) * 1024)
+        self.assertEqual(actor.accept("click learn more"), "Clicked learn more in Firefox.")
+
+
+
+class PageIdentityTests(unittest.TestCase):
+    """bridge/page-identity-checks-loose, bridge/private-windows-not-excluded and the window check of
+    bridge/addon-js-and-gating-untested: a report is used only for the Firefox window that shows that page."""
+
+    setUp = ScreenTests.setUp
+    _connect = ScreenTests._connect
+
+    def test_a_report_whose_title_only_begins_the_windows_title_is_not_used(self):
+        self.desk.windows[self.desk.firefox]["title"] = "GitHub Enterprise Admin — Mozilla Firefox"
+        self._connect({"snapshot": {**PAGE, "title": "GitHub"}})
+        self.assertIsNone(self.screen.page_address(self.desk.firefox))
+        self.assertEqual(self.screen.last_problem, "the add-on reported another tab or window")
+
+    def test_the_window_title_matches_with_firefoxs_own_suffixes(self):
+        self._connect({"snapshot": PAGE})
+        for title in (f"{PAGE['title']} — Mozilla Firefox", f"{PAGE['title']} — Original profile — Mozilla Firefox",
+                      f"{PAGE['title']} - Mozilla Firefox", PAGE["title"]):
+            with self.subTest(title=title):
+                self.desk.windows[self.desk.firefox]["title"] = title
+                self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+
+    def test_page_words_cannot_pass_for_firefoxs_profile_suffix(self):
+        from voice_os.bridge import window_shows
+
+        # Review: the words after the report's title are page text unless they are Firefox's own.
+        self.assertFalse(window_shows("Settings - Edit profile — Mozilla Firefox", "Settings"))
+        self.assertFalse(window_shows("Bank - your profile", "Bank"))
+        self.assertFalse(window_shows("Settings — Edit profile — Mozilla Firefox", "Settings"))
+        self.assertTrue(window_shows("Settings — Original profile — Mozilla Firefox", "Settings", "Original profile"))
+        self.assertFalse(window_shows("Settings — Edit profile — Mozilla Firefox", "Settings", "Original profile"))
+        self.assertTrue(window_shows("Settings — Mozilla Firefox", "Settings"))
+
+    def test_a_profile_suffix_counts_only_when_every_firefox_window_has_it(self):
+        self._connect({"snapshot": {**PAGE, "title": "Settings"}})
+        other = self.desk.add("navigator firefox", "Settings — Original profile — Mozilla Firefox")
+        self.desk.firefox_windows = lambda: [self.desk.firefox, other]  # type: ignore[attr-defined]
+        # A page titled "Settings — Edit profile" in this window; the add-on reports the other window's "Settings".
+        self.desk.windows[self.desk.firefox]["title"] = "Settings — Edit profile — Mozilla Firefox"
+        self.assertIsNone(self.screen.page_address(self.desk.firefox))
+        self.assertEqual(self.screen.last_problem, "the add-on reported another tab or window")
+        self.desk.windows[self.desk.firefox]["title"] = "Settings — Original profile — Mozilla Firefox"
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+
+    def test_a_window_binding_ends_with_its_window_or_its_firefox(self):
+        # Review: an X id reused after Firefox restarts (another process), or a window gone from the list, is not
+        # held to the Firefox window it was before.
+        addon = self._connect({"snapshot": {**PAGE, "tab": TAB}})
+        pids = {self.desk.firefox: 100}
+        self.desk.pid = lambda wid: pids[wid]  # type: ignore[attr-defined]
+        listed = [self.desk.firefox]
+        self.desk.stacking = lambda: list(listed)  # type: ignore[attr-defined]
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+        pids[self.desk.firefox] = 200
+        addon.pages["snapshot"] = {**PAGE, "tab": {**TAB, "window_id": 1}}
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+        # Gone from the window list: the binding is dropped, so the same id later binds afresh.
+        listed.clear()
+        self.screen.page_address(self.desk.firefox)
+        listed.append(self.desk.firefox)
+        addon.pages["snapshot"] = {**PAGE, "tab": {**TAB, "window_id": 5}}
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+        # Still refused while the same process keeps the window.
+        addon.pages["snapshot"] = {**PAGE, "tab": {**TAB, "window_id": 6}}
+        self.assertIsNone(self.screen.page_address(self.desk.firefox))
+
+    def test_a_private_window_is_never_read(self):
+        self.desk.windows[self.desk.firefox]["title"] = f"{PAGE['title']} — Mozilla Firefox Private Browsing"
+        self._connect({"snapshot": PAGE})
+        self.assertIsNone(self.screen.page_address(self.desk.firefox))
+        self.assertEqual(self.screen.last_problem, "the window is a private window")
+
+    def test_a_page_in_another_window_is_not_used(self):
+        self._connect({"snapshot": {**PAGE, "screen_x": 5000, "screen_y": 5000}})
+        self.screen.accessible_controls(self.desk.firefox)
+        self.assertEqual(self.screen.last_source, "accessibility tree")
+        self.assertEqual(self.screen.last_problem, "the add-on reported a page in another window")
+
+    def test_a_tab_from_another_firefox_window_is_not_used_once_the_window_is_known(self):
+        addon = self._connect({"snapshot": {**PAGE, "tab": TAB}})
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+        # Another Firefox window, at the same place and showing a page of the same title, is now the active one.
+        addon.pages["snapshot"] = {**PAGE, "tab": {**TAB, "window_id": 9}}
+        self.assertIsNone(self.screen.page_address(self.desk.firefox))
+        self.assertEqual(self.screen.last_problem, "the add-on reported a tab in another Firefox window")
+        addon.pages["snapshot"] = {**PAGE, "tab": TAB}
+        self.assertEqual(self.screen.page_address(self.desk.firefox), PAGE["url"])
+
+
+class ViewTests(unittest.TestCase):
+    """bridge/centre-outside-viewport: a control is clicked inside the visible page."""
+
+    def test_controls_are_clipped_to_the_view_and_those_outside_it_left_out(self):
+        page = {**PAGE, "view_width": 1000, "view_height": 420, "elements": [
+            {"role": "button", "name": "Cut at the bottom", "x": 40, "y": 400, "width": 80, "height": 40,
+             "disabled": False},
+            {"role": "button", "name": "Below the view", "x": 40, "y": 430, "width": 80, "height": 30,
+             "disabled": False},
+            {"role": "link", "name": "Cut at the right", "x": 980, "y": 20, "width": 60, "height": 20,
+             "disabled": False},
+        ]}
+        report = parse_snapshot(page)
+        assert not isinstance(report, str), report
+        boxes = {control.name: (control.x, control.y, control.width, control.height)
+                 for control in controls_from(report)}
+        # Screen pixels: the page's corner (10, 100) plus the visible part of each box.
+        self.assertEqual(boxes, {"Cut at the bottom": (50, 500, 80, 20), "Cut at the right": (990, 120, 20, 20)})
+        for broken in ({"view_width": -1}, {"view_width": "wide"}):
+            with self.subTest(broken=broken):
+                self.assertIsInstance(parse_snapshot({**page, **broken}), str)
+
+
+class ShortTextTests(unittest.TestCase):
+    """bridge/text-report-hidden-and-missed-text: a text report of a few words (a page the add-on reads only part
+    of) is checked against the screen, and the screen's words are read when they hold much more."""
+
+    setUp = ScreenTests.setUp
+    _connect = ScreenTests._connect
+
+    def _read(self, text: str, ocr: str) -> tuple[str, Any]:
+        from voice_os.screen import Word
+
+        self._connect({"snapshot": PAGE, "text": {**ARTICLE, "headings": [], "text": text}})
+        words = [Word(word, 20 + 40 * index, 300, 30, 12, 95.0, (1, 1, 1)) for index, word in enumerate(ocr.split())]
+        self.tree.words = lambda wid: words  # type: ignore[attr-defined]
+        actor = _actor(self.desk, screen=self.screen, read_only=True)
+        return actor.accept("read this page"), actor.runtime.notes
+
+    def test_a_fragment_from_the_add_on_gives_way_to_the_screens_words(self):
+        said, notes = self._read("Sign in", "Kalman filters estimate the state of a system from noisy measurements "
+                                            "over time and are used in navigation and robotics")
+        self.assertIn("Kalman filters estimate the state", said)
+        self.assertEqual(notes["read_page_via"], "OCR")
+
+    def test_a_short_page_the_screen_does_not_add_to_stays_the_add_ons(self):
+        said, notes = self._read("Page not found.", "Page not found.")
+        self.assertTrue(said.endswith("Page not found."), said)
+        self.assertEqual(notes["read_page_via"], "the browser bridge")
+
+
+class ConnectionTests(unittest.TestCase):
+    """bridge/dead-poll-and-stale-connection: a poll whose add-on has gone does not take a request, a timeout ends
+    the connection, and a request's length is checked."""
+
+    def setUp(self):
+        self.bridge = BrowserBridge(TOKEN, port=0)
+        self.port = self.bridge.start()
+        self.addCleanup(self.bridge.stop)
+
+    def test_a_request_is_not_lost_to_a_poll_whose_add_on_left(self):
+        import socket
+        from unittest import mock
+
+        from voice_os import bridge as bridge_module
+
+        with mock.patch.object(bridge_module, "POLL_SECONDS", 2.0):
+            dead = socket.create_connection(("127.0.0.1", self.port))
+            dead.sendall(f"GET /v1/poll HTTP/1.1\r\nHost: 127.0.0.1:{self.port}\r\nAuthorization: Bearer {TOKEN}"
+                         "\r\n\r\n".encode())
+            time.sleep(0.3)
+            dead.close()
+            self.bridge.last_seen = self.bridge.clock()
+            got: dict[str, Any] = {}
+            asking = threading.Thread(target=lambda: got.update(report=self.bridge.snapshot(timeout=1.5)))
+            asking.start()
+            time.sleep(0.2)
+            status, payload = _request(self.port, "GET", "/v1/poll")
+            self.assertEqual(status, 200, f"the live add-on got {status}; the dead poll took the request")
+            job = json.loads(payload)
+            _request(self.port, "POST", "/v1/result", {"id": job["id"], "snapshot": PAGE})
+            asking.join()
+            self.assertEqual(getattr(got["report"], "url", got["report"]), PAGE["url"])
+
+    def test_not_connected_after_the_add_on_failed_to_answer(self):
+        now = [1000.0]
+        bridge = BrowserBridge(TOKEN, port=0, clock=lambda: now[0])
+        bridge.last_seen = now[0]
+        self.assertEqual(bridge.snapshot(timeout=0.2), "The browser bridge add-on did not answer in time.")
+        self.assertFalse(bridge.connected)
+        self.assertEqual(bridge.snapshot(timeout=0.2), "The browser bridge add-on is not connected.")
+
+    def test_a_result_with_a_broken_length_is_refused(self):
+        import http.client
+
+        for length in ("abc", "-5", "1e9"):
+            with self.subTest(length=length):
+                connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+                connection.putrequest("POST", "/v1/result", skip_host=True)
+                connection.putheader("Host", f"127.0.0.1:{self.port}")
+                connection.putheader("Authorization", f"Bearer {TOKEN}")
+                connection.putheader("Content-Length", length)
+                connection.endheaders()
+                status = connection.getresponse().status
+                connection.close()
+                self.assertIn(status, {400, 413})
+
+    def test_a_connection_that_sends_nothing_is_closed_by_the_server(self):
+        import socket
+        from unittest import mock
+
+        from voice_os import bridge as bridge_module
+
+        with mock.patch.object(bridge_module, "HANDLER_SECONDS", 0.5, create=True):
+            quiet = BrowserBridge(TOKEN, port=0)
+            port = quiet.start()
+            self.addCleanup(quiet.stop)
+        silent = socket.create_connection(("127.0.0.1", port))
+        self.addCleanup(silent.close)
+        silent.settimeout(3)
+        started = time.monotonic()
+        self.assertEqual(silent.recv(1), b"")
+        self.assertLess(time.monotonic() - started, 2.5)
 
 
 if __name__ == "__main__":

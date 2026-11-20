@@ -11,6 +11,7 @@ import json
 import os
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from unittest import mock
 
@@ -185,8 +186,13 @@ class Desk:
 
 
 def _actor(desk, **kwargs):
+    from voice_os.forms import Snapshot
+
     folder = tempfile.mkdtemp()
     clock = kwargs.pop("clock", None)
+    # A fake desktop must never inspect the host accessibility bus after dictation ends.
+    kwargs.setdefault("inspect", lambda: Snapshot("No form", 999999))
+    kwargs.setdefault("effects", memory_log())
     return Actor(
         desk,
         CancelToken(),
@@ -393,9 +399,12 @@ class FirefoxFieldTests(unittest.TestCase):
     def test_sending_needs_a_chat_page_and_approve_submit(self):
         desk, wid, _panel, page = _firefox(title="ChatGPT — Mozilla Firefox", chat=True)
         actor = _actor(desk)
+        # The browser add-on reports the page's address; the title alone never makes a page a chat box.
+        actor.field.page_address = lambda _wid: "https://chatgpt.com/"
         actor.accept("start dictation")
         actor.accept("hello there")
-        self.assertEqual(actor.accept("send it"), "Say approve submit to send the message in Firefox.")
+        self.assertEqual(actor.accept("send it"), 'I will send "Hello there" to chatgpt.com in Firefox. Say approve '
+                                                  "submit to send the message in Firefox.")
         self.assertEqual(page.enters, 0)
         self.assertEqual(actor.accept("approve"), "Say approve submit.")
         self.assertEqual(page.enters, 0)
@@ -451,7 +460,9 @@ class FormTests(unittest.TestCase):
         actor.accept("ada")
         actor.accept("next field")
         actor.accept("great talk period")
-        self.assertEqual(actor.accept("submit the form"), "Say approve submit to submit the form in Firefox.")
+        self.assertEqual(actor.accept("submit the form"), 'The field in Firefox ends with "Great talk."; I will press '
+                                                          "Enter there once. Say approve submit to submit the form in "
+                                                          "Firefox.")
         self.assertEqual(comment.enters, 0)
         self.assertEqual(actor.accept("approve"), "Say approve submit.")
         self.assertEqual(comment.enters, 0)

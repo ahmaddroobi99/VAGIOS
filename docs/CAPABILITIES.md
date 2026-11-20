@@ -15,143 +15,171 @@ A phrase's tier can be higher than its capability's base tier (a click on "send"
 "No recorded phrase" means the capability is reached through the actor (approvals, follow-ups, intents)
 or the model planner, not through a phrase in the recorded set. The planner may only name these capabilities.
 
-136 capabilities, 61 of them from capability packs.
+Each capability states its contract (`voice_os.contracts.Capability`, schema 2, `voice_os.authz.CONTRACT_SCHEMA`):
+its category; its effects (what it does to the world: keys, pointer, type, clipboard, spawn, signal, file_write,
+cloud_send, memory, network; "none" when it only reads or computes on this computer); whether it can be undone
+(yes, partial, no); and the capability that undoes it. Each audit record of its steps carries them (`Runtime._log`).
 
-| Capability | Base tier | Repeat-safe | Timeout | Arguments | Pack | Example phrases (tier) |
-|---|---|---|---|---|---|---|
-| `agent_answer` | 0 | yes | 8 s | agent | coding agents in a terminal | is claude done (0); what did claude say (0); what did codex say (0) |
-| `app_status` | 0 | yes | 13 s | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
-| `choose_option` | 0 | yes | 60 s | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one is about robots (0) |
-| `clear_task_context` | 0 | no | 5 s | none | remembered context | clear this task context (0) |
-| `cli_answer` | 0 | yes | 40 s | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
-| `discard_change` | 0 | yes | 5 s | none |  | discard the change (0) |
-| `explain_failures` | 0 | no | 170 s | none |  | why did the tests fail (0) |
-| `explain_file` | 0 | no | 170 s | file, project |  | explain this file (0) |
-| `explain_project` | 0 | yes | 5 s | project |  | no recorded phrase |
-| `file_changes` | 0 | yes | 10 s | none | file changes | what did you do with my files (0) |
-| `find_folder` | 0 | yes | 60 s | want | folders by meaning | where do i keep my notes (0); which folder has my projects (0) |
-| `find_home_file` | 0 | yes | 15 s | file |  | where is the file read me dot md (0) |
-| `find_in_files` | 0 | yes | 30 s | words | files by meaning | which project contains my lidar code (0) |
-| `forget_context` | 0 | yes | 5 s | none | files by meaning | forget the context (0) |
-| `forget_last` | 0 | no | 5 s | none | remembered context | forget that (0) |
-| `hide_details` | 0 | yes | 5 s | none | details window | hide the details (0) |
-| `hide_hints` | 0 | yes | 5 s | none | numbers on the screen | hide numbers (0) |
-| `inspect_active_window` | 0 | yes | 2 s | none |  | read the screen (0) |
-| `latest_file` | 0 | yes | 20 s | words | files by meaning | find the latest version of my thesis (0) |
-| `list_controls` | 0 | yes | 8 s | none |  | what can i click (0) |
-| `list_desktop` | 0 | yes | 5 s | none | desktop folders | what folders are on my desktop (0); what is on my desktop (0) |
-| `list_files` | 0 | yes | 15 s | kind, where | files by meaning | show me its python files (0); show me the python files in it (0) |
-| `list_first_results` | 0 | yes | 30 s | count | results by count | read the first five results (0); read the first three results (0) |
-| `list_here` | 0 | yes | 10 s | none | folders by meaning | what folders are here (0) |
-| `list_key_actions` | 0 | yes | 5 s | page | keys and pointer | what can i do here (0) |
-| `list_results` | 0 | yes | 20 s | none |  | read the options (0); read the results (0); what are the results (0) |
-| `list_subfolders` | 0 | yes | 10 s | name | folders by meaning | what is inside lab projects (0) |
-| `list_windows` | 0 | yes | 10 s | none |  | what windows are open (0) |
-| `main_file` | 0 | yes | 15 s | kind | files by meaning | find the main python file (0) |
-| `media_status` | 0 | yes | 4 s | none |  | what is playing (0) |
-| `plan_change` | 0 | yes | 2 s | project, topic |  | no recorded phrase |
-| `project_changes` | 0 | yes | 25 s | project |  | what changed in the project (0) |
-| `project_tech` | 0 | yes | 15 s | none | files by meaning | what technologies does it use (0) |
-| `read_document` | 0 | yes | 5 s | path, project |  | no recorded phrase |
-| `read_explorer` | 0 | yes | 30 s | none | where am i | read the explorer (0) |
-| `read_options` | 0 | yes | 12 s | start | choose in apps | read more options (0); what are my options (0) |
-| `read_page` | 0 | yes | 20 s | none |  | read this article (0); read this page (0) |
-| `read_report` | 0 | yes | 3 s | none |  | no recorded phrase |
-| `read_selection` | 0 | yes | 4 s | none |  | read the selection (0) |
-| `read_status_bar` | 0 | yes | 30 s | none | where am i | read the status bar (0) |
-| `read_window_tabs` | 0 | yes | 30 s | none | where am i | read the tabs (0) |
-| `recall_activity` | 0 | yes | 4 s | none |  | what was i doing (0) |
-| `recall_context` | 0 | yes | 5 s | scope | remembered context | what do you remember (0); what do you remember about this task (0) |
-| `recent_downloads` | 0 | yes | 10 s | none |  | what did i download (0) |
-| `run_command` | 0 | no | 920 s | line, project |  | no recorded phrase |
-| `screen_report` | 0 | yes | 40 s | none |  | what is on my screen (0) |
-| `search_approved_files` | 0 | yes | 5 s | project, query |  | no recorded phrase |
-| `show_change` | 0 | yes | 5 s | none |  | show the change (0) |
-| `show_details` | 0 | yes | 5 s | none | details window | open details (0); open the details (0); open the details window (0); show the details (0) |
-| `show_hints` | 0 | yes | 45 s | none | numbers on the screen | show numbers (0) |
-| `summarize_it` | 0 | no | 170 s | none | remembered context | summarize it (0) |
-| `summarize_page` | 0 | no | 170 s | none |  | summarize this page (0) |
-| `system_status` | 0 | yes | 6 s | topic |  | disk space (0); how much disk space do i have (0); memory usage (0); what is using my memory (0) |
-| `test_results` | 0 | yes | 5 s | none |  | explain the test results (0); what failed (0); which tests failed (0) |
-| `theme_status` | 0 | yes | 5 s | none | choose in apps | what theme am i using (0) |
-| `volume_status` | 0 | yes | 3 s | none |  | what is the volume (0) |
-| `where_am_i` | 0 | yes | 30 s | none | where am i | describe this window (0); where am i (0) |
-| `cancel_agent_job` | 1 | no | 10 s | agent | coding agents as read-only jobs | cancel the claude job (1); cancel the codex job (1); stop claude code (1); stop codex (1) |
-| `click_control` | 1 | no | 45 s | index, label |  | click save (1); click accept (3); click back (1); click cancel (1) |
-| `click_hint` | 1 | no | 50 s | label, number, place, window | numbers on the screen | click twelve (1) |
-| `click_pointer` | 1 | no | 60 s | button, mode | keys and pointer | click here (1); double click (2); right click (1) |
-| `copy_selection` | 1 | yes | 6 s | none |  | copy that (1) |
-| `create_file` | 1 | no | 5 s | name, text, where |  | create a text file inside it (1) |
-| `create_folder` | 1 | no | 5 s | name, where |  | create a folder called notes in my home folder (1) |
-| `describe_screen` | 1 | yes | 170 s | none |  | describe my screen (1) |
-| `explain_architecture` | 1 | yes | 170 s | project |  | examine its architecture (1); explain the architecture (1); explain the project architecture (1) |
-| `find_on_page` | 1 | yes | 20 s | text |  | find installation on the page (1) |
-| `find_repository` | 1 | yes | 45 s | name |  | no recorded phrase |
-| `focus_application` | 1 | yes | 8 s | app |  | focus browser (1); focus file manager (1); focus files (1); focus fire folks (1) |
-| `key_action` | 1 | no | 15 s | action, times | keys and pointer | close the editor (1); comment the line (2); delete the line (2); focus explorer (1) |
-| `launch_application` | 1 | yes | 40 s | app |  | open firefox (1); can you open browser (1); can you open file manager (1); can you open files (1) |
-| `media_control` | 1 | yes | 8 s | action |  | next video (1); pause the video (1); play (1); play the video (1) |
-| `media_seek` | 1 | yes | 6 s | seconds |  | fast forward (1); go back a minute (1); go back ten seconds (1); go back thirty seconds (1) |
-| `menu_key` | 1 | no | 6 s | action, menu |  | open the edit menu (1); close the menu (1); next menu (1); open the file menu (1) |
-| `move_pointer` | 1 | yes | 5 s | of, place | keys and pointer | move the mouse to the center (1) |
-| `nudge_pointer` | 1 | yes | 5 s | direction, steps | keys and pointer | no recorded phrase |
-| `open_again` | 1 | no | 25 s | what | remembered context | open it again (1); open the file again (1); open the page again (1) |
-| `open_best` | 1 | no | 90 s | want | choose in apps | open the one about robots (1); play the one about robots (1) |
-| `open_coding_agent` | 1 | no | 20 s | agent |  | open claude code (1); open copilot chat (1) |
-| `open_desktop_folder` | 1 | no | 15 s | name | desktop folders | open the lab projects folder on my desktop (1) |
-| `open_file` | 1 | no | 40 s | file, line, project |  | open the file read me dot md (1) |
-| `open_file_here` | 1 | yes | 20 s | none | files by meaning | no recorded phrase |
-| `open_folder` | 1 | no | 15 s | folder |  | open my documents folder (1); open my downloads folder (1); open that folder (1) |
-| `open_folder_for` | 1 | yes | 70 s | want | folders by meaning | open the folder for my projects (1) |
-| `open_here` | 1 | yes | 15 s | name | folders by meaning | go into projects (1) |
-| `open_installed_app` | 1 | no | 40 s | name | installed apps | open the calculator (1) |
-| `open_library` | 1 | yes | 22 s | page |  | my playlist (1); my playlists (1); my subscriptions (1); watch later (1) |
-| `open_option` | 1 | yes | 15 s | kind, name, option, window | choose in apps | open it (1) |
-| `open_own_repositories` | 1 | yes | 25 s | none |  | my repositories (1); open my repositories (1) |
-| `open_own_repository` | 1 | yes | 50 s | name |  | find my classroom os repository (1); open my classroom os repository (1) |
-| `open_project` | 1 | yes | 40 s | project |  | open classroom os in vs code (1); open it in vs code (1) |
-| `open_readme` | 1 | yes | 30 s | none |  | open its read me (1) |
-| `open_repository` | 1 | yes | 30 s | name |  | open the repository (1) |
-| `open_section` | 1 | yes | 22 s | section, site |  | calendar week (1); drive trash (1); git hub notifications (1); gmail compose (1) |
-| `open_site` | 1 | yes | 22 s | site |  | go to chat (1); go to claude (1); go to co lab (1); go to docs (1) |
-| `open_web_place` | 1 | no | 75 s | name | places by name | open calculator (1); open gimp (1); open lichess (1) |
-| `page_control` | 1 | yes | 10 s | action |  | scroll down (1); close the tab (1); close this tab (1); go back (1) |
-| `pick_result` | 1 | yes | 30 s | index |  | click the first video (1); play one of the videos (1); play the fifth video (1); play the first one (1) |
-| `press_keys` | 1 | no | 15 s | keys, times | keys and pointer | press control shift p (1); press enter (3); press escape (1); press tab (1) |
-| `project_summary` | 1 | no | 40 s | project |  | write a summary of my current project (1) |
-| `propose_change` | 1 | no | 170 s | file, instruction, project |  | no recorded phrase |
-| `propose_fix` | 1 | no | 320 s | project |  | propose a fix for the failing tests (1) |
-| `propose_tests` | 1 | no | 320 s | file, project, what |  | no recorded phrase |
-| `save_report` | 1 | no | 5 s | none |  | no recorded phrase |
-| `scroll_pointer` | 1 | no | 30 s | direction, times | keys and pointer | scroll down five times (1) |
-| `search_docs` | 1 | yes | 30 s | none | files by meaning | search the web for its documentation (1) |
-| `search_github` | 1 | yes | 22 s | kind, query |  | no recorded phrase |
-| `search_here` | 1 | yes | 30 s | text, where | choose in apps | find a dark theme (1); search for dark themes (1); search for themes (1); search the extensions for themes (1) |
-| `search_maps` | 1 | yes | 22 s | query |  | no recorded phrase |
-| `search_research` | 1 | yes | 22 s | query, site |  | search deep mind for robot learning (1) |
-| `search_site` | 1 | yes | 22 s | kind, query, site |  | search you tube for kalman filter tutorials (1) |
-| `search_web` | 1 | yes | 22 s | query |  | search the web for robots (1) |
-| `search_web_site` | 1 | no | 30 s | query, site | websites | no recorded phrase |
-| `set_volume` | 1 | yes | 4 s | change |  | louder (1); mute (1); mute everything (1); mute the sound (1) |
-| `switch_tab` | 1 | yes | 40 s | name |  | go back to you tube (1); return to git hub (1) |
-| `window_control` | 1 | yes | 10 s | action, window |  | maximize it (1); maximize the window (1); minimize it (1); minimize the window (1) |
-| `apply_change` | 2 | no | 640 s | none |  | apply the change (2) |
-| `close_window` | 2 | yes | 12 s | window |  | close this window (2) |
-| `explain_with_claude` | 2 | yes | 130 s | project |  | ask claude to explain the architecture (2) |
-| `force_stop_app` | 2 | no | 13 s | app | process control | force quit firefox (2); force quit mousepad (2) |
-| `move_back` | 2 | no | 10 s | none |  | move it back (2) |
-| `move_download` | 2 | no | 10 s | file, to |  | move my newest download to my documents folder (2) |
-| `move_files` | 2 | no | 120 s | digest, folder, kind, plan, where | file changes | move these documents into a folder called reports (2) |
-| `organize_files` | 2 | no | 120 s | digest, kind, plan, words | file changes | organize my robotics notes (2) |
-| `rename_files` | 2 | no | 120 s | digest, kind, plan, where | file changes | rename these files consistently (2) |
-| `restart_app` | 2 | no | 50 s | app | process control | restart firefox (2); restart mousepad (2) |
-| `run_tests` | 2 | no | 620 s | project |  | run its tests (2); run the tests (2) |
-| `save_summary_file` | 2 | no | 5 s | name, where |  | save that summary (2) |
-| `stop_app` | 2 | no | 15 s | app | process control | quit firefox (2); quit mousepad (2) |
-| `undo_change` | 2 | no | 10 s | none |  | undo the change (2) |
-| `undo_files` | 2 | no | 120 s | digest, plan | file changes | put everything back (2); undo the file changes (2) |
-| `use_option` | 2 | yes | 25 s | kind, name, option, window | choose in apps | set it as my theme (2); use it (2); use that theme (2) |
-| `install_option` | 3 | no | 90 s | kind, name, option, window | choose in apps | install it (3) |
-| `send_message` | 3 | no | 8 s | none |  | no recorded phrase |
-| `start_agent_job` | 3 | no | 20 s | agent, digest, name, repo, request, tests, version | coding agents as read-only jobs | ask claude code to explain the failing tests (3); ask codex to inspect my robotics repository and explain the failing tests (3) |
-| `submit_form` | 3 | no | 12 s | none |  | no recorded phrase |
+159 capabilities, 84 of them from capability packs.
+
+| Capability | Base tier | Category | Effects | Reversible | Rollback | Repeat-safe | Timeout | Target | Method | Verification | Arguments | Pack | Example phrases (tier) |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| `agent_answer` | 0 | agent-orchestration | none | yes |  | yes | 8 s | job | read | self_reported | agent | coding agents in a terminal | is claude done (0); what did claude say (0); what did codex say (0) |
+| `agent_board` | 0 | agent-orchestration | none | yes |  | yes | 8 s | none | read | self_reported | none | coding-agent pipelines and the board of agent jobs | what are the agents doing (0) |
+| `app_status` | 0 | desktop-app-control | none | yes |  | yes | 13 s | app | read | self_reported | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
+| `choose_option` | 0 | desktop-app-control | cloud_send, pointer | partial |  | yes | 60 s | window | read | self_reported | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one is about robots (0) |
+| `clear_task_context` | 0 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | clear this task context (0) |
+| `cli_answer` | 0 | search-information | spawn | yes |  | yes | 40 s | project | subprocess | self_reported | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
+| `compare_agent_answers` | 0 | agent-orchestration | none | yes |  | yes | 8 s | job | read | self_reported | none | coding-agent pipelines and the board of agent jobs | compare the answers (0) |
+| `correct_remembered_place` | 0 | persistent-memory | memory | partial |  | yes | 5 s | none | file | effect | phrase | remembered context | no recorded phrase |
+| `correct_wrong_memory` | 0 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
+| `describe_editor_extension` | 0 | search-information | none | yes |  | yes | 30 s | none | read | self_reported | editor, name | editor extensions | describe extension python (0) |
+| `discard_change` | 0 | approval-cancellation | file_write | no |  | yes | 5 s | none | file | effect | none |  | discard the change (0) |
+| `editor_extension_commands` | 0 | search-information | none | yes |  | yes | 30 s | none | read | self_reported | editor, name | editor extensions | show the commands of extension python (0) |
+| `editor_extension_settings` | 0 | system-configuration | none | yes |  | yes | 30 s | none | read | self_reported | editor, name | editor extensions | show the settings of extension python (0) |
+| `explain_failures` | 0 | search-information | cloud_send | partial |  | no | 170 s | none | model | self_reported | none |  | why did the tests fail (0) |
+| `explain_file` | 0 | search-information | cloud_send | partial |  | no | 170 s | window | model | self_reported | file, project |  | explain this file (0) |
+| `explain_project` | 0 | filesystem | none | yes |  | yes | 5 s | project | read | effect | project |  | no recorded phrase |
+| `file_changes` | 0 | filesystem | none | yes |  | yes | 10 s | none | read | self_reported | none | file changes | what did you do with my files (0) |
+| `find_folder` | 0 | filesystem | cloud_send | partial |  | yes | 60 s | none | read | self_reported | want | folders by meaning | where do i keep my notes (0); which folder has my projects (0) |
+| `find_home_file` | 0 | filesystem | none | yes |  | yes | 15 s | none | read | self_reported | file |  | where is the file read me dot md (0) |
+| `find_in_files` | 0 | filesystem | none | yes |  | yes | 30 s | project | read | self_reported | words | files by meaning | which project contains my lidar code (0) |
+| `forget_context` | 0 | persistent-memory | memory | no |  | yes | 5 s | none | file | self_reported | none | files by meaning | forget the context (0) |
+| `forget_last` | 0 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | forget that (0) |
+| `forget_project_context` | 0 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
+| `hide_details` | 0 | desktop-app-control | none | yes | `show_details` | yes | 5 s | none | speech | effect | none | details window | hide the details (0) |
+| `hide_hints` | 0 | desktop-app-control | none | yes | `show_hints` | yes | 5 s | none | speech | effect | none | numbers on the screen | hide numbers (0) |
+| `inspect_active_window` | 0 | desktop-app-control | none | yes |  | yes | 2 s | window | read | effect | none |  | read the screen (0) |
+| `latest_file` | 0 | filesystem | none | yes |  | yes | 20 s | project | read | self_reported | words | files by meaning | find the latest version of my thesis (0) |
+| `list_controls` | 0 | desktop-app-control | none | yes |  | yes | 45 s | window | read | self_reported | none |  | what can i click (0) |
+| `list_desktop` | 0 | filesystem | none | yes |  | yes | 5 s | folder | read | self_reported | none | desktop folders | what folders are on my desktop (0); what is on my desktop (0) |
+| `list_editor_extensions` | 0 | search-information | none | yes |  | yes | 30 s | none | read | self_reported | editor | editor extensions | list my editor extensions (0); which editor extensions do i have (0) |
+| `list_files` | 0 | filesystem | none | yes |  | yes | 15 s | project | read | self_reported | kind, where | files by meaning | show me its python files (0); show me the python files in it (0) |
+| `list_first_results` | 0 | search-information | keys, network, pointer | yes |  | yes | 30 s | tab | read | self_reported | count | results by count | read the first five results (0); read the first three results (0) |
+| `list_here` | 0 | filesystem | keys, pointer | yes |  | yes | 10 s | folder | read | self_reported | none | folders by meaning | what folders are here (0) |
+| `list_key_actions` | 0 | desktop-app-control | none | yes |  | yes | 5 s | window | speech | self_reported | page | keys and pointer | what can i do here (0) |
+| `list_os_settings` | 0 | system-configuration | none | yes |  | yes | 15 s | none | subprocess | self_reported | channel | desktop settings | list the appearance settings (0); list the notification settings (0) |
+| `list_results` | 0 | search-information | keys, network, pointer | yes |  | yes | 20 s | tab | read | self_reported | none |  | read the options (0); read the results (0); what are the results (0) |
+| `list_subfolders` | 0 | filesystem | none | yes |  | yes | 10 s | folder | read | self_reported | name | folders by meaning | what is inside lab projects (0) |
+| `list_windows` | 0 | desktop-app-control | none | yes |  | yes | 10 s | none | read | self_reported | none |  | what windows are open (0) |
+| `locate_control` | 0 | desktop-app-control | none | yes |  | yes | 45 s | window | read | self_reported | label | perception | where is the save button (0); where is the search box (0) |
+| `main_file` | 0 | filesystem | none | yes |  | yes | 15 s | project | read | self_reported | kind | files by meaning | find the main python file (0) |
+| `media_status` | 0 | desktop-app-control | none | yes |  | yes | 4 s | app | read | effect | none |  | what is playing (0) |
+| `pipeline_answer` | 0 | agent-orchestration | none | yes |  | yes | 8 s | job | read | self_reported | none | coding-agent pipelines and the board of agent jobs | what did the pipeline find (0) |
+| `plan_change` | 0 | filesystem | none | yes |  | yes | 2 s | project | read | effect | project, topic |  | no recorded phrase |
+| `project_changes` | 0 | search-information | none | yes |  | yes | 25 s | project | read | self_reported | project |  | what changed in the project (0) |
+| `project_tech` | 0 | search-information | none | yes |  | yes | 15 s | project | read | self_reported | none | files by meaning | what technologies does it use (0) |
+| `read_document` | 0 | filesystem | none | yes |  | yes | 5 s | file | read | effect | path, project |  | no recorded phrase |
+| `read_editor_setting` | 0 | system-configuration | none | yes |  | yes | 30 s | none | read | self_reported | editor, key | editor extensions | what is the editor setting type checking mode (0) |
+| `read_explorer` | 0 | search-information | none | yes |  | yes | 30 s | window | read | self_reported | none | where am i | read the explorer (0) |
+| `read_options` | 0 | desktop-app-control | none | yes |  | yes | 12 s | window | read | self_reported | start | choose in apps | read more options (0); what are my options (0) |
+| `read_os_setting` | 0 | system-configuration | none | yes |  | yes | 15 s | none | subprocess | self_reported | setting | desktop settings | are notifications on (0); is dark mode on (0); is night light on (0); what is my default browser (0) |
+| `read_page` | 0 | browser-interaction | pointer | yes |  | yes | 20 s | tab | read | self_reported | none |  | read this article (0); read this page (0) |
+| `read_report` | 0 | search-information | none | yes |  | yes | 3 s | none | read | self_reported | none |  | no recorded phrase |
+| `read_selection` | 0 | browser-interaction | clipboard, keys, pointer | yes |  | yes | 4 s | none | read | self_reported | none |  | read the selection (0) |
+| `read_status_bar` | 0 | search-information | none | yes |  | yes | 30 s | window | read | self_reported | none | where am i | read the status bar (0) |
+| `read_window_tabs` | 0 | search-information | none | yes |  | yes | 30 s | window | read | self_reported | none | where am i | read the tabs (0) |
+| `recall_activity` | 0 | persistent-memory | none | yes |  | yes | 4 s | none | read | self_reported | none |  | what was i doing (0) |
+| `recall_context` | 0 | persistent-memory | none | yes |  | yes | 5 s | none | read | self_reported | scope | remembered context | what do you remember (0); what do you remember about this task (0) |
+| `recent_downloads` | 0 | filesystem | none | yes |  | yes | 10 s | folder | read | self_reported | none |  | what did i download (0) |
+| `run_command` | 0 | filesystem | file_write, network, spawn | partial |  | no | 920 s | project | subprocess | effect | line, project |  | no recorded phrase |
+| `screen_report` | 0 | desktop-app-control | none | yes |  | yes | 40 s | window | read | self_reported | none |  | what is on my screen (0) |
+| `search_approved_files` | 0 | filesystem | none | yes |  | yes | 5 s | project | read | effect | project, query |  | no recorded phrase |
+| `show_change` | 0 | filesystem | none | yes |  | yes | 5 s | none | read | self_reported | none |  | show the change (0) |
+| `show_details` | 0 | desktop-app-control | none | yes | `hide_details` | yes | 5 s | none | speech | effect | none | details window | open details (0); open the details (0); open the details window (0); show the details (0) |
+| `show_hints` | 0 | desktop-app-control | none | yes | `hide_hints` | yes | 45 s | window | read | effect | none | numbers on the screen | show numbers (0) |
+| `summarize_it` | 0 | search-information | clipboard, cloud_send, keys, pointer | partial |  | no | 170 s | tab | model | self_reported | none | remembered context | summarize it (0) |
+| `summarize_page` | 0 | search-information | clipboard, cloud_send, keys, pointer | partial |  | no | 170 s | tab | model | self_reported | none |  | summarize this page (0) |
+| `system_status` | 0 | system-configuration | none | yes |  | yes | 6 s | none | read | effect | topic |  | disk space (0); how much disk space do i have (0); memory usage (0); what is using my memory (0) |
+| `test_results` | 0 | search-information | none | yes |  | yes | 5 s | none | read | self_reported | none |  | explain the test results (0); what failed (0); which tests failed (0) |
+| `theme_status` | 0 | system-configuration | none | yes |  | yes | 5 s | window | read | self_reported | none | choose in apps | what theme am i using (0) |
+| `volume_status` | 0 | system-configuration | none | yes |  | yes | 3 s | none | read | effect | none |  | what is the volume (0) |
+| `where_am_i` | 0 | search-information | none | yes |  | yes | 30 s | window | read | self_reported | none | where am i | describe this window (0); where am i (0) |
+| `cancel_agent_job` | 1 | approval-cancellation | signal | no |  | no | 10 s | job | subprocess | effect | agent | coding agents as read-only jobs | cancel the claude job (1); cancel the codex job (1); stop claude code (1); stop codex (1) |
+| `cancel_agent_pipeline` | 1 | approval-cancellation | signal | no |  | no | 10 s | job | subprocess | effect | none | coding-agent pipelines and the board of agent jobs | cancel the pipeline (1); stop the pipeline (1) |
+| `click_control` | 1 | desktop-app-control | pointer | no |  | no | 45 s | window | click | delivered | index, label |  | click save (2); click accept (3); click back (1); click cancel (1) |
+| `click_hint` | 1 | desktop-app-control | pointer | no |  | no | 50 s | window | click | delivered | label, number, place, window | numbers on the screen | click twelve (1) |
+| `click_pointer` | 1 | desktop-app-control | pointer | no |  | no | 60 s | window | click | delivered | button, class, mode, title, wid | keys and pointer | click here (1); double click (2); right click (1) |
+| `copy_selection` | 1 | clipboard | clipboard, keys, pointer | no |  | yes | 6 s | window | keys | effect | none |  | copy that (1) |
+| `create_file` | 1 | filesystem | file_write | yes |  | no | 5 s | folder | file | effect | name, text, where |  | create a text file inside it (1) |
+| `create_folder` | 1 | filesystem | file_write | yes |  | no | 5 s | folder | file | effect | name, where |  | create a folder called notes in my home folder (1) |
+| `describe_screen` | 1 | desktop-app-control | cloud_send | partial |  | yes | 170 s | window | model | self_reported | none |  | describe my screen (1) |
+| `explain_architecture` | 1 | search-information | cloud_send | partial |  | yes | 170 s | project | model | self_reported | project |  | examine its architecture (1); explain the architecture (1); explain the project architecture (1) |
+| `find_on_page` | 1 | browser-interaction | keys, pointer, type | yes |  | no | 20 s | tab | keys | self_reported | text |  | find installation on the page (1) |
+| `find_repository` | 1 | browser-navigation | clipboard, keys, network, pointer, type | yes | `page_control` | yes | 45 s | tab | keys | effect | name |  | no recorded phrase |
+| `focus_application` | 1 | desktop-app-control | pointer, spawn | yes | `key_action` | yes | 8 s | app | subprocess | effect | app |  | focus browser (1); focus file manager (1); focus files (1); focus fire folks (1) |
+| `key_action` | 1 | desktop-app-control | keys, pointer | partial | `key_action` | no | 15 s | window | keys | delivered | action, class, times, title, wid | keys and pointer | close the editor (1); comment the line (2); delete the line (2); focus explorer (1) |
+| `launch_application` | 1 | desktop-app-control | pointer, spawn | yes | `close_window` | yes | 40 s | app | subprocess | effect | app |  | open firefox (1); can you open browser (1); can you open file manager (1); can you open files (1) |
+| `media_control` | 1 | desktop-app-control | network, spawn | partial | `media_control` | no | 8 s | app | subprocess | effect | action |  | next video (1); pause the video (1); play (1); play the video (1) |
+| `media_seek` | 1 | desktop-app-control | spawn | yes | `media_seek` | no | 6 s | app | subprocess | effect | seconds |  | fast forward (1); go back a minute (1); go back ten seconds (1); go back thirty seconds (1) |
+| `menu_key` | 1 | desktop-app-control | keys, pointer | yes | `menu_key` | no | 6 s | window | keys | delivered | action, menu |  | open the edit menu (1); close the menu (1); next menu (1); open the file menu (1) |
+| `move_pointer` | 1 | desktop-app-control | pointer | yes | `move_pointer` | yes | 5 s | window | click | effect | of, place | keys and pointer | move the mouse to the center (1) |
+| `nudge_pointer` | 1 | desktop-app-control | pointer | yes | `nudge_pointer` | no | 5 s | none | click | effect | direction, steps | keys and pointer | no recorded phrase |
+| `open_again` | 1 | browser-navigation | clipboard, keys, network, pointer, spawn | yes |  | no | 25 s | site | subprocess | effect | what | remembered context | open it again (1); open the file again (1); open the page again (1) |
+| `open_best` | 1 | browser-navigation | cloud_send, keys, network, pointer, spawn | partial | `page_control` | no | 90 s | window | atspi | self_reported | want | choose in apps | open the one about robots (1); play the one about robots (1) |
+| `open_coding_agent` | 1 | agent-orchestration | keys, pointer, spawn | yes |  | no | 20 s | app | subprocess | effect | agent |  | open claude code (1); open copilot chat (1) |
+| `open_console` | 1 | desktop-app-control | spawn | yes |  | no | 15 s | none | subprocess | effect | none | console | no recorded phrase |
+| `open_desktop_folder` | 1 | filesystem | pointer, spawn | yes | `close_window` | no | 15 s | folder | subprocess | effect | name | desktop folders | open the lab projects folder on my desktop (1) |
+| `open_editor_settings` | 1 | desktop-app-control | keys | yes |  | yes | 15 s | window | keys | effect | editor | editor extensions | show the editor settings (1); show the vs code settings (1) |
+| `open_extension_page` | 1 | desktop-app-control | spawn | yes |  | no | 40 s | app | subprocess | effect | editor, name | editor extensions | show the page of extension python (1) |
+| `open_file` | 1 | desktop-app-control | pointer, spawn | yes |  | no | 40 s | project | subprocess | effect | file, line, project |  | open the file read me dot md (1) |
+| `open_file_here` | 1 | desktop-app-control | pointer, spawn | yes |  | yes | 20 s | project | subprocess | self_reported | none | files by meaning | no recorded phrase |
+| `open_folder` | 1 | desktop-app-control | pointer, spawn | yes |  | no | 15 s | folder | subprocess | effect | folder |  | open my documents folder (1); open my downloads folder (1); open that folder (1) |
+| `open_folder_for` | 1 | desktop-app-control | cloud_send, pointer, spawn | partial |  | no | 70 s | folder | subprocess | self_reported | want | folders by meaning | open the folder for my projects (1) |
+| `open_here` | 1 | desktop-app-control | keys, pointer, spawn | yes | `key_action` | no | 15 s | folder | subprocess | self_reported | name | folders by meaning | go into projects (1) |
+| `open_installed_app` | 1 | desktop-app-control | pointer, spawn | yes | `close_window` | no | 40 s | app | subprocess | effect | name | installed apps | open the calculator (1) |
+| `open_library` | 1 | browser-navigation | network, pointer, spawn | yes | `page_control` | no | 22 s | site | subprocess | effect | page |  | my playlist (1); my playlists (1); my subscriptions (1); watch later (1) |
+| `open_option` | 1 | desktop-app-control | keys, network, pointer, spawn | partial | `page_control` | no | 15 s | window | atspi | self_reported | kind, name, option, window | choose in apps | open it (1) |
+| `open_own_repositories` | 1 | browser-navigation | clipboard, keys, network, pointer, type | yes | `page_control` | yes | 25 s | tab | keys | effect | none |  | my repositories (1); open my repositories (1) |
+| `open_own_repository` | 1 | browser-navigation | clipboard, keys, network, pointer, type | yes | `page_control` | yes | 50 s | tab | keys | effect | name |  | find my classroom os repository (1); open my classroom os repository (1) |
+| `open_project` | 1 | desktop-app-control | pointer, spawn | yes |  | yes | 40 s | project | subprocess | effect | project |  | open classroom os in vs code (1); open it in vs code (1) |
+| `open_readme` | 1 | browser-navigation | clipboard, keys, network, pointer, type | yes | `page_control` | yes | 30 s | tab | keys | effect | none |  | open its read me (1) |
+| `open_repository` | 1 | browser-navigation | keys, network, pointer | yes | `page_control` | yes | 30 s | tab | keys | effect | name |  | open the repository (1) |
+| `open_section` | 1 | browser-navigation | network, pointer, spawn | yes | `page_control` | no | 22 s | site | subprocess | effect | section, site |  | calendar week (1); drive trash (1); git hub notifications (1); gmail compose (1) |
+| `open_site` | 1 | browser-navigation | network, pointer, spawn | yes | `page_control` | yes | 22 s | site | subprocess | effect | site |  | go to chat (1); go to claude (1); go to co lab (1); go to docs (1) |
+| `open_web_place` | 1 | browser-navigation | clipboard, keys, network, pointer, spawn | partial | `page_control` | no | 75 s | site | subprocess | effect | name | places by name | open calculator (1); open gimp (1); open lichess (1) |
+| `page_control` | 1 | browser-navigation | keys, network, pointer | partial | `page_control` | no | 10 s | tab | keys | effect | action |  | scroll down (1); close the tab (2); close this tab (2); go back (1) |
+| `pick_result` | 1 | browser-navigation | keys, network, pointer, spawn | partial | `page_control` | no | 30 s | tab | click | effect | index |  | click the first video (1); play one of the videos (1); play the fifth video (1); play the first one (1) |
+| `press_keys` | 1 | desktop-app-control | keys, pointer | no |  | no | 15 s | window | keys | delivered | class, keys, times, title, wid | keys and pointer | press control shift p (1); press enter (3); press escape (1); press tab (1) |
+| `project_summary` | 1 | search-information | file_write, pointer, spawn | yes |  | no | 40 s | project | file | effect | project |  | write a summary of my current project (1) |
+| `propose_change` | 1 | agent-orchestration | cloud_send, file_write | partial | `discard_change` | no | 170 s | project | model | self_reported | file, instruction, project |  | no recorded phrase |
+| `propose_fix` | 1 | agent-orchestration | cloud_send, file_write | partial | `discard_change` | no | 320 s | project | model | self_reported | project |  | propose a fix for the failing tests (1) |
+| `propose_tests` | 1 | agent-orchestration | cloud_send, file_write | partial | `discard_change` | no | 320 s | project | model | self_reported | file, project, what |  | no recorded phrase |
+| `save_report` | 1 | filesystem | file_write | yes |  | no | 5 s | none | file | effect | none |  | no recorded phrase |
+| `scroll_pointer` | 1 | desktop-app-control | keys, pointer | yes | `scroll_pointer` | no | 30 s | window | click | delivered | direction, times | keys and pointer | scroll down five times (1) |
+| `search_docs` | 1 | search-information | network, pointer, spawn | partial |  | no | 30 s | site | subprocess | effect | none | files by meaning | search the web for its documentation (1) |
+| `search_github` | 1 | search-information | network, pointer, spawn | yes | `page_control` | no | 22 s | site | subprocess | effect | kind, query |  | no recorded phrase |
+| `search_here` | 1 | search-information | clipboard, keys, network, pointer, type | partial |  | yes | 30 s | window | keys | self_reported | text, where | choose in apps | find a dark theme (1); search for dark themes (1); search for themes (1); search the extensions for themes (1) |
+| `search_maps` | 1 | search-information | network, pointer, spawn | yes | `page_control` | no | 22 s | site | subprocess | effect | query |  | no recorded phrase |
+| `search_research` | 1 | search-information | network, pointer, spawn | partial |  | no | 22 s | site | subprocess | effect | query, site |  | search deep mind for robot learning (1) |
+| `search_site` | 1 | search-information | network, pointer, spawn | yes | `page_control` | no | 22 s | site | subprocess | effect | kind, query, site |  | search you tube for kalman filter tutorials (1) |
+| `search_web` | 1 | search-information | network, pointer, spawn | yes | `page_control` | no | 22 s | site | subprocess | effect | query |  | search the web for robots (1) |
+| `search_web_site` | 1 | search-information | network, pointer, spawn | yes | `page_control` | no | 30 s | site | subprocess | effect | query, site | websites | no recorded phrase |
+| `set_volume` | 1 | system-configuration | spawn | yes | `set_volume` | no | 4 s | none | subprocess | effect | change |  | louder (1); mute (1); mute everything (1); mute the sound (1) |
+| `switch_tab` | 1 | browser-navigation | keys, pointer | yes | `page_control` | yes | 40 s | tab | keys | effect | name |  | go back to you tube (1); return to git hub (1) |
+| `window_control` | 1 | desktop-app-control | pointer | yes | `window_control` | no | 10 s | window | subprocess | effect | action, window |  | maximize it (1); maximize the window (1); minimize it (1); minimize the window (1) |
+| `apply_change` | 2 | filesystem | file_write, spawn | partial | `undo_change` | no | 640 s | file | file | effect | none |  | apply the change (2) |
+| `close_window` | 2 | desktop-app-control | pointer | no |  | no | 12 s | window | subprocess | effect | class, title, wid, window |  | close this window (2) |
+| `explain_with_claude` | 2 | search-information | cloud_send | no |  | no | 130 s | project | model | self_reported | project |  | ask claude to explain the architecture (2) |
+| `move_back` | 2 | recovery-rollback | file_write | yes |  | no | 10 s | file | file | effect | none |  | move it back (2) |
+| `move_download` | 2 | filesystem | file_write | yes | `move_back` | no | 10 s | file | file | effect | file, to |  | move my newest download to my documents folder (2) |
+| `move_files` | 2 | filesystem | file_write | yes | `undo_files` | no | 120 s | folder | file | effect | digest, folder, kind, plan, where | file changes | move these documents into a folder called reports (2) |
+| `organize_files` | 2 | filesystem | file_write | yes | `undo_files` | no | 120 s | folder | file | effect | digest, kind, plan, words | file changes | organize my robotics notes (2) |
+| `rename_files` | 2 | filesystem | file_write | yes | `undo_files` | no | 120 s | folder | file | effect | digest, kind, plan, where | file changes | rename these files consistently (2) |
+| `restart_app` | 2 | desktop-app-control | pointer, signal, spawn | partial |  | no | 50 s | app | subprocess | effect | app | process control | restart firefox (2); restart mousepad (2) |
+| `run_tests` | 2 | filesystem | file_write, spawn | no |  | no | 620 s | project | subprocess | effect | project |  | run its tests (2); run the tests (2) |
+| `save_summary_file` | 2 | filesystem | file_write | yes |  | no | 5 s | folder | file | effect | name, where |  | save that summary (2) |
+| `set_editor_setting` | 2 | system-configuration | file_write | yes | `undo_editor_setting` | no | 30 s | file | file | effect | digest, editor, key, value | editor extensions | set editor setting type checking mode to strict (2) |
+| `set_os_setting` | 2 | system-configuration | file_write, spawn | yes | `undo_os_setting` | no | 30 s | none | subprocess | effect | seen, setting, value | desktop settings | set the cursor size to thirty two (2); set the key repeat delay to five hundred (2); turn off do not disturb (2); turn on dark mode (2) |
+| `stop_app` | 2 | desktop-app-control | signal | partial | `launch_application` | no | 15 s | app | subprocess | effect | app | process control | quit firefox (2); quit mousepad (2) |
+| `undo_change` | 2 | recovery-rollback | file_write | partial | `apply_change` | no | 10 s | file | file | effect | none |  | undo the change (2) |
+| `undo_editor_setting` | 2 | recovery-rollback | file_write | yes | `set_editor_setting` | no | 30 s | file | file | effect | entry | editor extensions | put the editor setting back (2); undo the editor setting (2) |
+| `undo_files` | 2 | recovery-rollback | file_write | yes |  | no | 120 s | folder | file | effect | digest, plan | file changes | put everything back (2); undo the file changes (2) |
+| `undo_os_setting` | 2 | recovery-rollback | file_write, spawn | yes | `set_os_setting` | no | 30 s | none | subprocess | effect | entry | desktop settings | put the system setting back (2); undo the system setting (2) |
+| `use_option` | 2 | system-configuration | clipboard, keys, pointer, type | yes | `use_option` | yes | 25 s | window | atspi | self_reported | kind, name, option, window | choose in apps | set it as my theme (2); use it (2); use that theme (2) |
+| `force_stop_app` | 3 | desktop-app-control | signal | no |  | no | 13 s | app | subprocess | effect | app | process control | force quit firefox (3); force quit mousepad (3) |
+| `install_option` | 3 | system-configuration | file_write, network, pointer | partial |  | no | 90 s | window | atspi | self_reported | kind, name, option, window | choose in apps | install it (3) |
+| `send_message` | 3 | email-communication | clipboard, cloud_send, keys, type | no |  | no | 8 s | window | keys | effect | message |  | no recorded phrase |
+| `start_agent_job` | 3 | agent-orchestration | cloud_send, spawn | partial | `cancel_agent_job` | no | 20 s | project | subprocess | delivered | agent, digest, name, repo, request, tests, version | coding agents as read-only jobs | ask claude code to explain the failing tests (3); ask codex to inspect my robotics repository and explain the failing tests (3) |
+| `start_agent_pipeline` | 3 | agent-orchestration | cloud_send, spawn | partial | `cancel_agent_pipeline` | no | 20 s | project | subprocess | delivered | agent1, agent2, agent3, digest1, digest2, digest3, name1, name2, name3, repo1, repo2, repo3, request1, request2, request3, steps, tests1, tests2, tests3, version1, version2, version3 | coding-agent pipelines and the board of agent jobs | ask codex to explain the failing tests and then tell claude code to check it (3); ask codex to find why the tests fail then ask claude code to review that answer (3) |
+| `submit_form` | 3 | browser-interaction | keys, network | no |  | no | 12 s | tab | keys | effect | message |  | no recorded phrase |

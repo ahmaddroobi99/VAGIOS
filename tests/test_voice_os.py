@@ -2,25 +2,32 @@
 
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from voice_os.amo import Addon, AddonLookupError, _score, choose
-from voice_os.desktop import Window
+from voice_os.desktop import Desktop, Window
 from voice_os.engine import DryInstaller, Engine
 from voice_os.extension import _confirm_add
+from voice_os.motion import MotionSettings
 from voice_os.parse import parse, strip_wake
 from voice_os.screen import (
     Word,
     best_name_hit,
-    choose_confirm_button,
     choose_page_add_button,
     find_photon_buttons,
     find_phrase,
 )
 from voice_os.session import Session
 from voice_os.text import apply_punctuation
+
+# What listen mode says instead of writing into a terminal or pressing Enter (voice_os.dictate).
+TERMINAL = "I will not write into a terminal. Click in a text field, then say start writing."
+NO_ENTER = ("Listen mode never presses Enter, because Enter can send or submit. For a new line, use dictation in the "
+            "Voice OS window: it checks the field first, and sending waits for approve submit.")
 
 
 class FakeDesktop:
@@ -173,7 +180,7 @@ class ScreenTests(unittest.TestCase):
         self.assertLess(hit.top, 320)
         self.assertGreater(hit.width, 300)
 
-    def test_prompt_add_is_the_filled_button_not_the_link(self):
+    def test_a_prompt_link_is_not_a_filled_button(self):
         from PIL import Image
 
         image = Image.new("RGB", (535, 446), (56, 56, 60))
@@ -184,11 +191,11 @@ class ScreenTests(unittest.TestCase):
                 image.putpixel((x, y), (53, 132, 228))
         path = Path(tempfile.mkdtemp()) / "prompt.png"
         image.save(path)
+        # Only the filled button is found; the prompt's Add is clicked by its OCR-read word (extension._click_prompt).
         buttons = find_photon_buttons(path)
-        hit = choose_confirm_button(buttons)
-        self.assertIsNotNone(hit)
-        self.assertGreater(hit.left, 400)
-        self.assertGreater(hit.top, 360)
+        self.assertEqual(len(buttons), 1)
+        self.assertGreater(buttons[0].left, 400)
+        self.assertGreater(buttons[0].top, 360)
 
     def test_confirm_add_is_the_button_beside_cancel(self):
         words = [
@@ -214,8 +221,7 @@ class EngineTests(unittest.TestCase):
             session=Session.load(Path(self.folder.name) / "session.json"),
             installer=self.installer,
             a11y=NoA11y(),
-            screen=None,
-        )
+            screen=None, effects=memory_log())
 
     def tearDown(self):
         self.folder.cleanup()
@@ -254,6 +260,86 @@ class EngineTests(unittest.TestCase):
         self.assertIn("ctrl+z", self.desktop.keys)
         self.assertEqual(self.engine.session.target.chunks, [])
 
+    def test_listen_mode_never_writes_into_a_terminal(self):
+        # s1-legacy-listen-presses-enter-untiered: "./voice-os listen" typed a dictated line into the terminal in front
+        # and pressed Enter for "new line", so the line ran as a shell command with no tier and no approval.
+        self.desktop.window = Window(7, "ahmad@laptop: ~", "xfce4-terminal xfce4-terminal")
+        started = self.engine.handle("computer start writing")
+        self.engine.handle("echo hi")
+        self.engine.handle("new line")
+        self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
+        self.assertEqual(started.say, TERMINAL)
+        # Nor into a terminal that a session file kept from before this check was writing in.
+        kept = Session.load(Path(self.folder.name) / "kept.json")
+        kept.begin_writing(7, "ahmad@laptop: ~", "xfce4-terminal xfce4-terminal")
+        engine = Engine(self.spoken.append, desktop=self.desktop, session=kept, installer=self.installer,
+                        a11y=NoA11y(), screen=None, effects=memory_log())
+        for phrase in ("echo hi", "scratch that", "computer resume"):
+            self.assertEqual(engine.handle(phrase).say, TERMINAL, phrase)
+        self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
+
+    def test_listen_mode_checks_the_window_it_types_into_when_writing_began_with_none(self):
+        # Writing that began while no window was active types into whatever has the keyboard later: a terminal then
+        # is refused as one named at the start is.
+        self.desktop.window = None
+        self.assertEqual(self.engine.handle("computer start writing").say, "Writing.")
+        self.desktop.window = Window(9, "ahmad@laptop: ~", "xfce4-terminal xfce4-terminal")
+        self.assertEqual(self.engine.handle("echo hi").say, TERMINAL)
+        self.assertEqual(self.engine.handle("computer next field").say, TERMINAL)
+        self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
+        # Any other window still takes the words.
+        self.desktop.window = Window(9, "Notes", "mousepad")
+        self.engine.handle("hello there")
+        self.assertEqual(self.desktop.typed, ["Hello there"])
+
+    def test_listen_mode_never_presses_enter(self):
+        # Enter sends a chat message or submits a form, which waits for approve submit; Desktop.type_text presses it
+        # between the lines of a text when its paste fails. Here the real Desktop runs, recording its xdotool calls.
+        calls: list[list[str]] = []
+        replies = {"getactivewindow": b"7\n", "getwindowname": b"ChatGPT - Mozilla Firefox\n",
+                   "WM_CLASS": b'WM_CLASS(STRING) = "Navigator", "firefox"\n'}
+
+        class Recorded(Desktop):
+            def _run(self, args, **_kw):
+                calls.append(args)
+                out = next((value for key, value in replies.items() if key in args), b"")
+                return subprocess.CompletedProcess(args, 0, out, b"")
+
+            def _paste(self, text, *, guard=None):
+                return False
+
+        engine = Engine(self.spoken.append, desktop=Recorded(motion=MotionSettings(animate=False)),
+                        session=self.engine.session, installer=self.installer, a11y=NoA11y(), screen=None, effects=memory_log())
+        engine.handle("computer start writing")
+        engine.handle("hello there")
+        said = [engine.handle(phrase).say for phrase in ("new line", "new paragraph", "first line new line second")]
+        self.assertNotIn(["xdotool", "key", "--clearmodifiers", "Return"], calls)
+        self.assertEqual([call[-1] for call in calls if call[:2] == ["xdotool", "type"]], ["Hello there"])
+        self.assertEqual(said, [NO_ENTER] * 3)
+
+    def test_listen_mode_keeps_read_only(self):
+        # "./voice-os --read-only listen" lost the flag, and the Dictator never had it, so it typed as usual.
+        from unittest import mock
+
+        import voice_os.__main__ as cli
+
+        built: list[dict[str, object]] = []
+        with mock.patch.object(cli, "ensure_model", lambda: None), \
+                mock.patch.object(cli, "run_voice", lambda *_args: None), \
+                mock.patch.object(cli, "Transcriber", lambda: None), \
+                mock.patch.object(cli, "Engine", lambda *_args, **flags: built.append(flags)):
+            cli.main(["--read-only", "listen"])
+        self.assertEqual([flags.get("read_only") for flags in built], [True])
+        engine = Engine(self.spoken.append, read_only=True, desktop=self.desktop, session=self.engine.session,
+                        installer=self.installer, a11y=NoA11y(), screen=None, effects=memory_log())
+        said = [engine.handle(phrase, follow=True).say
+                for phrase in ("computer start writing", "computer write hello", "next field")]
+        # A session file kept from an earlier run that was writing: still nothing is typed.
+        self.engine.session.begin_writing(7, "Notes", "mousepad")
+        said += [engine.handle(phrase).say for phrase in ("hello", "scratch that", "computer resume")]
+        self.assertEqual((self.desktop.typed, self.desktop.keys), ([], []))
+        self.assertEqual(said, ["Read only mode will not type."] * 6)
+
     def test_download_is_three_spoken_steps(self):
         addon = Addon("uBlock Origin", "ublock-origin", "uBlock0@raymondhill.net", "https://example/addon", "https://example/file.xpi")
         spoken = []
@@ -289,12 +375,14 @@ class EngineTests(unittest.TestCase):
         try:
             outcome = self.engine.handle("computer download extension you block origin")
             self.assertEqual(self.installer.installed, [])
-            self.assertEqual(outcome.say, "Say approve to install uBlock Origin by Raymond Hill.")
+            self.assertEqual(outcome.say, "Say approve submit to install uBlock Origin by Raymond Hill.")
             self.assertIsNone(self.engine.session.pending_extension)
             refused = self.engine.handle("yes", follow=True)
-            self.assertEqual(refused.say, "Say approve or reject.")
+            self.assertEqual(refused.say, "Say approve submit or reject.")
             self.assertEqual(self.installer.installed, [])
-            approved = self.engine.handle("approve", follow=True)
+            self.engine.handle("approve", follow=True)
+            self.assertEqual(self.installer.installed, [])
+            approved = self.engine.handle("approve submit", follow=True)
         finally:
             engine_module.choose = original
         self.assertEqual(self.installer.installed, ["uBlock Origin"])
@@ -379,7 +467,8 @@ class SpeechTests(unittest.TestCase):
             piper=Path("/tmp/voice-os-no-piper"),
             model=Path("/tmp/voice-os-no-amy.onnx"),
         )
-        self.assertEqual(argv[:3], ["espeak", "-s", "155"])
+        # Layla is the voice, so espeak speaks with its female variant (espeak 1.48's "+f3"); Ryan keeps the default.
+        self.assertEqual(argv[:5], ["espeak", "-v", "en-us+f3", "-s", "155"])
         self.assertEqual(argv[-1], "Hello there")
 
     def test_ryan_is_the_soundcloud_voice_and_amy_can_return(self) -> None:
@@ -397,8 +486,9 @@ class SpeechTests(unittest.TestCase):
             self.assertTrue(any(item.endswith("en_US-ryan-medium.onnx") for item in argv))
             self.assertNotIn("Hello there", argv)
             self.assertEqual(speech.voice_label(), "Ryan (en_US-ryan-medium)")
-            actor = Actor(Desk(), CancelToken())
-            self.assertEqual(actor.accept("amy voice"), "Amy is speaking.")
+            actor = Actor(Desk(), CancelToken(), effects=memory_log())
+            # Amy's file is Layla's voice (2026-11-10): "amy voice" still brings it back, under her name.
+            self.assertEqual(actor.accept("amy voice"), "Layla is speaking.")
             self.assertTrue(any(item.endswith("en_US-amy-medium.onnx") for item in speech.speak_argv("ready")))
             self.assertEqual(actor.accept("sound cloud voice"), "Ryan is speaking.")
             self.assertEqual(speech.voice_label(), "Ryan (en_US-ryan-medium)")

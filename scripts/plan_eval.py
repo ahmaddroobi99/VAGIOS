@@ -45,9 +45,10 @@ from voice_os.llm import PROVIDERS, ModelChain, default_chain, for_purpose, purp
 from voice_os.paths import STATE, open_private  # noqa: E402
 
 EVALS = STATE / "evals"
-# Providers that spend money or credits: OpenRouter's paid model (config/cloud-models.txt sets openai/gpt-4o) and
-# Developers Digest (1-3 credits a request). They are asked only with --paid.
-PAID = frozenset({"openrouter", "devdigest"})
+# Providers that spend money or credits: OpenRouter's paid models (config/cloud-models.txt: DeepSeek v4.1 flash, then
+# openai/gpt-4o; openrouter-pro is DeepSeek v4 pro) and Developers Digest (1-3 credits a request). They are asked only
+# with --paid.
+PAID = frozenset({"openrouter", "openrouter-pro", "devdigest"})
 # The screen as the planner sees it: nothing is read from this computer.
 OBSERVATION = ""
 

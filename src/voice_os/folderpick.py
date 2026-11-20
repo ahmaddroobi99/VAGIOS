@@ -35,7 +35,8 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.folders import OPEN_SECONDS, _shown, _spawn
-from voice_os.options import KIND_FOLDER, Option, OptionSet, choose, plain_want, remember_place, spoken
+from voice_os.options import KIND_FOLDER, Option, OptionSet, choose, match_note, plain_want, remember_place, spoken
+from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
 
 MAX_FOLDERS = 400
@@ -144,14 +145,15 @@ def folder_options(home: Path) -> list[Option]:
     return options
 
 
+def correction_folder(name: str, home: Path) -> Option | None:
+    """Resolve a spoken correction only when one visible folder has that exact spoken name."""
+    wanted = _spoken_form(name)
+    matches = [option for option in folder_options(home) if _spoken_form(option.name) == wanted]
+    return matches[0] if len(matches) == 1 else None
+
+
 def _spoken_form(name: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", name.casefold()).split())
-
-
-def _model(ctx: Any) -> Any:
-    from voice_os.choose import _model as model_of
-
-    return model_of(ctx)
 
 
 # Words for the kind of thing asked for, not its name: "my robotics simulation project" is "robotics simulation".
@@ -164,11 +166,14 @@ def _pick(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option, str] 
     options = folder_options(home)
     if not options:
         return "I found no folders on your desktop or in your home folder."
-    from voice_os.choose import _shares_options
+    from voice_os.choose import _bound_list, _model, _shares_options
 
-    model = _model(ctx)
+    # The words always may go; the folder list only as the step's bound "sends" names it (cloudsend.SENDS, I-1).
+    model, problem = _model(ctx, arguments)
+    if problem:
+        return problem
     ctx.cancel.check()
-    picked = choose(options, want, model, share_options=_shares_options(model))
+    picked = choose(options, want, model, share_options=_shares_options(model) and _bound_list(arguments, KIND_FOLDER))
     ctx.cancel.check()
     if isinstance(picked, str):
         return f"No folder name I can see fits {want}. Say what is on my desktop to hear the names."
@@ -176,7 +181,7 @@ def _pick(arguments: dict[str, str], ctx: Any) -> tuple[OptionSet, Option, str] 
     ctx.notes[NOTE] = found
     ctx.notes[CHOICE] = (found, picked.option)
     remember_place(ctx.notes, folder=Path(picked.option.raw))
-    how = "" if picked.how == "model" else " I matched your words; the folder names did not leave this computer."
+    how = match_note(picked, "the folder names")
     return found, picked.option, f"{picked.why}{how}"
 
 
@@ -205,9 +210,8 @@ def open_path(ctx: Any, path: Path) -> str:
                                                                   real.relative_to(home).parts):
         return f"The folder {path.name} is not one of your visible folders, so I did not open it."
     ctx.cancel.check()
-    process = (ctx.spawn or _spawn)(("thunar", str(real)))
-    if process is not None:
-        ctx.cancel.track(process)
+    # Not on the cancel token: Stop never ends the file manager (voice_os.cancel).
+    (ctx.spawn or _spawn)(("thunar", str(real)))
     shown = _shown(ctx.desktop, real.name)
     end = time.monotonic() + OPEN_SECONDS
     while not shown and time.monotonic() < end:
@@ -427,21 +431,106 @@ def _valid_name(arguments: dict[str, str]) -> bool:
 PACK = Pack(
     name="folders by meaning",
     capabilities=(
-        PackCapability("find_folder", 0, frozenset({"want"}), run_find_folder, verify_done, _valid_want,
-                       lambda arguments: f"Find the folder for {arguments.get('want', '')}.", timeout_s=60.0,
-                       private=True),
-        PackCapability("open_folder_for", 1, frozenset({"want"}), run_open_folder_for, verify_done, _valid_want,
-                       lambda arguments: f"Open the folder for {arguments.get('want', '')}.", timeout_s=70.0,
-                       private=True),
-        PackCapability("list_subfolders", 0, frozenset({"name"}), run_list_subfolders, verify_done, _valid_name,
-                       lambda arguments: f"List the folders inside {arguments.get('name', '')}.", timeout_s=10.0,
-                       private=True),
-        PackCapability("list_here", 0, frozenset(), run_list_here, verify_done, lambda arguments: not arguments,
-                       lambda _arguments: "List the folders in the folder the file manager shows.", timeout_s=10.0,
-                       private=True),
-        PackCapability("open_here", 1, frozenset({"name"}), run_open_here, verify_done, _valid_name,
-                       lambda arguments: f"Go into the folder {arguments.get('name', '')} in the file manager.",
-                       timeout_s=15.0),
+        PackCapability(
+            name="find_folder",
+            tier=0,
+            arguments=frozenset({"want"}),
+            run=run_find_folder,
+            verify=verify_done,
+            valid=_valid_want,
+            goal=lambda arguments: f"Find the folder for {arguments.get('want', '')}.",
+            timeout_s=60.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="none",
+            expects="The folder that fits best is said.",
+            retry_limit=0,
+            bind=sends_binder("find_folder"),
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send"}),
+            category="filesystem", rollback="", reversible="partial",
+        ),
+        PackCapability(
+            name="open_folder_for",
+            tier=1,
+            arguments=frozenset({"want"}),
+            run=run_open_folder_for,
+            verify=verify_done,
+            valid=_valid_want,
+            goal=lambda arguments: f"Open the folder for {arguments.get('want', '')}.",
+            timeout_s=70.0,
+            private=True,
+            idempotent=False,
+            verify_level="self_reported",
+            method="subprocess",
+            target_kind="folder",
+            expects="A file manager window shows the folder that fits, in front.",
+            retry_limit=0,
+            bind=sends_binder("open_folder_for"),
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send", "pointer", "spawn"}),
+            category="desktop-app-control", rollback="", reversible="partial",
+        ),
+        PackCapability(
+            name="list_subfolders",
+            tier=0,
+            arguments=frozenset({"name"}),
+            run=run_list_subfolders,
+            verify=verify_done,
+            valid=_valid_name,
+            goal=lambda arguments: f"List the folders inside {arguments.get('name', '')}.",
+            timeout_s=10.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="folder",
+            expects="The folders inside {name} are said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="filesystem", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="list_here",
+            tier=0,
+            arguments=frozenset(),
+            run=run_list_here,
+            verify=verify_done,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "List the folders in the folder the file manager shows.",
+            timeout_s=10.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="folder",
+            expects="The folders in the file manager's folder are said.",
+            retry_limit=0,
+            effects=frozenset({"keys", "pointer"}),
+            category="filesystem", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="open_here",
+            tier=1,
+            arguments=frozenset({"name"}),
+            run=run_open_here,
+            verify=verify_done,
+            valid=_valid_name,
+            goal=lambda arguments: f"Go into the folder {arguments.get('name', '')} in the file manager.",
+            timeout_s=15.0,
+            idempotent=False,
+            verify_level="self_reported",
+            method="subprocess",
+            target_kind="folder",
+            expects="A file manager window shows {name}, in front.",
+            retry_limit=0,
+            effects=frozenset({"keys", "pointer", "spawn"}),
+            category="desktop-app-control", rollback="key_action", reversible="yes",
+        ),
     ),
     match=match,
     phrases=lambda: ("which folder has my projects", "open the folder for my projects", "what is inside lab projects",
