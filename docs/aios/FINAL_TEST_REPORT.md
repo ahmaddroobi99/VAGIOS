@@ -96,8 +96,16 @@ its rows add up to 28), plus 8 MANUAL-PENDING RC1 rows (F).
 
 Known automated gaps still open at `19b68814`:
 
-- **F1**: a proofread that changes nothing leaves its `requested` effect event without a decision.
-- **F2**: read-back clipboard operations outside the gateway (`docs/log.d/2026-11-20-aios-e2e-scenarios.*`).
+- **F1**: a decision that was never asked (for example a proofread that changes nothing) leaves a lone `requested`
+  in the effect log. Fixed on branch `chore/finish-2026-11-21` by `da844438` (`Gateway.withdraw` ends such a
+  decision with one `denied`, reason `stopped` when a Stop came since the decision;
+  `FindingF1NeverAskedDecisionTests`, 5 tests in `tests/test_e2e_scenarios.py`, each fails on the old source and
+  passes on the fix: that branch's `docs/log.d/2026-11-21-finish-2026-11-21.testlog.md`), which goes to `main` with
+  that branch; on the release: @@FINAL:f1-fix-on-release (commit, or not merged)@@.
+- **F2**: read-back clipboard operations outside the gateway: "read that" presses keys and swaps the clipboard with
+  no gateway decision and no effect event. F1 and F2 come from the end-to-end scenario batch
+  (`docs/log.d/2026-11-20-aios-e2e-scenarios.*`); the findings themselves are in its full record,
+  `state/backups/program/aios-2026-11-18-phase3/integration-cert/SCENARIOS.md` (outside the repository).
 - **Spoken Stop while busy**: the panel suspends hands-free capture while its action worker runs or it speaks
   (`docs/SYSTEM_DESIGN_CURRENT.md` §5); only the typed, button and hotkey Stop paths are tested.
 - **Stop-to-last-effect latency**: never measured live (target < 500 ms, AGENTS.md §4).
@@ -107,12 +115,36 @@ Known automated gaps still open at `19b68814`:
 
 ## 6. How to reproduce
 
+**The one command:** `scripts/test_all.sh`, the test-everything script, which lands on `main` with branch
+`chore/finish-2026-11-21` (@@FINAL:test-all-commit@@). What it does, from its header and body (the file staged on
+that branch, read on 2026-11-21 at 08:31): it runs the tests on a clean `git archive` of `HEAD` (or of `--ref <ref>`)
+in a temporary folder with a link to the speech models, so they never write the running Voice OS's state; the gate
+step judges the checkout itself, and `--in-place` tests the working tree instead. The heavy steps (mypy, pytest, the
+benchmark, the voice runs, the soak) take `state/pytest.lock`, and the gate takes it itself. By its header it never
+speaks, records, clicks, types, uses the network or changes `state/settings.json`; of the running Voice OS it only
+reads the `/proc` entry, the log and the hands-free setting. It writes `summary.md`, `results.tsv`, one log per step,
+the JUnit report and the per-category counts to `state/test-all/<date-time>/` (or to `--out <folder>`), and exits 0
+only when no step failed (a WARN or a SKIP is not a failure). Its first full run, on `19b68814`'s code without the
+gate step, passed every step but the soak, whose stale expected answer the same branch corrects (that branch's
+`docs/log.d/2026-11-21-finish-2026-11-21.testlog.md`).
+
 ```bash
-cd /home/ahmad/Desktop/OS            # or a worktree at the release commit, with the models link
-flock -w 3600 state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider --junitxml=/tmp/suite.xml
-.venv/bin/python scripts/test_report.py /tmp/suite.xml
-.venv/bin/python scripts/gate.py --committed --base 19b68814
-.venv/bin/python scripts/arch_inventory.py --check --groups docs/aios/WS10_PROPOSED_PACKAGES.json
+cd /home/ahmad/Desktop/OS            # or a worktree at the release commit (it uses the main checkout's .venv)
+scripts/test_all.sh --list           # the steps and what each checks
+scripts/test_all.sh                  # the full run: the first took about 40 min, without the gate step
+scripts/test_all.sh --quick          # static checks, safety, integration and speech tests, e2e, benchmark, phrases
+scripts/test_all.sh --live           # at the end, the guided live checks; Ahmad answers them
+```
+
+The same evidence, step by step (a worktree has no `.venv` of its own and needs the `models` link):
+
+```bash
+cd /home/ahmad/Desktop/OS            # or a worktree at the release commit
+PY=/home/ahmad/Desktop/OS/.venv/bin/python
+flock -w 3600 /home/ahmad/Desktop/OS/state/pytest.lock $PY -m pytest -q -p no:cacheprovider --junitxml=/tmp/suite.xml
+$PY scripts/test_report.py /tmp/suite.xml
+$PY scripts/gate.py --committed --base 19b68814
+$PY scripts/arch_inventory.py --check --groups docs/aios/WS10_PROPOSED_PACKAGES.json
 ```
 
 The suite needs about 1.3–1.5 GiB for the test process and 14–16 minutes on this 7.4 GiB machine; run it when Voice

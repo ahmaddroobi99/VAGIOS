@@ -124,3 +124,39 @@ documentation), given to this batch by the coordinating session. Branch `docs/fi
   (R5). The brief's two rules (exact trailer, commit only on gate exit 0) cannot both hold in the listed order.
 - Evidence: today's non-merge commits of this program end with `Co-Authored-By` (`dd23002f`, `0e3fbea0`); only the
   merge `d31dc559`, which the gate does not judge, ends with `Claude-Session:`.
+
+## 13. The coordinator's corrections
+
+- The coordinator confirmed entry 12's order: `Claude-Session:` on the line above `Co-Authored-By:`, which stays last
+  for the gate's `commits` check. Every commit of this batch already has that order.
+- F1 (a decision never asked left a lone `requested`) is written as fixed by `da844438` on
+  `chore/finish-2026-11-21`, which goes to `main` with that branch; F2 stays open. Where the release's state is not
+  known yet, a placeholder says so.
+- FINAL_TEST_REPORT.md §6 names `scripts/test_all.sh` (landing with the same branch) as the way to reproduce the
+  automated evidence, described from its header; the step-by-step commands stay below it.
+
+## 14. The corrections checked against the code, and the facts after the 08:11 restart
+
+- Decision: FINAL_TEST_REPORT.md §6 describes `scripts/test_all.sh` from its whole text, not its header alone. The
+  results go to `state/test-all/<date-time>/` unless `--out` names a folder (the header's "state/ is never written"
+  holds for the tests, which run on the export, not for the results); the gate step judges the checkout; `--quick`
+  includes the speech category; the instance step also reads the hands-free setting; the full run's time is the
+  measured first run (about 40 minutes without the gate step), not the header's 25–35 minutes, and `--quick` has no
+  time because none was measured. The step-by-step block names the interpreter and the lock by full path, so it also
+  works in a worktree, which has no `.venv`.
+- Decision: the F1 entries cite the evidence for "fails on the old source" (the finish batch's test log) and say what
+  `withdraw` writes (one `denied`, reason `stopped` after a Stop). The F1 and F2 citations also name the e2e batch's
+  full record (`SCENARIOS.md`, outside the repository), because its `docs/log.d` files do not describe the findings.
+- Decision: the machine restarted again at 08:11:22, and Voice OS now runs as pid 3240, `unconfined`, from
+  `19b68814`. FINAL_ACCEPTANCE_MATRIX.md, FINAL_SECURITY_REVIEW.md (S17), REMAINING_OWNER_ACTIONS.md and the status
+  say so; entry 10 stays as it was written, as history. The documents keep "check again before the sitting", since
+  the final restart will change the pid again.
+- Decision: the `f1-fix-on-release` placeholder is kept on one line so that a line-based search finds it; no
+  placeholder was filled or removed (63 in `docs/aios/`).
+- Decision: this commit's message ends with the `Co-Authored-By:` line and has no `Claude-Session:` line, as the
+  resumed coordinator's brief says ("no other trailer lines"); the earlier commits keep both lines (entries 12–13).
+  The gate's `commits` check needs only the last line.
+- Alternatives: keep the header-only description (wrong about the results folder, the quick steps and the time);
+  keep pid 3209 (no longer running); put a placeholder in place of the pid (it changes the placeholder count the
+  coordinating session works from).
+- Evidence: the test log, "Checks of the staged corrections, after the 08:11 restart".

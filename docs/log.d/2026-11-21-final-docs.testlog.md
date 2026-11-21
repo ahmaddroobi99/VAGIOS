@@ -55,3 +55,32 @@ Raw outputs: the session scratchpad (not kept).
 |---|---|
 | FINAL_ARCHITECTURE.md: Mermaid diagrams for persistence (§9) and failure and recovery (§11), the second with the start-up order read from `ptt.Actor.__init__` and `fileops._recover` (recovery of file batches runs at the next file operation, `fileops.py:170-180`, :251) | 10 Mermaid blocks in the file; labels with punctuation quoted; not rendered (no renderer installed) |
 | FINAL_RELEASE_READINESS.md: condition (5) holds at `19b68814` for findings in code only; S1 (process, High) stays open until the sitting | consistent with FINAL_SECURITY_REVIEW.md §5 |
+
+## Gate before the follow-up commit (`89cb5f0a`)
+
+| Command | Result | Disposition |
+|---|---|---|
+| `scripts/gate.py` on the staged follow-up (HEAD `80d9982c`); `sha256sum -c` of the four files before committing | exit 0: every check passes; `base` advisory; 7 advisories; targeted not run. Files unchanged | PASS |
+
+## The coordinator's corrections (F1, `scripts/test_all.sh`)
+
+| Check | Result |
+|---|---|
+| `git show --stat da844438` (branch `chore/finish-2026-11-21`, read only) | "fix(authgate,writing,runtime): F1 — a decision that is never asked ends with denied": `Gateway.withdraw`; `FindingF1NeverAskedDecisionTests` (5) in `tests/test_e2e_scenarios.py`; 4 files, +245/−52. Recorded as fixed on that branch, not on `main` at `19b68814` |
+| `git show chore/finish-2026-11-21:scripts/test_all.sh` | not in that branch's commits yet; the header was read from the branch's worktree file (2026-11-21 07:18) and the commit left as a placeholder in FINAL_TEST_REPORT.md §6 |
+
+## Checks of the staged corrections, after the 08:11 restart (resumed session, 08:29–)
+
+The machine restarted at 08:11 and ended the session that staged the corrections before its gate run; this session
+checked the staged text against the code and the cited files, corrected it and ran the gate. Everything below was
+read only; no test was run (documents only).
+
+| Check | Result |
+|---|---|
+| `git --git-dir=/home/ahmad/Desktop/OS/.git/worktrees/finish show :scripts/test_all.sh` (the file staged on `chore/finish-2026-11-21`, 08:31) | 413 lines. The body corrects the header-only description: results go to `$MAIN/state/test-all/<stamp>/` unless `--out`; the gate step runs on the checkout, not on the export; `--quick` runs the safety, integration and speech categories; the instance step also reads `hands_free` from `state/settings.json`; mypy, the suite, e2e, the benchmark, both voice steps and the soak run under the lock; the export gets a `models` link. FINAL_TEST_REPORT.md §6 rewritten to match |
+| The same branch's staged `docs/log.d/2026-11-21-finish-2026-11-21.testlog.md` (read only) | test_all.sh's first full run 06:40–07:18 on `19b68814`'s code, gate step skipped: every step PASS but soak (a stale expected answer; corrected on that branch, rerun PASS in 183 s). F1 before the fix: "12 failed, 1 passed (subtests counted): every one of the five tests fails"; after: 5 passed, 13 subtests |
+| `git show da844438 -- src/voice_os/authgate.py`; `git show da844438:tests/test_e2e_scenarios.py \| grep -n 'def test_'` | `Gateway.withdraw` writes one `denied` (reason `stopped` when a Stop came since the decision) for a decision that asks and was never asked, and nothing for a grant, a question put or a refusal; `FindingF1NeverAskedDecisionTests` has 5 test methods |
+| `grep -n -i -E 'requested\|clipboard\|finding\|proofread' docs/log.d/2026-11-20-aios-e2e-scenarios.*` | no match: those files name the full record `state/backups/program/aios-2026-11-18-phase3/integration-cert/SCENARIOS.md`, whose "F1" and "F2" sections hold the findings (read there). FINAL_TEST_REPORT.md §5 and FINAL_SECURITY_REVIEW.md S9 now name it |
+| `uptime -s`; `journalctl --list-boots`; `ps -o pid=,lstart= -p 3240`; `cat /proc/3240/attr/apparmor/current`; `/proc/3240/environ` (PYTHONPATH); `git -C /home/ahmad/Desktop/OS log -1` (08:33) | boots at 06:26:58 and 08:11:24 (journal; `uptime -s` 08:11:22); Voice OS pid 3240 since 08:11:33, `unconfined`, code `/home/ahmad/Desktop/OS/src` at `19b68814`. Pid 3209 is gone: FINAL_ACCEPTANCE_MATRIX.md, FINAL_SECURITY_REVIEW.md S17, REMAINING_OWNER_ACTIONS.md and the status now say 3240 |
+| `grep -o -h '@@FINAL:[^@]*@@' docs/aios/*.md \| wc -l` | 61 at `89cb5f0a`; 63 with this change (`test-all-commit`, and `f1-fix-on-release`, now on one line so a line-based search finds it); none filled or removed |
+| New lines outside tables longer than 120 characters (`git diff -U0` and `awk`) | none |

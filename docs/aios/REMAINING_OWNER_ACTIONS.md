@@ -9,8 +9,8 @@ coordinating session settles at the end carry a `@@FINAL` placeholder.
 
 - **Why:** no live check has been run by a person; every safety property is shown only on fakes
   (FINAL_ACCEPTANCE_MATRIX.md; FINAL_SECURITY_REVIEW.md S1–S3).
-- **How:** first check that Voice OS was not started from an agent session (after this morning's reboot it runs
-  `unconfined` as pid 3209; FINAL_ACCEPTANCE_MATRIX.md "Before any sitting" step 1) and confirm the build; then:
+- **How:** first check that Voice OS was not started from an agent session (after this morning's second reboot, 08:11,
+  it runs `unconfined` as pid 3240; FINAL_ACCEPTANCE_MATRIX.md "Before any sitting" step 1) and confirm the build; then:
   1. the safety sitting, rows E1–E6 (HW-4.1–4.4 of `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md`), measuring
      Stop-to-last-effect (target under 500 ms);
   2. the microphone sitting, rows A2–A13, with `.venv/bin/python scripts/acceptance_guide.py <steps>` recording your
@@ -79,7 +79,7 @@ From `docs/verification/2026-11-21/GATE3_REVIEW.md` §6 (local branch `verify/po
 | Push the local archive tags | the 2026-11-21 certification (R9) found seven new `archive/wt-*` tags only in the local clone; `git tag -l 'archive/*'` lists 12 locally on 2026-11-21 (which of them are on `origin` was not checked: no network) | `git ls-remote --tags origin 'archive/*'`, then `git push origin <tag> …` for the missing ones | push (they preserve uncommitted work of removed worktrees, including the frozen refactor `archive/wt-aios-refactor-2026-11-20`) |
 | Worktree clean-up | 133 worktrees, about 17 GiB | `docs/verification/2026-11-21/WORKTREE_CLEANUP_PLAN.md` steps 2–3 | follow the plan after the release decision |
 | Fold `docs/status.d/` into `docs/STATUS.md` | STATUS.md last updated 2026-11-09; 30+ batch files | integrator `scripts/gate.py --integrator --collect` | another branch is refreshing it; merge that |
-| The F1/F2 fix batch | a proofread with no change leaves `requested` undecided; read-back clipboard outside the gateway | a small batch with tests | approve after the GATE-3 choice |
+| The F2 fix batch | read-back clipboard operations outside the gateway (F1 is fixed by `da844438` on `chore/finish-2026-11-21`, which goes to `main` with that branch) | a small batch with tests | approve after the GATE-3 choice |
 | Correct the stale claims | FINAL_ARCHITECTURE.md §15 (ARCHITECTURE.md's shared `autopilot.json`, the `taskstore` trim comment, the undo evidence text, the RC1 "approved folder" wording) | a small docs-and-comments batch; the undo check (`filejournal.verified_back`) may want a code fix with a test | approve as one batch |
 | The WS10 package move | deferred in this release | FINAL_ARCHITECTURE.md §14.3: after the guard is certified, extract shared pieces first, then move leaf-most first | confirm the deferral and the order |
 

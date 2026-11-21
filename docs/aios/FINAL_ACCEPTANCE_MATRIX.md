@@ -31,9 +31,9 @@ The build the sitting tests: @@FINAL:acceptance-build (the release commit the ru
 1. **Make sure Voice OS was started from the menu or at login, not from an agent session.** An instance started from
    a Claude Code session inside VS Code carries VS Code's AppArmor label and cannot control the browser's player
    (`docs/USER_GUIDE.md` §7; hardware checklist §0.1 step 3); the certification found that on pid 243318. The
-   machine restarted on 2026-11-21 at 06:26:56, and Voice OS has run since 06:27:07 as pid 3209 with AppArmor
-   `unconfined`, from the root checkout at `19b68814` (read-only host queries: `ps -o lstart`,
-   `/proc/3209/attr/apparmor/current`, `uptime -s`, `git log -1`). Check again before the sitting
+   machine restarted on 2026-11-21 at 06:26:56 and again at 08:11:22; Voice OS has run since 08:11:33 as pid 3240
+   with AppArmor `unconfined`, from the root checkout at `19b68814` (read-only host queries at 08:33: `ps -o lstart`,
+   `/proc/3240/attr/apparmor/current`, `uptime -s`, `git log -1`). Check again before the sitting
    (`cat /proc/$(pgrep -f 'python -m voice_os' | head -1)/attr/apparmor/current` prints `unconfined`); if not,
    quit it from the details window (Settings → Quit Voice OS) and start Layla from the menu.
 2. **Confirm the build.** `git -C /home/ahmad/Desktop/OS log -1 --format='%h %ci'` prints the build above;

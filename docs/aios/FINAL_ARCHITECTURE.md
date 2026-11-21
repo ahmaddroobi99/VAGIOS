@@ -9,7 +9,9 @@ lists where they disagree with the code: [../ARCHITECTURE.md](../ARCHITECTURE.md
 
 Release commit: @@FINAL:release-commit@@. If the release differs from `19b68814` in `src/`, rerun
 `scripts/arch_inventory.py --groups docs/aios/WS10_PROPOSED_PACKAGES.json` and check §13; the effect-guard change
-(@@FINAL:effect-guard-merge@@) touches `authgate.py` and the primitive modules and moves line numbers there.
+(@@FINAL:effect-guard-merge@@) touches `authgate.py` and the primitive modules and moves line numbers there, and the
+F1 fix `da844438` (`Gateway.withdraw`, on `chore/finish-2026-11-21`) moves lines in `authgate.py`, `runtime.py` and
+`writing.py`.
 
 How this was built: the static inventory `scripts/arch_inventory.py` (`ast` only; nothing imported or run) wrote
 [ARCH_INVENTORY.json](ARCH_INVENTORY.json) and [ARCH_INVENTORY.md](ARCH_INVENTORY.md); the component facts were read
