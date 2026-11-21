@@ -18,8 +18,8 @@ The integration starts from remote `main` at `4336587c94981c76c4a60d0f5768a87017
 | Recovered orchestration tests | Research restart before save approval; real timeout in automatic and approved autopilot steps | Adapted from #35 to current child-token behavior; 3 passed in 3.37 s |
 | Full automated suite | PASS on the final code tree: 3568 passed, 3 skipped, 0 failed, 9761 subtests in 859.84 s; peak RSS 1.32 GiB | The 3 skips needed the small speech model, which the worktree lacked; with it linked they pass (6 passed, 26 subtests). Earlier run: 2 failed, fixed above |
 | Pre-commit gate | PASS: `--integrator --targeted` passed every check but `mic` (targeted 1873 passed, 6739 subtests); after the wording fix the final staged tree passed all 12 checks | `base` is advisory: the base's green run (3531 cases, 0 failures) is recorded only outside the repository logs |
-| Local main equals remote main | PENDING final fetch/push/SHA comparison | Must show identical SHA and clean root checkout |
-| Project rerun | PENDING integrated-version check and launcher invocation | Earlier startup/dry-run evidence applies only to the earlier snapshot |
+| Local main equals remote main | PASS: `4336587c..11dd422c` pushed as a fast-forward; GitHub shows #33–#42, #66 and #68 merged, #69 open | The root checkout switched from `docs/system-design-current` to `main` and fast-forwarded; clean, `main` = `origin/main` = `11dd422c`. This record is a docs-only commit on top, pushed the same way |
+| Project rerun | PASS for startup and a dry run; not live acceptance. Voice OS stopped by SIGTERM (pid 3130, old `9096ede6` code) and started on `11dd422c` (pid 243318, the Layla window is up) | `./voice-os check` exit 0: speech models, tools, 3 microphones, GTK and accessibility; hands-free off, start at login on (0.65 s, 69 MiB). `./voice-os run --dry-run "open mousepad"` exit 0: "Mousepad would be opened." (4.83 s, 44 MiB) |
 | Current live acceptance | MANUAL-PENDING | A human must confirm voice, speaker, browser, real actions and Stop |
 
 ## What is developed, tested, and left
@@ -83,7 +83,7 @@ The active guard worktree also contains uncommitted observe-mode work. It is pre
 
 ## Recommended next work
 
-1. Finish integrated-tree certification and remote/local equality before claiming consolidation complete.
+1. Decide whether #69's A8 (`52c6ef8`, observe mode in source) may ship to the running Voice OS, or whether main needs a setting that keeps the guard `off` until enforcement is certified; then merge #69.
 2. Close the e2e decision/read-back findings, then complete the already-authorized GATE-3 observe → reconcile → compatibility → enforce sequence in code/tests.
 3. Reproduce and fix bounded Console/Studio/NAV defects without changing permissions or deleting real data.
 4. Refresh human acceptance instructions and gather actual live results.

@@ -66,6 +66,17 @@ does not fail the gate.
 | `scripts/gate.py --integrator --targeted --message-file merge-message-2.txt --json` (default Claude trailer) | FAIL, exit 1, on `mic` only: the index still held the report's old line 60, and decisions entry 11 quoted it. `targeted` PASS: 1873 passed, 6739 subtests in 553.53 s; mypy (185 files), ruff, catalog, contracts (56 + 1483 subtests), size, append_only, categories, secrets, commits, revert, logs PASS; `base` advisory. Wall 9:46, peak RSS 1.22 GiB | `gate-2.json`, `gate-2.time`. Entry 11 reworded, everything staged, the heuristic rerun over all 40 changed Markdown files: 0 lines flagged |
 | `scripts/gate.py --integrator --message-file merge-message-2.txt` on the staged final tree (code unchanged since the targeted run) | PASS, exit 0: mypy, ruff, catalog, contracts, size, append_only, categories, secrets, commits, mic, revert, logs; `base` advisory; targeted not rerun (its code was unchanged) | `gate-3.txt` |
 
+## Push, synchronization and rerun
+
+| Command | Actual result | Evidence |
+|---|---|---|
+| `git commit -F merge-message-2.txt` in the worktree, then the 14 tips and `4336587c` checked with `git merge-base --is-ancestor` | `11dd422c`, 15 parents; every tip is an ancestor | |
+| `git push origin HEAD:main`, `git fetch`, `gh pr view` | `4336587c..11dd422c`, fast-forward; `origin/main` = `11dd422c`; #33–#42, #66, #68 MERGED; #69 OPEN (its branch is at A8) | |
+| `kill -TERM 3130` (Ahmad's word), then in the root checkout `git checkout main`, `git pull --ff-only origin main` | `panel.log`: "Voice OS stopped: signal SIGTERM" at 21:55:16; root checkout clean on `main` at `11dd422c` | `state/logs/panel.log` |
+| `./voice-os check` (host) | PASS, exit 0: both speech models, arecord/xdotool/tesseract/xclip/espeak/firefox/import, 3 microphones, GTK, accessibility, hands-free off, start at login on; Claude API key unset (as before). Wall 0.65 s, peak RSS 69 MiB | `check-host.log`, `.time` |
+| `./voice-os run --dry-run "open mousepad"` | PASS, exit 0: "heard: open mousepad", "Mousepad would be opened." Wall 4.83 s, peak RSS 44 MiB | `dry-run.log`, `.time` |
+| `setsid -f ./voice-os` (session DISPLAY, XAUTHORITY, DBus) | Started: `panel.log` "Voice OS started, pid 243318" at 21:55:31; process alive, Layla window listed by `wmctrl` | startup only; no spoken command or speaker check |
+
 ## Manual acceptance
 
 MANUAL-PENDING: visible listening indicator, actual microphone transcripts and speaker audio, real Firefox/desktop

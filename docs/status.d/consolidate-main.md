@@ -13,8 +13,9 @@ The outstanding human acceptance gate remains open; this batch does not accept a
 - [x] Draft `TABLE.md` and `CLAUDE_OVERNIGHT.md`.
 - [x] Complete focused verification, full suite (3568 passed, 0 failed) and pre-commit gate (PASS); align the two
   e2e pins with step 0's N-5.
-- [ ] Commit, push and verify all initial PR tips are in main; reconcile remote updates (Ahmad: push to main).
-- [ ] Synchronize the root checkout, restart Voice OS on it (Ahmad's word) and rerun current-source startup and
+- [x] Commit, push and verify all initial PR tips are in main; reconcile remote updates (Ahmad: push to main).
+  Main is `11dd422c`, a fast-forward; #33–#42, #66 and #68 show merged, #69 stays open for A8.
+- [x] Synchronize the root checkout, restart Voice OS on it (Ahmad's word) and rerun current-source startup and
   deterministic preview.
 
 Evidence: `docs/log.d/2026-11-20-consolidate-main.testlog.md` and local ignored
