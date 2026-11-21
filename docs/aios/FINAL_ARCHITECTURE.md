@@ -332,7 +332,7 @@ flowchart LR
     Runtime --> Context[(context.sqlite3: allow-listed, sanitized, 7 days)]
     Actor --> Tasks[(tasks.sqlite3)]
     Actor -->|Part list with content kinds| Consent[consent.Gated]
-    Consent -->|switch off: part replaced whole| Consent
+    Consent -->|"switch off: part replaced whole"| Consent
     Consent -->|scrubbed prompt| Cloud[(Cloud model)]
     Consent -->|loopback| Ollama[(Ollama)]
     Audit --> Console[Console, read-only readers]
@@ -471,6 +471,54 @@ New files and folders are created 600 and 700 (`paths.private_dir`, `write_priva
 `paths.py:29-61`); an existing file keeps its mode. Read-only and dry-run sessions write only the audit sinks
 (`policy.py:19-36`).
 
+```mermaid
+flowchart LR
+    subgraph Owners["Writers (code)"]
+        AuditLog["audit.AuditLog"]
+        EffectLog["authgate.EffectLog"]
+        Broker["approvals.Broker"]
+        TaskStore["taskstore.TaskStore"]
+        ContextStore["contextstore.ContextStore"]
+        Pilot["autopilot.Autopilot"]
+        Sched["schedules"]
+        Board["agentjobs.Board, agentpipes.Pipelines"]
+        Journal["fileops + filejournal"]
+        Nav["editorext, ossettings"]
+        Logs["lifecycle, memwatch, llm, models"]
+        Apps["studio.store, theater.store"]
+    end
+    subgraph State["state/ (files 600, folders 700 when created)"]
+        A[("audit.jsonl")]
+        E[("effects.jsonl, .1, .lock")]
+        AP[("approvals.jsonl, approvals.old.jsonl")]
+        T[("tasks.sqlite3: tasks, budgets, confirmations")]
+        C[("context.sqlite3: items, and context-forgets.json")]
+        PJ[("autopilot.json")]
+        SJ[("schedules.json")]
+        AJ[("agentjobs/")]
+        FO[("fileops/")]
+        NV[("nav/")]
+        LG[("logs/")]
+        ST[("studio/, theater/")]
+    end
+    Readers["recall, console (read-only)"]
+    AuditLog --> A
+    EffectLog --> E
+    Broker --> AP
+    TaskStore --> T
+    ContextStore --> C
+    Pilot --> PJ
+    Sched --> SJ
+    Board --> AJ
+    Journal --> FO
+    Nav --> NV
+    Logs --> LG
+    Apps --> ST
+    A -.->|read| Readers
+    T -.->|read-only URI or a private copy| Readers
+    LG -.->|read| Readers
+```
+
 ## 10. Trust boundaries
 
 ```mermaid
@@ -524,7 +572,7 @@ flowchart TB
 | Voice OS killed or crashed mid-task | at start, open tasks become `interrupted`; nothing re-runs until the person resumes | `taskstore.py:537-548`; `ptt.py:304` |
 | Crash between `attempted` and the effect's end | the next gateway records the dead writer's open attempts as `recovered_unknown`; a live writer's attempts stay open | `authgate.py:615`, :873 |
 | Effect log not writable | `attempted` cannot be written, so the effect does not start (`Unrecorded`); an unhealthy log makes the gateway refuse tier ≥ 1 until a synced write succeeds | `authgate.py:1133-1137`; docstring :20-40 |
-| Crash during a file batch | `filejournal.recover` settles each cut-off batch by where its files actually are; nothing is moved by recovery | `filejournal.py:440-460` |
+| Crash during a file batch | at the next file operation, `filejournal.recover` settles each cut-off batch by where its files actually are; nothing is moved by recovery | `filejournal.py:440-460`; `fileops.py:170-180`, :251 |
 | Damaged SQLite store | set aside as `.corrupt-<time>` and a new store started | `taskstore.py:259-267`; `contextstore.py:839`, :901-902 |
 | Step timeout | the step's child token is cancelled, its tracked helpers killed (SIGTERM, then SIGKILL); a tier 2–3 step whose worker is still running is refused until it ends | `runtime.py:918-942`, :53-55; `cancel.py:201-220` |
 | Unknown outcome (sent, maybe landed) | recorded `unknown`; never repeated automatically | `contracts.py:588-590`; `orchestrator.py:318-321` |
@@ -533,6 +581,30 @@ flowchart TB
 | Cloud provider fails | the chain falls through to the next ready model; a send that left but got no answer is `sent_no_answer`, one that never left `unreached` | `llm.py:633-661`; `consent.py:589-598` |
 | `config/agent.txt` missing or unreadable | cloud routing closed: local only, every sharing switch off | `report.py:43`, :70-71, :118-144 |
 | Lost approval trail lines | kept in memory up to 256, then dropped and counted as lost | `approvals.py:334-336`, :413 |
+
+```mermaid
+flowchart TB
+    Start(["Voice OS starts"]) --> Lock{"state/panel.lock free?"}
+    Lock -- no --> Front["bring the running window forward, exit"]
+    Lock -- yes --> Gate["Actor built: the Gateway's recover_once writes recovered_unknown for a dead writer's open attempts"]
+    Gate --> Open["stores opened; a damaged or unknown-schema store is set aside and a new one started"]
+    Open --> Interrupt["taskstore.interrupt_open: open tasks become interrupted"]
+    Interrupt --> Jobs["the window adopts agent jobs: a live one is re-adopted, else done or interrupted; pipelines are not resumed"]
+    Jobs --> Idle(["ready: nothing re-runs until the person resumes"])
+    Idle --> FileOp["next file operation: filejournal.recover settles cut-off batches by where the files are"]
+    Idle --> Step["a step runs"]
+    Step --> Timeout{"over its time limit?"}
+    Timeout -- yes --> Kill["cancel the child token: SIGTERM then SIGKILL to tracked helpers; refuse a tier 2-3 retry until the worker ends"]
+    Timeout -- no --> Outcome{"outcome"}
+    Outcome -- "unknown" --> NoRepeat["record unknown; never repeated automatically"]
+    Outcome -- "failed (passing failure, idempotent, tier 0-1)" --> Retry["one retry"]
+    Outcome -- "verified" --> Record["checkpoint and audit record"]
+    Step --> Stop{"Stop"}
+    Stop --> Halt["halt: token, grants revoked, jobs stopped, keys released, state cleared, stopped record"]
+```
+
+Sources: as in the table above; the order at start is `ptt.Actor.__init__` (gateway `ptt.py:251`, task store
+`:303-304`, context `:305`) and the window's adoption of agent jobs (`panel.py:832-840`).
 
 ## 12. Entry points
 

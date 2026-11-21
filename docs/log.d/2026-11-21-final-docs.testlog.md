@@ -40,3 +40,18 @@ Raw outputs: the session scratchpad (not kept).
 | `scripts/gate.py --checks mic,secrets,logs,append_only,ruff` on the working tree with every document present | exit 0; `logs` advises that the entry files are named `final-docs` on branch `final-aios` (the names the brief gave) | PASS (3 advisories) |
 | Sample of the read-only passes' facts re-read in the source | `ptt.halt` order (`ptt.py:1027-1053`); `registry.tier_for` (`registry.py:325-343`); `taskstore._trim` and `interrupt_open`; `filejournal.verified_back` and `_where`; `__main__.CommandLinePilot` (:230-250, :325); `lifecycle_states` tables; `schedules` limits (:68-69, :77); `agents._spawn`; `lifecycle.raise_window`; `commands.parse_line`; `assistant.py:81-90` | as reported |
 | Cycle-membership claims (`ARCH_INVENTORY.json`) | the 23 modules dynamic edges add to the largest component; `authgate`, `authz`, `approvals`, `policy`, `paths`, `cancel`, `desktop`, `a11y`, `screen`, `lifecycle_states`, `taskstore`, `orchestrator` in no cycle | PASS |
+
+## Gate before the document commits (`8e09ffb9` … `80d9982c`)
+
+| Command | Result | Disposition |
+|---|---|---|
+| `sha256sum` of the seven documents and three records when the gate started, `sha256sum -c` before committing | unchanged | PASS |
+| `scripts/gate.py` on that tree (HEAD `5e0afeef`) | exit 0: mypy, ruff, catalog, contracts, size, append_only, categories, secrets, commits, mic, revert, logs pass; `base` advisory; 7 advisories (the `final-docs` entry names, and "stage what was judged before committing" for the three records); targeted not run. About 15 minutes, mostly waiting for the lock | PASS |
+| Commits made from that judged tree, one per document: `8e09ffb9` FINAL_ARCHITECTURE, `3ce75659` FINAL_CAPABILITY_INVENTORY, `accff00a` FINAL_SECURITY_REVIEW, `ada25632` FINAL_TEST_REPORT, `ec9b46e6` FINAL_ACCEPTANCE_MATRIX, `0865d97f` FINAL_RELEASE_READINESS, `70cbe810` REMAINING_OWNER_ACTIONS, `80d9982c` records | each commit adds only files the gate judged; no file changed between the gate and the last commit | PASS (one gate run covered the eight commits; the lock waits made a run per commit cost 15–20 minutes each) |
+
+## Follow-up: two diagrams and one wording fix
+
+| Change | Check |
+|---|---|
+| FINAL_ARCHITECTURE.md: Mermaid diagrams for persistence (§9) and failure and recovery (§11), the second with the start-up order read from `ptt.Actor.__init__` and `fileops._recover` (recovery of file batches runs at the next file operation, `fileops.py:170-180`, :251) | 10 Mermaid blocks in the file; labels with punctuation quoted; not rendered (no renderer installed) |
+| FINAL_RELEASE_READINESS.md: condition (5) holds at `19b68814` for findings in code only; S1 (process, High) stays open until the sitting | consistent with FINAL_SECURITY_REVIEW.md §5 |

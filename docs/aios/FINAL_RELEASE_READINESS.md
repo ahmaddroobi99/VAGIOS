@@ -26,9 +26,10 @@ The label is chosen by this rule; each condition names its evidence.
 | **READY FOR MANUAL ACCEPTANCE** | (1) and (2) above; (5) above for findings in code; the effect-guard change either merged with its own review satisfied or kept out of the release; the acceptance procedure refreshed for the release build; but the live sitting not yet run or not complete | FINAL_TEST_REPORT.md; FINAL_SECURITY_REVIEW.md; the GATE-3 decision |
 | **NOT READY — BLOCKERS REMAIN** | any of: a failing test or an unaccepted gate failure at the release commit; an open Critical or High code finding; a mandatory live row that failed; the guard merged in a state its review said NO-GO to | the failing record |
 
-What today's evidence supports (`19b68814`, before the effect-guard merge and the final run): conditions (1) and
-(5) hold at `19b68814` (3,571 passed, 0 failed; no Critical or High code finding open); (2) holds only with Ahmad's
-exception for the two history-only gate failures (R5); (3) and (4) do not hold (0 live checks run). So at
+What today's evidence supports (`19b68814`, before the effect-guard merge and the final run): (1) holds (3,571
+passed, 0 failed); (5) holds for findings in code (none Critical or High), while the process finding S1 (no live
+safety evidence) is High until the sitting; (2) holds only with Ahmad's exception for the two history-only gate
+failures (R5); (3) and (4) do not hold (0 live checks run). So at
 `19b68814` the strongest label the evidence could support is READY FOR MANUAL ACCEPTANCE, conditional on Ahmad
 accepting the gate exception; the final label depends on the release commit's own run and on the guard decision.
 

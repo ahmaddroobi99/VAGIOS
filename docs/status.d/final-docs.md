@@ -8,7 +8,9 @@
   mapping `docs/aios/WS10_PROPOSED_PACKAGES.json`.
 - [x] `docs/aios/FINAL_ARCHITECTURE.md`.
 - [x] `docs/aios/FINAL_CAPABILITY_INVENTORY.md`, `FINAL_TEST_REPORT.md`, `FINAL_SECURITY_REVIEW.md`,
-  `FINAL_ACCEPTANCE_MATRIX.md`, `FINAL_RELEASE_READINESS.md`, `REMAINING_OWNER_ACTIONS.md`.
+  `FINAL_ACCEPTANCE_MATRIX.md`, `FINAL_RELEASE_READINESS.md`, `REMAINING_OWNER_ACTIONS.md`, each committed after a
+  gate run with exit 0 (test log).
+- [ ] Mermaid diagrams rendered by a viewer: MANUAL-PENDING (no renderer on this machine; none installed).
 - Open for the coordinating session: the `@@FINAL` placeholders (release commit, effect-guard merge, final
   whole-suite run and gate, the release recommendation).
 - Not done on purpose: no whole-suite run (other agents' suites hold the machine; the brief forbids it), no change to
