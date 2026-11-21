@@ -86,3 +86,41 @@ documentation), given to this batch by the coordinating session. Branch `docs/fi
   LIVE_ACCEPTANCE_MATRIX.md, which is on the local branch `verify/post-consolidation`, not on main), and links
   RC1_ACCEPTANCE_CHECKLIST.md, RC1_REPORT.md, GATE2_FINAL_VERIFICATION.md, TEST_MATRIX.md and the hardware
   checklist as history or procedure instead of copying them.
+
+## 9. The acceptance matrix counts its rows
+
+- Decision: FINAL_ACCEPTANCE_MATRIX.md reports 28 MANUAL-PENDING, 6 BLOCKED and 1 host query for rows A–E (35 rows),
+  plus 8 MANUAL-PENDING RC1 rows (F), and says that the source matrix's summary gives 31 MANUAL-PENDING (38 rows).
+- Alternatives: repeat 31 (the figure in the source summary and in the brief).
+- Reason: the rows are the checks; a count that its own rows do not add up to cannot be repeated as evidence.
+- Evidence: `grep -E '^\| [A-E][0-9]+ \|' LIVE_ACCEPTANCE_MATRIX.md` gives 35 rows, 28 of them ending in
+  `MANUAL-PENDING`.
+
+## 10. The running instance is described as it is now
+
+- Decision: the documents say that the machine restarted at 06:26:56 on 2026-11-21 and Voice OS runs as pid 3209,
+  AppArmor `unconfined`, from the root checkout at `19b68814`, and keep the certification's pid 243318 finding as
+  history with a check to repeat before the sitting.
+- Evidence: read-only host queries `ps -o lstart -p 3209`, `/proc/3209/attr/apparmor/current`, `uptime -s`,
+  `git -C /home/ahmad/Desktop/OS log -1`. Nothing was signalled, restarted or changed.
+
+## 11. Component facts were gathered in three independent read-only passes
+
+- Decision: three read-only agents each read a third of the 35 named modules and answered fixed questions with
+  `file:line` references; this batch re-read a sample (every disagreement in FINAL_ARCHITECTURE.md §15, the
+  lifecycle tables, `halt`, `tier_for`, `_trim`, `interrupt_open`, `verified_back`, `CommandLinePilot`, the
+  scheduler limits) and corrected what differed (for example the dynamic-cycle membership and the top-level module
+  count).
+- Reason: 35 modules and about 30,000 lines in the time box; the sample keeps the facts checkable.
+
+## 12. Commit trailer order
+
+- Decision: each commit message carries both lines the brief names, with `Co-Authored-By: Claude Opus 5.5
+  <noreply@anthropic.com>` last and the `Claude-Session:` line just above it.
+- Alternatives: `Claude-Session:` last, as the brief lists them; or `scripts/gate.py --trailer "Claude-Session: …"`.
+- Reason: the gate's `commits` check requires the last line to be `Co-Authored-By: …` (`devgate.TRAILER`,
+  `devgate.py:46`); with `Claude-Session:` last, every later gate run and the integrator's range check would fail
+  `commits` on these commits, the same kind of exception the 2026-11-21 certification had to ask Ahmad to accept
+  (R5). The brief's two rules (exact trailer, commit only on gate exit 0) cannot both hold in the listed order.
+- Evidence: today's non-merge commits of this program end with `Co-Authored-By` (`dd23002f`, `0e3fbea0`); only the
+  merge `d31dc559`, which the gate does not judge, ends with `Claude-Session:`.
