@@ -203,6 +203,10 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
     about_task = arguments["scope"] == "task"
     entries = memory.ordered(memory.current_task() if about_task else None)
     on_disk = memory.stored()
+    # A readable row may still hold the old value while its replacement waits for a write lock.
+    # Compare this scope's actual task and cleaned values, not just item names or a global write failure.
+    kept = {entry.item for entry in entries
+            if entry.kept and on_disk.get(entry.item) == (entry.task, entry.values)}
     parts = []
     for entry in entries:
         said = entry.said()
@@ -211,15 +215,14 @@ def run_recall_context(arguments: dict[str, str], ctx: Any) -> str:
             said += f" (from {day})"
         if not entry.kept:
             said += f" (for this session only: {entry.refused or 'it may hold a secret'})"
-        elif entry.item not in on_disk:
+        elif entry.item not in kept:
             said += " (for this session only: it could not be written)"
         parts.append(said)
     if parts:
         head = "About this task I remember" if about_task else "I remember"
         lines = [f"{head}, newest first: {'; '.join(parts)}."]
-        kept = sum(1 for entry in entries if entry.item in on_disk)
         if kept:
-            them = "them" if kept > 1 else "it"
+            them = "them" if len(kept) > 1 else "it"
             if getattr(memory, "restricted", False):
                 # Read-only or dry run (voice_os.policy.persists): the memory file is read, never changed.
                 lines.append("This session changes no files, so the memory file is left as it is.")

@@ -273,9 +273,11 @@ NOT_A_PATH = {
 }
 
 # RFC-01's T5 at 0733483: the modules that call a desktop effect method, and the modules that import subprocess.
+# GATE-3 step 0 adds Desktop.paste (the paste that says whether it was attempted; writing alone calls it).
 DESKTOP_EFFECTS = frozenset({"key", "key_repeat", "click", "point", "click_word", "press_button", "wheel", "scroll",
-                             "glide", "type_text", "paste_text", "set_clipboard_text", "activate", "maximize",
-                             "unmaximize", "minimize", "close_window", "move", "resize", "release_modifiers"})
+                             "glide", "type_text", "paste_text", "paste", "set_clipboard_text", "activate",
+                             "maximize", "unmaximize", "minimize", "close_window", "move", "resize",
+                             "release_modifiers"})
 DESKTOP_MODULES = frozenset({
     "agents", "appcatalog", "apps", "browse", "choose", "clicks", "codehelp", "copying", "desktopitems", "dictate",
     "dictation", "editor", "editorext", "extension", "folderpick", "folders", "hints", "keyactions", "menus", "pagecontrol",

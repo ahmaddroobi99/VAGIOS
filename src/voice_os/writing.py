@@ -448,9 +448,7 @@ class Writer:
             return failure("The draft changed. Ask for a new preview; nothing was replaced.", "stale content")
         if not self._key(revision.window_id, "ctrl+a"):
             return failure("The editor is not in focus.", "focus refused")
-        if before_change is not None:
-            before_change()
-        delivered = self._deliver(revision.window_id, replacement)
+        delivered = self._deliver(revision.window_id, replacement, before_change)
         # Keep recovery even on read-back failure, and when the paste reported a failure (a helper that hung after its
         # ctrl+v reports one though the text may have landed; the auth re-check's N-6): report uncertainty, never retry
         # blindly; the undo acts only on exactly the proposed text. A replacement's recovery carries the decision it
@@ -460,6 +458,10 @@ class Writer:
         if not undo and (delivered or (delivered is False and self._copy(revision.window_id) != revision.original)):
             self.recovery = replace(revision, decision_id=decision_id)
             self.unfinished = None
+        if delivered is None and undo:
+            # No Ctrl+V was pressed, so nothing of the draft changed: the undo's derivation was not spent and is given
+            # back (GATE-3 step 0, the auth re-check 4's N4-2), and nothing is put on the clipboard.
+            return failure("The editor is not in focus.", "focus refused")
         if not delivered:
             return failure("Replacement did not finish. Check the editor before retrying.", "paste failed")
         copied = self._copy(revision.window_id)
@@ -504,18 +506,32 @@ class Writer:
             return None, "The editor is not in focus."
         return wid, ""
 
-    def _deliver(self, wid: int, text: str) -> bool | None:
+    def _deliver(self, wid: int, text: str, before_change: Callable[[], None] | None = None) -> bool | None:
         """Paste ``text`` into the editor: True when it was delivered, False when the paste reported a failure (it may
-        have landed), None when it was not attempted: the editor was no longer in front, so no Ctrl+V was pressed (the
-        auth re-check 3's R2-1)."""
+        have landed), None when it was not attempted, so no Ctrl+V was pressed: the editor was no longer in front (the
+        auth re-check 3's R2-1), also when it left inside the paste's own helper, or the clipboard could not be saved or
+        written (Desktop.paste; GATE-3 step 0, the auth re-check 4's N4-1). ``before_change`` runs just before Ctrl+V,
+        inside the paste's guard, so an undo spends its derivation only when its paste is attempted (N4-2)."""
         self.phrases.acting()
         if not self._still(wid):
             return None
+        if isinstance(self.desktop, Desktop):
+            def guard() -> bool:
+                if not self._still(wid):
+                    return False
+                if before_change is not None:
+                    before_change()
+                return True
+
+            try:
+                pasted = self.desktop.paste(text, guard=guard)
+            except Exception:
+                return False
+            return None if pasted == "not_attempted" else pasted == "pasted"
+        if before_change is not None:
+            before_change()
         try:
-            if isinstance(self.desktop, Desktop):
-                delivered = self.desktop.paste_text(text, guard=lambda: self._still(wid))
-            else:
-                delivered = self.desktop.paste_text(text)
+            delivered = self.desktop.paste_text(text)
         except Exception:
             return False
         return delivered is not False

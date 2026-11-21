@@ -18,6 +18,7 @@ Fakes only: nothing runs on the desktop, temporary folders only.
 
 from __future__ import annotations
 
+import contextlib
 import unittest
 from dataclasses import replace
 from unittest import mock
@@ -308,8 +309,8 @@ class UndoFixTests(unittest.TestCase):
         actor.accept("proofread that")
         deliver = actor.writer._deliver
 
-        def landed_but_failed(window: int, text: str) -> bool:
-            deliver(window, text)
+        def landed_but_failed(window: int, text: str, *rest: object) -> bool:
+            deliver(window, text, *rest)
             return False
 
         with mock.patch.object(actor.writer, "_deliver", side_effect=landed_but_failed):
@@ -384,6 +385,100 @@ class UndoFixTests(unittest.TestCase):
         actor.gateway._completed[target] = (owner, "another_action", rollback)  # the same rollback, another action
         self.assertEqual(actor.accept("undo last action"), NO_LONGER)
         self.assertEqual(_events(actor, "restore_text"), [("requested", "ok"), ("denied", "changed")])
+
+
+def _reporting(desk, lose_focus_to=None):
+    """``desk`` (tests/test_revision's editor) given the real Desktop's paste contract (GATE-3 step 0, the auth
+    re-check 4's N4-1): ``paste`` checks its guard after the clipboard holds the text and just before Ctrl+V, and says
+    "not_attempted" when it refuses (no Ctrl+V); ``paste_text(text, guard=…)`` is the bool the writer read before.
+    With ``lose_focus_to``, focus moves to that window inside the helper, after the clipboard write and before the
+    guard (the reviewer's case 2b)."""
+    plain = desk.paste_text
+
+    def guarded(text, guard=None):
+        if lose_focus_to is not None:
+            desk.focus(lose_focus_to)
+        if guard is not None and not guard():
+            return False
+        return plain(text)
+
+    def paste(text, *, guard=None):
+        if lose_focus_to is not None:
+            desk.focus(lose_focus_to)
+        if guard is not None and not guard():
+            return "not_attempted"
+        return "pasted" if plain(text) else "failed"
+
+    stack = contextlib.ExitStack()
+    stack.enter_context(mock.patch.object(desk, "paste_text", guarded))
+    stack.enter_context(mock.patch.object(desk, "paste", paste, create=True))
+    stack.enter_context(mock.patch("voice_os.writing.Desktop", type(desk)))
+    return stack
+
+
+class PasteAttemptTests(unittest.TestCase):
+    """GATE-3 step 0: the auth re-check 4's N4-1 (a focus loss inside the paste helper, before its Ctrl+V, read as
+    "may have landed") and N4-2 (an undo whose paste was never attempted spent its derivation)."""
+
+    def test_the_desktop_says_whether_its_paste_was_attempted(self):
+        from tests.test_readiness import _xclip
+        from voice_os.desktop import Desktop
+
+        desk = Desktop()
+        for case, expected in (("pasted", "pasted"), ("guard refused", "not_attempted"),
+                               ("clipboard unreadable", "not_attempted"), ("clipboard write failed", "not_attempted"),
+                               ("key failed", "failed")):
+            with self.subTest(case=case):
+                answer = _xclip()
+
+                def run(args, case=case, answer=answer, **kwargs):
+                    if case == "clipboard write failed" and kwargs.get("input") == b"new words":
+                        raise OSError("xclip failed")
+                    return answer(args, **kwargs)
+
+                key = mock.Mock(side_effect=OSError("no focus") if case == "key failed" else None)
+                with mock.patch("voice_os.desktop.subprocess.run", side_effect=run), \
+                        mock.patch.object(desk, "key", key), \
+                        mock.patch.object(desk, "save_clipboard",
+                                          return_value=None if case == "clipboard unreadable" else ("text", b"old")):
+                    refused = case == "guard refused"
+                    self.assertEqual(desk.paste("new words", guard=lambda refused=refused: not refused), expected)
+                    self.assertEqual(key.called, expected != "not_attempted")  # no Ctrl+V unless attempted
+                with mock.patch("voice_os.desktop.subprocess.run", side_effect=run), \
+                        mock.patch.object(desk, "key", mock.Mock(side_effect=key.side_effect)), \
+                        mock.patch.object(desk, "save_clipboard",
+                                          return_value=None if case == "clipboard unreadable" else ("text", b"old")):
+                    # paste_text keeps its bool for every other caller
+                    self.assertIs(desk.paste_text("new words", guard=lambda refused=refused: not refused),
+                                  expected == "pasted")
+
+    def test_n4_1_focus_lost_inside_the_paste_helper_keeps_the_earlier_revision_s_original(self):
+        desk, wid, actor, original = _revised(self)
+        revised = desk.body[wid]
+        other = desk.add("xfce4-terminal", "Terminal")
+        actor.writer.start(wid)
+        self.assertIn("approve", actor.accept("replace work with live"))  # revision B
+        pastes = len(desk.pastes)
+        with _reporting(desk, lose_focus_to=other):
+            self.assertEqual(actor.accept("approve"), "Replacement did not finish. Check the editor before retrying.")
+        self.assertEqual((desk.body[wid], len(desk.pastes)), (revised, pastes))  # no Ctrl+V: nothing landed
+        desk.focus(wid)
+        self.assertEqual(actor.accept("undo last action"), "Restored the original draft.")
+        self.assertEqual(desk.body[wid], original)
+
+    def test_n4_2_an_undo_whose_paste_was_not_attempted_gives_its_derivation_back(self):
+        desk, wid, actor, original = _revised(self)
+        revised = desk.body[wid]
+        other = desk.add("xfce4-terminal", "Terminal")
+        clip = desk.clip
+        with _reporting(desk, lose_focus_to=other):
+            self.assertEqual(actor.accept("undo last action"), "The editor is not in focus.")
+        self.assertEqual(desk.body[wid], revised)  # nothing was pasted
+        self.assertEqual(desk.clip, clip)  # and no original put on the clipboard: nothing may be partly changed
+        self.assertIsNone(actor.writer.unfinished)  # BC-9's words are not held to be said again
+        desk.focus(wid)
+        self.assertEqual(actor.accept("undo last action"), "Restored the original draft.")  # derived again
+        self.assertEqual(desk.body[wid], original)
 
 
 class CancelAllTests(unittest.TestCase):

@@ -296,14 +296,22 @@ class LateCompletionTests(unittest.TestCase):
             # report and the second ask: the 2026-11-20 merge of #32, stop report AIOS-STOP-20261120T1046-merge.)
             stuck = late_writer(target, writes, seconds=6.0, limit=0.3)
             runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": stuck}, gateway=memory_gateway())
-            self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])),
-                             "That timed out.")
-            # Reported timed out at least 0.7 s after its worker began (its 0.3 s limit, then the runtime's 0.4 s
-            # wait), so the refusal has at most 2.3 s left here, however late the worker began: the second ask has
-            # that long to come, which outlasts a pause such as a long collection on a loaded machine (decisions
-            # entry 46).
-            reported = time.monotonic()
-            said = runtime.execute(Task("t2", "Look.", 0, [step("inspect_active_window", {})]))
+            # Preserve main's timing slack and guard the measured interval from heap collection.
+            gc.collect()
+            collecting = gc.isenabled()
+            gc.disable()
+            try:
+                self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])),
+                                 "That timed out.")
+                # Reported timed out at least 0.7 s after its worker began (its 0.3 s limit, then the runtime's 0.4 s
+                # wait), so the refusal has at most 2.3 s left here, however late the worker began: the second ask has
+                # that long to come, which outlasts a pause such as a long collection on a loaded machine (decisions
+                # entry 46).
+                reported = time.monotonic()
+                said = runtime.execute(Task("t2", "Look.", 0, [step("inspect_active_window", {})]))
+            finally:
+                if collecting:
+                    gc.enable()
             self.assertRegex(said, r"^The last inspect active window step is still running past its time limit, so I "
                                    r"did not start it again\. If it does not finish, say it again in [123] seconds?\.$")
             time.sleep(max(0.0, reported + 2.31 - time.monotonic()))

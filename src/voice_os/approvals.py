@@ -417,7 +417,10 @@ _BROKERS: weakref.WeakSet[Broker] = weakref.WeakSet()
 
 @atexit.register
 def _flush_at_exit() -> None:
-    """At the process's normal end (a kill skips it): each broker's kept trail lines, each within TRAIL_LOCK_WAIT."""
+    """At the process's normal end (a kill skips it): each broker's kept trail lines, each within TRAIL_LOCK_WAIT.
+    With several brokers on one trail, each writes its own kept lines in their order, broker after broker, so lines of
+    two brokers can stand out of time order there; every line carries its ``time``, which orders them (the C2 re-check
+    4's information; GATE-3 step 0: acceptable as it is)."""
     for broker in list(_BROKERS):
         broker.flush()
 

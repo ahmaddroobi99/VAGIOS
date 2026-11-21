@@ -636,7 +636,9 @@ _LOGS: weakref.WeakSet[EffectLog] = weakref.WeakSet()
 
 @atexit.register
 def _flush_at_exit() -> None:
-    """At the process's normal end (a kill skips it): each log's kept events, each within LOCK_WAIT."""
+    """At the process's normal end (a kill skips it): each log's kept events, each within LOCK_WAIT. With several logs
+    of one file, each writes its own in their order, log after log, so events of two can stand out of time order;
+    each carries ``ts`` and its writer's (pid, run, seq), which order them (GATE-3 step 0)."""
     for log in list(_LOGS):
         log.flush()
 

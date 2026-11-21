@@ -103,6 +103,63 @@ def refusal(actor: Any, decision: Decision, capability: str) -> str:
     return "Stopped." if decision.reason == "stopped" else UNLISTED
 
 
+def _tasks(actor: Any) -> dict[str, tuple[str, tuple[str, ...]]] | None:
+    """The newest stored tasks, each with its status and its steps' states; None when the snapshot is unreadable."""
+    try:
+        return {task.task_id: (task.status, tuple(task.step_states)) for task in actor.tasks.recent(20)}
+    except Exception:
+        return None
+
+
+def _before(actor: Any, capability: str) -> Any:
+    """What a question's proof (``proved_by``) compares its action's end with, read just before the action runs."""
+    if capability in TASK_PROOFS:
+        return _tasks(actor)
+    if capability == "lease":
+        return actor.runtime.notes.get("tests")
+    if capability == "rewrite_draft":
+        return getattr(getattr(actor, "writer", None), "revision", None)
+    return None
+
+
+# The questions whose action runs a task (its steps each decided and proved by the runtime): proved when every task
+# the action started or moved ended completed (level "task").
+TASK_PROOFS = frozenset({"resume_task", "run_plan", "resume_plan"})
+
+
+def proved_by(actor: Any, capability: str, arguments: dict[str, Any], before: Any) -> tuple[bool, str]:
+    """What a question's action that returned only words proved (GATE-3 step 0, decisions entry 85's N-5: none ends
+    at a bare "completed"), read back from Voice OS's own state after it, never from what it said:
+
+    - ``forget_tasks``: none of the tasks asked about is stored any more (level "effect");
+    - ``lease`` (the fix job): a new test run from this action passed for the approved project;
+    - ``resume_task``, ``run_plan``, ``resume_plan``: every task the action started or moved ended completed, and there
+      was one, with both snapshots readable (level "task");
+    - ``rewrite_draft``: a new proposed revision is held for the person to approve;
+    - any other: not proved."""
+    try:
+        if capability == "forget_tasks":
+            return not set(map(str, arguments.get("tasks") or ())) & set(actor.tasks.ids()), "effect"
+        if capability == "lease":
+            from voice_os.devtools import TestRun
+
+            run = actor.runtime.notes.get("tests")
+            return (isinstance(run, TestRun) and run is not before and run.project == arguments.get("project")
+                    and run.exit_code == 0 and not run.timed_out), "effect"
+        if capability in TASK_PROOFS:
+            now = _tasks(actor)
+            if before is None or now is None:
+                return False, "task"
+            moved = [state for task_id, state in now.items() if before.get(task_id) != state]
+            return bool(moved) and all(status == "completed" for status, _steps in moved), "task"
+        if capability == "rewrite_draft":
+            revision = getattr(getattr(actor, "writer", None), "revision", None)
+            return revision is not None and revision is not before, "effect"
+    except Exception:
+        return False, "effect"
+    return False, "effect"
+
+
 def answer(actor: Any, held: tuple[Request, str, dict[str, Any]], said: str, action: Any, rejected: bool) -> str:
     """The person's words ``said`` for the question ``held`` (its request, capability and arguments): ``rejected``
     ends it; otherwise the gateway's grant for exactly that action, and ``action`` run inside the grant's block, which
@@ -120,6 +177,7 @@ def answer(actor: Any, held: tuple[Request, str, dict[str, Any]], said: str, act
     if isinstance(grant, Refusal):
         return EXPIRED_LINE if grant.why == EXPIRED else NO_LONGER
     actor.last_granted = grant
+    before = _before(actor, capability)
     try:
         with gateway.executing(grant, stopped=lambda: actor.cancel.cancelled):
             done = action()
@@ -144,4 +202,6 @@ def answer(actor: Any, held: tuple[Request, str, dict[str, Any]], said: str, act
     if isinstance(done, Outcome):
         gateway.verified(grant, ok=done.verified, level=done.level)
         return done.said
+    proved, level = proved_by(actor, capability, arguments, before)
+    gateway.verified(grant, ok=proved, level=level)  # what it proved, never a bare "completed" (entry 85, N-5)
     return str(done)
