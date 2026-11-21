@@ -1348,10 +1348,11 @@ class ClosedFileTests(unittest.TestCase):
         from voice_os import motion, report, webresults
 
         self.assertEqual(report.KNOWN_SETTINGS - {*report.SWITCHES, "providers", "route", "autonomy"},
-                         {"animate", "glide_ms", "typing_delay_ms", "scroll_delay_ms", "page_fetch"})
+                         {"animate", "glide_ms", "typing_delay_ms", "scroll_delay_ms", "page_fetch", "effect_guard"})
         path = Path(tempfile.mkdtemp()) / "agent.txt"
-        path.write_text("glide-ms: 100\nanimate=no\npage-fetch no\n")
+        path.write_text("glide-ms: 100\nanimate=no\npage-fetch no\neffect-guard: observe\n")
         self.assertEqual((motion.load_motion(path).glide_ms, motion.load_motion(path).animate), (100, False))
+        self.assertEqual(report.read_guard(path), "observe")  # GATE-3: the effect guard's setting, read the same way
         with mock.patch.object(report, "AGENT_FILE", path):
             self.assertFalse(webresults.fetch_allowed())
         self.assertEqual(report.settings_problem(path), "")

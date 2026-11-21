@@ -17,6 +17,8 @@ from pathlib import Path
 from voice_os import authgate
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "voice_os"
+# The effect guard's own file, beside the approvals trail (authgate.OBSERVED; the GATE-3 review's condition 3).
+GUARD_FILE = "effect_guard.jsonl"
 
 
 @functools.cache
@@ -116,6 +118,7 @@ class InternalEntryTests(unittest.TestCase):
         self.assertEqual(set(authgate.INTERNAL), {
             "cancel.CancelToken.cancel", "cancel.CancelToken.track", "cancel._kill", "cancel.end_group",
             "agentjobs.stop_all", "agentjobs.Board._watch", "agentjobs.Board._watch_adopted", "agentjobs.Board._finish",
+            "agentjobs.Board._end_group",
             "console.cli.open_own", "extension.ExtensionInstaller._stop_ours", "speech", "listen", "screen"})
         self.assertTrue(all(reason for reason in authgate.INTERNAL.values()))
         self.assertEqual(set(authgate.INTERNAL) & set(authgate.PRIMITIVES), set())
@@ -131,20 +134,25 @@ class InternalEntryTests(unittest.TestCase):
                           "devtools.execute_tests", "nav.desktopconf.run_program"},
             "open_own": {"console.cli.run"},
             "_stop_ours": {"extension.ExtensionInstaller._open", "extension.ExtensionInstaller.install_addon"},
-            "_cancel": {"agentjobs.Board.cancel", "agentjobs.Board.start", "agentjobs.Board.stop_all"},
+            "_cancel": {"agentjobs.Board.cancel", "agentjobs.Board.start", "agentjobs.Board.stop_all",
+                        # the pipeline's own ends of a job it started and cannot keep, or cannot go on with
+                        "agentpipes.Pipelines.begin", "agentpipes.Pipelines._run"},
+            "_end_group": {"agentjobs.Board._watch", "agentjobs.Board._watch_adopted", "agentjobs.Board._finish",
+                           "agentjobs.Board._cancel", "agentjobs.Board.start"},
         }
         for name, callers in pinned.items():
             with self.subTest(entry=name):
                 found = _references(name) if name == "open_own" else _callers(name)
                 if name == "_cancel":  # the job board's own; other classes have a _cancel of their own
-                    found = {caller for caller in found if caller.startswith("agentjobs.")}
+                    found = {caller for caller in found if caller.startswith(("agentjobs.", "agentpipes."))}
                 self.assertEqual(found, callers)
 
 
 class ObserveTests(unittest.TestCase):
     """A8's observe mode: an effect with no live grant of its kind goes on and is recorded (Ahmad's D1, BC-4)."""
 
-    def test_the_trail_records_an_unauthorised_effect_with_names_and_ids_only(self):
+    def test_the_guard_s_own_file_records_an_unauthorised_effect_with_names_and_ids_only(self):
+        # The GATE-3 review's condition 3: in a file of its own (authgate.OBSERVED), never the approvals trail.
         import json
         import tempfile
         from unittest import mock
@@ -154,16 +162,22 @@ class ObserveTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as folder:
             trail = Path(folder) / "approvals.jsonl"
-            gateway = memory_gateway(approvals=Broker(trail=trail))  # its broker's trail is the observer
-            with mock.patch.object(authgate, "MODE", "observe"):
+            gateway = memory_gateway(approvals=Broker(trail=trail))  # the file beside its broker's trail is told
+            with mock.patch.object(authgate, "MODE", "observe"), mock.patch.object(authgate, "LIMIT", "enforce"):
                 authgate.require("keys", "desktop.Desktop.key")  # goes on: observe mode refuses nothing
-            lines = [json.loads(line) for line in trail.read_text().splitlines()]
+            self.assertEqual(authgate.OBSERVED, GUARD_FILE)
+            lines = [json.loads(line) for line in (Path(folder) / GUARD_FILE).read_text().splitlines()]
+            approvals = trail.read_text() if trail.exists() else ""
         del gateway
-        effect = [line for line in lines if line["event"] == "unauthorised_effect"]
-        self.assertEqual(len(effect), 1)
-        self.assertEqual({key: effect[0][key] for key in ("where", "kind", "guard", "owner", "capability")},
-                         {"where": "desktop.Desktop.key", "kind": "keys", "guard": "no_grant", "owner": "",
-                          "capability": ""})
+        self.assertNotIn("unauthorised_effect", approvals)
+        self.assertEqual(len(lines), 1)
+        # Ahmad's D1 fields, less the observation's target fingerprint, which no file keeps.
+        self.assertEqual(set(lines[0]), {"ts", "event", "where", "kind", "decision", "mode", "owner", "capability",
+                                         "effects", "grant_id", "correlation_id", "approval", "verdict"})
+        self.assertEqual({key: lines[0][key] for key in ("event", "where", "kind", "decision", "mode", "owner")},
+                         {"event": "unauthorised_effect", "where": "desktop.Desktop.key", "kind": "keys",
+                          "decision": "no_grant", "mode": "observe", "owner": ""})
+        self.assertTrue(lines[0]["ts"].endswith("Z"))  # UTC
 
     def test_nothing_in_src_sets_the_witness_and_only_authgate_sets_the_observer(self):
         assigned: dict[str, set[str]] = {"witness": set(), "observer": set()}
@@ -177,3 +191,328 @@ class ObserveTests(unittest.TestCase):
                     if name in assigned:
                         assigned[name].add(path.stem)
         self.assertEqual(assigned, {"witness": {"authgate"}, "observer": {"authgate"}})
+
+
+class ContinuationTests(unittest.TestCase):
+    """GATE-3 step 2: an approved action that goes on by itself after its run returns (authgate.CONTINUED: a
+    pipeline's later steps) holds its own grant again for each later effect, never more, never after Stop or a
+    revocation (the measurement's agentpipes.Pipelines._run, which started jobs with no grant)."""
+
+    def _granted(self, capability: str = "start_agent_pipeline", **options: object):
+        from tests.gateways import memory_gateway
+        from voice_os.authz import AuthorisationRequest
+
+        gateway = memory_gateway(registry_tier=lambda _name: 0, **options)
+        grant = gateway.authorise(AuthorisationRequest(
+            owner="runtime", capability=capability, tier=0, tier_source="registry", arguments={}, summary="",
+            seconds=15.0, read_only=False, dry_run=False, effects=frozenset({"spawn", "cloud_send"}))).grant
+        return gateway, grant
+
+    def test_the_constant_is_pinned(self):
+        self.assertEqual(authgate.CONTINUED, frozenset({"start_agent_pipeline"}))
+
+    def test_only_a_live_grant_of_a_continued_action_may_continue(self):
+        gateway, grant = self._granted()
+        self.assertIsNone(gateway.continues(1, 60.0))  # outside its block
+        other, held = self._granted("start_agent_job")
+        with other.executing(held):
+            self.assertIsNone(other.continues(1, 60.0))  # not an action that continues
+        with gateway.executing(grant):
+            self.assertIsNone(gateway.continues(0, 60.0))
+            self.assertIsNotNone(gateway.continues(1, 60.0))
+
+    def test_each_later_effect_holds_the_same_grant_as_the_next_try_and_no_more_than_its_uses(self):
+        gateway, grant = self._granted()
+        with gateway.executing(grant):
+            later = gateway.continues(2, 60.0)
+        self.assertIsNone(authgate.current())
+        for _use in range(2):
+            with gateway.continuing(later):
+                self.assertEqual(authgate.current(), (grant, frozenset({"spawn", "cloud_send"})))
+                authgate.require("spawn", "agentjobs.Board.start")
+        with self.assertRaises(authgate.Unauthorised):
+            with gateway.continuing(later):
+                self.fail("a third use")
+        tries = [(event["event"], event["attempt"]) for event in gateway.effects.events
+                 if event.get("grant_id") == grant.grant_id and event["event"] in {"attempted", "completed"}]
+        self.assertEqual(tries, [("attempted", 1), ("completed", 1), ("attempted", 2), ("completed", 2),
+                                 ("attempted", 3), ("completed", 3)])
+        self.assertEqual(gateway.effects.events[-1]["reason"], "used")
+
+    def test_stop_a_revocation_its_time_or_a_forged_token_refuse_it_before_anything_runs(self):
+        from voice_os.authgate import Continuation
+
+        clock = [0.0]
+        for case in ("stopped", "revoked", "expired", "forged"):
+            with self.subTest(case=case):
+                gateway, grant = self._granted(clock=lambda: clock[0])
+                with gateway.executing(grant):
+                    later = gateway.continues(3, 60.0)
+                if case == "stopped":
+                    gateway.stop()
+                elif case == "revoked":
+                    gateway.revoke(capability="start_agent_pipeline")
+                elif case == "expired":
+                    clock[0] += 61.0
+                else:
+                    later = Continuation(grant.grant_id)
+                ran = []
+                with self.assertRaises(authgate.Refused):
+                    with gateway.continuing(later):
+                        ran.append("acted")
+                self.assertEqual(ran, [])
+                self.assertEqual((gateway.effects.events[-1]["event"], gateway.effects.events[-1]["reason"]),
+                                 ("denied", case))
+                clock[0] = 0.0
+
+
+class GuardSettingTests(unittest.TestCase):
+    """The shipped guard does nothing until the person's config/agent.txt says "effect_guard observe" or "enforce"
+    (authgate.LIMIT, report.read_guard): the running Voice OS is never observed or refused by code it was not told to
+    run so; the tests raise the limit to the code's own table (tests/conftest.py)."""
+
+    def test_the_shipped_limit_is_off_by_literal(self):
+        tree = ast.parse((SRC / "authgate.py").read_text(encoding="utf-8"))
+        shipped = [ast.literal_eval(node.value) for node in tree.body if isinstance(node, ast.AnnAssign)
+                   and getattr(node.target, "id", "") == "LIMIT" and node.value is not None]
+        self.assertEqual(shipped, ["off"])
+
+    def test_the_setting_reads_off_unless_it_says_observe_or_enforce(self):
+        import tempfile
+
+        from voice_os.report import read_guard, settings_problem
+
+        cases = {"": "off", "effect_guard observe\n": "observe", "effect-guard: enforce\n": "enforce",
+                 "effect_guard on\n": "off", "effect_guard\n": "off",
+                 "autonomy plan\nthis is no setting\neffect_guard enforce\n": "off"}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "agent.txt"
+            for text, mode in cases.items():
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text=text):
+                    self.assertEqual(read_guard(path), mode)
+            self.assertEqual(read_guard(Path(folder) / "missing.txt"), "off")
+            path.write_text("effect_guard enforce\n", encoding="utf-8")
+            self.assertEqual(settings_problem(path), "")  # a line the strict reader knows: nothing is CLOSED
+
+    def test_the_limit_caps_what_the_guard_does(self):
+        from unittest import mock
+
+        with mock.patch.object(authgate, "MODE", "enforce"):
+            for limit, refuses in (("off", False), ("observe", False), ("enforce", True)):
+                with self.subTest(limit=limit), mock.patch.object(authgate, "LIMIT", limit):
+                    if refuses:
+                        with self.assertRaises(authgate.Unauthorised):
+                            authgate.require("keys", "desktop.Desktop.key")
+                    else:
+                        authgate.require("keys", "desktop.Desktop.key")
+        with mock.patch.object(authgate, "LIMIT", "enforce"):
+            authgate.limit("anything else")
+            self.assertEqual(authgate.LIMIT, "off")
+
+    def test_each_composition_root_passes_the_person_s_setting_on(self):
+        for where in ("__main__.build_actor", "panel.Panel.__init__", "engine.Engine.__init__"):
+            with self.subTest(root=where):
+                calls = [ast.unparse(node) for node in ast.walk(_functions()[where]) if isinstance(node, ast.Call)]
+                self.assertIn("authgate.limit(guard_setting())", calls)
+
+
+class StepTwoTests(unittest.TestCase):
+    """GATE-3 step 2: what measurement 1 found, each with its fix."""
+
+    def test_a_stop_during_one_model_s_answer_reaches_no_next_request(self):
+        # Measurement 1: a Stop that came while one model answered reached the next model's guarded request (its grant
+        # ended: not live). CloudModel.ask now meets Stop before every request.
+        import dataclasses
+        import urllib.error
+        from unittest import mock
+
+        from voice_os.cancel import CancelToken, Cancelled
+        from voice_os.llm import PROVIDERS, Budget, CloudModel
+
+        token = CancelToken()
+        sent: list[str] = []
+
+        def opener(request: object, timeout: float) -> object:
+            sent.append("request")
+            token.cancel()  # Stop comes while the first model answers, and it answers "busy"
+            raise urllib.error.HTTPError("https://example.invalid", 429, "busy", {}, None)  # type: ignore[arg-type]
+
+        provider = dataclasses.replace(PROVIDERS[0], fallbacks=("the-next-model",))
+        model = CloudModel(provider, environ={provider.key_env: "k"}, opener=opener)
+        guarded: list[dict[str, str]] = []
+        with mock.patch.object(authgate, "witness", guarded.append), self.assertRaises(Cancelled):
+            model.ask("x", budget=Budget(cancel=token))
+        self.assertEqual(sent, ["request"])
+        self.assertEqual([record["where"] for record in guarded].count("llm.CloudModel._ask_model"), 1)
+
+    def test_the_recorder_names_a_folder_relative_write_and_the_null_device(self):
+        import os
+
+        from tests.guard_recorder import Recorder, _relative_to_a_folder
+
+        self.assertTrue(_relative_to_a_folder("os.remove", ("name", 5)))
+        self.assertFalse(_relative_to_a_folder("os.remove", ("name", -1)))  # no dir_fd: -1 in the audit event
+        self.assertTrue(_relative_to_a_folder("os.rename", ("a", "b", -1, 7)))
+        self.assertFalse(_relative_to_a_folder("open", ("name", "w", 0)))
+        self.assertEqual(Recorder("/nowhere/")._place(os.devnull), "devnull")
+
+
+class ObserveContainmentTests(unittest.TestCase):
+    """The GATE-3 review's conditions 2, 3 and 5 (finding 2, 3 and 8): observe mode never waits on the effect's path,
+    never crowds the approvals history out, and nothing of the guard's own can fail an effect."""
+
+    def _gateway(self, folder: str):
+        from tests.gateways import memory_gateway
+        from voice_os.approvals import Broker
+
+        return memory_gateway(approvals=Broker(trail=Path(folder) / "approvals.jsonl"))
+
+    @staticmethod
+    def _held(folder: str, *names: str) -> list[int]:
+        """The locks of ``names`` (files in ``folder``), taken as another writer would hold them."""
+        import fcntl
+        import os
+
+        held = []
+        for name in names:
+            descriptor = os.open(Path(folder) / f"{name}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+            fcntl.flock(descriptor, fcntl.LOCK_EX)
+            held.append(descriptor)
+        return held
+
+    @staticmethod
+    def _free(held: list[int]) -> None:
+        import fcntl
+        import os
+
+        for descriptor in held:
+            fcntl.flock(descriptor, fcntl.LOCK_UN)
+            os.close(descriptor)
+
+    def test_an_observation_never_waits_for_a_lock_and_is_written_by_the_next_one_that_gets_it(self):
+        import json
+        import tempfile
+        import time
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as folder:
+            gateway = self._gateway(folder)
+            held = self._held(folder, "approvals.jsonl", GUARD_FILE)
+            try:
+                with mock.patch.object(authgate, "MODE", "observe"):
+                    began = time.monotonic()
+                    for _call in range(10):
+                        authgate.require("keys", "desktop.Desktop.key")
+                    took = time.monotonic() - began
+            finally:
+                self._free(held)
+            path = Path(folder) / GUARD_FILE
+            kept = path.exists()
+            with mock.patch.object(authgate, "MODE", "observe"):
+                authgate.require("pointer", "desktop.Desktop.click")
+            lines = [json.loads(line) for line in path.read_text().splitlines()]
+        del gateway
+        # One try of the lock each, never TRAIL_LOCK_WAIT (0.2 s) per call: ten calls took far less than one wait.
+        self.assertLess(took, 0.1)
+        self.assertFalse(kept)
+        self.assertEqual([line["where"] for line in lines], ["desktop.Desktop.key"] * 10 + ["desktop.Desktop.click"])
+
+    def test_stop_is_not_held_up_by_observations_while_the_trail_locks_are_held(self):
+        # The review's finding 3: a pipeline starts a step's job under Pipelines._lock, which Stop's
+        # Pipelines.stop_all takes too; two observations there (a start's spawn and cloud_send with no grant) each
+        # waited up to TRAIL_LOCK_WAIT for the trail's lock, so Stop waited with them, on the window's thread.
+        import gc
+        import tempfile
+        import threading
+        import time
+        from types import SimpleNamespace
+        from unittest import mock
+
+        from voice_os import agentpipes
+
+        with tempfile.TemporaryDirectory() as folder:
+            gateway = self._gateway(folder)
+            pipes = agentpipes.Pipelines(SimpleNamespace(folder=Path(folder) / "jobs", persist=False))  # type: ignore[arg-type]
+            inside, took = threading.Event(), []
+
+            def a_step_starts() -> None:
+                with pipes._lock:
+                    inside.set()
+                    authgate.require("spawn", "agentjobs.Board.start")
+                    authgate.require("cloud_send", "agentjobs.Board.start")
+
+            held = self._held(folder, "approvals.jsonl", GUARD_FILE)
+            collecting = gc.isenabled()
+            gc.disable()  # a collector pause is not the guard's cost (decisions entry 2)
+            try:
+                with mock.patch.object(authgate, "MODE", "observe"):
+                    step = threading.Thread(target=a_step_starts)
+                    step.start()
+                    self.assertTrue(inside.wait(5))
+                    began = time.monotonic()
+                    pipes.stop_all()
+                    took.append(time.monotonic() - began)
+                    step.join(5)
+            finally:
+                if collecting:
+                    gc.enable()
+                self._free(held)
+        del gateway
+        self.assertLess(took[0], 0.1)  # it was at least 2 x TRAIL_LOCK_WAIT = 0.4 s
+
+    def test_the_approvals_trail_keeps_its_retention(self):
+        # The review's finding 2: observations shared state/approvals.jsonl, so 1,600-2,200 of them left no older
+        # approval record. Now the guard's own file rotates at its own limit, and the trail keeps every line.
+        import tempfile
+        from unittest import mock
+
+        from voice_os import approvals
+
+        with tempfile.TemporaryDirectory() as folder:
+            gateway = self._gateway(folder)
+            trail = Path(folder) / "approvals.jsonl"
+            gateway.broker.note("revoked", owner="runtime", capability="open_app", tier=1)
+            before = trail.read_bytes()
+            with mock.patch.object(authgate, "MODE", "observe"), mock.patch.object(approvals, "TRAIL_LIMIT", 2_000):
+                for _call in range(40):
+                    authgate.require("keys", "desktop.Desktop.key")
+            self.assertEqual(trail.read_bytes(), before)
+            self.assertFalse(trail.with_suffix(".old.jsonl").exists())
+            observed = Path(folder) / GUARD_FILE
+            self.assertTrue(observed.with_suffix(".old.jsonl").exists())
+            self.assertLessEqual(observed.stat().st_size, 2_000 + 400)
+        del gateway
+
+    def test_the_observe_branch_never_fails_an_effect(self):
+        # The review's finding 8 / condition 5: building the record, the witness, the observer and the liveness check
+        # are each contained; only enforce mode's refusal ever comes out of require.
+        from unittest import mock
+
+        from tests.gateways import memory_gateway
+
+        def fails(*_args: object, **_kwargs: object) -> bool:
+            raise RuntimeError("the guard's own failure")
+
+        for name in ("observer", "observation", "witness"):
+            with self.subTest(raising=name):
+                with mock.patch.object(authgate, name, fails), mock.patch.object(authgate, "MODE", "observe"):
+                    authgate.require("keys", "desktop.Desktop.key")  # goes on
+                with mock.patch.object(authgate, name, fails), mock.patch.object(authgate, "MODE", "enforce"):
+                    with self.assertRaises(authgate.Unauthorised):
+                        authgate.require("keys", "desktop.Desktop.key")
+        from voice_os.authz import AuthorisationRequest
+
+        gateway = memory_gateway(registry_tier=lambda _name: 0)
+        grant = gateway.authorise(AuthorisationRequest(
+            owner="runtime", capability="open_app", tier=0, tier_source="registry", arguments={}, summary="",
+            seconds=15.0, read_only=False, dry_run=False, effects=frozenset({"keys"}))).grant
+        token = authgate._CURRENT.set(authgate._Held(grant, frozenset({"keys"}), fails, fails))
+        try:
+            with self.subTest(raising="live"):
+                with mock.patch.object(authgate, "MODE", "observe"):
+                    authgate.require("keys", "desktop.Desktop.key")  # a check that cannot answer: not live, goes on
+                with mock.patch.object(authgate, "MODE", "enforce"), self.assertRaises(authgate.Unauthorised):
+                    authgate.require("keys", "desktop.Desktop.key")
+        finally:
+            authgate._CURRENT.reset(token)

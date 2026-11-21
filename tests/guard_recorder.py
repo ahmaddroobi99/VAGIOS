@@ -121,16 +121,18 @@ class Recorder:
         if kind is None or not self.on or getattr(self._local, "busy", False):
             return
         place = ""
-        if event == "open":
+        if kind == "file_write" and _relative_to_a_folder(event, args):
+            place = "dirfd"
+        elif event == "open":
             mode, flags = args[1], args[2] if len(args) > 2 else 0
             if isinstance(mode, str):
                 if not any(letter in mode for letter in "wax+"):
                     return
             elif not (isinstance(flags, int) and flags & _WRITE_FLAGS):
                 return
-            place = self._place(args[0])
+            place = place or self._place(args[0])
         elif kind == "file_write" and args:
-            place = self._place(args[0])
+            place = place or self._place(args[0])
         self._local.busy = True
         try:
             frame = sys._getframe(1)
@@ -166,6 +168,8 @@ class Recorder:
             return ""
         if not text:
             return "descriptor"
+        if text == os.devnull:
+            return "devnull"
         text = os.path.abspath(text)
         if text.startswith(self.temp):
             return "temp"
@@ -184,12 +188,30 @@ class Recorder:
     def report(self, path: Path) -> None:
         def rows(counter: Counter[tuple[str, ...]], fields: tuple[str, ...]) -> list[dict[str, object]]:
             return [{**dict(zip(fields, key, strict=True)), "count": count, "tests": len(self.tests_per.get(key, ())),
-                     "first_test": self.first.get(key, "")} for key, count in sorted(counter.items())]
+                     "first_test": self.first.get(key, ""),
+                     # every test of a guarded call made without a grant: each is given its grant (A9)
+                     **({"test_ids": sorted(self.tests_per.get(key, ()))}
+                        if fields[2] == "decision" and key[2] != "granted" else {})}
+                    for key, count in sorted(counter.items())]
 
         path.write_text(json.dumps({
             "guarded": rows(self.guarded, ("where", "kind", "decision", "owner", "capability", "entry", "caller")),
             "hooked": rows(self.hooked, ("event", "kind", "site", "via", "grant", "under", "place")),
         }, indent=1, sort_keys=True), encoding="utf-8")
+
+
+# The audit events whose arguments carry folder descriptors, by position: a relative path is resolved against them,
+# never against the current folder.
+_DIR_FDS = {"os.remove": (1,), "os.rmdir": (1,), "os.mkdir": (2,), "os.chmod": (2,), "os.rename": (2, 3),
+            "os.symlink": (2,), "os.link": (2, 3), "os.utime": (3,), "os.chown": (3,)}
+
+
+def _relative_to_a_folder(event: str, args: tuple[Any, ...]) -> bool:
+    """Whether the file event names its path relative to a folder descriptor (os.remove(name, dir_fd=…))."""
+    for index in _DIR_FDS.get(event, ()):
+        if len(args) > index and isinstance(args[index], int) and args[index] >= 0:
+            return True
+    return False
 
 
 def _name(frame: Any) -> str:

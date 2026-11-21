@@ -6,7 +6,8 @@ This module imports, of voice_os, only the leaf contract ``authz``, the broker `
 ``Gateway`` (unit A2) is the one place permission is decided: ``authorise`` (RFC-01 §4.3's fixed order, deny by
 default), ``ask`` and ``confirm`` (the broker's question and the person's words), ``executing`` (the only way to act,
 holding a grant), ``revoke`` and ``stop``. One gateway per process (I-A4): the actor makes it and hands it to the
-runtime, the forms and the writer. The effect guard (``current``, ``require``, ``MODE``, ``PRIMITIVES``, §4.6) is at every effect primitive (GATE-3).
+runtime, the forms and the writer. The effect guard (``current``, ``require``, ``MODE``, ``PRIMITIVES``, §4.6) is at every effect primitive (GATE-3);
+it does nothing until the person's config/agent.txt turns it on (``LIMIT``, ``limit``: "off" as shipped).
 
 The effect log (C2 audit completeness, Ahmad 2026-11-18): ``EffectLog`` writes the events of voice_os.authz's
 contract, schema ``aios.effect-event/2`` (the events, their fields, the lifecycle and what each event means as a
@@ -108,7 +109,7 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 from voice_os import authz
-from voice_os.approvals import GONE, PHRASE, Broker, Request, digest
+from voice_os.approvals import GONE, PHRASE, Broker, GuardFile, Request, digest
 from voice_os.authz import (
     ALLOWED_SECONDS,
     LOST,
@@ -694,10 +695,18 @@ def writer_alive(pid: object, run: object) -> bool:
 # observer and go on (A8, the measurement), "enforce" raise Unauthorised (A9, BC-6). Live means: the block of
 # Gateway.executing that set it has not ended (a context copied into a thread keeps nothing after it), no Stop came
 # since it began, and its scope was not revoked (RFC-01 §4.5: a worker "keeps running only until its next effect").
-# Rollback: MODE = "off", one line.
+# What a process lets it do is capped by LIMIT, the person's setting, "off" unless config/agent.txt says otherwise.
+# Rollback: the line `effect_guard off` in config/agent.txt (or none), then a restart; in the code, MODE = "off".
 
 GuardMode = Literal["off", "observe", "enforce"]
 MODE: GuardMode = "observe"
+# The most a process lets the guard do, whatever MODE or a kind's own mode says: "off" until its composition root
+# reads the person's setting (config/agent.txt "effect_guard off|observe|enforce", voice_os.report.guard_setting; a
+# missing or unreadable one reads "off") and passes it to ``limit``. So the running Voice OS neither observes nor
+# refuses until the person says so, after enforcement is certified; the tests raise it to the code's own table
+# (tests/conftest.py). Pinned by literal in tests/test_effect_guard.py.
+LIMIT: GuardMode = "off"
+_ORDER = {"off": 0, "observe": 1, "enforce": 2}
 # Effects that need no grant, by the primitive's "module.function" (reviewed like OWNER_TIERS, RFC-01 I-A5, and pinned
 # by literal in tests/test_effect_guard.py): Stop's own key release, which runs after Stop removed every grant. Stop's
 # other actions (its signals to the helpers and jobs Voice OS started) go through no primitive at all (``INTERNAL``).
@@ -759,21 +768,52 @@ INTERNAL: Mapping[str, str] = MappingProxyType({
     "agentjobs.Board._watch": "a job past its own time limit, or whose record failed, is ended by its watcher",
     "agentjobs.Board._watch_adopted": "a job adopted after a restart, past its time limit, is ended by its watcher",
     "agentjobs.Board._finish": "a job that ended is settled: what is left of its group is ended",
+    "agentjobs.Board._end_group": "the second half of an end already decided (Board.cancel's guarded signal, Stop's "
+                                  "or a time limit's): SIGKILL after the grace time, from its own thread",
     "console.cli.open_own": "the person's typed `voice-os console`: Voice OS's own console page in the browser",
     "extension.ExtensionInstaller._stop_ours": "the Firefox the installer itself started is ended",
     "speech": "Voice OS's own voice: the speech engine and the player it starts and ends",
     "listen": "the microphone recorder Voice OS starts and ends while the person holds the key",
     "screen": "screen capture and OCR into Voice OS's own temporary files: it reads the screen",
 })
-# Told of every effect without a live grant of its kind, as an observation (``observation``): the process's trail
-# (``observe_into``: ``unauthorised_effect`` in state/approvals.jsonl, BC-4), which its gateway gives as it is made.
+# Approved actions that go on by themselves after their run returns, each later effect under its own grant again
+# (``Gateway.continues`` and ``continuing``): a pipeline's later steps, each a coding agent's job, which the person
+# approved with the pipeline. Reviewed like OWNER_TIERS (RFC-01 I-A5); pinned by literal in tests/test_effect_guard.py.
+CONTINUED: frozenset[str] = frozenset({"start_agent_pipeline"})
+# Told of every effect without a live grant of its kind, as an observation (``observation``): the guard's own file next
+# to the process's approvals trail (``observe_into``: ``unauthorised_effect`` lines in state/effect_guard.jsonl, BC-4),
+# which its gateway gives as it is made. Its own file, with its own size limit and one old copy, so the approvals
+# history keeps its retention; written with one try of its lock, never a wait (the GATE-3 review's conditions 2, 3).
 observer: Callable[[dict[str, str]], None] | None = None
+OBSERVED = "effect_guard.jsonl"
 # The test session's recorder (tests/guard_recorder.py, on only when VOICE_OS_GUARD_RECORD names its file): told of
 # every guarded call, granted or not. Nothing in src sets it (tests/test_effect_guard.py).
 witness: Callable[[dict[str, str]], None] | None = None
 # Said when an effect's permission ended while it ran (enforce mode only, A9): part of it may have been done (BC-12).
 PART_WAY = ("That stopped part way because its permission ended, so some of it may have been done. Check it before "
             "you ask again.")
+
+
+@dataclass(frozen=True, eq=False)
+class Continuation:
+    """A continued action's token (Gateway.continues): valid only by identity, in the table of the gateway that made it,
+    as a grant is."""
+
+    grant_id: str
+
+
+@dataclass
+class _Continued:
+    """The gateway's own record of a continuation: its token, the grant, its kinds, the uses and time left, the Stop
+    count when it was made, and the tries its action has made."""
+
+    token: Continuation
+    grant: Grant
+    kinds: frozenset[str]
+    uses: int
+    expires_at: float
+    stops: int
+    attempts: int
 
 
 @dataclass(frozen=True)
@@ -783,6 +823,8 @@ class _Held:
     grant: Grant
     kinds: frozenset[str]
     live: Callable[[], bool]
+    # Whether Stop came since its block began (then its next effect is refused as Stop: Stopped).
+    stopped: Callable[[], bool] = lambda: False
 
 
 _CURRENT: ContextVar[_Held | None] = ContextVar("voice_os_grant", default=None)
@@ -854,44 +896,73 @@ def observation(kind: str, where: str, held: _Held | None, decision: str, mode: 
 def require(kind: str, where: str) -> None:
     """An effect primitive's check (``where``: "module.function", never an argument's value): it goes on under a live
     grant that permits ``kind``; otherwise the observer is told (``observation``) and, in enforce mode, Unauthorised is
-    raised before the effect."""
-    mode = MODE
+    raised before the effect (Stopped, when Stop ended the grant while its action ran).
+
+    Nothing but enforce mode's refusal can come out of it (the GATE-3 review's condition 5): a liveness check that
+    cannot answer reads not live, and building the observation, the test witness and the observer are each contained,
+    so in observe mode no failure of the guard's own can fail, or hold up, an effect."""
+    mode = MODE if _ORDER[MODE] <= _ORDER[LIMIT] else LIMIT
     if mode == "off" or where in EXEMPT:
         return
     held = _CURRENT.get()
-    live = held is not None and held.live()
+    try:
+        live = held is not None and held.live()
+    except Exception:
+        live = False  # a check that cannot answer lets nothing count as granted (enforce refuses; observe goes on)
     granted = live and held is not None and kind in held.kinds
     seen = witness
     if granted and seen is None:
         return
     decision = "granted" if granted else "no_grant" if held is None else "not_live" if not live else "kind"
-    record = observation(kind, where, held, decision, mode)
-    if seen is not None:
-        seen(record)
+    try:
+        record: dict[str, str] | None = observation(kind, where, held, decision, mode)
+    except Exception:
+        record = None
+    if seen is not None and record is not None:
+        with contextlib.suppress(Exception):
+            seen(record)
     if granted:
         return
     told = observer
-    if told is not None:
+    if told is not None and record is not None:
         with contextlib.suppress(Exception):
             told(record)
     if mode == "enforce":
+        try:
+            stop = held is not None and not live and held.stopped()
+        except Exception:
+            stop = False
+        if stop:
+            raise Stopped()  # Stop ended the grant while its action ran: said and recorded as Stop
         raise Unauthorised(f"{where}: {kind} without a live grant")
 
 
+def limit(mode: str) -> None:
+    """The most this process lets the guard do (``LIMIT``), as its composition root read it from the person's
+    setting; anything but "observe" or "enforce" is "off"."""
+    global LIMIT
+    LIMIT = "observe" if mode == "observe" else "enforce" if mode == "enforce" else "off"
+
+
 def observe_into(broker: Broker) -> None:
-    """Make ``broker``'s trail the process's record of effects without a live grant (``observer``, BC-4's
-    ``unauthorised_effect``), held weakly. The gateway does this as it is made: one per process (I-A4), so in a
-    process with several (the tests') the newest one's trail is told."""
+    """Make the guard's own file next to ``broker``'s trail (``OBSERVED``: state/effect_guard.jsonl beside
+    state/approvals.jsonl) the process's record of effects without a live grant (``observer``, BC-4's
+    ``unauthorised_effect``), while ``broker`` lives (held weakly). Its own writer (approvals.GuardFile: mode 600, never
+    through a link, one old copy past its size limit) takes the file's lock with one try and never waits: a line it
+    cannot write now is kept for the next one, at most TRAIL_KEPT (the GATE-3 review's conditions 2 and 3). A broker
+    with no trail keeps none. The gateway does this as it is made: one per process (I-A4), so in a process with several
+    (the tests') the newest one's file is told."""
     global observer
     try:
         held = weakref.ref(broker)
     except TypeError:
-        return  # a stand-in that cannot be held weakly (a test's) keeps no trail of these
+        return  # a stand-in that cannot be held weakly (a test's) keeps no record of these
+    trail = getattr(broker, "trail", None)
+    written = GuardFile(Path(trail).with_name(OBSERVED)) if trail is not None else None
 
     def told(record: dict[str, str]) -> None:
-        found = held()
-        if found is not None:
-            found.unauthorised(record)
+        if written is not None and held() is not None:
+            written.write(record)
 
     observer = told
 
@@ -991,6 +1062,8 @@ class Gateway:
         self._consents: deque[tuple[authz.Consent, str, str]] = deque(maxlen=64)
         # The model that answered each consented send while its block runs, by grant id (``answered``).
         self._answered: dict[str, str] = {}
+        # The continuations of approved actions that go on by themselves (continues), by the id of their token.
+        self._continued: dict[int, _Continued] = {}
         observe_into(broker)  # the guard's record of an effect without a live grant goes to this trail (BC-4)
         self.effects.recover_once()
 
@@ -1270,12 +1343,20 @@ class Gateway:
             with self._lock:
                 return active[0] and self._stops == stops and not self._is_revoked(capability, owner)
 
-        token = _CURRENT.set(_Held(grant, record.effects if scope is None else scope, live))
+        def stopped_since() -> bool:
+            with self._lock:
+                return self._stops != stops
+
+        token = _CURRENT.set(_Held(grant, record.effects if scope is None else scope, live, stopped_since))
         try:
             yield
         except BaseException as error:
             cancelled = _cancelled(error)
-            if isinstance(error, Refused):
+            if isinstance(error, Stopped):
+                # Stop came while it ran, and the guard refused its next effect (A9): what it did before stays done,
+                # and it is recorded as Stop, never as a permission that ended part way.
+                self._grant_write("cancelled", grant, "stopped", execution="cancelled", attempt=attempt)
+            elif isinstance(error, Refused):
                 error.part_way = True
                 self._grant_write("failed", grant, "interrupted", execution="raised", attempt=attempt)
             elif cancelled and getattr(error, "may_have_acted", False):
@@ -1314,6 +1395,60 @@ class Gateway:
             active[0] = False
             _CURRENT.reset(token)
             self._lease_block_ended(grant, record)
+
+    def continues(self, uses: int, seconds: float) -> Continuation | None:
+        """Inside a grant's block, for an approved action that goes on by itself after its run returns (``CONTINUED``:
+        a pipeline's later steps): its continuation, which ``continuing`` turns into the same grant again, held for
+        its own effect kinds only, at most ``uses`` times within ``seconds``, and never after Stop or a revocation of
+        its scope. None outside a live grant of such an action: nothing may continue then."""
+        held = _CURRENT.get()
+        if held is None or not held.live() or held.grant.scope.capability not in CONTINUED or uses < 1:
+            return None
+        continuation = Continuation(held.grant.grant_id)
+        with self._lock:
+            self._continued[id(continuation)] = _Continued(
+                continuation, held.grant, held.kinds, uses, self.clock() + max(0.0, seconds), self._stops,
+                self._attempts_of(held.grant))
+            while len(self._continued) > 64:
+                self._continued.pop(next(iter(self._continued)))
+        return continuation
+
+    @contextmanager
+    def continuing(self, continuation: Continuation | None, *,
+                   stopped: Callable[[], bool | str] | None = None) -> Iterator[None]:
+        """The block of one later effect of a continued action (``continues``): its grant held again, as
+        ``executing`` holds it (``attempted`` written first, the next try of the same action; then its end), for the
+        kinds it held. Refused before anything runs, with a ``denied``, when it is not this gateway's continuation
+        ("forged"), its uses are spent ("used"), its time is up ("expired"), Stop came since it was made ("stopped":
+        Stopped) or its scope was revoked ("revoked")."""
+        with self._lock:
+            entry = self._continued.get(id(continuation)) if continuation is not None else None
+            reason = "forged" if entry is None or entry.token is not continuation else (
+                "stopped" if entry.stops != self._stops else
+                "revoked" if self._is_revoked(entry.grant.scope.capability, entry.grant.owner) else
+                "expired" if self.clock() > entry.expires_at else "used" if entry.uses <= 0 else "")
+            if not reason and entry is not None:
+                entry.uses -= 1
+                # One more use of the same grant, by identity: executing spends it, and its try comes next.
+                self._live[entry.grant.grant_id] = _Live(entry.grant, 1, entry.expires_at, entry.grant.tier,
+                                                         entry.kinds, attempts=entry.attempts)
+        if reason:
+            self._grant_write("denied", entry.grant if entry is not None else None, reason, authorization="refused")
+            if reason == "stopped":
+                raise Stopped()
+            raise Unauthorised(f"continuation {reason}")
+        assert entry is not None
+        try:
+            with self.executing(entry.grant, stopped=stopped):
+                yield
+        finally:
+            with self._lock:
+                entry.attempts = self._attempts_of(entry.grant, entry.attempts + 1)
+
+    def _attempts_of(self, grant: Grant, default: int = 1) -> int:
+        """The tries ``grant`` has made (its live record's, else ``default``); under the lock."""
+        live = self._live.get(grant.grant_id)
+        return live.attempts if live is not None and live.grant is grant else default
 
     def _lease_block_ended(self, grant: Grant, record: _Live) -> None:
         """The lease question's block ended: a lease opened from its grant ends with it, so a job that forgot to end it

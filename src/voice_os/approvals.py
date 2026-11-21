@@ -51,6 +51,10 @@ LEASABLE = frozenset({"run_tests", "apply_change", "undo_change"})
 # Why a grant was refused: no such request waits, its time ran out, the wrong words, or the action changed.
 GONE, EXPIRED, PHRASE, CHANGED = "gone", "expired", "phrase", "changed"
 TRAIL_LIMIT = 256_000
+# The fields of an ``unauthorised_effect`` line in the effect guard's own file (Broker.unauthorised; Ahmad's D1 record
+# as voice_os.authgate.observation builds it, less its ``target`` fingerprint).
+OBSERVED_FIELDS = ("ts", "event", "where", "kind", "decision", "mode", "owner", "capability", "effects", "grant_id",
+                   "correlation_id", "approval", "verdict")
 
 
 def digest(arguments: Mapping[str, Any]) -> str:
@@ -102,8 +106,11 @@ class Lease:
 
 
 class Broker:
-    def __init__(self, trail: Path | None = None) -> None:
+    def __init__(self, trail: Path | None = None, *, lock_wait: float | None = None) -> None:
         self.trail = trail
+        # How long a write waits for the trail's lock (TRAIL_LOCK_WAIT when None); 0.0: one try, never a wait (the
+        # effect guard's own file, written on an effect's path: voice_os.authgate.observe_into).
+        self.lock_wait = lock_wait
         self.current: Request | None = None
         self.lease: Lease | None = None
         # The last events, newest last, for tests and "why approval".
@@ -245,14 +252,13 @@ class Broker:
         self._write(line)
 
     def unauthorised(self, record: Mapping[str, str]) -> None:
-        """An effect primitive reached without a live grant of its kind (RFC-01 §4.6, BC-4: ``unauthorised_effect``):
-        the guard's ``where``, ``kind`` and ``decision`` (keys only added), with the grant's ids when one was held; the
-        same names and ids as every line, never an argument's value."""
-        line: dict[str, Any] = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": "unauthorised_effect",
-                                "request": str(record.get("approval", "")), "owner": str(record.get("owner", "")),
-                                "task": "", "step": "", "capability": str(record.get("capability", "")), "tier": 0,
-                                "digest": "", "where": str(record.get("where", "")), "kind": str(record.get("kind", "")),
-                                "guard": str(record.get("decision", "")), "grant": str(record.get("grant_id", ""))}
+        """An effect primitive reached without a live grant of its kind (RFC-01 §4.6, BC-4: ``unauthorised_effect``),
+        written to the effect guard's own file (voice_os.authgate.observe_into), never to the approvals trail: Ahmad's
+        D1 fields as the guard gives them (``OBSERVED_FIELDS``: its time in UTC, the site, the operation, the decision,
+        the mode, the owner and capability, its declared effects, the grant, decision and approval ids, the verdict).
+        Names, kinds and ids only, never an argument's value; the observation's ``target`` fingerprint is not kept."""
+        line: dict[str, Any] = {key: str(record.get(key, "")) for key in OBSERVED_FIELDS}
+        line["event"] = "unauthorised_effect"
         self._write(line)
 
     def end_lease(self, reason: str = "ended") -> None:
@@ -369,7 +375,8 @@ class Broker:
             return
         try:
             private_dir(self.trail.parent)
-            lock = _trail_lock(self.trail, time.monotonic() + TRAIL_LOCK_WAIT)
+            wait = TRAIL_LOCK_WAIT if self.lock_wait is None else self.lock_wait
+            lock = _trail_lock(self.trail, time.monotonic() + wait)
         except OSError:
             lock = None
         if lock is None:
@@ -414,6 +421,20 @@ class Broker:
             with contextlib.suppress(OSError):
                 fcntl.flock(lock, fcntl.LOCK_UN)
             os.close(lock)
+
+
+class GuardFile:
+    """The effect guard's own file (voice_os.authgate.observe_into: state/effect_guard.jsonl), written as the approvals
+    trail is (Broker's writer: mode 600, never through a link, its own TRAIL_LIMIT and one old copy, lines kept while
+    its lock is busy), but with one try of its lock, never a wait, since it is written on an effect's path (the GATE-3
+    review's condition 2). It asks nothing: its writer is never handed out, so it is no second approvals broker."""
+
+    def __init__(self, path: Path) -> None:
+        self._writer = Broker(trail=path, lock_wait=0.0)
+
+    def write(self, record: Mapping[str, str]) -> None:
+        """One ``unauthorised_effect`` line (Broker.unauthorised); a line it cannot write now waits for the next."""
+        self._writer.unauthorised(record)
 
 
 # How long a writer of the trail waits for another's lock (the effect log's LOCK_WAIT): a writer holds it only for one

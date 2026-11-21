@@ -37,6 +37,15 @@ def pytest_configure(config: pytest.Config) -> None:
     config.stash[_RUN] = (folder, os.environ.get("TMPDIR"), tempfile.tempdir)
     os.environ["TMPDIR"] = str(folder)
     tempfile.tempdir = str(folder)
+    # The tests run the guard's own table (voice_os.authgate.MODE and its per-kind modes): its limit is raised from
+    # the shipped "off", which the running Voice OS keeps until the person's config/agent.txt says otherwise.
+    # Every composition root a test builds (an actor, a window, the listen engine) passes on report.guard_setting, so the
+    # tests' own setting is given there: the session's report.guard_setting reads "enforce" (report.read_guard, which
+    # reads the file, is what tests/test_effect_guard.py tests).
+    from voice_os import authgate, report
+
+    report.guard_setting = lambda path=None: "enforce"  # type: ignore[assignment]
+    authgate.limit("enforce")
     wanted = os.environ.pop(RECORD, "")
     if wanted:
         from tests.guard_recorder import start

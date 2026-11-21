@@ -284,6 +284,11 @@ def build_actor(
     from voice_os.screen import Screen
     from voice_os.sysinfo import SystemInfo
 
+    # What the effect guard may do here is the person's setting (config/agent.txt effect_guard; "off" by default).
+    from voice_os import authgate
+    from voice_os.report import guard_setting
+
+    authgate.limit(guard_setting())
     # Called only after the actor below exists.
     planner = browser_planner(profile, here=lambda: actor.runtime.project_here())
     real = desktop is None

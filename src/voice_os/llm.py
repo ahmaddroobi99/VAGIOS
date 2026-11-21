@@ -364,11 +364,13 @@ class CloudModel:
         codes: list[int] = []
         sent = False
         for number, name in enumerate(names):
+            budget.check()  # Stop first: no request after it (and none met by the effect guard after its grant ended)
             answer, code = self._ask_model(name, key, messages, tokens, word, budget=budget)
             codes.append(code)
             sent = sent or answer.sent
             if name == "openrouter/free" and answer.problem.endswith("returned no answer."):
                 # OpenRouter's free router picks another free model on the next request: one more try.
+                budget.check()
                 answer, code = self._ask_model(name, key, messages, tokens, word, budget=budget)
                 sent = sent or answer.sent
             if code in _FALL_THROUGH and number + 1 < len(names):

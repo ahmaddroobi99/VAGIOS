@@ -2070,21 +2070,25 @@ class GuardTests(unittest.TestCase):
                 with self.assertRaises(authgate.Unauthorised):
                     authgate.require("keys", "desktop.Desktop.key")
 
-    def test_after_stop_or_a_revoke_inside_the_block_the_next_effect_is_refused_part_way(self):
-        for name, end in (("stop", lambda gateway: gateway.stop()),
-                          ("revoke", lambda gateway: gateway.revoke(capability="open_app"))):
+    def test_after_a_revoke_inside_the_block_the_next_effect_is_refused_part_way_and_after_stop_as_stop(self):
+        # GATE-3 step 2 (A9's preparation): a grant Stop ended refuses the next effect as Stop (Stopped: "Stopped.",
+        # recorded cancelled), never as a permission that ended part way; BC-12's part way stays for a revocation.
+        for name, end, refused, part_way, last in (
+                ("stop", lambda gateway: gateway.stop(), authgate.Stopped, False, ("cancelled", "stopped")),
+                ("revoke", lambda gateway: gateway.revoke(capability="open_app"), authgate.Unauthorised, True,
+                 ("failed", "interrupted"))):
             with self.subTest(end=name):
                 gateway = _gateway()
                 grant = gateway.authorise(_request()).grant
-                with mock.patch.object(authgate, "MODE", "enforce"), self.assertRaises(authgate.Unauthorised) as raised:
+                with mock.patch.object(authgate, "MODE", "enforce"), self.assertRaises(authgate.Refused) as raised:
                     with gateway.executing(grant):
                         authgate.require("spawn", "commands.run_command")
                         end(gateway)
                         self.assertIsNone(authgate.current())
                         authgate.require("spawn", "commands.run_command")
-                self.assertTrue(raised.exception.part_way)
-                self.assertEqual((_events(gateway)[-1]["event"], _events(gateway)[-1]["reason"]),
-                                 ("failed", "interrupted"))
+                self.assertIs(type(raised.exception), refused)
+                self.assertIs(raised.exception.part_way, part_way)
+                self.assertEqual((_events(gateway)[-1]["event"], _events(gateway)[-1]["reason"]), last)
 
     def test_a_context_copied_inside_the_block_holds_nothing_after_it(self):
         import contextvars
