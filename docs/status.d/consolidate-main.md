@@ -18,7 +18,8 @@ The outstanding human acceptance gate remains open; this batch does not accept a
 - [x] Synchronize the root checkout, restart Voice OS on it (Ahmad's word) and rerun current-source startup and
   deterministic preview.
 
-Evidence: `docs/log.d/2026-11-20-consolidate-main.testlog.md` and local ignored
+Evidence: `docs/log.d/2026-11-20-consolidate-main.testlog.md`, `2026-11-20-consolidate-main-sync.testlog.md`
+(push, sync and restart) and local ignored
 `state/verification/consolidate-main/` in the root checkout. Test runs use the shared pytest lock;
 other sessions' runs are not interrupted. Measured: whole suite wall 14:36, peak RSS 1.32 GiB; targeted gate wall 9:46, peak RSS 1.22 GiB (Pylance held
 3.4 GiB during the runs, so memory was tight).
