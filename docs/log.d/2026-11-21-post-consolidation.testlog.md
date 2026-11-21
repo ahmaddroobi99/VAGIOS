@@ -40,6 +40,13 @@ the lock itself. Every exit status below was written to a file of its own, not r
 | `archive_worktrees.sh` (copied index + `git add -A` into it, `write-tree`, `commit-tree`, `git tag`) | 7 local tags `archive/wt-<name>-2026-11-21`; `git diff --stat <tag>` empty in each archived worktree; nothing pushed | `archive-manifest.tsv` |
 | `cleanup-worktrees.sh --archived` (dry run) | 123 "would remove" (118 redundant + 5 archives on GitHub); 6 skipped (tags only local); nothing removed | `cleanup-dry-run.txt` |
 
+## Gate on this batch (worktree `post-consolidation`, base `19b68814`)
+
+| Command | Result | Evidence |
+|---|---|---|
+| `scripts/gate.py --targeted --message-file <commit message> --json`, before the commit | PASS, exit 0: 13 checks pass, `base` advisory (no green whole-suite run is recorded for `19b68814` in a log on `main` yet; this batch's test log records one); `secrets` judged 1,970 added lines; contracts 56 passed, 1,483 subtests; `targeted`: no test imports a changed file; wall 0:19 | `gate-docs-final.{out,err,rc,time}` |
+| `scripts/gate.py --committed --targeted --json` on `dd23002f` | PASS, exit 0: the same 13 pass, `base` advisory | `gate-docs-committed.{out,err,rc}` |
+
 ## Manual acceptance
 
 MANUAL-PENDING: every live check of `docs/verification/2026-11-21/LIVE_ACCEPTANCE_MATRIX.md` (31 items); BLOCKED:
