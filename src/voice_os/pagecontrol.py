@@ -355,24 +355,69 @@ def find_web_results(words: Sequence[Word]) -> list[Result]:
     return results
 
 
-_SEARCH_HOSTS = ("duckduckgo.com", "duck.com", "duck.ai", "bing.com", "google.com")
+# DuckDuckGo's own sites: their links on a results page are the site's, never results.
+_SEARCH_HOSTS = ("duckduckgo.com", "duck.com", "duck.ai")
+# Other engines' search pages ("search on Google"), which a results page may link to.
+_OTHER_ENGINES = ("google.com", "bing.com")
+
+
+def _on_host(host: str, sites: tuple[str, ...]) -> bool:
+    """``host`` is one of ``sites`` or a subdomain of one (never a name that only ends the same: notgoogle.com)."""
+    return any(host == site or host.endswith("." + site) for site in sites)
+
+
+def search_address(address: str) -> bool:
+    """A DuckDuckGo search: the page's own host (or a subdomain, html.duckduckgo.com) with a ``q`` in its query,
+    not an address that only names DuckDuckGo somewhere (bridge/page-identity-checks-loose)."""
+    try:
+        parts = urllib.parse.urlsplit(address)
+    except ValueError:
+        return False
+    host = (parts.hostname or "").casefold()
+    return (parts.scheme in {"https", "http"} and _on_host(host, ("duckduckgo.com",))
+            and bool(urllib.parse.parse_qs(parts.query).get("q")))
+
+
+def _title_links(snapshot: Any) -> list[tuple[Any, str, str]]:
+    """The links of the add-on's report that can be results, as (element, destination, name): links that leave the
+    search site (and do not open another engine's search), named like a title (not an address), in the report's
+    order. A short title counts ("NumPy"), and so does a page on google.com or bing.com other than their search
+    (bridge/ddg-result-filter-drops-results)."""
+    found: list[tuple[Any, str, str]] = []
+    for item in getattr(snapshot, "elements", ()):
+        href = str(getattr(item, "href", "") or "")
+        name = " ".join(str(getattr(item, "name", "")).split())
+        if getattr(item, "role", "") != "link" or not href or getattr(item, "disabled", False) or len(name) < 2:
+            continue
+        host, path = address_parts(href)
+        if not host or _on_host(host, _SEARCH_HOSTS) or (_on_host(host, _OTHER_ENGINES) and path[:1] == ["search"]):
+            continue
+        # The address line of a result is a link too ("kalmanfilter.net › default.aspx"): not a title.
+        if "›" in name or "»" in name or name.casefold().startswith(("http", "www.")) or (" " not in name and "." in name):
+            continue
+        found.append((item, href, name))
+    return found
+
+
+def indistinct_results(snapshot: Any) -> bool:
+    """The add-on's report cannot tell some results apart: links named as different titles lead to one destination.
+    It sends a link's scheme, host and path only (never the query), so two videos both lead to youtube.com/watch,
+    and a list of one result per destination would drop one of them. A name within the other ("Wikipedia" and
+    "Kalman filter - Wikipedia", or a thumbnail named as its title) is the same result."""
+    names: dict[str, list[set[str]]] = {}
+    for _item, href, name in _title_links(snapshot):
+        words = _tokens(name)
+        if any(not (words <= other or other <= words) for other in names.get(href, [])):
+            return True
+        names.setdefault(href, []).append(words)
+    return False
 
 
 def web_results_from(snapshot: Any) -> list[Result]:
     """Search results from the bridge add-on's report of a results page: links that leave the search site, named
     like a title (not an address), one per destination (its longest name), top to bottom. Exact, with no OCR."""
     best: dict[str, tuple[Any, str]] = {}
-    for item in getattr(snapshot, "elements", ()):
-        href = str(getattr(item, "href", "") or "")
-        name = " ".join(str(getattr(item, "name", "")).split())
-        if getattr(item, "role", "") != "link" or not href or getattr(item, "disabled", False) or len(name) < 8:
-            continue
-        host, _path = address_parts(href)
-        if not host or host.endswith(_SEARCH_HOSTS) or host in _SEARCH_HOSTS:
-            continue
-        # The address line of a result is a link too ("kalmanfilter.net › default.aspx"): not a title.
-        if "›" in name or "»" in name or name.casefold().startswith(("http", "www.")) or (" " not in name and "." in name):
-            continue
+    for item, href, name in _title_links(snapshot):
         kept = best.get(href)
         if kept is None or len(name) > len(kept[1]):
             best[href] = (item, name)
@@ -400,10 +445,16 @@ def _bridge_snapshot(ctx: Any, wid: int) -> Any:
 
 def _bridge_read(ctx: Any, wid: int) -> list[Result] | None:
     snapshot = _bridge_snapshot(ctx, wid)
-    if snapshot is None or "duckduckgo" not in str(getattr(snapshot, "url", "")):
+    if snapshot is None or not search_address(str(getattr(snapshot, "url", ""))):
+        return None
+    if indistinct_results(snapshot):
+        # Its list would hold fewer results than the screen shows, numbered otherwise: the screen is read instead,
+        # as without the add-on (and a result read from it before is not clicked by the add-on's place).
         return None
     tab = getattr(snapshot, "tab", None)
-    ctx.notes["results_page"] = (str(snapshot.url), getattr(tab, "id", None))
+    # The tab's places as listed now: read just before a click (_bridge_target), they mark where its redirect starts.
+    history = tuple(str(place) for place in (getattr(tab, "history", ()) or ())) if tab is not None else None
+    ctx.notes["results_page"] = (str(snapshot.url), getattr(tab, "id", None), history)
     return web_results_from(snapshot)
 
 
@@ -438,6 +489,28 @@ def _bridge_target(ctx: Any, wid: int, chosen: Result) -> Result | None:
     return same[0] if len(same) == 1 else None
 
 
+# Times the pointer goes to a link that moved while it glided there before the pick gives up.
+HOLD_TRIES = 2
+
+
+def _held_target(ctx: Any, wid: int, chosen: Result) -> Result | None:
+    """``chosen`` where the add-on reports it, with the pointer moved onto it (the visible glide, ~320 ms) and the
+    page read again there: the link with the same exact destination at the same place. A page that moves meanwhile
+    (an answer box loading above the results) is followed once more; None when the link is gone or keeps moving,
+    and nothing is clicked."""
+    current = _bridge_target(ctx, wid, chosen)
+    for _ in range(HOLD_TRIES):
+        if current is None or current.screen is None:
+            return None
+        ctx.desktop.point(*current.screen)
+        ctx.cancel.check()
+        again = _bridge_target(ctx, wid, chosen)
+        if again is not None and again.screen == current.screen:
+            return again
+        current = again
+    return None
+
+
 def _tokens(text: str) -> set[str]:
     return {token for token in re.findall(r"[a-z0-9]+", text.casefold()) if len(token) >= 3}
 
@@ -461,6 +534,28 @@ _ROBOT_TEXT = re.compile(r"verify you are human|checking your browser|are you a 
 def robot_check(title: str, text: str = "") -> bool:
     """The page in front is a robot check (by its title, or its first words)."""
     return bool(_ROBOT_TITLE.match(page_name(title))) or bool(_ROBOT_TEXT.search(text[:600]))
+
+
+# Pages that say the page did not load. Firefox keeps the address it tried (in the address bar and the tab) on its own
+# error pages, and a site's "not found" page sits at the link's own address, so the address cannot tell them from the
+# result; their titles can. Firefox's own, whole: its en-US titles in the installed Firefox 159 (netError.ftl,
+# certError.ftl, aboutHttpsOnlyError.ftl, blockedSite.ftl; read from its omni.ja, 2026-11-07, not seen live). A site's
+# HTTP error page, by its first words ("404 Not Found", "Error 404 (Not Found)", "Page not found – Site").
+_FIREFOX_ERROR_TITLE = re.compile(
+    r"problem loading page|server not found|invalid url|blocked page|log in to network|"
+    r"warning: potential security risk ahead|warning: security risk|did not connect: potential security issue|"
+    r"secure site not available|deceptive site ahead|visiting this website may harm your computer|"
+    r"the site ahead may contain (?:harmful programs|malware)|site blocked for your safety", re.IGNORECASE)
+_HTTP_ERROR_TITLE = re.compile(
+    r"^(?:(?:http\s+)?(?:error\s*)?(?:400|401|403|404|410|429|500|502|503|504)\b|(?:page|file|document)\s+not\s+found\b|"
+    r"not\s+found\b|forbidden\b|(?:internal\s+)?server\s+error\b|bad\s+gateway\b|"
+    r"service\s+(?:temporarily\s+)?unavailable\b|gateway\s+time-?\s?out\b)", re.IGNORECASE)
+
+
+def error_page(title: str) -> bool:
+    """The page in front says it did not load: one of Firefox's own error pages, or a site's HTTP error page."""
+    name = page_name(title)
+    return bool(_FIREFOX_ERROR_TITLE.fullmatch(name)) or bool(_HTTP_ERROR_TITLE.match(name))
 
 
 def opened_result(expected: str, title: str) -> bool:
@@ -651,6 +746,8 @@ def _pick_fetched(arguments: dict[str, str], ctx: Any, found: list[Any]) -> str:
     if index > len(found):
         return f"The search has {len(found)} results. Say a number up to {len(found)}."
     chosen = found[index - 1]
+    if _destination_changed(arguments, str(chosen.url)):
+        return "That result's destination changed or needs approval. Say which result to open again."
     changed = _not_expected(arguments, chosen.title, index)
     if changed:
         return changed
@@ -735,6 +832,106 @@ def _not_expected(arguments: dict[str, str], title: str, index: int) -> str:
     return f"The results changed, so number {index} is no longer {_short(expected)}. Say read the results."
 
 
+_DOWNLOAD_SUFFIXES = frozenset({"deb", "rpm", "appimage", "exe", "msi", "msix", "dmg", "pkg", "zip", "7z",
+                                "rar", "tar", "gz", "bz2", "xz", "iso", "sh", "bat", "cmd", "ps1", "jar", "xpi", "crx"})
+
+
+def pick_tier(arguments: dict[str, str]) -> int:
+    """Installer/archive links require explicit submission approval (REQ-P8-006.2), from code and URL only.
+
+    The destination is an address, or an address line as a results page shows it and OCR reads it
+    ("example.com › releases › app.deb"): its last part is then the file's name (s3-download-navigation-tier-1).
+    """
+    # A long address line is shortened with "…" or "..." on the results page (and OCR may read a "·" after it).
+    raw = re.sub(r"(?:\s*(?:…|\.\.\.|·))+\s*$", "", arguments.get("destination", "").strip())
+    try:
+        path = urllib.parse.unquote(urllib.parse.urlsplit(raw).path).casefold()
+    except ValueError:
+        return 3
+    # OCR reads the results page's separator as ›, » or >.
+    shown = re.split(r"\s+[›»>]\s+", raw.strip())[-1].casefold() if re.search(r"\s[›»>]\s", raw) else ""
+    return 3 if any(part.rsplit(".", 1)[-1] in _DOWNLOAD_SUFFIXES for part in (path, shown) if "." in part) else 1
+
+
+def downloads_now(ctx: Any) -> frozenset[str] | None:
+    """The names in the Downloads folder now (a file still arriving included), None when it cannot be listed."""
+    from pathlib import Path
+
+    from voice_os.folders import FOLDERS
+
+    folder = Path(getattr(ctx, "home", None) or Path.home()) / FOLDERS["downloads"]
+    try:
+        return frozenset(path.name for path in folder.iterdir() if not path.name.startswith("."))
+    except OSError:
+        return None
+
+
+def saved_since(ctx: Any, before: frozenset[str] | None) -> str:
+    """A file Firefox put in Downloads since ``before`` was listed (its name without a partial ending), or "": a
+    navigation that downloads opens no page, and is then said and logged as a download, not as a page that did not
+    open (s3-download-navigation-tier-1)."""
+    after = downloads_now(ctx)
+    if before is None or after is None:
+        return ""
+    new = sorted(after - before)
+    if not new:
+        return ""
+    return re.sub(r"\.(?:part|crdownload|partial|download)$", "", new[0], flags=re.IGNORECASE)
+
+
+def valid_pick(arguments: dict[str, object]) -> bool:
+    if arguments.get("index") not in {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "last"}:
+        return False
+    address = arguments.get("destination")
+    if address is None:
+        return True
+    if not isinstance(address, str):
+        return False
+    try:
+        url = urllib.parse.urlsplit(address)
+        return url.scheme in {"http", "https"} and bool(url.hostname) and not url.username and not url.password
+    except ValueError:
+        return False
+
+
+def bind_pick_result(arguments: dict[str, str], ctx: Any) -> str:
+    """Read an available Bridge destination before approval; never navigate or click during binding.
+
+    Without the Bridge the existing OCR path stays usable, but a later exact installer/archive link is refused by
+    run_pick_result unless this binder included that exact address in the approval's arguments.
+    """
+    if "destination" in arguments:
+        return ""
+    wid = target_browser(ctx.desktop)
+    if wid is None:
+        return ""
+    page = _bridge_snapshot(ctx, wid)
+    if page is None or not search_address(str(getattr(page, "url", ""))):
+        return ""
+    # The action may navigate back from an article to the search before reading results. Its settling and final
+    # click checks must observe that current page, never reuse this pre-approval observation.
+    if indistinct_results(page):
+        return ""
+    found = web_results_from(page)
+    raw = arguments.get("index", "")
+    index = len(found) if raw == "last" else int(raw) if raw.isdigit() else 0
+    if 1 <= index <= len(found) and pick_tier({"destination": found[index - 1].address}) >= 3:
+        arguments["destination"] = found[index - 1].address
+    return ""
+
+
+def _download_said(title: str, saved: str) -> str:
+    return (f"{_short(title)} opened no page: Firefox saved a file, {saved}, to your Downloads folder. I did not "
+            "open it.")
+
+
+def _destination_changed(arguments: dict[str, str], actual: str) -> bool:
+    bound = arguments.get("destination")
+    if bound:
+        return bound != actual
+    return pick_tier({"destination": actual}) >= 3
+
+
 def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     for stale in ("pick_address", "pick_check", "pick_title"):
         ctx.notes.pop(stale, None)
@@ -756,6 +953,14 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
         return f"I can see {_count(len(found), web)}. Say a number up to {len(found)}, or scroll down."
     index = _moved_to(arguments, found, index)
     chosen = found[index - 1]
+    if _destination_changed(arguments, chosen.address):
+        if chosen.screen is None and pick_tier({"destination": chosen.address}) >= 3:
+            # Read from the screen: no exact address to approve, so a file download is never clicked.
+            return f"{_short(chosen.title)} downloads a file, so I did not click it."
+        if chosen.screen is None:
+            return ("That result's address differs from the one I checked, so I did not click it. Say which result "
+                    "to open again.")
+        return "That result's destination changed or needs approval. Say which result to open again."
     changed = _not_expected(arguments, chosen.title, index)
     if changed:
         if scrolled:
@@ -767,20 +972,29 @@ def run_pick_result(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     ctx.notes["pick"] = chosen.title
     ctx.notes.pop("pick_check", None)
+    held = downloads_now(ctx)
     if chosen.screen is not None:
         # The add-on's exact place of the link, in screen pixels, read again just before the click: the link with
         # this exact destination, wherever it is now.
-        current = _bridge_target(ctx, wid, chosen)
+        current = _held_target(ctx, wid, chosen)
         if current is None or current.screen is None:
             return f"{_short(chosen.title)} is no longer on the page, so I did not click. Say read the results."
         ctx.cancel.check()
         chosen = current
+        if _destination_changed(arguments, chosen.address):
+            return "That result's destination changed or needs approval. Say which result to open again."
+        # The pointer is already on the link, so the click's own glide does not move it: the press is at the place
+        # read last (bridge/relocate-then-glide).
         desktop.click(*current.screen)
     else:
         desktop.click_word(wid, chosen.target)
     same = opened_result if web else resembles
     title = _wait_page(desktop, wid, before, chosen.title, ctx.cancel, same)
     if not title:
+        saved = saved_since(ctx, held)
+        if saved:
+            ctx.notes["pick_download"] = saved
+            return _download_said(chosen.title, saved)
         return f"{_short(chosen.title)} did not open."
     if web and robot_check(title):
         # Back to the results from here too, so the next result can be tried.
@@ -816,14 +1030,19 @@ def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, sc
     tab. Success is said only on a SUCCESS; an UNCERTAIN page is said to be unconfirmed, never opened."""
     from voice_os.pageverify import Expected, Verdict, judge
 
-    before_url, tab_id = ctx.notes.get("results_page", ("", None)) if chosen.screen is not None else ("", None)
+    page = ctx.notes.get("results_page") if chosen.screen is not None else None
+    before_url, tab_id, before_history = page if isinstance(page, tuple) and len(page) == 3 else ("", None, None)
     expected = Expected(title=chosen.title, address=chosen.address, exact=chosen.screen is not None,
-                        before_title=before, before_url=str(before_url or ""), tab_id=tab_id)
+                        before_title=before, before_url=str(before_url or ""), tab_id=tab_id,
+                        before_history=before_history)
     observed = _observe(ctx, wid, title, read_bar=False)
     check = judge(expected, observed)
-    if check.verdict is not Verdict.SUCCESS and not observed.url and chosen.address:
-        # The title could not confirm it: a second signal, the address Firefox shows against the result's own. A
-        # document (a PDF) names itself, not the result, so only its address can (live, 2026-11-03).
+    failed = check.signal("error page") is not None
+    if not observed.url and chosen.address and not failed:
+        # The add-on did not report the page: a second signal, the address Firefox shows against the result's own,
+        # also when the title alone agrees (a mirror or ad can copy a title exactly, tests/T3). A document (a PDF)
+        # names itself, not the result, so only its address can (live, 2026-11-03). An error page's title has
+        # decided: Firefox keeps the address it tried there, so the address bar cannot help.
         observed = _observe(ctx, wid, title, read_bar=True)
         check = judge(expected, observed)
     ctx.notes["pick_check"] = check
@@ -834,14 +1053,24 @@ def _judged_pick(ctx: Any, wid: int, chosen: Result, before: str, title: str, sc
         ctx.notes["web_pick"] = (wid, chosen.title, scrolled)
         address = check.signal("address")
         if address is not None and address.agrees and observed.url:
-            place = source_link(observed.url) or observed.url.split("?", 1)[0]
+            # Said, logged and remembered only as source_link gives it: an address it refuses is not named at all.
+            place = source_link(observed.url)
+            if not place:
+                return f"Opened {_short(chosen.title)}."
             ctx.notes["pick_address"] = place
             return f"Opened {_short(chosen.title)}, at {place}."
+        if not observed.url:
+            # The title matched and nothing could read the address: said so, never as a checked page (tests/T3).
+            return f"Opened {shown} (I could not check its address)."
         return f"Opened {shown}."
     if check.verdict is Verdict.UNCERTAIN:
         # Back from here too, so the next result can be tried.
         ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
         return f"A page opened, {shown}, but I cannot confirm it is the result I picked: {check.reason}."
+    if check.signal("error page") is not None:
+        # Back from here too, so the next result can be tried.
+        ctx.notes["web_pick"] = (wid, page_name(title), scrolled)
+        return f"{_short(chosen.title)} did not open: Firefox shows {shown}. Try another result."
     if _DOCUMENT_TITLE.search(title):
         return (f"A document opened, titled {shown}. Neither its title nor its address confirms it is the one "
                 "I picked.")
@@ -865,8 +1094,11 @@ def verify_pick_result(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     if isinstance(check, Judgement):
         # Judged on every signal when it opened (pageverify); here, that the page is still the one judged.
         still = title == ctx.notes.get("pick_title")
+        address = check.signal("address")
+        # Verified on the title alone, with the weaker proof named in the trail (tests/T3): no address was read.
+        unchecked = "address unchecked; " if address is None or address.agrees is None else ""
         return (check.verdict is Verdict.SUCCESS and still,
-                check.evidence() + ("" if still else f"; the window now says {title}"))
+                unchecked + check.evidence() + ("" if still else f"; the window now says {title}"))
     return opened_result(expected, title), title
 
 
@@ -923,6 +1155,34 @@ def verify_list_results(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
 _PRIVATE_NAME = re.compile(r"(?:^|[_.-])(?:token|key|apikey|secret|password|passwd|pwd|auth|session|sessionid|sid|sig|"
                            r"signature|code|credential|otp|jwt)(?:$|[_.-])", re.IGNORECASE)
 MAX_ADDRESS = 2048
+# Addresses that are themselves a credential (S3 2026-11-11 memory/sanitizer-blocklist-gaps): whoever holds a webhook
+# address can post with it, and a reset, sign-in, invitation or verification link carries its one-time key in the path.
+# A blocklist cannot know every shape, so this covers the known webhook hosts and paths, a path segment shaped like a
+# key (24 or more letters and digits with upper case, lower case and digits mixed), and a segment of 16 or more letters
+# and digits after a path word that names such a link.
+_WEBHOOK_HOSTS = ("hooks.slack.com", "hooks.zapier.com", "webhook.office.com", "maker.ifttt.com")
+_WEBHOOK_PATH = re.compile(r"/webhooks?/(?=[^/]*[0-9])[^/]{8,}", re.IGNORECASE)
+_KEY_SEGMENT = re.compile(r"(?=[A-Za-z0-9]*[a-z])(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[0-9])[A-Za-z0-9]{24,}")
+_ONE_TIME_WORD = re.compile(r"reset|passw|token|verif|confirm|invit|magic|login|log-in|signin|sign-in|auth|activat|"
+                            r"unsubscribe|secret|apikey|api-key|api_key|session|recover", re.IGNORECASE)
+_ONE_TIME_KEY = re.compile(r"(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{16,}")
+
+
+def secret_address(parts: urllib.parse.SplitResult) -> bool:
+    """True when an address's host or path is itself a credential: a webhook, or a path segment that holds a key
+    (above); its query and fragment are judged by _public."""
+    host = (parts.hostname or "").casefold().rstrip(".")
+    if any(host == known or host.endswith("." + known) for known in _WEBHOOK_HOSTS):
+        return True
+    if _WEBHOOK_PATH.search(parts.path):
+        return True
+    segments = [urllib.parse.unquote(segment) for segment in parts.path.split("/") if segment]
+    for index, segment in enumerate(segments):
+        if _KEY_SEGMENT.fullmatch(segment):
+            return True
+        if _ONE_TIME_KEY.fullmatch(segment) and any(_ONE_TIME_WORD.search(word) for word in segments[:index]):
+            return True
+    return False
 
 
 def _public(part: str) -> str:
@@ -933,9 +1193,21 @@ def _public(part: str) -> str:
     return "&".join(kept)
 
 
+def replay_link(text: str) -> str:
+    """A remembered page's address as "open it again" may replay it: https, host and path only. A query or fragment
+    (a confirm, unsubscribe or one-time link's token) is never sent again on a spoken "again"
+    (s3-open-again-replays-query); "" when the address is not https."""
+    link = source_link(text)
+    if not link.startswith("https://"):
+        return ""
+    parts = urllib.parse.urlsplit(link)
+    return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path or "/", "", ""))
+
+
 def source_link(text: str) -> str:
     """A web address fit to write next to a page's summary: http or https, one line, without a user name or
-    password and without query values whose names look private; "" when ``text`` is no such address."""
+    password and without query values whose names look private; "" when ``text`` is no such address, or when the
+    address is itself a credential (secret_address: a webhook, a key in the path)."""
     from voice_os.llm import scrub
 
     raw = text.strip()
@@ -946,7 +1218,7 @@ def source_link(text: str) -> str:
         port = parts.port
     except ValueError:
         return ""
-    if parts.scheme.casefold() not in {"http", "https"} or not parts.hostname:
+    if parts.scheme.casefold() not in {"http", "https"} or not parts.hostname or secret_address(parts):
         return ""
     host = (f"[{parts.hostname}]" if ":" in parts.hostname else parts.hostname) + (f":{port}" if port else "")
     link = urllib.parse.urlunsplit((parts.scheme.casefold(), host, parts.path, _public(parts.query),
@@ -962,14 +1234,9 @@ ADDRESS_READS = 8
 def read_address(ctx: Any, wid: int) -> tuple[str, str]:
     """The address of the page in Firefox window ``wid``, and "" or why it could not be read. Nothing is invented.
 
-    From the bridge add-on when it reports this window's page (no keys). Otherwise from the address bar: Ctrl+L,
-    then Ctrl+Insert, Firefox's copy key, which means nothing to a terminal (voice_os.copying), with a placeholder
-    on the clipboard first; the clipboard is put back as it was whatever happens. Each key goes only after ``wid``
-    is proved to be the active Firefox window, and a copy that is not a web address gives "". Escape then closes the
-    address bar's list, only after an address was read there.
+    From the bridge add-on when it reports this window's page (no keys). Otherwise from the address bar
+    (``bar_text``). Escape then closes the address bar's list, only after an address was read there.
     """
-    from voice_os.copying import PLACEHOLDER
-
     reported = getattr(getattr(ctx, "screen", None), "page_address", None)
     if callable(reported):
         try:
@@ -978,19 +1245,40 @@ def read_address(ctx: Any, wid: int) -> tuple[str, str]:
             link = ""
         if link:
             return link, ""
+    copied, problem = bar_text(ctx, wid)
+    if problem:
+        return "", problem
+    link = source_link(copied)
+    if not link:
+        return "", "the address bar gave no web address"
+    if _in_front(ctx.desktop, wid):
+        ctx.desktop.key("Escape")
+    return link, ""
+
+
+def _in_front(desktop: Any, wid: int) -> bool:
+    try:
+        active = desktop.active_window()
+        return active is not None and active.id == wid and wid in desktop.windows_by_class("firefox")
+    except Exception:
+        return False
+
+
+def bar_text(ctx: Any, wid: int) -> tuple[str, str]:
+    """What Firefox's address bar in ``wid`` holds, and "" or why it could not be read.
+
+    Ctrl+L, then Ctrl+Insert, Firefox's copy key, which means nothing to a terminal (voice_os.copying), with a
+    placeholder on the clipboard first; the clipboard is put back as it was whatever happens. Each key goes only
+    after ``wid`` is proved to be the active Firefox window. When Ctrl+L does not reach the bar (a page that takes
+    the key), nothing is selected, the placeholder stays, and the answer is "the address bar gave no web address".
+    """
+    from voice_os.copying import PLACEHOLDER
+
     desktop = ctx.desktop
-
-    def front() -> bool:
-        try:
-            active = desktop.active_window()
-            return active is not None and active.id == wid and wid in desktop.windows_by_class("firefox")
-        except Exception:
-            return False
-
     save = getattr(desktop, "save_clipboard", None)
     if not callable(save):
         return "", "the clipboard cannot be read here"
-    if not front():
+    if not _in_front(desktop, wid):
         return "", "Firefox was not in front"
     previous = save()
     if previous is None:
@@ -1000,7 +1288,7 @@ def read_address(ctx: Any, wid: int) -> tuple[str, str]:
         desktop.set_clipboard_text(PLACEHOLDER)
         for combo in ("ctrl+l", "ctrl+Insert"):
             ctx.cancel.check()
-            if not front():
+            if not _in_front(desktop, wid):
                 return "", "Firefox lost focus"
             desktop.key(combo)
             time.sleep(0.2 if combo == "ctrl+l" else 0.05)
@@ -1015,9 +1303,6 @@ def read_address(ctx: Any, wid: int) -> tuple[str, str]:
         return "", "the address bar could not be read"
     finally:
         desktop.restore_clipboard(previous)
-    link = "" if copied == PLACEHOLDER else source_link(copied)
-    if not link:
+    if copied == PLACEHOLDER:
         return "", "the address bar gave no web address"
-    if front():
-        desktop.key("Escape")
-    return link, ""
+    return copied.strip(), ""

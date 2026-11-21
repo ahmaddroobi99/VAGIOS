@@ -15,7 +15,7 @@ from unittest.mock import patch
 
 from tests.test_controls import _actor
 from tests.test_m1 import Desk
-from voice_os.devtools import declared_tests, summarize
+from voice_os.devtools import declared_tests, is_runner_file, summarize
 from voice_os.files import load_library
 
 
@@ -38,6 +38,22 @@ class DetectTests(unittest.TestCase):
         self.assertEqual(declared_tests(_scratch({"Cargo.toml": ""})).argv, ["cargo", "test", "--quiet"])
         self.assertEqual(declared_tests(_scratch({"go.mod": ""})).argv, ["go", "test", "./..."])
         self.assertIsNone(declared_tests(_scratch({"Makefile": "test:\n\trm -rf /\n"})))
+
+    def test_runner_files_are_the_ones_test_and_build_commands_run_at_any_depth(self):
+        for relative in ("conftest.py", "tests/unit/conftest.py", "pytest.ini", ".pytest.ini", "pytest.toml", "tox.ini",
+                         "noxfile.py", "setup.py", "setup.cfg", "pyproject.toml", "pkg/pyproject.toml", "package.json",
+                         "web/package.json", ".npmrc", "jest.config.js", "vitest.config.mts", "vite.config.ts",
+                         "karma.conf.js", "babel.config.json", ".babelrc", ".mocharc.yml", "Makefile", "makefile",
+                         "GNUmakefile", "rules.mk", "CMakeLists.txt", "cmake/deps.cmake", "Cargo.toml",
+                         "crates/core/Cargo.toml", "build.rs", "crates/core/build.rs", ".cargo/config.toml",
+                         ".cargo/config", "rust-toolchain.toml", "rust-toolchain", "go.mod", "go.work"):
+            with self.subTest(relative=relative):
+                self.assertTrue(is_runner_file(relative))
+        for relative in ("app.py", "src/pkg/__init__.py", "tests/test_app.py", "tests/__init__.py", "conftest_helpers.py",
+                         "config.toml", "docs/config", "README.md", "package-lock.json", "src/build.py", "main.go",
+                         "src/lib.rs", "jest.setup.js", "web/app.config.js", "requirements.txt"):
+            with self.subTest(relative=relative):
+                self.assertFalse(is_runner_file(relative))
 
     def test_the_summary_has_counts_and_names_and_withholds_secret_lines(self):
         output = "FAILED tests/test_a.py::test_bad - assert 1 == 2\n=== 1 failed, 3 passed in 0.12s ===\n"
@@ -90,8 +106,8 @@ class RunTests(unittest.TestCase):
 
     def test_an_unapproved_project_is_never_run(self):
         said = self.actor.accept("run the tests of moon base")
-        self.assertEqual(self.actor.accept("approve"), "moon base is not an approved project. Approved projects are demo.")
-        self.assertIn("approve", said)
+        self.assertEqual(said, "moon base is not an approved project. Approved projects are demo.")
+        self.assertEqual(self.actor.accept("approve"), "There is nothing to approve.")
 
 
 if __name__ == "__main__":

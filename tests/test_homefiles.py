@@ -72,6 +72,18 @@ class DownloadsLineTests(unittest.TestCase):
         self.assertEqual(said, "Your newest downloads: a private file, 1 minute ago; report.pdf, 5 minutes ago; "
                                "photo.jpg, 2 hours ago; and 1 more. One download is still arriving.")
 
+    def test_a_placeholder_beside_its_part_file_is_still_arriving(self):
+        # Firefox keeps an empty file at the final name beside name.part until the download ends.
+        folder = Path(tempfile.mkdtemp())
+        _touch(folder / "report.pdf", 300)
+        _touch(folder / "big.zip").write_bytes(b"")
+        _touch(folder / "big.zip.part")
+        _touch(folder / "setup.exe")
+        _touch(folder / "setup.exe.crdownload")
+        done, arriving = recent_downloads(folder)
+        self.assertEqual([path.name for path, _ in done], ["report.pdf"])
+        self.assertEqual(arriving, 2)
+
     def test_one_and_none(self):
         now = time.time()
         self.assertEqual(downloads_line([(Path("a.pdf"), now - 10)], 0, now), "Your newest download is a.pdf, just now.")

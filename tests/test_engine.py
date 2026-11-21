@@ -237,9 +237,12 @@ class CheckAndLimitsTests(unittest.TestCase):
         self.assertEqual(runs.calls, [["open my downloads folder"], ["move my newest download to my documents folder"]])
         # Asked once only: the second check is not a reason to replan again.
         self.assertEqual(len(model.prompts), 4)
-        self.assertTrue(said.startswith("I moved the newest file."), said)
+        # Voice OS's own record first; the check model's remark after it, labelled as the model's (sec-s3).
+        self.assertTrue(said.startswith("Move my newest download to my documents folder: done."), said)
         # The part was redone by the new steps, so it counts as done (it stayed "not done" before 2026-11-01).
-        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 1 part, 2 steps."), said)
+        self.assertTrue(said.endswith("Every part of the request was carried out and checked: 1 part, 2 steps. The "
+                                      "checking model's own words, not a record of what ran: I moved the newest file."),
+                        said)
 
     def test_a_part_that_asks_for_three_summaries_is_not_done_with_one(self):
         # Live, 2026-11-01: the second result failed, a replan wrote into Mousepad instead, and the run said all three
@@ -265,10 +268,11 @@ class CheckAndLimitsTests(unittest.TestCase):
         runs = Runs()
         said = Autopilot(model, runs.hooks()).start(goal)
         self.assertIn("only 1 of 3 pages were summarized", model.prompts[2])
-        self.assertIn("writes new text with a model", model.prompts[3])
+        self.assertIn("no registered capability", model.prompts[3])
         self.assertEqual(runs.calls[-1], ["open the second result", "summarize this page", "open the third result",
                                           "summarize this page", "save the summary to a text file called robot notes two"])
-        self.assertTrue(said.endswith("checked: 3 parts, 9 steps."), said)
+        self.assertTrue(said.endswith("checked: 3 parts, 9 steps. The checking model's own words, not a record of "
+                                      "what ran: Three pages summarized and saved."), said)
 
     def test_a_decision_that_cannot_be_made_is_replanned(self):
         # Live, 2026-11-01: "choose a filename for the summary file" failed and the save after it was only skipped.
@@ -314,7 +318,7 @@ class CheckAndLimitsTests(unittest.TestCase):
                          {"parts": [{"part": 1, "done": False, "why": "the folder was only opened"}]},
                          {"say": "no plan"}, {"say": "no plan"})
         said = Autopilot(model, Runs().hooks()).start("organize my downloads folder")
-        self.assertIn("Not done: part 1, organize my downloads folder (the folder was only opened).", said)
+        self.assertIn("Not done: part 1, organize my downloads folder (the checking model says: the folder was only opened).", said)
 
     def test_parts_no_command_can_do_are_said_and_never_faked(self):
         model = Scripted({"parts": ["open firefox", "complete this form"],
@@ -329,11 +333,12 @@ class CheckAndLimitsTests(unittest.TestCase):
         self.assertEqual(Autopilot(only, Runs().hooks()).start("build a website"),
                          "I cannot do that: I cannot do: build a website (no command writes or serves a website).")
 
-    def test_the_fix_job_is_a_step_a_copied_pattern_is_not_and_a_decision_that_is_a_command_runs_as_one(self):
+    def test_unregistered_fix_jobs_and_copied_patterns_are_refused_but_registered_decisions_run(self):
         from voice_os.autopilot import check_step
 
         fixed = check_step({"do": "fix the failing tests"}, lambda text: plan(text, FileLibrary(())))
-        self.assertEqual((fixed.tier, fixed.capability), (2, "fix_loop"))
+        self.assertIsInstance(fixed, str)
+        self.assertIn("no registered capability", fixed)
         model = Scripted(_plan(["open my repository"], {"part": 1, "do": "find my name repository"}),
                          _plan(["open my repository"], {"part": 1, "decide": "go to my repositories"}))
         runs = Runs()

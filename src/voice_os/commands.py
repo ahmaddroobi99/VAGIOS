@@ -7,18 +7,32 @@ an allowlisted program and sub-command, every flag is one that rule lists, and
 every other word is a plain relative name inside the approved project
 (no ``/`` at the start, no ``..``, no ``~``, nothing that looks like a key
 file). There is no shell, so ``|``, ``;``, ``&&``, ``$( )`` and redirections
-cannot exist: those characters are refused before splitting.
+cannot exist: those characters are refused before splitting. Those checks see
+only words, so when a reading command (tier 0 or 1, git's aside) runs, every
+word that names something in the project is looked up: a link, or a path
+through one, is refused, since cat, head, grep, ls, code and the others follow
+it out of the project; grep searches folders with -r, which follows no link
+it finds (-R would), and rg is never given -L.
 
 Risk is the rule's, in code: reading (git status, grep, ls, df, nvidia-smi,
 ros2 topic list) is tier 0, opening a path in VS Code is tier 1, anything that
 builds, runs project code or changes the repository (pytest, make, cmake,
 colcon, cargo, git add/switch/stash) is tier 2 and waits for "approve".
+A build target or script is known here only by its name: a make target, an
+npm run script, a Python script or its words, or a cmake --target whose name
+says publish, push, deploy, release or upload is tier 3 and waits for
+"approve submit", and one whose name holds install is refused, since an
+install can change the whole system (sudo inside a Makefile would reach the
+real one). The list cannot see inside a Makefile, package.json or script: a
+target named build that pushes still runs at tier 2.
 Deleting, privileges, network fetch-and-run, commits and pushes are not on
-the list at all and are refused by name. Commands run in the approved
-project folder, in their own process group (Stop ends them), with a time
-limit and secret-looking environment variables removed. The full output goes
-to state/commands/ (mode 600); what is spoken or shown to a model is a short,
-scrubbed tail, treated as untrusted data.
+the list at all and are refused by name. ``git fetch`` reaches only a remote
+the project already has: its one word is a plain remote name (never an
+address or a folder), and ``git remote`` must list it when it runs. Commands
+run in the approved project folder, in their own process group (Stop ends
+them), with a time limit and secret-looking environment variables removed.
+The full output goes to state/commands/ (mode 600); what is spoken or shown
+to a model is a short, scrubbed tail, treated as untrusted data.
 
 Questions about this computer rather than a project (uname -r, uptime -p,
 ip -brief address, ss -tuln, ps with a fixed column list, lscpu, lsblk,
@@ -37,25 +51,31 @@ from __future__ import annotations
 import os
 import re
 import shlex
-import signal
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from voice_os import readgit
+from voice_os.cancel import end_group
 from voice_os.devtools import _environment
+from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
+from voice_os.policy import keeps
 from voice_os.projects import resolve
 
 RUN_COMMAND = "run_command"
 LOGS = STATE / "commands"
+# CommandRun.log of a run in a read-only session, which keeps no log file.
+NOT_KEPT = "not kept: this session changes no files"
 READ_SECONDS = 30.0
 WORK_SECONDS = 900.0
 SPOKEN_LINES = 4
 OBSERVED_CHARS = 2400
 MAX_LINE = 200
 MAX_WORDS = 16
+REMOTES_SECONDS = 5.0
 
 _FORBIDDEN_MARKS = ("|", ";", "&", "$", "`", ">", "<", "\n", "\\", "(", ")", "{", "}", "'", '"')
 _OPERAND = re.compile(r"^[A-Za-z0-9_.:=,+@%*?\[\]-][A-Za-z0-9_./:=,+@%*?\[\]-]*$")
@@ -68,6 +88,9 @@ _SECRET_LINE = re.compile(
     r"(api[_-]?key|token|secret|password|authorization|bearer|sk-[A-Za-z0-9]{16,}|gsk_[A-Za-z0-9]{16,})",
     re.IGNORECASE,
 )
+# The first and last lines of a private key block: every line between them is withheld too.
+_KEY_BEGIN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----")
+_KEY_END = re.compile(r"-----END [A-Z ]*PRIVATE KEY-----")
 # Named so the refusal says "never" rather than "not on the list".
 NEVER = frozenset(
     {
@@ -79,6 +102,16 @@ NEVER = frozenset(
     }
 )
 NEVER_GIT = frozenset({"push", "commit", "reset", "clean", "rebase", "merge", "rm", "gc", "filter-branch", "config"})
+# A remote's name as git fetch takes it: no ":", "/", "@", "?", "=" or "%" (an address) and no leading "." (a folder).
+_FETCH = ("git", "fetch")
+_REMOTE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}")
+# Rules whose words name what runs: every word (None), or only the word after a flag (cmake's --target).
+_NAMED_RUNS: dict[tuple[str, ...], str | None] = {("make",): None, ("npm", "run"): None, ("python3",): None,
+                                                  ("python",): None, ("cmake",): "--target"}
+# A name holding one of these may publish beyond this computer: tier 3. One holding "install" is refused.
+_PUBLISHES = ("publish", "push", "deploy", "release", "upload")
+# Flags left off because they follow links out of the project, and the flag that does not.
+_LINK_FLAGS = {("grep", "-R"): "-r"}
 
 
 @dataclass(frozen=True)
@@ -135,8 +168,8 @@ RULES: tuple[Rule, ...] = (
     _rule("tail", 0, "-n -[0-9]*", 3),
     _rule("cat", 0, "-n", 2),
     # -I skips binary files; with no folder named, -r searches the working folder (an --exclude-dir=.* glob would
-    # also exclude a "." given on the line, so voice_os.clispeak names none).
-    _rule("grep", 0, "-r -R -n -i -I -l -c -w -rn -rni -ri -in -nr -E -F -v --include=* --exclude=* --exclude-dir=* "
+    # also exclude a "." given on the line, so voice_os.clispeak names none). No -R: it follows every link it finds.
+    _rule("grep", 0, "-r -n -i -I -l -c -w -rn -rni -ri -in -nr -E -F -v --include=* --exclude=* --exclude-dir=* "
                      "-A -B -C -m", 4),
     _rule("rg", 0, "-n -i -l -c -w -F -t -g --type=* --glob=* -A -B -C -m", 4),
     # -not only negates a test, as in -not -path */.* (no -exec, -delete, -fprint or -prune).
@@ -189,6 +222,7 @@ RULES: tuple[Rule, ...] = (
     _rule("docker images", 0),
     # Tier 1: opens a window; reversible.
     _rule("code", 1, "-r -n -g", 2),
+    # Only from a remote the project has: a plain name (_REMOTE), listed by git remote when it runs (_remote_problem).
     _rule("git fetch", 1, "--all --prune", 1, paths=False),
     # Tier 2: runs project code, builds, or changes the working tree. Waits for approve.
     _rule("python3 -m pytest", 2, "-q -x -v -k -s --lf --ff -m --maxfail=*", 3),
@@ -219,15 +253,23 @@ RULES: tuple[Rule, ...] = (
 
 @dataclass(frozen=True)
 class CommandLine:
+    """A checked line; ``publishes`` is the target or script name that says it may publish (tier 3), else ""."""
+
     argv: tuple[str, ...]
     rule: Rule
+    publishes: str = ""
 
     @property
     def tier(self) -> int:
-        return self.rule.tier
+        return max(self.rule.tier, 3) if self.publishes else self.rule.tier
 
     def shown(self) -> str:
         return " ".join(self.argv)
+
+    def goal(self) -> str:
+        """What the step does, read inside "Say approve to ...", so it stays lower case."""
+        said = f"run {self.shown()}"
+        return f"{said}, which may publish or push outside this computer" if self.publishes else said
 
 
 def _match(words: list[str]) -> Rule | None:
@@ -240,12 +282,43 @@ def _match(words: list[str]) -> Rule | None:
     return best
 
 
+def _named_effect(words: list[str], rule: Rule) -> tuple[str, str]:
+    """("install" or "publish", the word) when a target or script name says so; ("", "") otherwise."""
+    if rule.prefix not in _NAMED_RUNS:
+        return "", ""
+    after = _NAMED_RUNS[rule.prefix]
+    rest = words[len(rule.prefix):]
+    if after is None:
+        names = [word for word in rest if not word.startswith("-")]
+    else:
+        names = [word for before, word in zip(rest, rest[1:], strict=False) if before == after]
+    for kind, found in (("install", ("install",)), ("publish", _PUBLISHES)):
+        for word in names:
+            if any(name in word.casefold() for name in found):
+                return kind, word
+    return "", ""
+
+
 def _operand_problem(token: str, rule: Rule) -> str:
+    if rule.prefix == _FETCH and not _REMOTE.fullmatch(token):
+        return ("git fetch takes only the name of a remote the project already has, such as origin, never an address "
+                "or a folder")
     if not _OPERAND.match(token):
         return f"{token} is not a plain name"
-    if rule.paths and (token.startswith(("/", "~")) or ".." in token.split("/")):
+    # git's <revision>:<path> names a file after its first ":" (git show HEAD:.env), VS Code's -g <file>:<line>
+    # before it: the path part gets every check the whole word gets.
+    places = (token, token.partition(":")[2]) if rule.prefix[0] == "git" and ":" in token else (token,)
+    return _place_problem(token, rule, places)
+
+
+def _place_problem(token: str, rule: Rule, places: tuple[str, ...]) -> str:
+    """Why ``token`` is refused when any of ``places`` (the word, or the parts of it naming a path) leads outside
+    the project or names a secret file ("" when none does). A NAME=value word (make PREFIX=/usr, a script's
+    out=~/x) and a -DNAME=value flag (cmake, colcon) name a path after their first "=", so that part is checked too."""
+    places = (*places, *(word.partition("=")[2] for word in places if "=" in word))
+    if rule.paths and any(place.startswith(("/", "~")) or ".." in place.split("/") for place in places):
         return f"{token} points outside the project"
-    if _SECRET_NAME.search(token):
+    if any(_SECRET_NAME.search(part) for place in (token, *places) for part in (place, *place.split(":"))):
         return f"{token} looks like a secret file"
     return ""
 
@@ -273,11 +346,22 @@ def parse_line(line: str) -> CommandLine | str:
     rule = _match(words)
     if rule is None:
         return f"{' '.join(words[:2])} is not on the command allowlist."
+    effect, named = _named_effect(words, rule)
+    if effect == "install":
+        return f"{' '.join(words)} is never run by Voice OS: installing can change the whole system; do it yourself."
     operands = 0
     for token in words[len(rule.prefix):]:
         if token.startswith("-"):
             if not rule.allows_flag(token):
+                instead = _LINK_FLAGS.get((rule.prefix[0], token))
+                if instead:
+                    return (f"{rule.prefix[0]} {token} follows links out of the project; say {rule.prefix[0]} "
+                            f"{instead}, which does not.")
                 return f"The flag {token} is not allowed for {' '.join(rule.prefix)}."
+            # cmake -DCMAKE_INSTALL_PREFIX=/usr: the define's value is a word like any other.
+            problem = _place_problem(token, rule, (token[2:],)) if token.startswith("-D") and "=" in token else ""
+            if problem:
+                return f"I did not run it: {problem}."
             continue
         problem = _operand_problem(token, rule)
         if problem:
@@ -289,7 +373,7 @@ def parse_line(line: str) -> CommandLine | str:
         script = next((word for word in words[1:] if not word.startswith("-")), "")
         if not script.endswith(".py"):
             return "Python runs only a .py file from the project."
-    return CommandLine(tuple(words), rule)
+    return CommandLine(tuple(words), rule, named if effect == "publish" else "")
 
 
 def tier_of(line: str) -> int:
@@ -311,15 +395,15 @@ class CommandRun:
     timed_out: bool = False
 
     def lines(self) -> list[str]:
-        """Every non-empty output line, scrubbed: a secret-looking line is "[withheld]"."""
-        return [_shown(line) for line in self.output.splitlines() if line.strip()]
+        """Every non-empty output line, scrubbed: a secret-looking line, and each line of a private key, is "[withheld]"."""
+        return _shown_lines([line for line in self.output.splitlines() if line.strip()])
 
     def tail(self, lines: int = SPOKEN_LINES) -> list[str]:
         return self.lines()[-lines:]
 
     def observed(self) -> str:
         """The output a model may see: scrubbed and cut, labelled as data."""
-        text = "\n".join(_shown(line) for line in self.output.splitlines())
+        text = "\n".join(_shown_lines(self.output.splitlines()))
         if len(text) > OBSERVED_CHARS:
             text = "[earlier output cut]\n" + text[-OBSERVED_CHARS:]
         return text
@@ -337,7 +421,23 @@ class CommandRun:
 
 
 def _shown(line: str) -> str:
-    return "[withheld]" if _SECRET_LINE.search(line) else line.rstrip()
+    """The line as it may be said or shown to a model: "[withheld]" when it names a secret or holds anything
+    voice_os.llm.scrub cuts (a token by its prefix, a JSON web token, a password inside an address)."""
+    from voice_os.llm import scrub
+
+    return "[withheld]" if _SECRET_LINE.search(line) or scrub(line) != line else line.rstrip()
+
+
+def _shown_lines(lines: list[str]) -> list[str]:
+    """Each line as _shown gives it, and every line of a private key block withheld, from its first line to its last."""
+    shown: list[str] = []
+    inside = False
+    for line in lines:
+        inside = inside or _KEY_BEGIN.search(line) is not None
+        shown.append("[withheld]" if inside else _shown(line))
+        if inside and _KEY_END.search(line):
+            inside = False
+    return shown
 
 
 def _command_environment() -> dict[str, str]:
@@ -349,6 +449,11 @@ def _command_environment() -> dict[str, str]:
     return {name: value for name, value in _environment().items() if not name.startswith("GIT_CONFIG_")}
 
 
+def _git_read(command: CommandLine) -> bool:
+    """A tier-0 git read in a project (git status, diff, log ...): run through voice_os.readgit."""
+    return command.rule.prefix[0] == "git" and command.rule.tier == 0 and command.rule.project
+
+
 def _argv(command: CommandLine, root: Path | None) -> list[str]:
     """Project Python for python and pytest when the project has a virtual environment; none outside a project."""
     argv = list(command.argv)
@@ -357,6 +462,118 @@ def _argv(command: CommandLine, root: Path | None) -> list[str]:
         python = next((str(path) for path in places if path.is_file()), "python3")
         argv = [python, "-m", "pytest", *argv[1:]] if argv[0] == "pytest" else [python, *argv[1:]]
     return argv
+
+
+def _remote_problem(command: CommandLine, root: ApprovedRoot) -> str:
+    """Why git fetch with a name is refused now: the name is none of the remotes ``git remote`` lists in the project
+    ("" when it is one, or when no name was given). git reads a word that names no remote as a folder or an address
+    (``git fetch other`` fetches from ./other), so the project's own remotes are read when the command runs."""
+    named = [word for word in command.argv[len(command.rule.prefix):] if not word.startswith("-")]
+    if command.rule.prefix != _FETCH or not named:
+        return ""
+    # Read as a tier-0 git read is (voice_os.readgit): nothing the project's config names runs for the list either.
+    prepared = readgit.prepare(root.path, ["remote"], _command_environment())
+    if isinstance(prepared, str):
+        return prepared
+    try:
+        listed = subprocess.run(prepared.argv, env=prepared.env, stdin=subprocess.DEVNULL, capture_output=True,
+                                text=True, timeout=REMOTES_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return f"I could not list the remotes of {root.name}, so I did not fetch."
+    remotes = listed.stdout.split() if listed.returncode == 0 else []
+    if named[0] in remotes:
+        return ""
+    have = ", ".join(remotes) or "none"
+    return (f"I did not run it: {named[0]} is not a remote of {root.name} (its remotes: {have}), and git fetch "
+            "takes only a remote the project already has.")
+
+
+# The only keys of the project's own config (scope local or worktree: .git/config, config.worktree and anything they
+# include; include.path itself is not here) that git fetch may honour. Round 4: three rounds of bad names each
+# missed one (core.sshCommand ..., core.alternateRefsCommand, http.cookieFile with http.saveCookies), so any other
+# key refuses the fetch, named. What git init, git clone, git remote add, git submodule add and branch tracking
+# write, and a few settings of pull and fetch itself. Lower case, as git config --list gives names; core.worktree is
+# checked as a tier-0 read checks it (voice_os.readgit). The user's own config is not limited.
+_FETCH_KEYS = re.compile(
+    r"^(?:core\.(?:repositoryformatversion|filemode|bare|logallrefupdates|ignorecase|precomposeunicode|symlinks|"
+    r"worktree)|extensions\.(?:objectformat|worktreeconfig|refstorage)|"
+    r"remote\.[^\n]+\.(?:url|fetch|tagopt|prune|prunetags|mirror)|branch\.[^\n]+\.(?:remote|merge|rebase)|"
+    r"submodule\.[^\n]+\.(?:url|active)|user\.(?:name|email)|pull\.(?:rebase|ff)|fetch\.(?:prune|prunetags)|"
+    r"init\.defaultbranch)$")
+# A remote address through a transport helper: "<transport>::<address>" (git-remote-<transport>).
+_TRANSPORT = re.compile(r"^([A-Za-z0-9][A-Za-z0-9+.-]*)::")
+# What every fetch gets on top: no hook (a planted .git/hooks/reference-transaction), no fsmonitor, no alternate refs
+# command, no fd:: or ext:: transport (also through a user's own url.insteadOf), no cookie saved (a user's own
+# http.cookieFile with http.saveCookies would let the server write it), no submodule fetch (each runs with its own
+# config) and no automatic maintenance afterwards.
+_FETCH_SETTINGS = (("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false"), ("core.alternateRefsCommand", ""),
+                   ("http.saveCookies", "false"), ("http.cookieFile", ""), ("protocol.fd.allow", "never"),
+                   ("protocol.ext.allow", "never"), ("fetch.recurseSubmodules", "false"),
+                   ("maintenance.auto", "false"), ("gc.auto", "0"))
+
+
+def _fetch_environment(root: ApprovedRoot, env: dict[str, str]) -> dict[str, str] | str:
+    """git fetch's environment with _FETCH_SETTINGS, or why it is refused: the project's own config sets a key that is
+    not on _FETCH_KEYS (or a core.worktree outside the project), or the config cannot be read in time (fails
+    closed)."""
+    try:
+        listed = subprocess.run(["git", "-C", str(root.path), "config", "--list", "--show-scope", "-z"], env=env,
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=REMOTES_SECONDS, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        listed = None
+    if listed is None or listed.returncode != 0:
+        return f"I did not run it: the git configuration of {root.name} could not be read, so I did not fetch."
+    parts = listed.stdout.decode("utf-8", errors="replace").split("\0")
+    for scope, entry in zip(parts[0::2], parts[1::2], strict=False):
+        name, _newline, value = entry.partition("\n")
+        if scope not in {"local", "worktree"}:
+            continue
+        helper = _TRANSPORT.match(value) if name.startswith("remote.") and name.endswith(".url") else None
+        if helper:
+            # fd::0,1 would talk to git's own stdin and stdout and hang until the time limit; ext:: runs a command.
+            remote = name[len("remote."):-len(".url")]
+            return (f"I did not run it: the remote {remote} of {root.name} goes through git's {helper.group(1)} "
+                    f"transport helper (an address starting with \"{helper.group(1)}::\"), which git fetch may not "
+                    "use here. Fetch it yourself in a terminal.")
+        if not _FETCH_KEYS.match(name) or (name == "core.worktree" and readgit.outside(root.path, value, env)):
+            return (f"I did not run it: {root.name}'s own git configuration sets {name}, which git fetch may not "
+                    "honour here. Fetch it yourself in a terminal, or remove that setting from the project's "
+                    ".git/config.")
+    fetched = {name: value for name, value in env.items() if not name.startswith("GIT_CONFIG_")}
+    fetched["GIT_CONFIG_COUNT"] = str(len(_FETCH_SETTINGS))
+    for number, (key, value) in enumerate(_FETCH_SETTINGS):
+        fetched[f"GIT_CONFIG_KEY_{number}"] = key
+        fetched[f"GIT_CONFIG_VALUE_{number}"] = value
+    return fetched
+
+
+def _link_problem(command: CommandLine, root: ApprovedRoot) -> str:
+    """Why a reading command is refused when it runs: a word names a link in the project, or a path through one, or
+    leads outside it ("" when none does). cat, head, grep, ls, code and the other readers (tier 0 and 1) follow a link
+    given to them, so a cloned project's notes -> ~/.ssh/... would be read out (voice_os.clispeak never follows one
+    either). git reads a link as the text it holds and refuses a path beyond one, so its words are not looked up;
+    a tier-2 command runs the project's own code, which can read anything, and is left to its approval."""
+    rule = command.rule
+    if not rule.paths or rule.tier > 1 or rule.prefix[0] == "git":
+        return ""
+    top = root.path.resolve()
+    for word in command.argv[len(rule.prefix):]:
+        if word.startswith("-"):
+            continue
+        # code -g <file>:<line> opens the file before the ":".
+        for name in dict.fromkeys((word, word.partition(":")[0])):
+            path = root.path
+            for part in Path(name).parts:
+                path = path / part
+                if path.is_symlink():
+                    return (f"I did not run it: {word} is a link or goes through one, and I read only files inside "
+                            f"{root.name}, never through a link.")
+                if not path.exists():
+                    break
+            else:
+                if not path.resolve().is_relative_to(top):
+                    return f"I did not run it: {word} is outside {root.name}."
+    return ""
 
 
 def run_command(arguments: dict[str, str], ctx: Any) -> str:
@@ -371,48 +588,89 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
         return problem
     folder = root.path if root is not None else Path(getattr(ctx, "home", None) or Path.home())
     ctx.cancel.check()
+    problem = (_remote_problem(checked, root) or _link_problem(checked, root)) if root is not None else ""
+    if problem:
+        return problem
+    argv, env = _argv(checked, root.path if root is not None else None), _command_environment()
+    if root is not None and _git_read(checked):
+        # A tier-0 git read runs nothing the project's git config names, or does not run (voice_os.readgit).
+        prepared = readgit.prepare(root.path, argv[1:], env)
+        if isinstance(prepared, str):
+            return prepared
+        argv, env = prepared.argv, prepared.env
+    elif root is not None and checked.rule.prefix == _FETCH:
+        fetching = _fetch_environment(root, env)
+        if isinstance(fetching, str):
+            return fetching
+        env = fetching
     private_dir(LOGS)
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
     try:
         process = subprocess.Popen(
-            _argv(checked, root.path if root is not None else None), cwd=folder, env=_command_environment(),
+            argv, cwd=folder, env=env,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
         )
     except OSError as error:
         return f"I could not start {checked.shown()}: {error.strerror or error}."
     ctx.cancel.track(process)
-    timed_out = False
-    try:
-        output_bytes, _ = process.communicate(timeout=limit)
-    except subprocess.TimeoutExpired:
-        timed_out = True
-        try:
-            os.killpg(process.pid, signal.SIGTERM)
-        except OSError:
-            pass
-        output_bytes, _ = process.communicate()
+    # Past its time limit it gets SIGTERM, then SIGKILL, and the wait for its output is bounded (voice_os.cancel).
+    output_bytes, timed_out = end_group(process, limit)
+    # Ended and waited for: a later Stop must not signal its process id, which may be another program's now.
+    ctx.cancel.untrack(process)
     output = output_bytes.decode("utf-8", errors="replace")
     stamp = time.strftime("%Y%m%d-%H%M%S")
     name = root.name if root is not None else ""
     log = LOGS / f"{name or 'computer'}-{stamp}-{checked.argv[0]}.log"
-    # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod.
-    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
-        handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
+    kept = NOT_KEPT
+    if keeps(ctx):
+        # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod. A
+        # read-only session keeps no log (voice_os.policy.persists): the output is said and held for the session.
+        with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
+            handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
+        kept = str(log)
     ctx.cancel.check()
-    run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, str(log),
-                     timed_out)
+    run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, kept, timed_out)
     ctx.notes["command"] = run
     if root is not None:
         ctx.notes["project"] = root.name
     return run.summary()
 
 
-def verify_run_command(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+# The tier-0 reads whose exit 1 still means they read what they were asked to: what that exit says. Any other
+# non-zero exit of a read is a failure, whatever its output (stderr is in it: "cat: x: No such file").
+_READ_EXITS: dict[tuple[str, ...], str] = {
+    ("grep",): "no match",
+    ("rg",): "no match",
+    ("find",): "find: some folders could not be read",
+    ("du",): "du: some folders could not be read",
+    ("which",): "which: not found",
+    ("pip", "show"): "pip show: not installed",
+}
+# Of those, the reads that also exit 1 when they read nothing at all ("find nothere"): verified only with a line of
+# their output that is not their own complaint, so a found file or a size is there.
+_PARTIAL = frozenset({("find",), ("du",)})
+
+
+def verify_run_command(arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
+    """Verified when the command exited 0, so a failed build, switch, script or read is never recorded as done and a
+    later plan step does not build on a state never reached. The one exception is a tier-0 read whose exit 1 means a
+    partial read or no match (_READ_EXITS; for find and du only with a result line, _PARTIAL): verified, and the
+    evidence says what that exit means."""
     run = ctx.notes.get("command")
-    if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None:
+    if not isinstance(run, CommandRun) or run.timed_out or run.exit_code is None or not said.startswith("Ran "):
         return False, said
-    return said.startswith("Ran "), f"exit {run.exit_code}; log {run.log}"
+    if run.exit_code == 0:
+        return True, f"exit 0; log {run.log}"
+    checked = parse_line(arguments.get("line", ""))
+    meaning = "" if isinstance(checked, str) or checked.tier != 0 else _READ_EXITS.get(checked.rule.prefix, "")
+    if run.exit_code == 1 and meaning and not isinstance(checked, str):
+        if checked.rule.prefix in _PARTIAL:
+            own = f"{checked.argv[0]}:"
+            if not any(line.strip() and not line.startswith(own) for line in run.output.splitlines()):
+                return False, f"exit 1 ({checked.argv[0]} read nothing); log {run.log}"
+        return True, f"exit 1 ({meaning}); log {run.log}"
+    return False, f"exit {run.exit_code}; log {run.log}"
 
 
 _SPOKEN = re.compile(r"^(?i:please\s+)?(?i:run|execute)\s+(?i:the\s+)?(?i:command)\s+(?P<line>.+)$")

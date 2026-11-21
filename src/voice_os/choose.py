@@ -42,9 +42,12 @@ from voice_os.clicks import tier_for_label
 from voice_os.dictation import Target, window_in_use
 from voice_os.options import (
     CODE_EXTENSIONS, KIND_EXTENSION, KIND_FILE, KIND_FOLDER, KIND_HOMEFILE, KIND_ITEM, KIND_PICK, KIND_RESULT,
-    KIND_THEME, Choice, Option, OptionSet, choose, installed_themes, is_quick_pick, option_set, plain_want, rank,
+    KIND_THEME, Choice, Option, OptionSet, choose, installed_themes, is_quick_pick, match_note, option_set, plain_want,
+    rank,
     remember_place, spoken, terms_of, theme_matches,
 )
+from voice_os.options import _kind as list_kind
+from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import same_title
 
@@ -369,17 +372,51 @@ def verify_read_options(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
 # --- choose_option ---
 
 
-def _model(ctx: Any) -> Any:
-    from voice_os.llm import for_purpose
+def _model(ctx: Any, arguments: dict[str, str]) -> tuple[Any, str]:
+    """The "plan" route's model this step may ask, or None, and what to say when nothing may be sent. The step's bound
+    route decides (cloudsend.SENDS, I-1): a cloud model only when the question named it and the route is still the
+    one asked about; a step with no bound route asks only the local models (llm.bound_model)."""
+    from voice_os.llm import bound_model
 
     agent = getattr(ctx, "agent_model", None)
-    model = for_purpose(agent if agent is not None else getattr(ctx, "local_model", None), "plan")
-    if model is None:
-        return None
+    base = agent if agent is not None else getattr(ctx, "local_model", None)
+    if base is None:
+        return None, ""
+    model, problem = bound_model(base, arguments, "plan")
+    if problem or model is None:
+        return None, problem
+    from voice_os.llm import within_step
+
+    model = within_step(model, ctx, "")  # Stop ends the send before each provider (H-2)
     try:
-        return None if str(model.ready() or "") else model
+        return (None if str(model.ready() or "") else model), ""
     except Exception:
-        return None
+        return None, ""
+
+
+def _bound_list(arguments: dict[str, str], kind: str) -> bool:
+    """Whether the list itself may go with the words: what the step's bound "sends" names (voice_os.cloudsend). Search
+    results are "results", the color theme picker's every installed theme "themes", the person's folders "folders",
+    another list "options". A step with no binding asks only the local models, which may read it; a cloud route bound
+    without "sends" lets no list go."""
+    sends = arguments.get("sends")
+    if sends is None:
+        return "route" not in arguments
+    named = set(sends.split(","))
+    wanted = {KIND_RESULT: "results", KIND_THEME: "themes", KIND_FOLDER: "folders"}.get(kind, "options")
+    return wanted in named
+
+
+def front_list_kind(ctx: Any) -> str:
+    """The kind of list "the options" means in the window in use (options.choose_list, options._kind), read without
+    pressing anything; "" when none can be read (the terminal, Firefox, no screen)."""
+    from voice_os.options import choose_list
+
+    target = _usable(ctx)
+    if isinstance(target, str):
+        return ""
+    chosen = choose_list(_lists(ctx, target), _app(target))
+    return "" if chosen is None else list_kind(chosen, _app(target))
 
 
 def _shares_options(model: Any, kind: str = "") -> bool:
@@ -430,9 +467,12 @@ def run_choose(arguments: dict[str, str], ctx: Any) -> str:
             return _no_list(target)
     ctx.notes[NOTE] = found
     ctx.notes[LIKES] = want
-    model = _model(ctx)
+    model, problem = _model(ctx, arguments)
+    if problem:
+        return problem
     ctx.cancel.check()
-    picked = choose(found.options, want, model, share_options=_shares_options(model, found.kind))
+    shared = _shares_options(model, found.kind) and _bound_list(arguments, found.kind)
+    picked = choose(found.options, want, model, share_options=shared)
     ctx.cancel.check()
     if isinstance(picked, str):
         search = f"Say search for {want}." if found.kind == KIND_EXTENSION else "Say read the options."
@@ -440,7 +480,7 @@ def run_choose(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes[CHOICE] = (found, picked.option)
     ctx.notes["choice_why"] = picked.why
     ctx.notes[DONE_NOTE] = f"picked number {picked.option.number} of {len(found.options)} by {picked.how}"
-    how = "" if picked.how == "model" else " I matched your words; the list itself did not leave this computer."
+    how = match_note(picked, "the list")
     return (f"I would pick number {picked.option.number}, {picked.option.said(detail=False)}. {picked.why}{how} "
             f"{_next_words(found, picked.option)}")
 
@@ -453,7 +493,8 @@ _OPENED_AT_ONCE = frozenset({KIND_RESULT, KIND_EXTENSION, KIND_FILE, KIND_FOLDER
 def run_open_best(arguments: dict[str, str], ctx: Any) -> str:
     """Pick the option that fits, as choose_option does, then open it as open_option does, with the same checks."""
     ctx.notes.pop(CHOICE, None)
-    said = run_choose({"want": arguments["want"]}, ctx)
+    # The pick is this step's approved send: it carries the step's bound route and what it sends (cloudsend.SENDS).
+    said = run_choose({key: arguments[key] for key in ("want", "route", "sends") if key in arguments}, ctx)
     chosen = ctx.notes.get(CHOICE)
     if not (isinstance(chosen, tuple) and len(chosen) == 2) or not isinstance(chosen[1], Option):
         return said
@@ -1109,33 +1150,168 @@ _PHRASES = (
 PACK = Pack(
     name="choose in apps",
     capabilities=(
-        PackCapability("read_options", 0, frozenset({"start"}), run_read_options, verify_read_options, _valid_start,
-                       lambda _arguments: "Read the options the window shows.", timeout_s=12.0, private=True),
-        PackCapability("choose_option", 0, frozenset({"want"}), run_choose, verify_choose, _valid_want,
-                       lambda arguments: ("Pick the option that fits what you like."
+        PackCapability(
+            name="read_options",
+            tier=0,
+            arguments=frozenset({"start"}),
+            run=run_read_options,
+            verify=verify_read_options,
+            valid=_valid_start,
+            goal=lambda _arguments: "Read the options the window shows.",
+            timeout_s=12.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="window",
+            expects="The options the window shows are said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="choose_option",
+            tier=0,
+            arguments=frozenset({"want"}),
+            run=run_choose,
+            verify=verify_choose,
+            valid=_valid_want,
+            goal=lambda arguments: ("Pick the option that fits what you like."
                                           if arguments.get("want", UNBOUND) == UNBOUND
                                           else f"Pick the option that fits: {arguments.get('want', '')}."),
-                       timeout_s=60.0, private=True),
-        PackCapability("theme_status", 0, frozenset(), run_theme_status, verify_done, lambda arguments: not arguments,
-                       lambda _arguments: "Say which color theme VS Code uses.", timeout_s=5.0),
-        PackCapability("open_best", 1, frozenset({"want"}), run_open_best, verify_done,
-                       lambda arguments: set(arguments) == {"want"} and arguments["want"] != UNBOUND
+            timeout_s=60.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="window",
+            expects="The option that fits best is said, and nothing is opened.",
+            retry_limit=0,
+            bind=sends_binder("choose_option"),
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send", "pointer"}),
+            category="desktop-app-control", rollback="", reversible="partial",
+        ),
+        PackCapability(
+            name="theme_status",
+            tier=0,
+            arguments=frozenset(),
+            run=run_theme_status,
+            verify=verify_done,
+            valid=lambda arguments: not arguments,
+            goal=lambda _arguments: "Say which color theme VS Code uses.",
+            timeout_s=5.0,
+            idempotent=True,
+            verify_level="self_reported",
+            method="read",
+            target_kind="window",
+            expects="VS Code's color theme is said.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="system-configuration", rollback="", reversible="yes",
+        ),
+        PackCapability(
+            name="open_best",
+            tier=1,
+            arguments=frozenset({"want"}),
+            run=run_open_best,
+            verify=verify_done,
+            valid=lambda arguments: set(arguments) == {"want"} and arguments["want"] != UNBOUND
                        and _valid_want(arguments),
-                       lambda arguments: f"Open the one that fits: {arguments.get('want', '')}.", timeout_s=90.0,
-                       idempotent=False, private=True),
-        PackCapability("search_here", 1, frozenset({"text", "where"}), run_search_here, verify_done, _valid_search,
-                       lambda arguments: f"Search VS Code's extensions for {arguments.get('text', '')}.",
-                       timeout_s=30.0, private=True),
-        PackCapability("open_option", 1, frozenset({"option", *BOUND}), run_open_option, verify_done, _valid_option,
-                       _open_goal, timeout_s=15.0, tier_of=_open_tier, bind=bind_open),
+            goal=lambda arguments: f"Open the one that fits: {arguments.get('want', '')}.",
+            timeout_s=90.0,
+            idempotent=False,
+            private=True,
+            verify_level="self_reported",
+            method="atspi",
+            target_kind="window",
+            expects="The option that fits best is open.",
+            retry_limit=0,
+            bind=sends_binder("open_best"),
+            tier_of=route_tier,
+            bound_arguments=SENDS_BOUND,
+            effects=frozenset({"cloud_send", "keys", "network", "pointer", "spawn"}),
+            category="browser-navigation", rollback="page_control", reversible="partial",
+        ),
+        PackCapability(
+            name="search_here",
+            tier=1,
+            arguments=frozenset({"text", "where"}),
+            run=run_search_here,
+            verify=verify_done,
+            valid=_valid_search,
+            goal=lambda arguments: f"Search VS Code's extensions for {arguments.get('text', '')}.",
+            timeout_s=30.0,
+            private=True,
+            idempotent=True,
+            verify_level="self_reported",
+            method="keys",
+            target_kind="window",
+            expects="VS Code's extensions list shows the search for {text}.",
+            retry_limit=0,
+            effects=frozenset({"clipboard", "keys", "network", "pointer", "type"}),
+            category="search-information", rollback="", reversible="partial",
+        ),
+        PackCapability(
+            name="open_option",
+            tier=1,
+            arguments=frozenset({"option", *BOUND}),
+            run=run_open_option,
+            verify=verify_done,
+            valid=_valid_option,
+            goal=_open_goal,
+            timeout_s=15.0,
+            tier_of=_open_tier,
+            bind=bind_open,
+            idempotent=False,
+            verify_level="self_reported",
+            method="atspi",
+            target_kind="window",
+            expects="The chosen item is open.",
+            retry_limit=0,
+            effects=frozenset({"keys", "network", "pointer", "spawn"}),
+            category="desktop-app-control", rollback="page_control", reversible="partial",
+        ),
         # Goals of tier 2 and 3 are read inside "Say approve to …", so they stay lower case.
-        PackCapability("install_option", 3, frozenset({"option", *BOUND}), run_install_option, verify_done,
-                       _valid_option,
-                       lambda arguments: f"install the VS Code extension {_item_said(arguments)}",
-                       timeout_s=INSTALL_WAIT + 30.0, idempotent=False, bind=bind_install),
-        PackCapability("use_option", 2, frozenset({"option", *BOUND}), run_use_option, verify_done, _valid_option,
-                       lambda arguments: f"make {_item_said(arguments)} VS Code's color theme",
-                       timeout_s=25.0, bind=bind_use),
+        PackCapability(
+            name="install_option",
+            tier=3,
+            arguments=frozenset({"option", *BOUND}),
+            run=run_install_option,
+            verify=verify_done,
+            valid=_valid_option,
+            goal=lambda arguments: f"install the VS Code extension {_item_said(arguments)}",
+            timeout_s=INSTALL_WAIT + 30.0,
+            idempotent=False,
+            bind=bind_install,
+            verify_level="self_reported",
+            method="atspi",
+            target_kind="window",
+            expects="The chosen VS Code extension shows as installed.",
+            retry_limit=0,
+            effects=frozenset({"file_write", "network", "pointer"}),
+            category="system-configuration", rollback="", reversible="partial",
+        ),
+        PackCapability(
+            name="use_option",
+            tier=2,
+            arguments=frozenset({"option", *BOUND}),
+            run=run_use_option,
+            verify=verify_done,
+            valid=_valid_option,
+            goal=lambda arguments: f"make {_item_said(arguments)} VS Code's color theme",
+            timeout_s=25.0,
+            bind=bind_use,
+            idempotent=True,
+            verify_level="self_reported",
+            method="atspi",
+            target_kind="window",
+            expects="The chosen theme is VS Code's color theme.",
+            retry_limit=0,
+            effects=frozenset({"clipboard", "keys", "pointer", "type"}),
+            category="system-configuration", rollback="use_option", reversible="yes",
+        ),
     ),
     match=match,
     phrases=lambda: _PHRASES,

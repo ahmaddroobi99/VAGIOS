@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>System Design Studio · Voice OS</title>
+  <link rel="stylesheet" href="/static/console.css">
+  <link rel="stylesheet" href="studio.css">
+</head>
+<body class="studio">
+  <header class="studio-head">
+    <div class="studio-brand">
+      <a id="home-link" href="/">Console</a>
+      <span aria-hidden="true">/</span>
+      <h1>System Design Studio</h1>
+    </div>
+    <form id="pick" class="studio-pick" autocomplete="off">
+      <label class="studio-field">
+        <span>Project</span>
+        <select id="project" aria-label="Project"></select>
+      </label>
+      <label class="studio-field studio-grow">
+        <span>Or a folder</span>
+        <input id="path" type="text" placeholder="/home/you/projects/app" spellcheck="false">
+      </label>
+      <label class="studio-field studio-narrow">
+        <span>Versions</span>
+        <input id="history" type="number" min="1" max="20" value="8">
+      </label>
+      <button id="analyze" class="studio-btn studio-primary" type="submit">Analyse</button>
+    </form>
+    <p id="status" class="studio-status" role="status" aria-live="polite"></p>
+  </header>
+
+  <section id="timeline" class="studio-card" hidden>
+    <div class="studio-timeline-head">
+      <div>
+        <h2 id="project-name"></h2>
+        <code id="project-root" class="studio-muted"></code>
+      </div>
+      <div class="studio-version">
+        <code id="v-short"></code>
+        <span id="v-date" class="studio-muted"></span>
+        <span id="v-subject"></span>
+        <span id="v-author" class="studio-muted"></span>
+        <a id="watch" class="studio-btn studio-primary" href="/apps/theater/">Watch this version</a>
+      </div>
+    </div>
+    <div class="studio-scrubber">
+      <svg id="spark" class="studio-spark" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-label="Lines per version"></svg>
+      <input id="scrub" type="range" min="0" max="0" value="0" step="1" aria-label="Version">
+      <ol id="ticks" class="studio-ticks"></ol>
+    </div>
+  </section>
+
+  <section id="workspace" class="studio-workspace" hidden>
+    <nav class="studio-tabs" role="tablist" aria-label="Diagrams">
+      <button role="tab" data-tab="architecture" aria-selected="true">Architecture</button>
+      <button role="tab" data-tab="dependencies" aria-selected="false">Dependencies</button>
+      <button role="tab" data-tab="classes" aria-selected="false">Classes</button>
+      <button role="tab" data-tab="sequence" aria-selected="false">Sequences</button>
+      <button role="tab" data-tab="diff" aria-selected="false">Diff</button>
+    </nav>
+    <div class="studio-controls">
+      <label data-for="dependencies classes"><span>Component</span><select id="component"></select></label>
+      <label data-for="classes"><span>Module</span><select id="module"></select></label>
+      <label data-for="sequence"><span>Entry point</span><select id="sequence"></select></label>
+      <label data-for="architecture" class="studio-check"><input id="all-deps" type="checkbox"> every dependency</label>
+      <label data-for="diff"><span>From</span><select id="diff-a"></select></label>
+      <label data-for="diff"><span>To</span><select id="diff-b"></select></label>
+      <span class="studio-zoom">
+        <button id="zoom-out" class="studio-btn" type="button" aria-label="Zoom out">−</button>
+        <button id="zoom-fit" class="studio-btn" type="button">Fit</button>
+        <button id="zoom-in" class="studio-btn" type="button" aria-label="Zoom in">+</button>
+        <button id="mermaid" class="studio-btn" type="button">Mermaid</button>
+      </span>
+    </div>
+    <div class="studio-split">
+      <div id="stage" class="studio-stage" tabindex="0" aria-label="Diagram: drag to pan, wheel to zoom"></div>
+      <aside id="side" class="studio-side"></aside>
+    </div>
+  </section>
+
+  <section id="empty" class="studio-card studio-empty">
+    <h2>Import a project</h2>
+    <p>Pick a project or type the path of a folder in your home folder, then <b>Analyse</b>. The studio reads the
+      code (and its git history, without touching the working tree) and draws its system design for each version:
+      the architecture, each component's dependencies, its classes and the call sequences from its entry points.</p>
+  </section>
+
+  <script src="studio.js"></script>
+</body>
+</html>

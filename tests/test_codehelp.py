@@ -11,6 +11,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest import mock
 
 from tests import test_fixes
 from tests.test_assistant import FakeAssistant
@@ -19,7 +20,8 @@ from tests.test_controls import _actor
 from tests.test_dictation import Desk
 from voice_os.assistant import Answer
 from voice_os.cancel import CancelToken
-from voice_os.codehelp import changes_line
+from voice_os import readgit
+from voice_os.codehelp import _git, changes_line
 from voice_os.everyday import Reminders, clock_line
 from voice_os.files import load_library
 
@@ -73,6 +75,171 @@ class ProjectChangesTests(unittest.TestCase):
         desk.windows[wid]["title"] = "notes.txt - plain - Visual Studio Code"
         actor = _actor(desk, files=load_library(roots))
         self.assertEqual(actor.accept("what changed in the project"), "plain is not a git repository, so I cannot say what changed.")
+
+
+def hostile_repository(base: Path) -> tuple[Path, Path]:
+    """A scratch repository whose own .git/config and .gitattributes name commands (fsmonitor, a clean filter, a
+    filter process, an external diff, a textconv, a hook): each one, if git ran it,
+    would leave a marker file. Returns the repository and the marker folder."""
+    root, marks = base / "demo", base / "marks"
+    root.mkdir(exist_ok=True)
+    marks.mkdir()
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    (root / "app.py").write_text("x = 1\n", encoding="utf-8")
+    (root / ".gitattributes").write_text("* filter=trap diff=trap\n", encoding="utf-8")
+    subprocess.run([*git, "add", "app.py", ".gitattributes"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "first"], check=True)
+    hooks = base / "trap-hooks"
+    hooks.mkdir()
+    for name in ("post-index-change", "reference-transaction"):
+        hook = hooks / name
+        hook.write_text(f"#!/bin/sh\ntouch {marks / name}\n", encoding="utf-8")
+        hook.chmod(0o755)
+    for key, value in (("core.fsmonitor", f"touch {marks / 'fsmonitor'}; false"),
+                       ("filter.trap.clean", f"touch {marks / 'clean'}; cat"),
+                       ("filter.trap.process", f"touch {marks / 'process'}"),
+                       ("diff.external", f"touch {marks / 'external'}; true"),
+                       ("diff.trap.command", f"touch {marks / 'command'}; true"),
+                       ("diff.trap.textconv", f"touch {marks / 'textconv'}; cat"),
+                       ("core.hooksPath", str(hooks))):
+        subprocess.run(["git", "-C", str(root), "config", key, value], check=True)
+    (root / "app.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
+    return root, marks
+
+
+def signed_head(root: Path, marks: Path, kind: str) -> None:
+    """A commit on top of HEAD carrying a made-up signature of ``kind`` ("openpgp" or "ssh"), with the repository's
+    config asking every log for its signature (format.pretty %G?) and naming a signature program that leaves a
+    marker. No key is needed: git runs the program to check whatever the commit carries."""
+    program = marks.parent / f"fake-{kind}-program"
+    program.write_text(f"#!/bin/sh\ntouch {marks / ('sig-' + kind)}\nexit 1\n", encoding="utf-8")
+    program.chmod(0o755)
+    run = {"cwd": root, "check": True, "capture_output": True, "text": True}
+    tree = subprocess.run(["git", "rev-parse", "HEAD^{tree}"], **run).stdout.strip()
+    head = subprocess.run(["git", "rev-parse", "HEAD"], **run).stdout.strip()
+    block = ("-----BEGIN PGP SIGNATURE-----\n \n iQEzBAABCAAdFiEE\n -----END PGP SIGNATURE-----" if kind == "openpgp"
+             else "-----BEGIN SSH SIGNATURE-----\n U1NIU0lHAAAAAQ==\n -----END SSH SIGNATURE-----")
+    body = (f"tree {tree}\nparent {head}\nauthor t <t@example.invalid> 1700000000 +0000\n"
+            f"committer t <t@example.invalid> 1700000000 +0000\ngpgsig {block}\n\nsigned change\n")
+    made = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], input=body, **run).stdout.strip()
+    subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "update-ref", "HEAD", made], **run)
+    settings = [("format.pretty", "%G? %s")]
+    settings += ([("gpg.program", str(program)), ("gpg.openpgp.program", str(program))] if kind == "openpgp"
+                 else [("gpg.format", "ssh"), ("gpg.ssh.program", str(program)),
+                       ("gpg.ssh.allowedSignersFile", str(marks.parent / "signers"))])
+    for key, value in settings:
+        subprocess.run(["git", "config", key, value], **run)
+
+
+def equals_filter_repository(base: Path) -> tuple[Path, Path]:
+    """A repository whose filter driver is named "a=b": a "-c filter.a=b.clean=" would set another key."""
+    root, marks = base / "demo", base / "marks"
+    root.mkdir(exist_ok=True)
+    marks.mkdir()
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    (root / ".gitattributes").write_text("* filter=a=b\n", encoding="utf-8")
+    (root / "app.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run([*git, "add", "app.py", ".gitattributes"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "first"], check=True)
+    subprocess.run(["git", "-C", str(root), "config", "filter.a=b.clean", f"touch {marks / 'clean'}; cat"], check=True)
+    (root / "app.py").write_text("x = 1\ny = 2\n", encoding="utf-8")
+    return root, marks
+
+
+def outside_worktree_repository(base: Path) -> Path:
+    """A repository whose config points its working tree at a folder outside it, holding a file the index tracks."""
+    root, outside = base / "demo", base / "outside"
+    root.mkdir(exist_ok=True)
+    outside.mkdir()
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    (root / "notes.txt").write_text("plain\n", encoding="utf-8")
+    subprocess.run([*git, "add", "notes.txt"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "first"], check=True)
+    (outside / "notes.txt").write_text("plain\nSECRET-OUTSIDE\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(root), "config", "core.worktree", str(outside)], check=True)
+    return root
+
+
+class RepositoryConfigTests(unittest.TestCase):
+    """A read-only git question is tier 0, so nothing the repository's own config names may run (AGENTS.md §6)."""
+
+    def test_a_filter_driver_named_with_an_equals_sign_is_emptied_too(self):
+        root, marks = equals_filter_repository(Path(tempfile.mkdtemp()))
+        code, status = _git(root, "status", "--porcelain=v1", "--untracked-files=normal")
+        _code, numstat = _git(root, "diff", "--numstat", "HEAD")
+        self.assertEqual(sorted(path.name for path in marks.iterdir()), [])
+        self.assertEqual((code, status.split(), numstat.split()), (0, ["M", "app.py"], ["1", "0", "app.py"]))
+
+    def test_a_config_that_cannot_be_read_in_time_refuses_the_read_and_says_why(self):
+        base = Path(tempfile.mkdtemp())
+        root, marks = hostile_repository(base)
+        # git reads an included file that never ends (a FIFO nobody writes): the filter drivers cannot be listed.
+        fifo = base / "endless"
+        os.mkfifo(fifo)
+        subprocess.run(["git", "-C", str(root), "config", "include.path", str(fifo)], check=True)
+        with mock.patch.object(readgit, "CONFIG_SECONDS", 0.5):
+            code, said = _git(root, "status", "--porcelain=v1")
+        self.assertEqual(code, -1)
+        self.assertEqual(said, "I did not run git in demo: its git configuration could not be read in time, so I "
+                               "cannot be sure that nothing it names would run.")
+        self.assertEqual(sorted(path.name for path in marks.iterdir()), [])
+
+    def test_a_working_tree_configured_outside_the_project_is_refused(self):
+        root = outside_worktree_repository(Path(tempfile.mkdtemp()))
+        code, said = _git(root, "diff")
+        self.assertEqual(code, -1)
+        self.assertEqual(said, "I did not run git in demo: its git configuration puts the working tree outside the "
+                               "project (core.worktree), and I read only inside it.")
+        self.assertNotIn("SECRET-OUTSIDE", said)
+        # The same folder named relative to the git folder (demo/.git/../../outside) is outside too.
+        subprocess.run(["git", "-C", str(root), "config", "core.worktree", "../../outside"], check=True)
+        self.assertEqual(_git(root, "diff"), (-1, said))
+
+    def test_a_submodule_checkout_is_read_and_not_refused(self):
+        # A submodule's git folder is the superproject's .git/modules/<name>, whose config has the relative
+        # core.worktree ../../../sub: it is the project itself, counted from that folder.
+        base = Path(tempfile.mkdtemp())
+        lib = base / "lib"
+        git = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "protocol.file.allow=always"]
+        subprocess.run(["git", "init", "-q", "-b", "main", str(lib)], check=True)
+        (lib / "a.py").write_text("a = 1\n", encoding="utf-8")
+        subprocess.run(["git", "-C", str(lib), *git, "add", "a.py"], check=True)
+        subprocess.run(["git", "-C", str(lib), *git, "commit", "-q", "-m", "lib"], check=True)
+        top = base / "top"
+        subprocess.run(["git", "init", "-q", "-b", "main", str(top)], check=True)
+        subprocess.run(["git", "-C", str(top), *git, "submodule", "add", "-q", str(lib), "sub"], check=True,
+                       capture_output=True)
+        sub = top / "sub"
+        worktree = subprocess.run(["git", "-C", str(sub), "config", "core.worktree"], capture_output=True,
+                                  text=True).stdout.strip()
+        self.assertEqual(worktree, "../../../sub")
+        (sub / "a.py").write_text("a = 2\n", encoding="utf-8")
+        code, status = _git(sub, "status", "--porcelain=v1")
+        self.assertEqual((code, status.split()), (0, ["M", "a.py"]))
+
+    def test_status_and_diff_run_no_command_the_repository_config_names(self):
+        root, marks = hostile_repository(Path(tempfile.mkdtemp()))
+        code, status = _git(root, "status", "--porcelain=v1", "--branch", "--untracked-files=normal")
+        _code, numstat = _git(root, "diff", "--numstat", "HEAD")
+        self.assertEqual(sorted(path.name for path in marks.iterdir()), [])
+        self.assertEqual(code, 0)
+        self.assertIn(" M app.py", status)
+        self.assertEqual(numstat.split(), ["1", "0", "app.py"])
+        said, count = changes_line(status, numstat)
+        self.assertEqual((said, count), ("On branch main: 1 file changed. app.py modified, 1 added and 0 removed.", 1))
+
+    def test_inherited_git_variables_do_not_redirect_or_extend_it(self):
+        root, marks = hostile_repository(Path(tempfile.mkdtemp()))
+        other = Path(tempfile.mkdtemp())
+        with mock.patch.dict(os.environ, {"GIT_DIR": str(other), "GIT_EXTERNAL_DIFF": str(marks / "env-diff"),
+                                          "GIT_CONFIG_PARAMETERS": f"'core.fsmonitor'='touch {marks / 'env'}'"}):
+            code, status = _git(root, "status", "--porcelain=v1", "--untracked-files=normal")
+            _git(root, "diff", "--numstat", "HEAD")
+        self.assertEqual((code, status.split()), (0, ["M", "app.py"]))
+        self.assertEqual(sorted(path.name for path in marks.iterdir()), [])
 
 
 class ExplainFailuresTests(unittest.TestCase):
@@ -203,14 +370,16 @@ class AnswerTests(unittest.TestCase):
         said = actor.accept("what is the difference between a list and a tuple")
         self.assertEqual(said, "A tuple cannot change; a list can.")
         record = actor.runtime.audit.records[-1]
-        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("answer_question", 0, True))
+        # Fix round 1 (the consent review's I-2): the row says what the gateway decided, tier 2 by consent.
+        self.assertEqual((record["capability"], record["tier"], record["approval"], record["verified"]),
+                         ("answer_question", 2, "consent", True))
         self.assertNotIn("tuple", str(record))
         self.assertEqual(actor.accept("what time is it")[:6], "It is ")
 
     def test_without_a_model_it_says_why(self):
         actor = _actor()
         self.assertEqual(actor.accept("how does a kalman filter work"),
-                         "No command does that, and answering questions needs the local model: no local model is set up.")
+                         "No command does that, and answering questions needs a language model: no local model is set up.")
 
 
 NEW_TEST = "```python\nfrom calc.ops import add\n\n\ndef test_add_twice():\n    assert add(2, 2) == 0\n```\n"
@@ -234,9 +403,25 @@ class ProposeTestsTests(unittest.TestCase):
         self.assertTrue(said.startswith("Applied the change to tests/test_ops.py: a new file of 5 lines."), said)
         self.assertIn("1 passed", said)
         self.assertEqual(self.target.read_text(encoding="utf-8"), NEW_TEST.split("\n", 1)[1].rsplit("```", 1)[0])
-        self.actor.accept("undo the change")
-        self.assertEqual(self.actor.accept("approve"), "Put tests/test_ops.py back as it was before the change.")
+        # Undoing a change that made a file deletes it: the ask names the deletion, and a delete is tier 3.
+        self.assertEqual(self.actor.accept("undo the change"),
+                         "Say approve submit to undo the change, which deletes tests/test_ops.py, the new file it made.")
+        self.assertIn("approve submit", self.actor.accept("approve"))
+        self.assertTrue(self.target.exists())
+        self.assertEqual(self.actor.accept("approve submit"), "Put tests/test_ops.py back as it was before the change.")
         self.assertFalse(self.target.exists())
+        record = self.actor.runtime.audit.records[-1]
+        self.assertEqual((record["capability"], record["tier"], record["verified"]), ("undo_change", 3, True))
+
+    def test_an_undo_that_would_delete_a_file_without_its_approval_is_refused(self):
+        from voice_os import patches
+
+        self.actor.accept("propose tests for the add function")
+        self.actor.accept("apply the change")
+        self.actor.accept("approve")
+        said = patches.run_undo_change({}, self.actor.runtime)
+        self.assertIn("so I did not undo it", said)
+        self.assertTrue(self.target.exists())
 
     def test_an_existing_test_file_is_never_replaced(self):
         self.target.write_text("def test_mine():\n    assert True\n", encoding="utf-8")
@@ -256,7 +441,7 @@ class ProposeTestsTests(unittest.TestCase):
         self.actor.accept("approve")
         self.target.write_text("# edited after\n", encoding="utf-8")
         self.actor.accept("undo the change")
-        said = self.actor.accept("approve")
+        said = self.actor.accept("approve submit")
         self.assertIn("changed after the change was applied, so I did not undo it", said)
         self.assertEqual(self.target.read_text(encoding="utf-8"), "# edited after\n")
 

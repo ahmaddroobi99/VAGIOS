@@ -100,6 +100,10 @@ class _OcrScreen(BridgeScreen):
         self.ocr_reads += 1
         return list(DDG)
 
+    def page_address(self, wid: int) -> str | None:
+        # No add-on: it reports no page, so no address either (bridge.BridgedScreen.page_address).
+        return None
+
 
 class _OcrDesk(ClickDesk):
     """Without the add-on the click lands on a word read by OCR; the page that opens is decided by that word."""
@@ -123,7 +127,10 @@ def run_trial(trial: Trial) -> Outcome:
         moved = results_page(shift=trial.shift_before_click)
         if trial.gone_before_click:
             moved["elements"] = [item for item in moved["elements"] if item.get("href") != ORDER[trial.index - 1]]
-        screen.pages = [page, page, moved]
+        # Destination binding, target bind/recheck and two settling reads precede the final click observations; the
+        # page then stays where it moved (the reads with the pointer on the link see it there too).
+        screen.pages = [page, page, page, page, page]
+        screen.page = moved
         target = {result.address: result.screen for result in web_results_from(_snapshot(moved))}
         href = ORDER[trial.index - 1]
         title, address, history = trial.opens or (f"{TITLES[href]} — Mozilla Firefox", href, ())

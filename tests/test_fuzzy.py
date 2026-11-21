@@ -355,7 +355,10 @@ class ActorTests(unittest.TestCase):
         self.assertEqual(self.actor.accept("clothes this tab"), "Did you mean close this tab? Say yes or no.")
         self.assertEqual(self.desk.keys, [])
         self.assertEqual(self.actor.next_step(), "Say yes to close this tab, or no.")
-        self.assertEqual(self.actor.accept("yes"), "Closed the tab.")
+        # "yes" runs the phrase by the normal path: tier 2 since I-3, so it asks first.
+        self.assertEqual(self.actor.accept("yes"), "Say approve to Close this tab.")
+        self.assertEqual(self.desk.keys, [])
+        self.assertEqual(self.actor.accept("approve"), "Closed the tab.")
         self.assertEqual(self.desk.keys, ["ctrl+w"])
         self.assertIsNone(self.actor.suggested)
 

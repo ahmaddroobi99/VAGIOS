@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import re
+import signal
 import subprocess
 import time
 from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Any
+
+from voice_os.cancel import Cancelled, end_group, helpers
 
 from voice_os.motion import MotionSettings, glide_args, glide_path, load_motion
 
@@ -15,6 +18,21 @@ from voice_os.motion import MotionSettings, glide_args, glide_path, load_motion
 # xclip -i stays in the background to serve the clipboard. Without these it would
 # keep the caller's stdout open, so `./voice-os run ... | tee` never finished.
 _DETACHED: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+# How long a desktop helper may run (GATE-2 fix round 1, the C2 review's M2): a key, a window query, the clipboard;
+# typing is given its own, from its length (TYPE_MARGIN, twice the time its delay asks for, xdotool type --delay).
+HELPER_SECONDS = 5.0
+CLIPBOARD_SECONDS = 2.0
+TYPE_MARGIN = 2.0
+
+
+class HelperFailed(OSError):
+    """A desktop helper inside a typing phrase that did not finish: past its time limit, or killed from outside. The
+    call fails, so the phrase records that, never "completed" (the C2 review's M2)."""
+
+
+def typing_seconds(text: str, delay_ms: float) -> float:
+    """The time limit of ``xdotool type`` for ``text`` at ``delay_ms`` a character: twice that, and TYPE_MARGIN."""
+    return TYPE_MARGIN + 2.0 * len(text) * max(float(delay_ms), 1.0) / 1000.0
 # Text types a clipboard owner may offer, preferred first.
 _TEXT_TARGETS = ("UTF8_STRING", "text/plain;charset=utf-8", "STRING", "TEXT", "text/plain")
 
@@ -78,8 +96,7 @@ class Desktop:
         return str(result.stdout.decode(errors="replace").strip())
 
     def window_class(self, wid: int) -> str:
-        result = self._run(["xdotool", "getwindowclassname", str(wid)])
-        return str(result.stdout.decode(errors="replace").strip())
+        return self.wm_class(wid)
 
     def activate(self, wid: int) -> None:
         self._run(["xdotool", "windowactivate", "--sync", str(wid)])
@@ -290,11 +307,15 @@ class Desktop:
         return result.stdout if result.returncode == 0 else b""
 
     def clipboard_text(self) -> str:
-        result = subprocess.run(
-            ["xclip", "-selection", "clipboard", "-o"],
-            capture_output=True,
-            check=False,
-        )
+        try:
+            result = subprocess.run(
+                ["xclip", "-selection", "clipboard", "-o"],
+                capture_output=True,
+                check=False,
+                timeout=CLIPBOARD_SECONDS,
+            )
+        except subprocess.TimeoutExpired:
+            return ""  # not read in time: read as unreadable, as an exit that is not 0
         if result.returncode != 0:
             return ""
         return result.stdout.decode("utf-8", errors="replace")
@@ -302,7 +323,7 @@ class Desktop:
     def set_clipboard_text(self, text: str) -> None:
         subprocess.run(
             ["xclip", "-selection", "clipboard", "-i"],
-            input=text.encode("utf-8"), check=True, **_DETACHED,
+            input=text.encode("utf-8"), check=True, timeout=CLIPBOARD_SECONDS, **_DETACHED,
         )
 
     def paste_text(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
@@ -318,7 +339,7 @@ class Desktop:
         # fallback for characters this keyboard layout cannot type.
         delay = str(self.motion.typing_delay_ms if self.motion.animate else 8)
         if text.isascii() and "\n" not in text:
-            self._run(["xdotool", "type", "--delay", delay, "--clearmodifiers", text])
+            self._typed(["xdotool", "type", "--delay", delay, "--clearmodifiers", text], text, float(delay))
             return
         if self._paste(text):
             if "\n" in text:
@@ -326,7 +347,7 @@ class Desktop:
         lines = text.split("\n")
         for index, line in enumerate(lines):
             if line and line.isascii():
-                self._run(["xdotool", "type", "--delay", delay, "--clearmodifiers", line])
+                self._typed(["xdotool", "type", "--delay", delay, "--clearmodifiers", line], line, float(delay))
             elif line:
                 self._paste(line)
             if index < len(lines) - 1:
@@ -434,6 +455,35 @@ class Desktop:
             return None
         return int(text)
 
-    def _run(self, args: list[str]) -> subprocess.CompletedProcess[bytes]:
-        env = None
-        return subprocess.run(args, capture_output=True, env=env, check=False)
+    def _typed(self, args: list[str], text: str, delay_ms: float) -> None:
+        """``xdotool type``, with a time limit from the text's length; one that did not finish fails the call."""
+        result = self._run(args, seconds=typing_seconds(text, delay_ms))
+        if result.returncode != 0:
+            raise HelperFailed(f"xdotool type ended with {result.returncode}")
+
+    def _run(self, args: list[str], *, seconds: float = HELPER_SECONDS) -> subprocess.CompletedProcess[bytes]:
+        """One helper, waited for at most ``seconds``. Inside a typing phrase (voice_os.cancel.helpers) it runs in a
+        session of its own, tracked by the phrase's cancel token: Stop ends it (Cancelled), and one past its time or
+        killed from outside fails the call (HelperFailed); either way it has been waited for (the C2 review's M2).
+        Elsewhere one past its time is ended and reads as an exit that is not 0."""
+        token = helpers()
+        if token is None:
+            try:
+                return subprocess.run(args, capture_output=True, env=None, check=False, timeout=seconds)
+            except subprocess.TimeoutExpired:
+                return subprocess.CompletedProcess(args, -signal.SIGKILL, b"", b"")
+        if token.cancelled:
+            raise Cancelled()
+        process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        token.track(process)
+        try:
+            output, late = end_group(process, seconds)
+        finally:
+            token.untrack(process)
+        if token.cancelled:
+            raise Cancelled()
+        code = process.returncode
+        if late or code is None or code < 0:
+            raise HelperFailed(f"{args[0]} {'ran past its time limit' if late else f'was ended ({code})'}")
+        return subprocess.CompletedProcess(args, code, output, b"")

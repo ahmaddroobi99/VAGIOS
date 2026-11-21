@@ -34,6 +34,12 @@ _REMIND_IN = re.compile(rf"^remind me in {_AMOUNT} {_UNIT} (?:to|that|about) (?P
 _REMIND_TO = re.compile(rf"^remind me (?:to|that|about) (?P<note>.+?) in {_AMOUNT} {_UNIT}$")
 
 
+def understood(text: str) -> bool:
+    """Whether Reminders.handle answers ``text``, found without acting on it."""
+    return (text in TIME_PHRASES or text in DATE_PHRASES or text in LIST_PHRASES or text in CANCEL_PHRASES
+            or any(pattern.match(text) for pattern in (_TIMER, _REMIND_IN, _REMIND_TO)))
+
+
 def clock_line(what: str, now: datetime | None = None) -> str:
     moment = now or datetime.now()
     if what == "time":
@@ -140,6 +146,20 @@ class Reminders:
             when = f"in {minutes} minute{'s' if minutes != 1 else ''}" if minutes else f"in {left} seconds"
             parts.append(f"{item.note or 'a timer'} {when}")
         return "Set: " + "; ".join(parts) + "."
+
+    def cancel_these(self, numbers: list[int]) -> str:
+        """Cancel the timers ``numbers`` names that still wait (the approved "cancel all reminders", which named them;
+        GATE-2 fix round 1, the auth review's L-2), with cancel_all's words; "" when none still waits."""
+        with self._lock:
+            items = [self.waiting.pop(number) for number in numbers if number in self.waiting]
+        for item in items:
+            cancel = getattr(item.handle, "cancel", None)
+            if callable(cancel):
+                cancel()
+        if not items:
+            return ""
+        noun = "timer or reminder" if len(items) == 1 else "timers and reminders"
+        return f"Cancelled {len(items)} {noun}."
 
     def cancel_all(self) -> str:
         with self._lock:

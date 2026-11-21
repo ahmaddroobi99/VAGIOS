@@ -60,9 +60,6 @@ _DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 _ODD = re.compile(r"[\x00-\x1f\x7f]")
 _DATE = re.compile(r"^(?P<y>(?:19|20)\d\d)[-_. ]?(?P<m>0[1-9]|1[0-2])[-_. ]?(?P<d>0[1-9]|[12]\d|3[01])(?![0-9])")
 _COMPOUND = (".tar.gz", ".tar.bz2", ".tar.xz", ".tar.zst")
-# Secret-looking files beyond voice_os.files.is_secret: private keys, password stores, encrypted files, wallets.
-_SECRET_SUFFIXES = (".kdbx", ".kdb", ".gpg", ".asc", ".age", ".ovpn", ".jks", ".keystore", ".ppk", ".p8", ".wallet")
-_SECRET_FOLDERS = frozenset({"keys", "keyring", "keyrings", "wallet", "wallets", "secrets", "credentials"})
 _SAID_KINDS = {"note": "notes", "document": "documents", "docs": "documents", "file": "files", "pdfs": "pdf",
                "all": "files", "all files": "files", "all the files": "files"}
 
@@ -279,12 +276,12 @@ def guarded_paths(journal: Path) -> tuple[Path, ...]:
     return ROOT.resolve(), journal.resolve()
 
 
-def _secretish(name: str) -> bool:
-    from voice_os.files import is_secret
+def _secretish(parts: tuple[str, ...]) -> bool:
+    """A secret-looking name anywhere on the way, or a file inside a secret folder: the name test and the folders of
+    voice_os.files.is_secret, which file reads and searches use too."""
+    from voice_os.files import is_secret, secret_name
 
-    low = name.casefold()
-    return (is_secret(Path(name)) or low.endswith(_SECRET_SUFFIXES)
-            or (low.startswith("id_") and not low.endswith(".pub")))
+    return any(secret_name(part, strict=True) for part in parts) or is_secret(Path(*parts), strict=True)
 
 
 def _in_project(checks: _Checks, folder: PurePosixPath) -> bool:
@@ -307,7 +304,7 @@ def protection(checks: _Checks, relative: PurePosixPath, *, folder: bool = False
         return HIDDEN
     if any(part in fileagent._SKIP for part in parts):
         return TOOL
-    if any(_secretish(part) for part in parts) or any(part.casefold() in _SECRET_FOLDERS for part in parts[:-1]):
+    if _secretish(parts):
         return SECRET
     if len(parts) == 2 and parts[0] == "Documents" and fnmatch.fnmatchcase(parts[1].casefold(), KEPT):
         return KEPT_FILE
@@ -330,15 +327,25 @@ def relative_to_home(home: Path, path: Path) -> PurePosixPath | None:
     return None
 
 
+# Where a name joins two words with no mark between: a lower-case letter then a capital ("RoboticsNotes"), or a letter
+# beside a digit ("robotics2026"). Split there for topic words only, so "robotics" is found in both.
+_JOINS = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])")
+
+
+def _has_word(name: set[str], word: str) -> bool:
+    return word in name or word + "s" in name or (word.endswith("s") and word[:-1] in name)
+
+
 def organize_sources(home: Path, words: list[str], kind: str, inside: PurePosixPath) -> list[PurePosixPath]:
-    """Visible files below home whose names hold every word, of the kind, not already inside ``inside``."""
+    """Visible files below home whose names hold every word as a whole word (a plural "s" either way: "robot" finds
+    "robots"; words joined by a capital or a digit are apart: "RoboticsNotes", "robotics2026"), of the kind, not already inside ``inside``. "ai" is not in "email", nor "ros" in "across"."""
     found: list[PurePosixPath] = []
     for path in fileagent.walk(home, depth=DEPTH):
         relative = relative_to_home(home, path)
         if relative is None or relative.parts[: len(inside.parts)] == inside.parts:
             continue
-        name = _name_words(path.name)
-        if all(word in name for word in words) and of_kind(path.name, kind):
+        name = set(_name_words(_JOINS.sub(" ", path.name)).split())
+        if all(_has_word(name, word) for word in words) and of_kind(path.name, kind):
             found.append(relative)
     return found
 

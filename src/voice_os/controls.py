@@ -583,6 +583,8 @@ _LEAD = frozenset(
         "been",
         "pen",
         "computer",
+        # Her name (voice_os.parse.LAYLA_WAKES): "hey Layla scroll down".
+        "layla",
     }
 )
 _TAIL = ("please", "now", "for me", "thanks", "thank you")
@@ -905,7 +907,10 @@ def _window(phrase: str) -> Control | None:
     if found and _JOINED.search(phrase) is None:
         target = window_name(found.group("what"))
         if target:
-            return Control(CLOSE_WINDOW, {"window": target})
+            from voice_os.windows import unbound
+
+            # The window itself is named when the step is asked (voice_os.windows.bind_close_window).
+            return Control(CLOSE_WINDOW, {"window": target, **unbound()})
     return None
 
 
@@ -1037,6 +1042,14 @@ def _window_label(window: str) -> str:
 
 def goal_line(capability: str, arguments: dict[str, str]) -> str:
     """The task goal for one control, as shown in the plan and the audit log."""
+    route = arguments.get("route", "local")
+    if route != "local":
+        # A cloud route (voice_os.registry.ROUTED, voice_os.cloudsend.SENDS), read inside "Say approve to ...": what
+        # leaves, and for whom.
+        what = sent_phrase(capability, arguments)
+        spoken = {key: value for key, value in arguments.items() if key not in {"route", "sends"}}
+        doing = _lowered(goal_line(capability, spoken)).replace(" with the local model", "")
+        return f"send {what} to {route_phrase(route)}, to {doing}"
     if capability == SCREEN:
         return "Say what is on the screen."
     if capability == DESCRIBE_SCREEN:
@@ -1059,7 +1072,11 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         if not place and arguments.get("index", "").isdigit():
             place = {"1": "first ", "2": "second ", "3": "third ", "4": "fourth ", "5": "fifth "}[arguments["index"]]
         # Read inside "Say approve submit to ..." when the label sends or deletes, so it stays lower case.
-        return f"click the {place}{arguments.get('label', '')} control"
+        from voice_os.clicks import context_phrase, control_phrase
+
+        label = arguments.get("label", "")
+        return (f"click the {place}{label} control{context_phrase(label, arguments.get('context', ''))}"
+                f"{control_phrase(arguments)}")
     if capability == OPEN_PROJECT:
         project = arguments.get("project", "this")
         return f"Open {'this project' if project == 'this' else project} in VS Code."
@@ -1132,14 +1149,21 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         # Read inside "Say approve to ...".
         return "apply the proposed code change to its file and run the project's tests"
     if capability == UNDO_CHANGE:
+        removes = arguments.get("removes", "")
+        if removes:
+            # voice_os.patches.bind_undo_change: undoing deletes the files the change made, and the ask says so.
+            what = "the new files it made" if ", " in removes else "the new file it made"
+            return f"undo the change, which deletes {removes}, {what}"
         return "put the changed file back as it was before the change"
     if capability == DISCARD_CHANGE:
         return "Discard the proposed code change."
     if capability == WINDOW:
         return f"{arguments.get('action', 'change').capitalize()} {_window_label(arguments.get('window', 'this'))}."
     if capability == CLOSE_WINDOW:
-        # Read inside "Say approve to ...", so it stays lower case.
-        return f"close {_window_label(arguments.get('window', 'this'))}"
+        from voice_os.windows import window_said
+
+        # Read inside "Say approve to ...", so it stays lower case. Once bound it names the window it closes.
+        return f"close {window_said(arguments, _window_label(arguments.get('window', 'this')))}"
     if capability == PAGE:
         return _PAGE_GOALS.get(arguments.get("action", ""), "Control the page.")
     if capability == MEDIA:
@@ -1185,9 +1209,66 @@ def goal_line(capability: str, arguments: dict[str, str]) -> str:
         name = arguments.get("name", "")
         return "Open the first repository." if name == "1" else f"Open the {name} repository."
     packed = packs.capabilities().get(capability)
-    if packed is not None:
+    if packed is not None and packed.goal is not None:
         return packed.goal(arguments)
     return browsing.get(capability, "Run a control.")
+
+
+# The company that made a model, from its id ("openai/gpt-oss-120b" at Groq is still OpenAI's model).
+_MAKERS = {"deepseek": "DeepSeek", "openai": "OpenAI", "gpt": "OpenAI", "qwen": "Qwen", "meta-llama": "Meta",
+           "llama": "Meta", "google": "Google", "gemini": "Google", "mistralai": "Mistral", "mistral": "Mistral",
+           "anthropic": "Anthropic", "claude": "Anthropic", "nvidia": "NVIDIA", "moonshotai": "Moonshot",
+           "kimi": "Moonshot", "x-ai": "xAI", "grok": "xAI"}
+
+
+def _maker(model: str) -> str:
+    head = model.split("/", 1)[0] if "/" in model else model
+    for prefix, maker in _MAKERS.items():
+        if head == prefix or (("/" not in model) and head.startswith(prefix)):
+            return maker
+    return head.split("-", 1)[0] or model
+
+
+def _joined(words: list[str], last: str) -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + f" {last} {words[-1]}"
+
+
+# What a step of cloudsend.SENDS sends, by its bound "sends" (I-1; docs/gios/phase-c/I1_CLOUD_DISCLOSURE.md §2, D2).
+_SENT = {
+    "words": "your words",
+    "words,results": "your words and the search results on the screen",
+    "words,options": "your words and the options in that list",
+    "words,themes": "your words and every installed theme",
+    "words,folders": "your words and your folder list (each folder's name, where it is and what it holds)",
+}
+
+
+def sent_phrase(capability: str, arguments: dict[str, str]) -> str:
+    """What a step sends to a cloud model, as its question says it: a page's title and text, the person's words and
+    the list they choose from (cloudsend.SENDS), the words on the screen or project files (registry.ROUTED)."""
+    sends = arguments.get("sends")
+    if sends == "page":
+        return "this page's title and text" if capability == SUMMARIZE_PAGE else "that page's title and text"
+    if sends is not None:
+        # Only cloudsend.KINDS reach here (registry.validate); anything else is said as widely as it could be.
+        return _SENT.get(sends, "your words and what the window in use shows")
+    return "the words on the screen" if capability == DESCRIBE_SCREEN else "project files"
+
+
+def route_phrase(route: str) -> str:
+    """The cloud models a bound route (voice_os.llm.route_label) may reach, said briefly: their makers in order and
+    the services they go through ("DeepSeek, then OpenAI models through OpenRouter, cloud models each named in the
+    plan"; "show the plan" says them). Every model is in the route itself, which is bound, audited and in the plan
+    (voice_os.task.describe). A route of stand-ins without a service names each one in order."""
+    names = route.split(", ")
+    if all(" at " in name for name in names):
+        makers = list(dict.fromkeys(_maker(name.rsplit(" at ", 1)[0]) for name in names))
+        hosts = list(dict.fromkeys(name.rsplit(" at ", 1)[1] for name in names))
+        return f"{', then '.join(makers)} models through {_joined(hosts, 'and')}, cloud models each named in the plan"
+    if len(names) == 1:
+        return f"{names[0]}, a cloud model"
+    later = "".join(f", or if that fails {name}" for name in names[2:])
+    return f"{names[0]}, or if it fails {names[1]}{later}, cloud models"
 
 
 def _lowered(goal: str) -> str:

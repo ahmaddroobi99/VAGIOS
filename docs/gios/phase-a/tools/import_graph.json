@@ -1,0 +1,3099 @@
+{
+ "deferred": {
+  "__init__": [],
+  "__main__": [
+   "a11y",
+   "assistant",
+   "bridge",
+   "cancel",
+   "desktop",
+   "files",
+   "installcap",
+   "lifecycle",
+   "media",
+   "memwatch",
+   "panel",
+   "ptt",
+   "report",
+   "screen",
+   "sysinfo",
+   "webresults"
+  ],
+  "a11y": [],
+  "actorschedules": [],
+  "agent": [
+   "apps",
+   "controls",
+   "parse"
+  ],
+  "agentjobs": [
+   "commands",
+   "devtools",
+   "fileagent",
+   "llm",
+   "options",
+   "projects"
+  ],
+  "agentpipes": [],
+  "agents": [],
+  "amo": [],
+  "appcatalog": [],
+  "approvals": [],
+  "apps": [],
+  "assistant": [
+   "llm"
+  ],
+  "audit": [],
+  "autofix": [
+   "devtools"
+  ],
+  "autopilot": [
+   "packs",
+   "recipes"
+  ],
+  "awareness": [
+   "assistant",
+   "llm",
+   "report"
+  ],
+  "bridge": [
+   "dictation"
+  ],
+  "browse": [
+   "projects"
+  ],
+  "cancel": [],
+  "choose": [
+   "a11y",
+   "fileagent",
+   "folderpick",
+   "keyactions",
+   "llm",
+   "report"
+  ],
+  "clicks": [],
+  "clireadings": [],
+  "clispeak": [
+   "commands",
+   "controls",
+   "files",
+   "projects"
+  ],
+  "codehelp": [
+   "browse",
+   "devtools",
+   "fixes",
+   "llm",
+   "pagecontrol",
+   "patches",
+   "projects",
+   "report"
+  ],
+  "commands": [
+   "llm"
+  ],
+  "context": [
+   "files",
+   "sites"
+  ],
+  "contextstore": [
+   "files",
+   "llm",
+   "pagecontrol"
+  ],
+  "contracts": [
+   "dictation",
+   "pagecontrol",
+   "targets"
+  ],
+  "controls": [
+   "agent",
+   "apps",
+   "clicks",
+   "hints",
+   "keyactions",
+   "menus",
+   "windows"
+  ],
+  "copying": [],
+  "desktop": [],
+  "desktopitems": [],
+  "devtools": [],
+  "dictate": [],
+  "dictation": [],
+  "draft": [],
+  "editor": [],
+  "engine": [
+   "audit",
+   "cancel",
+   "installcap"
+  ],
+  "everyday": [
+   "controls"
+  ],
+  "extension": [
+   "cancel",
+   "pagecontrol"
+  ],
+  "extract": [],
+  "fileagent": [
+   "folderpick",
+   "folders",
+   "registry"
+  ],
+  "filejournal": [],
+  "fileops": [
+   "folders"
+  ],
+  "fileplan": [
+   "files"
+  ],
+  "files": [],
+  "fixes": [
+   "llm"
+  ],
+  "folderpick": [
+   "a11y",
+   "choose",
+   "dictation",
+   "keyactions"
+  ],
+  "folders": [],
+  "forms": [],
+  "fuzzy": [
+   "registry",
+   "taskplan"
+  ],
+  "handsfree": [
+   "agent",
+   "appcatalog",
+   "autopilot",
+   "webcatalog",
+   "webplace"
+  ],
+  "hints": [
+   "files"
+  ],
+  "homefiles": [],
+  "installcap": [],
+  "keyactions": [
+   "context",
+   "files",
+   "projects"
+  ],
+  "layla": [],
+  "lifecycle": [],
+  "listen": [
+   "panel",
+   "parse"
+  ],
+  "llm": [],
+  "longtask": [],
+  "makefiles": [
+   "report"
+  ],
+  "media": [],
+  "memwatch": [],
+  "menus": [],
+  "models": [],
+  "motion": [],
+  "options": [
+   "taskplan"
+  ],
+  "orb": [],
+  "orchestrator": [],
+  "organize": [],
+  "packs": [],
+  "pagecontrol": [
+   "copying",
+   "folders",
+   "llm",
+   "pageverify",
+   "sites",
+   "webresults"
+  ],
+  "pageverify": [
+   "pagecontrol"
+  ],
+  "panel": [
+   "agentpipes",
+   "bridge",
+   "contracts",
+   "draft",
+   "installcap",
+   "stt",
+   "webresults"
+  ],
+  "parse": [
+   "packs",
+   "paths"
+  ],
+  "patches": [
+   "llm"
+  ],
+  "patchfiles": [],
+  "paths": [],
+  "perception": [],
+  "planning": [
+   "llm"
+  ],
+  "policy": [],
+  "procctl": [
+   "memwatch"
+  ],
+  "projectreport": [
+   "codehelp",
+   "projects"
+  ],
+  "projects": [],
+  "ptt": [
+   "agentjobs",
+   "agentpipes",
+   "assistant",
+   "autofix",
+   "codehelp",
+   "fileops",
+   "llm",
+   "options",
+   "projects",
+   "termagents"
+  ],
+  "recall": [],
+  "recipes": [],
+  "recovery": [],
+  "registry": [],
+  "remember": [
+   "codehelp",
+   "fileagent",
+   "folderpick",
+   "pagecontrol",
+   "recall",
+   "sites"
+  ],
+  "report": [],
+  "research": [
+   "sites"
+  ],
+  "resultlist": [],
+  "resume": [],
+  "revision": [],
+  "rewrite": [
+   "controls",
+   "llm",
+   "report"
+  ],
+  "runtime": [
+   "organize",
+   "projects",
+   "targets",
+   "windows"
+  ],
+  "schedules": [
+   "controls"
+  ],
+  "screen": [
+   "a11y"
+  ],
+  "session": [],
+  "sites": [
+   "memwatch",
+   "parse"
+  ],
+  "snapshot": [],
+  "speech": [],
+  "stepcheck": [
+   "controls",
+   "everyday",
+   "ptt",
+   "runtime"
+  ],
+  "stt": [],
+  "supervise": [
+   "llm"
+  ],
+  "sysinfo": [],
+  "targets": [
+   "agentjobs",
+   "agentpipes",
+   "desktop",
+   "dictation",
+   "folders",
+   "keyactions",
+   "makefiles",
+   "options",
+   "pagecontrol",
+   "procctl",
+   "projects",
+   "registry",
+   "windows"
+  ],
+  "task": [],
+  "taskplan": [
+   "llm"
+  ],
+  "taskstore": [],
+  "termagents": [
+   "agentjobs",
+   "packs"
+  ],
+  "testgen": [
+   "llm"
+  ],
+  "text": [],
+  "visualcheck": [],
+  "webcatalog": [
+   "sites"
+  ],
+  "webplace": [
+   "keyactions",
+   "sites"
+  ],
+  "webresults": [
+   "report"
+  ],
+  "windows": [],
+  "writing": [],
+  "xping": []
+ },
+ "dynamic": {
+  "packs": [
+   "agentjobs",
+   "agentpipes",
+   "appcatalog",
+   "choose",
+   "clispeak",
+   "context",
+   "desktopitems",
+   "fileagent",
+   "fileops",
+   "folderpick",
+   "hints",
+   "keyactions",
+   "orb",
+   "perception",
+   "procctl",
+   "remember",
+   "resultlist",
+   "termagents",
+   "webcatalog",
+   "webplace"
+  ]
+ },
+ "fan_in": {
+  "__init__": [],
+  "__main__": [],
+  "a11y": [
+   "__main__",
+   "bridge",
+   "choose",
+   "clicks",
+   "dictate",
+   "engine",
+   "folderpick",
+   "panel",
+   "screen"
+  ],
+  "actorschedules": [
+   "ptt"
+  ],
+  "agent": [
+   "controls",
+   "handsfree",
+   "longtask",
+   "panel",
+   "ptt"
+  ],
+  "agentjobs": [
+   "agentpipes",
+   "packs",
+   "ptt",
+   "targets",
+   "termagents"
+  ],
+  "agentpipes": [
+   "packs",
+   "panel",
+   "ptt",
+   "targets"
+  ],
+  "agents": [
+   "controls",
+   "ptt",
+   "registry"
+  ],
+  "amo": [
+   "engine",
+   "extension",
+   "installcap"
+  ],
+  "appcatalog": [
+   "engine",
+   "handsfree",
+   "packs",
+   "ptt",
+   "webplace"
+  ],
+  "approvals": [
+   "actorschedules",
+   "forms",
+   "ptt",
+   "runtime",
+   "writing"
+  ],
+  "apps": [
+   "agent",
+   "agents",
+   "appcatalog",
+   "clispeak",
+   "controls",
+   "fuzzy",
+   "parse",
+   "procctl",
+   "ptt",
+   "registry",
+   "runtime",
+   "sites",
+   "webplace",
+   "windows"
+  ],
+  "assistant": [
+   "__main__",
+   "awareness",
+   "codehelp",
+   "llm",
+   "panel",
+   "ptt",
+   "registry",
+   "rewrite"
+  ],
+  "audit": [
+   "__main__",
+   "engine",
+   "panel",
+   "ptt",
+   "runtime"
+  ],
+  "autofix": [
+   "ptt"
+  ],
+  "autopilot": [
+   "__main__",
+   "handsfree",
+   "ptt"
+  ],
+  "awareness": [
+   "ptt",
+   "registry"
+  ],
+  "bridge": [
+   "__main__",
+   "panel"
+  ],
+  "browse": [
+   "awareness",
+   "codehelp",
+   "projects",
+   "registry"
+  ],
+  "cancel": [
+   "__main__",
+   "actorschedules",
+   "agentjobs",
+   "agentpipes",
+   "apps",
+   "clicks",
+   "commands",
+   "devtools",
+   "engine",
+   "extension",
+   "filejournal",
+   "fileops",
+   "forms",
+   "installcap",
+   "llm",
+   "pagecontrol",
+   "panel",
+   "patches",
+   "patchfiles",
+   "perception",
+   "ptt",
+   "runtime",
+   "screen",
+   "sites",
+   "speech"
+  ],
+  "choose": [
+   "folderpick",
+   "packs",
+   "ptt"
+  ],
+  "clicks": [
+   "choose",
+   "controls",
+   "hints",
+   "keyactions",
+   "perception",
+   "registry"
+  ],
+  "clireadings": [
+   "clispeak"
+  ],
+  "clispeak": [
+   "packs"
+  ],
+  "codehelp": [
+   "projectreport",
+   "ptt",
+   "registry",
+   "remember"
+  ],
+  "commands": [
+   "agentjobs",
+   "clispeak",
+   "registry",
+   "runtime",
+   "stepcheck"
+  ],
+  "context": [
+   "keyactions",
+   "packs",
+   "panel"
+  ],
+  "contextstore": [
+   "editor",
+   "fileagent",
+   "ptt",
+   "remember",
+   "runtime"
+  ],
+  "contracts": [
+   "audit",
+   "autofix",
+   "autopilot",
+   "awareness",
+   "context",
+   "orchestrator",
+   "packs",
+   "panel",
+   "recovery",
+   "registry",
+   "runtime",
+   "snapshot",
+   "stepcheck",
+   "supervise",
+   "targets",
+   "task",
+   "taskplan",
+   "taskstore"
+  ],
+  "controls": [
+   "agent",
+   "clispeak",
+   "everyday",
+   "files",
+   "fuzzy",
+   "longtask",
+   "media",
+   "parse",
+   "ptt",
+   "registry",
+   "rewrite",
+   "runtime",
+   "schedules",
+   "sites",
+   "stepcheck"
+  ],
+  "copying": [
+   "pagecontrol",
+   "ptt",
+   "registry"
+  ],
+  "desktop": [
+   "__main__",
+   "apps",
+   "dictate",
+   "engine",
+   "extension",
+   "panel",
+   "procctl",
+   "registry",
+   "screen",
+   "sites",
+   "targets",
+   "writing"
+  ],
+  "desktopitems": [
+   "packs"
+  ],
+  "devtools": [
+   "agentjobs",
+   "autofix",
+   "codehelp",
+   "commands",
+   "fixes",
+   "patches",
+   "registry"
+  ],
+  "dictate": [
+   "engine"
+  ],
+  "dictation": [
+   "awareness",
+   "bridge",
+   "choose",
+   "clicks",
+   "context",
+   "contracts",
+   "copying",
+   "dictate",
+   "editor",
+   "folderpick",
+   "folders",
+   "hints",
+   "keyactions",
+   "menus",
+   "orb",
+   "panel",
+   "patches",
+   "perception",
+   "projectreport",
+   "projects",
+   "ptt",
+   "registry",
+   "runtime",
+   "targets",
+   "windows"
+  ],
+  "draft": [
+   "panel"
+  ],
+  "editor": [
+   "registry"
+  ],
+  "engine": [
+   "__main__",
+   "listen"
+  ],
+  "everyday": [
+   "actorschedules",
+   "ptt",
+   "stepcheck"
+  ],
+  "extension": [
+   "engine",
+   "installcap"
+  ],
+  "extract": [
+   "codehelp",
+   "projectreport"
+  ],
+  "fileagent": [
+   "agentjobs",
+   "choose",
+   "fileops",
+   "fileplan",
+   "packs",
+   "remember"
+  ],
+  "filejournal": [
+   "fileops",
+   "organize"
+  ],
+  "fileops": [
+   "packs",
+   "ptt"
+  ],
+  "fileplan": [
+   "filejournal",
+   "fileops",
+   "organize"
+  ],
+  "files": [
+   "__main__",
+   "assistant",
+   "audit",
+   "awareness",
+   "clispeak",
+   "codehelp",
+   "commands",
+   "context",
+   "contextstore",
+   "devtools",
+   "editor",
+   "fileplan",
+   "fixes",
+   "hints",
+   "homefiles",
+   "keyactions",
+   "llm",
+   "makefiles",
+   "parse",
+   "patches",
+   "patchfiles",
+   "projectreport",
+   "projects",
+   "registry",
+   "rewrite",
+   "runtime",
+   "testgen"
+  ],
+  "fixes": [
+   "codehelp",
+   "registry"
+  ],
+  "folderpick": [
+   "choose",
+   "fileagent",
+   "packs",
+   "remember"
+  ],
+  "folders": [
+   "desktopitems",
+   "fileagent",
+   "fileops",
+   "folderpick",
+   "homefiles",
+   "makefiles",
+   "organize",
+   "pagecontrol",
+   "registry",
+   "targets"
+  ],
+  "forms": [
+   "ptt"
+  ],
+  "fuzzy": [
+   "ptt"
+  ],
+  "handsfree": [
+   "panel"
+  ],
+  "hints": [
+   "controls",
+   "packs",
+   "perception"
+  ],
+  "homefiles": [
+   "organize",
+   "registry"
+  ],
+  "installcap": [
+   "__main__",
+   "engine",
+   "panel"
+  ],
+  "keyactions": [
+   "choose",
+   "controls",
+   "folderpick",
+   "packs",
+   "targets",
+   "webplace"
+  ],
+  "layla": [
+   "panel",
+   "parse",
+   "ptt"
+  ],
+  "lifecycle": [
+   "__main__",
+   "layla",
+   "panel"
+  ],
+  "listen": [
+   "__main__",
+   "panel"
+  ],
+  "llm": [
+   "__main__",
+   "agentjobs",
+   "assistant",
+   "autopilot",
+   "awareness",
+   "choose",
+   "codehelp",
+   "commands",
+   "contextstore",
+   "fixes",
+   "pagecontrol",
+   "panel",
+   "patches",
+   "planning",
+   "ptt",
+   "registry",
+   "rewrite",
+   "stepcheck",
+   "supervise",
+   "taskplan",
+   "testgen"
+  ],
+  "longtask": [
+   "ptt",
+   "supervise"
+  ],
+  "makefiles": [
+   "longtask",
+   "registry",
+   "targets"
+  ],
+  "media": [
+   "__main__",
+   "panel",
+   "registry"
+  ],
+  "memwatch": [
+   "__main__",
+   "appcatalog",
+   "panel",
+   "procctl",
+   "registry",
+   "sites"
+  ],
+  "menus": [
+   "controls",
+   "registry"
+  ],
+  "models": [
+   "assistant"
+  ],
+  "motion": [
+   "desktop"
+  ],
+  "options": [
+   "agentjobs",
+   "choose",
+   "fileagent",
+   "fileops",
+   "folderpick",
+   "ptt",
+   "remember",
+   "targets"
+  ],
+  "orb": [
+   "packs",
+   "panel"
+  ],
+  "orchestrator": [
+   "ptt"
+  ],
+  "organize": [
+   "registry",
+   "runtime"
+  ],
+  "packs": [
+   "agentjobs",
+   "agentpipes",
+   "appcatalog",
+   "autopilot",
+   "choose",
+   "clispeak",
+   "context",
+   "controls",
+   "desktopitems",
+   "fileagent",
+   "fileops",
+   "folderpick",
+   "hints",
+   "keyactions",
+   "orb",
+   "parse",
+   "perception",
+   "procctl",
+   "registry",
+   "remember",
+   "resultlist",
+   "runtime",
+   "taskplan",
+   "termagents",
+   "webcatalog",
+   "webplace"
+  ],
+  "pagecontrol": [
+   "awareness",
+   "browse",
+   "choose",
+   "codehelp",
+   "contextstore",
+   "contracts",
+   "dictation",
+   "extension",
+   "forms",
+   "hints",
+   "keyactions",
+   "pageverify",
+   "registry",
+   "remember",
+   "resultlist",
+   "targets",
+   "webcatalog",
+   "webplace"
+  ],
+  "pageverify": [
+   "pagecontrol"
+  ],
+  "panel": [
+   "__main__",
+   "listen"
+  ],
+  "parse": [
+   "agent",
+   "engine",
+   "fuzzy",
+   "handsfree",
+   "installcap",
+   "listen",
+   "longtask",
+   "panel",
+   "ptt",
+   "runtime",
+   "sites",
+   "supervise"
+  ],
+  "patches": [
+   "codehelp",
+   "editor",
+   "fixes",
+   "homefiles",
+   "registry",
+   "testgen"
+  ],
+  "patchfiles": [
+   "fixes",
+   "patches",
+   "testgen"
+  ],
+  "paths": [
+   "__main__",
+   "agentjobs",
+   "agentpipes",
+   "approvals",
+   "assistant",
+   "audit",
+   "autopilot",
+   "bridge",
+   "browse",
+   "commands",
+   "contextstore",
+   "devtools",
+   "extension",
+   "filejournal",
+   "fileops",
+   "fileplan",
+   "files",
+   "forms",
+   "fuzzy",
+   "lifecycle",
+   "llm",
+   "memwatch",
+   "models",
+   "motion",
+   "panel",
+   "parse",
+   "patches",
+   "projectreport",
+   "ptt",
+   "report",
+   "resume",
+   "schedules",
+   "screen",
+   "session",
+   "stt",
+   "taskstore"
+  ],
+  "perception": [
+   "packs",
+   "registry"
+  ],
+  "planning": [
+   "ptt"
+  ],
+  "policy": [
+   "runtime"
+  ],
+  "procctl": [
+   "packs",
+   "targets"
+  ],
+  "projectreport": [
+   "registry"
+  ],
+  "projects": [
+   "agentjobs",
+   "assistant",
+   "browse",
+   "clispeak",
+   "codehelp",
+   "commands",
+   "devtools",
+   "editor",
+   "keyactions",
+   "patches",
+   "projectreport",
+   "ptt",
+   "registry",
+   "runtime",
+   "targets",
+   "testgen"
+  ],
+  "ptt": [
+   "__main__",
+   "panel",
+   "stepcheck"
+  ],
+  "recall": [
+   "registry",
+   "remember"
+  ],
+  "recipes": [
+   "autopilot",
+   "ptt"
+  ],
+  "recovery": [
+   "orchestrator",
+   "supervise",
+   "taskstore"
+  ],
+  "registry": [
+   "fileagent",
+   "fuzzy",
+   "installcap",
+   "planning",
+   "runtime",
+   "stepcheck",
+   "targets"
+  ],
+  "remember": [
+   "packs"
+  ],
+  "report": [
+   "__main__",
+   "awareness",
+   "choose",
+   "codehelp",
+   "llm",
+   "makefiles",
+   "ptt",
+   "registry",
+   "rewrite",
+   "runtime",
+   "webresults"
+  ],
+  "research": [
+   "context",
+   "controls",
+   "registry",
+   "sites"
+  ],
+  "resultlist": [
+   "packs"
+  ],
+  "resume": [
+   "ptt"
+  ],
+  "revision": [
+   "writing"
+  ],
+  "rewrite": [
+   "ptt"
+  ],
+  "runtime": [
+   "actorschedules",
+   "engine",
+   "installcap",
+   "ptt",
+   "stepcheck"
+  ],
+  "schedules": [
+   "actorschedules",
+   "panel",
+   "parse",
+   "ptt"
+  ],
+  "screen": [
+   "__main__",
+   "browse",
+   "clicks",
+   "context",
+   "dictate",
+   "engine",
+   "extension",
+   "hints",
+   "installcap",
+   "keyactions",
+   "pagecontrol",
+   "panel",
+   "perception",
+   "webplace"
+  ],
+  "session": [
+   "dictate",
+   "engine"
+  ],
+  "sites": [
+   "browse",
+   "context",
+   "files",
+   "pagecontrol",
+   "panel",
+   "parse",
+   "ptt",
+   "registry",
+   "remember",
+   "research",
+   "runtime",
+   "webcatalog",
+   "webplace"
+  ],
+  "snapshot": [
+   "orchestrator",
+   "runtime",
+   "taskstore"
+  ],
+  "speech": [
+   "__main__",
+   "layla",
+   "panel"
+  ],
+  "stepcheck": [
+   "autopilot"
+  ],
+  "stt": [
+   "__main__",
+   "panel",
+   "projects"
+  ],
+  "supervise": [
+   "ptt"
+  ],
+  "sysinfo": [
+   "__main__",
+   "panel",
+   "registry"
+  ],
+  "targets": [
+   "contracts",
+   "runtime"
+  ],
+  "task": [
+   "installcap",
+   "runtime"
+  ],
+  "taskplan": [
+   "autopilot",
+   "fuzzy",
+   "options"
+  ],
+  "taskstore": [
+   "longtask",
+   "orchestrator",
+   "ptt",
+   "supervise"
+  ],
+  "termagents": [
+   "dictation",
+   "packs",
+   "ptt"
+  ],
+  "testgen": [
+   "registry"
+  ],
+  "text": [
+   "amo",
+   "apps",
+   "clispeak",
+   "controls",
+   "dictate",
+   "dictation",
+   "draft",
+   "engine",
+   "forms",
+   "fuzzy",
+   "handsfree",
+   "installcap",
+   "keyactions",
+   "parse",
+   "ptt",
+   "runtime",
+   "sites",
+   "writing"
+  ],
+  "visualcheck": [
+   "clicks",
+   "hints",
+   "keyactions",
+   "menus"
+  ],
+  "webcatalog": [
+   "browse",
+   "handsfree",
+   "packs",
+   "parse",
+   "ptt",
+   "sites",
+   "webplace"
+  ],
+  "webplace": [
+   "handsfree",
+   "packs",
+   "parse"
+  ],
+  "webresults": [
+   "__main__",
+   "pagecontrol",
+   "panel"
+  ],
+  "windows": [
+   "controls",
+   "keyactions",
+   "registry",
+   "runtime",
+   "targets"
+  ],
+  "writing": [
+   "dictation",
+   "ptt",
+   "sites"
+  ],
+  "xping": []
+ },
+ "lines": {
+  "__init__": 3,
+  "__main__": 387,
+  "a11y": 700,
+  "actorschedules": 384,
+  "agent": 166,
+  "agentjobs": 1329,
+  "agentpipes": 949,
+  "agents": 122,
+  "amo": 153,
+  "appcatalog": 608,
+  "approvals": 261,
+  "apps": 199,
+  "assistant": 352,
+  "audit": 160,
+  "autofix": 108,
+  "autopilot": 1092,
+  "awareness": 164,
+  "bridge": 656,
+  "browse": 556,
+  "cancel": 186,
+  "choose": 1258,
+  "clicks": 703,
+  "clireadings": 420,
+  "clispeak": 517,
+  "codehelp": 344,
+  "commands": 595,
+  "context": 1609,
+  "contextstore": 1234,
+  "contracts": 548,
+  "controls": 1415,
+  "copying": 79,
+  "desktop": 438,
+  "desktopitems": 179,
+  "devtools": 231,
+  "dictate": 205,
+  "dictation": 1386,
+  "draft": 31,
+  "editor": 120,
+  "engine": 240,
+  "everyday": 168,
+  "extension": 704,
+  "extract": 86,
+  "fileagent": 812,
+  "filejournal": 695,
+  "fileops": 722,
+  "fileplan": 642,
+  "files": 983,
+  "fixes": 232,
+  "folderpick": 527,
+  "folders": 108,
+  "forms": 1079,
+  "fuzzy": 682,
+  "handsfree": 356,
+  "hints": 694,
+  "homefiles": 190,
+  "installcap": 207,
+  "keyactions": 1922,
+  "layla": 78,
+  "lifecycle": 256,
+  "listen": 303,
+  "llm": 876,
+  "longtask": 365,
+  "makefiles": 291,
+  "media": 397,
+  "memwatch": 197,
+  "menus": 180,
+  "models": 288,
+  "motion": 102,
+  "options": 582,
+  "orb": 930,
+  "orchestrator": 490,
+  "organize": 191,
+  "packs": 129,
+  "pagecontrol": 1279,
+  "pageverify": 233,
+  "panel": 1397,
+  "parse": 830,
+  "patches": 706,
+  "patchfiles": 198,
+  "paths": 120,
+  "perception": 618,
+  "planning": 182,
+  "policy": 18,
+  "procctl": 736,
+  "projectreport": 242,
+  "projects": 285,
+  "ptt": 1945,
+  "recall": 91,
+  "recipes": 184,
+  "recovery": 115,
+  "registry": 1150,
+  "remember": 720,
+  "report": 200,
+  "research": 131,
+  "resultlist": 62,
+  "resume": 69,
+  "revision": 34,
+  "rewrite": 104,
+  "runtime": 1261,
+  "schedules": 1005,
+  "screen": 593,
+  "session": 204,
+  "sites": 2368,
+  "snapshot": 149,
+  "speech": 284,
+  "stepcheck": 107,
+  "stt": 187,
+  "supervise": 395,
+  "sysinfo": 156,
+  "targets": 225,
+  "task": 51,
+  "taskplan": 505,
+  "taskstore": 471,
+  "termagents": 380,
+  "testgen": 104,
+  "text": 85,
+  "visualcheck": 118,
+  "webcatalog": 501,
+  "webplace": 430,
+  "webresults": 96,
+  "windows": 293,
+  "writing": 519,
+  "xping": 199
+ },
+ "module": {
+  "__init__": [],
+  "__main__": [
+   "audit",
+   "autopilot",
+   "engine",
+   "listen",
+   "llm",
+   "paths",
+   "speech",
+   "stt"
+  ],
+  "a11y": [],
+  "actorschedules": [
+   "approvals",
+   "cancel",
+   "everyday",
+   "runtime",
+   "schedules"
+  ],
+  "agent": [],
+  "agentjobs": [
+   "cancel",
+   "packs",
+   "paths"
+  ],
+  "agentpipes": [
+   "agentjobs",
+   "cancel",
+   "packs",
+   "paths"
+  ],
+  "agents": [
+   "apps"
+  ],
+  "amo": [
+   "text"
+  ],
+  "appcatalog": [
+   "apps",
+   "memwatch",
+   "packs"
+  ],
+  "approvals": [
+   "paths"
+  ],
+  "apps": [
+   "cancel",
+   "desktop",
+   "text"
+  ],
+  "assistant": [
+   "files",
+   "models",
+   "paths",
+   "projects"
+  ],
+  "audit": [
+   "contracts",
+   "files",
+   "paths"
+  ],
+  "autofix": [
+   "contracts"
+  ],
+  "autopilot": [
+   "contracts",
+   "llm",
+   "paths",
+   "stepcheck",
+   "taskplan"
+  ],
+  "awareness": [
+   "browse",
+   "contracts",
+   "dictation",
+   "files",
+   "pagecontrol"
+  ],
+  "bridge": [
+   "a11y",
+   "paths"
+  ],
+  "browse": [
+   "pagecontrol",
+   "paths",
+   "screen",
+   "sites",
+   "webcatalog"
+  ],
+  "cancel": [],
+  "choose": [
+   "clicks",
+   "dictation",
+   "options",
+   "packs",
+   "pagecontrol"
+  ],
+  "clicks": [
+   "a11y",
+   "cancel",
+   "dictation",
+   "screen",
+   "visualcheck"
+  ],
+  "clireadings": [],
+  "clispeak": [
+   "apps",
+   "clireadings",
+   "packs",
+   "text"
+  ],
+  "codehelp": [
+   "assistant",
+   "extract",
+   "files"
+  ],
+  "commands": [
+   "cancel",
+   "devtools",
+   "files",
+   "paths",
+   "projects"
+  ],
+  "context": [
+   "contracts",
+   "dictation",
+   "packs",
+   "research",
+   "screen"
+  ],
+  "contextstore": [
+   "paths"
+  ],
+  "contracts": [],
+  "controls": [
+   "agents",
+   "packs",
+   "research",
+   "text"
+  ],
+  "copying": [
+   "dictation"
+  ],
+  "desktop": [
+   "motion"
+  ],
+  "desktopitems": [
+   "folders",
+   "packs"
+  ],
+  "devtools": [
+   "cancel",
+   "files",
+   "paths",
+   "projects"
+  ],
+  "dictate": [
+   "a11y",
+   "desktop",
+   "dictation",
+   "screen",
+   "session",
+   "text"
+  ],
+  "dictation": [
+   "pagecontrol",
+   "termagents",
+   "text",
+   "writing"
+  ],
+  "draft": [
+   "text"
+  ],
+  "editor": [
+   "contextstore",
+   "dictation",
+   "files",
+   "patches",
+   "projects"
+  ],
+  "engine": [
+   "a11y",
+   "amo",
+   "appcatalog",
+   "desktop",
+   "dictate",
+   "extension",
+   "parse",
+   "runtime",
+   "screen",
+   "session",
+   "text"
+  ],
+  "everyday": [],
+  "extension": [
+   "amo",
+   "desktop",
+   "paths",
+   "screen"
+  ],
+  "extract": [],
+  "fileagent": [
+   "contextstore",
+   "options",
+   "packs"
+  ],
+  "filejournal": [
+   "cancel",
+   "fileplan",
+   "paths"
+  ],
+  "fileops": [
+   "cancel",
+   "fileagent",
+   "filejournal",
+   "fileplan",
+   "options",
+   "packs",
+   "paths"
+  ],
+  "fileplan": [
+   "fileagent",
+   "paths"
+  ],
+  "files": [
+   "controls",
+   "paths",
+   "sites"
+  ],
+  "fixes": [
+   "devtools",
+   "files",
+   "patches",
+   "patchfiles"
+  ],
+  "folderpick": [
+   "folders",
+   "options",
+   "packs"
+  ],
+  "folders": [
+   "dictation"
+  ],
+  "forms": [
+   "approvals",
+   "cancel",
+   "pagecontrol",
+   "paths",
+   "text"
+  ],
+  "fuzzy": [
+   "apps",
+   "controls",
+   "parse",
+   "paths",
+   "text"
+  ],
+  "handsfree": [
+   "parse",
+   "text"
+  ],
+  "hints": [
+   "clicks",
+   "dictation",
+   "packs",
+   "pagecontrol",
+   "screen",
+   "visualcheck"
+  ],
+  "homefiles": [
+   "files",
+   "folders",
+   "patches"
+  ],
+  "installcap": [
+   "amo",
+   "cancel",
+   "extension",
+   "parse",
+   "registry",
+   "runtime",
+   "screen",
+   "task",
+   "text"
+  ],
+  "keyactions": [
+   "clicks",
+   "dictation",
+   "packs",
+   "pagecontrol",
+   "screen",
+   "text",
+   "visualcheck",
+   "windows"
+  ],
+  "layla": [
+   "lifecycle",
+   "speech"
+  ],
+  "lifecycle": [
+   "paths"
+  ],
+  "listen": [
+   "engine"
+  ],
+  "llm": [
+   "assistant",
+   "cancel",
+   "files",
+   "paths",
+   "report"
+  ],
+  "longtask": [
+   "agent",
+   "controls",
+   "makefiles",
+   "parse",
+   "taskstore"
+  ],
+  "makefiles": [
+   "files",
+   "folders"
+  ],
+  "media": [
+   "controls"
+  ],
+  "memwatch": [
+   "paths"
+  ],
+  "menus": [
+   "dictation",
+   "visualcheck"
+  ],
+  "models": [
+   "paths"
+  ],
+  "motion": [
+   "paths"
+  ],
+  "options": [],
+  "orb": [
+   "dictation",
+   "packs"
+  ],
+  "orchestrator": [
+   "contracts",
+   "recovery",
+   "snapshot",
+   "taskstore"
+  ],
+  "organize": [
+   "filejournal",
+   "fileplan",
+   "folders",
+   "homefiles"
+  ],
+  "packs": [
+   "contracts"
+  ],
+  "pagecontrol": [
+   "cancel",
+   "screen"
+  ],
+  "pageverify": [],
+  "panel": [
+   "a11y",
+   "agent",
+   "assistant",
+   "audit",
+   "cancel",
+   "context",
+   "desktop",
+   "dictation",
+   "handsfree",
+   "layla",
+   "lifecycle",
+   "listen",
+   "llm",
+   "media",
+   "memwatch",
+   "orb",
+   "parse",
+   "paths",
+   "ptt",
+   "schedules",
+   "screen",
+   "sites",
+   "speech",
+   "sysinfo"
+  ],
+  "parse": [
+   "apps",
+   "controls",
+   "files",
+   "layla",
+   "schedules",
+   "sites",
+   "text",
+   "webcatalog",
+   "webplace"
+  ],
+  "patches": [
+   "cancel",
+   "devtools",
+   "dictation",
+   "files",
+   "patchfiles",
+   "paths",
+   "projects"
+  ],
+  "patchfiles": [
+   "cancel",
+   "files"
+  ],
+  "paths": [],
+  "perception": [
+   "cancel",
+   "clicks",
+   "dictation",
+   "hints",
+   "packs",
+   "screen"
+  ],
+  "planning": [
+   "registry"
+  ],
+  "policy": [],
+  "procctl": [
+   "apps",
+   "desktop",
+   "packs"
+  ],
+  "projectreport": [
+   "dictation",
+   "extract",
+   "files",
+   "paths"
+  ],
+  "projects": [
+   "browse",
+   "dictation",
+   "files",
+   "stt"
+  ],
+  "ptt": [
+   "actorschedules",
+   "agent",
+   "agents",
+   "appcatalog",
+   "approvals",
+   "apps",
+   "audit",
+   "autopilot",
+   "awareness",
+   "cancel",
+   "choose",
+   "contextstore",
+   "controls",
+   "copying",
+   "dictation",
+   "everyday",
+   "forms",
+   "fuzzy",
+   "layla",
+   "longtask",
+   "orchestrator",
+   "parse",
+   "paths",
+   "planning",
+   "recipes",
+   "report",
+   "resume",
+   "rewrite",
+   "runtime",
+   "schedules",
+   "sites",
+   "supervise",
+   "taskstore",
+   "text",
+   "webcatalog",
+   "writing"
+  ],
+  "recall": [],
+  "recipes": [],
+  "recovery": [
+   "contracts"
+  ],
+  "registry": [
+   "agents",
+   "apps",
+   "assistant",
+   "awareness",
+   "browse",
+   "clicks",
+   "codehelp",
+   "commands",
+   "contracts",
+   "controls",
+   "copying",
+   "desktop",
+   "devtools",
+   "dictation",
+   "editor",
+   "files",
+   "fixes",
+   "folders",
+   "homefiles",
+   "llm",
+   "makefiles",
+   "media",
+   "memwatch",
+   "menus",
+   "organize",
+   "packs",
+   "pagecontrol",
+   "patches",
+   "perception",
+   "projectreport",
+   "projects",
+   "recall",
+   "report",
+   "research",
+   "sites",
+   "sysinfo",
+   "testgen",
+   "windows"
+  ],
+  "remember": [
+   "contextstore",
+   "options",
+   "packs"
+  ],
+  "report": [
+   "paths"
+  ],
+  "research": [],
+  "resultlist": [
+   "packs",
+   "pagecontrol"
+  ],
+  "resume": [
+   "paths"
+  ],
+  "revision": [],
+  "rewrite": [
+   "assistant",
+   "files"
+  ],
+  "runtime": [
+   "approvals",
+   "apps",
+   "audit",
+   "cancel",
+   "commands",
+   "contextstore",
+   "contracts",
+   "controls",
+   "dictation",
+   "files",
+   "packs",
+   "parse",
+   "policy",
+   "registry",
+   "report",
+   "sites",
+   "snapshot",
+   "task",
+   "text"
+  ],
+  "schedules": [
+   "paths"
+  ],
+  "screen": [
+   "cancel",
+   "desktop",
+   "paths"
+  ],
+  "session": [
+   "paths"
+  ],
+  "sites": [
+   "apps",
+   "cancel",
+   "controls",
+   "desktop",
+   "research",
+   "text",
+   "webcatalog",
+   "writing"
+  ],
+  "snapshot": [
+   "contracts"
+  ],
+  "speech": [
+   "cancel"
+  ],
+  "stepcheck": [
+   "commands",
+   "contracts",
+   "llm",
+   "registry"
+  ],
+  "stt": [
+   "paths"
+  ],
+  "supervise": [
+   "contracts",
+   "longtask",
+   "parse",
+   "recovery",
+   "taskstore"
+  ],
+  "sysinfo": [],
+  "targets": [
+   "contracts"
+  ],
+  "task": [
+   "contracts"
+  ],
+  "taskplan": [
+   "contracts",
+   "packs"
+  ],
+  "taskstore": [
+   "contracts",
+   "paths",
+   "recovery",
+   "snapshot"
+  ],
+  "termagents": [],
+  "testgen": [
+   "files",
+   "patches",
+   "patchfiles",
+   "projects"
+  ],
+  "text": [],
+  "visualcheck": [],
+  "webcatalog": [
+   "packs",
+   "pagecontrol"
+  ],
+  "webplace": [
+   "appcatalog",
+   "apps",
+   "packs",
+   "pagecontrol",
+   "screen",
+   "webcatalog"
+  ],
+  "webresults": [],
+  "windows": [
+   "apps",
+   "dictation"
+  ],
+  "writing": [
+   "approvals",
+   "desktop",
+   "revision",
+   "text"
+  ],
+  "xping": []
+ },
+ "scc_all": [
+  [
+   "agent",
+   "agentjobs",
+   "agentpipes",
+   "appcatalog",
+   "assistant",
+   "awareness",
+   "browse",
+   "choose",
+   "clicks",
+   "clispeak",
+   "codehelp",
+   "commands",
+   "context",
+   "contextstore",
+   "contracts",
+   "controls",
+   "copying",
+   "desktopitems",
+   "devtools",
+   "dictation",
+   "editor",
+   "fileagent",
+   "filejournal",
+   "fileops",
+   "fileplan",
+   "files",
+   "fixes",
+   "folderpick",
+   "folders",
+   "hints",
+   "homefiles",
+   "keyactions",
+   "llm",
+   "makefiles",
+   "media",
+   "menus",
+   "options",
+   "orb",
+   "organize",
+   "packs",
+   "pagecontrol",
+   "pageverify",
+   "parse",
+   "patches",
+   "patchfiles",
+   "perception",
+   "procctl",
+   "projectreport",
+   "projects",
+   "registry",
+   "remember",
+   "research",
+   "resultlist",
+   "schedules",
+   "sites",
+   "targets",
+   "taskplan",
+   "termagents",
+   "testgen",
+   "webcatalog",
+   "webplace",
+   "windows"
+  ],
+  [
+   "autopilot",
+   "ptt",
+   "stepcheck"
+  ],
+  [
+   "listen",
+   "panel"
+  ]
+ ],
+ "scc_module": [],
+ "scc_module_deferred": [
+  [
+   "agent",
+   "agentjobs",
+   "agentpipes",
+   "appcatalog",
+   "assistant",
+   "awareness",
+   "browse",
+   "choose",
+   "clicks",
+   "codehelp",
+   "commands",
+   "context",
+   "contextstore",
+   "contracts",
+   "controls",
+   "copying",
+   "devtools",
+   "dictation",
+   "editor",
+   "fileagent",
+   "filejournal",
+   "fileplan",
+   "files",
+   "fixes",
+   "folderpick",
+   "folders",
+   "hints",
+   "homefiles",
+   "keyactions",
+   "llm",
+   "makefiles",
+   "media",
+   "menus",
+   "options",
+   "organize",
+   "packs",
+   "pagecontrol",
+   "pageverify",
+   "parse",
+   "patches",
+   "patchfiles",
+   "perception",
+   "procctl",
+   "projectreport",
+   "projects",
+   "registry",
+   "research",
+   "schedules",
+   "sites",
+   "targets",
+   "taskplan",
+   "termagents",
+   "testgen",
+   "webcatalog",
+   "webplace",
+   "windows"
+  ],
+  [
+   "autopilot",
+   "ptt",
+   "stepcheck"
+  ],
+  [
+   "listen",
+   "panel"
+  ]
+ ],
+ "tests_of": {
+  "__init__": [],
+  "__main__": [
+   "test_addon_prompt.py",
+   "test_aios.py",
+   "test_autonomy.py",
+   "test_cli_flags.py",
+   "test_controls.py",
+   "test_m1.py",
+   "test_voice_os.py"
+  ],
+  "a11y": [
+   "live_flow.py",
+   "test_a11y_focus.py",
+   "test_a11y_target_scope.py",
+   "test_choose.py",
+   "test_clicks.py",
+   "test_keyactions.py",
+   "test_perception.py",
+   "test_perception_paths.py"
+  ],
+  "actorschedules": [],
+  "agent": [
+   "test_autonomy.py",
+   "test_browse.py",
+   "test_extract.py",
+   "test_projects.py",
+   "test_voice_regression.py",
+   "test_webcatalog.py",
+   "test_webplace.py",
+   "test_windows.py"
+  ],
+  "agentjobs": [
+   "benchmark_workflows.py",
+   "test_agentjobs.py",
+   "test_agentpipes.py",
+   "test_dictation.py",
+   "test_target_faults.py"
+  ],
+  "agentpipes": [
+   "test_agentpipes.py"
+  ],
+  "agents": [
+   "test_morning_setup.py",
+   "test_webcatalog.py"
+  ],
+  "amo": [
+   "test_addon_prompt.py",
+   "test_m3.py",
+   "test_voice_os.py"
+  ],
+  "appcatalog": [
+   "test_appcatalog.py",
+   "test_cancel_safety.py",
+   "test_fuzzy.py",
+   "test_keyactions.py",
+   "test_m1.py",
+   "test_webplace.py"
+  ],
+  "approvals": [
+   "test_approvals.py",
+   "test_autofix.py",
+   "test_faults.py",
+   "test_fileops.py",
+   "test_prepared_specs.py",
+   "test_private_state.py"
+  ],
+  "apps": [
+   "test_cancel_safety.py",
+   "test_codehelp.py",
+   "test_m1.py",
+   "test_m2.py",
+   "test_procctl.py",
+   "test_webcatalog.py"
+  ],
+  "assistant": [
+   "benchmark_workflows.py",
+   "test_approvals.py",
+   "test_assistant.py",
+   "test_autofix.py",
+   "test_autonomy.py",
+   "test_cloud_route.py",
+   "test_codehelp.py",
+   "test_fixes.py",
+   "test_handsfree.py",
+   "test_injection.py",
+   "test_makefiles.py",
+   "test_patches.py",
+   "test_plan_eval.py",
+   "test_planning.py",
+   "test_projects.py",
+   "test_revision.py",
+   "test_scenario.py",
+   "test_secret_withholding.py",
+   "test_webresults.py",
+   "test_windows.py"
+  ],
+  "audit": [
+   "benchmark_workflows.py",
+   "test_aios.py",
+   "test_audit_log.py",
+   "test_autonomy.py",
+   "test_cli_flags.py",
+   "test_context.py",
+   "test_contextstore.py",
+   "test_controls.py",
+   "test_cross_safety.py",
+   "test_dictation.py",
+   "test_form_fill_target.py",
+   "test_form_submit.py",
+   "test_form_target.py",
+   "test_keyactions.py",
+   "test_m1.py",
+   "test_m2.py",
+   "test_phase7_flow.py",
+   "test_private_state.py",
+   "test_readiness.py",
+   "test_recall.py",
+   "test_reliability.py",
+   "test_remember.py"
+  ],
+  "autofix": [
+   "test_task_approvals.py"
+  ],
+  "autopilot": [
+   "test_autonomy.py",
+   "test_capability_contract.py",
+   "test_engine.py",
+   "test_fileagent.py",
+   "test_injection.py",
+   "test_routes.py",
+   "test_task_approvals.py",
+   "test_taskplan.py"
+  ],
+  "awareness": [
+   "test_handsfree.py"
+  ],
+  "bridge": [
+   "faults.py",
+   "test_addon_js.py",
+   "test_bridge.py",
+   "test_bridge_protocol.py",
+   "test_bridge_results.py",
+   "test_faults.py",
+   "test_pagedraft.py",
+   "test_perception.py",
+   "test_perception_paths.py",
+   "test_private_state.py",
+   "test_sourcelinks.py"
+  ],
+  "browse": [
+   "test_browse.py"
+  ],
+  "cancel": [
+   "benchmark_suite.py",
+   "benchmark_workflows.py",
+   "test_addon_prompt.py",
+   "test_agentjobs.py",
+   "test_aios.py",
+   "test_appcatalog.py",
+   "test_approvals.py",
+   "test_autonomy.py",
+   "test_bound_targets.py",
+   "test_cancel_safety.py",
+   "test_capability_contract.py",
+   "test_clicks.py",
+   "test_clispeak.py",
+   "test_codehelp.py",
+   "test_commands.py",
+   "test_context.py",
+   "test_contextstore.py",
+   "test_controls.py",
+   "test_cross_safety.py",
+   "test_deepseek_routes.py",
+   "test_dictation.py",
+   "test_faults.py",
+   "test_file_window_targeting.py",
+   "test_fileagent.py",
+   "test_fileops.py",
+   "test_fixes.py",
+   "test_folderpick.py",
+   "test_form_submit.py",
+   "test_homefiles.py",
+   "test_injection.py",
+   "test_keyactions.py",
+   "test_layla.py",
+   "test_m1.py",
+   "test_m2.py",
+   "test_m3.py",
+   "test_m4.py",
+   "test_m5.py",
+   "test_m6.py",
+   "test_morning_setup.py",
+   "test_observed.py",
+   "test_patch_safety.py",
+   "test_perception.py",
+   "test_perception_paths.py",
+   "test_phase7_flow.py",
+   "test_private_state.py",
+   "test_procctl.py",
+   "test_readiness.py",
+   "test_reliability.py",
+   "test_remember.py",
+   "test_routes.py",
+   "test_scenario.py",
+   "test_schedules.py",
+   "test_secret_withholding.py",
+   "test_sourcelinks.py",
+   "test_step_tokens.py",
+   "test_target_binding.py",
+   "test_target_faults.py",
+   "test_visualcheck.py",
+   "test_voice_os.py",
+   "test_webresults.py"
+  ],
+  "choose": [
+   "test_choose.py"
+  ],
+  "clicks": [
+   "test_bridge_protocol.py",
+   "test_clicks.py",
+   "test_hints.py"
+  ],
+  "clireadings": [
+   "test_clispeak.py"
+  ],
+  "clispeak": [
+   "test_clispeak.py"
+  ],
+  "codehelp": [
+   "test_autonomy.py",
+   "test_cloud_route.py",
+   "test_codehelp.py",
+   "test_routes.py",
+   "test_secret_withholding.py"
+  ],
+  "commands": [
+   "test_agentjobs.py",
+   "test_autonomy.py",
+   "test_cancel_safety.py",
+   "test_clispeak.py",
+   "test_commands.py",
+   "test_injection.py",
+   "test_private_state.py"
+  ],
+  "context": [
+   "test_context.py"
+  ],
+  "contextstore": [
+   "test_contextstore.py",
+   "test_file_window_targeting.py",
+   "test_makefiles.py",
+   "test_remember.py"
+  ],
+  "contracts": [
+   "benchmark_suite.py",
+   "test_action_specs.py",
+   "test_bound_targets.py",
+   "test_capability_contract.py",
+   "test_clicks.py",
+   "test_contracts.py",
+   "test_cross_safety.py",
+   "test_form_submit.py",
+   "test_hints.py",
+   "test_menus.py",
+   "test_observed.py",
+   "test_prepared_specs.py",
+   "test_save_check.py",
+   "test_send_verification.py",
+   "test_step_tokens.py",
+   "test_supervise.py"
+  ],
+  "controls": [
+   "test_autonomy.py",
+   "test_clispeak.py",
+   "test_context.py",
+   "test_controls.py",
+   "test_fileops.py",
+   "test_fuzzy.py",
+   "test_homefiles.py",
+   "test_keyactions.py",
+   "test_organize.py",
+   "test_packs.py",
+   "test_procctl.py",
+   "test_resultlist.py"
+  ],
+  "copying": [
+   "test_copying.py",
+   "test_sourcelinks.py"
+  ],
+  "desktop": [
+   "live_flow.py",
+   "test_controls.py",
+   "test_dictation.py",
+   "test_file_window_targeting.py",
+   "test_keyactions.py",
+   "test_m1.py",
+   "test_m2.py",
+   "test_m4.py",
+   "test_procctl.py",
+   "test_readiness.py",
+   "test_voice_os.py"
+  ],
+  "desktopitems": [
+   "test_cancel_safety.py",
+   "test_morning_setup.py"
+  ],
+  "devtools": [
+   "test_agentjobs.py",
+   "test_cancel_safety.py",
+   "test_devtools.py",
+   "test_target_faults.py"
+  ],
+  "dictate": [
+   "live_flow.py"
+  ],
+  "dictation": [
+   "benchmark_workflows.py",
+   "test_action_specs.py",
+   "test_dictation.py",
+   "test_faults.py",
+   "test_layla.py",
+   "test_orb.py",
+   "test_send_verification.py"
+  ],
+  "draft": [
+   "test_draft.py"
+  ],
+  "editor": [
+   "test_cancel_safety.py",
+   "test_file_window_targeting.py"
+  ],
+  "engine": [
+   "live_flow.py",
+   "test_addon_prompt.py",
+   "test_m1.py",
+   "test_m2.py",
+   "test_voice_os.py"
+  ],
+  "everyday": [
+   "test_codehelp.py"
+  ],
+  "extension": [
+   "live_flow.py",
+   "test_addon_prompt.py",
+   "test_m3.py",
+   "test_voice_os.py"
+  ],
+  "extract": [
+   "test_extract.py"
+  ],
+  "fileagent": [
+   "test_cancel_safety.py",
+   "test_contextstore.py",
+   "test_fileagent.py"
+  ],
+  "filejournal": [
+   "test_fileops.py",
+   "test_organize.py"
+  ],
+  "fileops": [
+   "test_fileops.py"
+  ],
+  "fileplan": [
+   "test_fileops.py",
+   "test_secret_withholding.py"
+  ],
+  "files": [
+   "benchmark_workflows.py",
+   "test_agentjobs.py",
+   "test_assistant.py",
+   "test_autonomy.py",
+   "test_bound_targets.py",
+   "test_browse.py",
+   "test_cancel_safety.py",
+   "test_clispeak.py",
+   "test_codehelp.py",
+   "test_commands.py",
+   "test_context.py",
+   "test_contextstore.py",
+   "test_devtools.py",
+   "test_engine.py",
+   "test_file_window_targeting.py",
+   "test_fixes.py",
+   "test_fuzzy.py",
+   "test_injection.py",
+   "test_keyactions.py",
+   "test_m6.py",
+   "test_patch_safety.py",
+   "test_patches.py",
+   "test_plan_eval.py",
+   "test_private_state.py",
+   "test_projectreport.py",
+   "test_projects.py",
+   "test_remember.py",
+   "test_save_check.py",
+   "test_schedules.py",
+   "test_secret_withholding.py",
+   "test_target_faults.py",
+   "test_task_approvals.py",
+   "test_taskplan.py",
+   "test_windows.py"
+  ],
+  "fixes": [
+   "test_fixes.py"
+  ],
+  "folderpick": [
+   "test_cancel_safety.py",
+   "test_folderpick.py"
+  ],
+  "folders": [
+   "test_cancel_safety.py"
+  ],
+  "forms": [
+   "test_dictation.py",
+   "test_form_fill_target.py",
+   "test_form_submit.py",
+   "test_form_target.py",
+   "test_m5.py",
+   "test_private_state.py",
+   "test_readiness.py"
+  ],
+  "fuzzy": [
+   "test_fuzzy.py",
+   "test_schedules.py"
+  ],
+  "handsfree": [
+   "test_handsfree.py",
+   "test_layla.py",
+   "test_voice_regression.py",
+   "test_webplace.py"
+  ],
+  "hints": [
+   "test_hints.py",
+   "test_prepared_specs.py"
+  ],
+  "homefiles": [
+   "test_homefiles.py"
+  ],
+  "installcap": [
+   "test_addon_prompt.py",
+   "test_capability_contract.py",
+   "test_m3.py",
+   "test_m6.py",
+   "test_projects.py"
+  ],
+  "keyactions": [
+   "benchmark_workflows.py",
+   "test_keyactions.py",
+   "test_target_binding.py",
+   "test_task_approvals.py",
+   "test_webplace.py"
+  ],
+  "layla": [
+   "test_layla.py"
+  ],
+  "lifecycle": [
+   "test_aios.py",
+   "test_handsfree.py",
+   "test_layla.py",
+   "test_orb.py",
+   "test_private_state.py"
+  ],
+  "listen": [
+   "test_handsfree.py",
+   "test_m1.py",
+   "test_memwatch.py"
+  ],
+  "llm": [
+   "test_autonomy.py",
+   "test_cloud_route.py",
+   "test_deepseek_routes.py",
+   "test_injection.py",
+   "test_plan_eval.py",
+   "test_private_state.py",
+   "test_routes.py",
+   "test_secret_withholding.py"
+  ],
+  "longtask": [
+   "test_longtask.py"
+  ],
+  "makefiles": [
+   "test_makefiles.py"
+  ],
+  "media": [
+   "test_controls.py",
+   "test_webresults.py"
+  ],
+  "memwatch": [
+   "test_memwatch.py",
+   "test_private_state.py"
+  ],
+  "menus": [],
+  "models": [
+   "test_models.py"
+  ],
+  "motion": [
+   "test_autonomy.py",
+   "test_keyactions.py",
+   "test_voice_os.py"
+  ],
+  "options": [
+   "test_agentjobs.py",
+   "test_choose.py",
+   "test_contextstore.py",
+   "test_dictation.py",
+   "test_fileagent.py",
+   "test_fileops.py",
+   "test_folderpick.py",
+   "test_keyactions.py",
+   "test_remember.py"
+  ],
+  "orb": [
+   "test_layla.py",
+   "test_orb.py",
+   "test_task_approvals.py"
+  ],
+  "orchestrator": [
+   "test_form_submit.py",
+   "test_observed.py",
+   "test_orchestrator.py",
+   "test_supervise.py"
+  ],
+  "organize": [
+   "test_organize.py"
+  ],
+  "packs": [
+   "test_capability_contract.py",
+   "test_fuzzy.py",
+   "test_packs.py"
+  ],
+  "pagecontrol": [
+   "benchmark_workflows.py",
+   "test_bridge_results.py",
+   "test_browse.py",
+   "test_browser_trials.py",
+   "test_choose.py",
+   "test_contextstore.py",
+   "test_controls.py",
+   "test_fileagent.py",
+   "test_fuzzy.py",
+   "test_phase7_flow.py",
+   "test_remember.py",
+   "test_resultlist.py",
+   "test_sourcelinks.py",
+   "test_target_faults.py",
+   "test_webplace.py",
+   "test_webresults.py"
+  ],
+  "pageverify": [
+   "test_pageverify.py"
+  ],
+  "panel": [
+   "test_agentjobs.py",
+   "test_approvals.py",
+   "test_autonomy.py",
+   "test_browse.py",
+   "test_controls.py",
+   "test_handsfree.py",
+   "test_layla.py",
+   "test_orb.py",
+   "test_schedules.py"
+  ],
+  "parse": [
+   "test_aios.py",
+   "test_autonomy.py",
+   "test_clicks.py",
+   "test_clispeak.py",
+   "test_controls.py",
+   "test_fileops.py",
+   "test_fuzzy.py",
+   "test_hints.py",
+   "test_keyactions.py",
+   "test_layla.py",
+   "test_m1.py",
+   "test_m2.py",
+   "test_m3.py",
+   "test_m6.py",
+   "test_morning_setup.py",
+   "test_orb.py",
+   "test_packs.py",
+   "test_perception_paths.py",
+   "test_procctl.py",
+   "test_projects.py",
+   "test_readiness.py",
+   "test_revision.py",
+   "test_supervise.py",
+   "test_voice_os.py",
+   "test_voice_regression.py",
+   "test_webcatalog.py",
+   "test_webplace.py",
+   "test_windows.py"
+  ],
+  "patches": [
+   "test_codehelp.py",
+   "test_fixes.py",
+   "test_patch_safety.py",
+   "test_patches.py"
+  ],
+  "patchfiles": [
+   "test_fixes.py"
+  ],
+  "paths": [
+   "live_flow.py",
+   "test_addon_prompt.py",
+   "test_engine.py",
+   "test_m1.py",
+   "test_m3.py",
+   "test_m6.py",
+   "test_private_state.py",
+   "test_readiness.py",
+   "test_voice_regression.py"
+  ],
+  "perception": [
+   "test_perception.py",
+   "test_perception_paths.py"
+  ],
+  "planning": [
+   "test_planning.py"
+  ],
+  "policy": [
+   "test_m2.py",
+   "test_m6.py"
+  ],
+  "procctl": [
+   "test_procctl.py",
+   "test_task_approvals.py"
+  ],
+  "projectreport": [
+   "test_cancel_safety.py",
+   "test_private_state.py",
+   "test_projectreport.py"
+  ],
+  "projects": [
+   "test_cancel_safety.py",
+   "test_projects.py"
+  ],
+  "ptt": [
+   "benchmark_workflows.py",
+   "test_addon_prompt.py",
+   "test_aios.py",
+   "test_autonomy.py",
+   "test_contextstore.py",
+   "test_controls.py",
+   "test_cross_safety.py",
+   "test_dictation.py",
+   "test_fileagent.py",
+   "test_folderpick.py",
+   "test_form_submit.py",
+   "test_fuzzy.py",
+   "test_keyactions.py",
+   "test_m1.py",
+   "test_m2.py",
+   "test_m3.py",
+   "test_m4.py",
+   "test_m5.py",
+   "test_m6.py",
+   "test_morning_setup.py",
+   "test_phase7_flow.py",
+   "test_readiness.py",
+   "test_remember.py",
+   "test_voice_os.py",
+   "test_voice_regression.py"
+  ],
+  "recall": [
+   "test_recall.py"
+  ],
+  "recipes": [
+   "test_fileagent.py"
+  ],
+  "recovery": [
+   "test_supervise.py"
+  ],
+  "registry": [
+   "benchmark_suite.py",
+   "benchmark_workflows.py",
+   "faults.py",
+   "test_action_specs.py",
+   "test_addon_prompt.py",
+   "test_approvals.py",
+   "test_autonomy.py",
+   "test_benchmark.py",
+   "test_bound_targets.py",
+   "test_cancel_safety.py",
+   "test_capability_contract.py",
+   "test_choose.py",
+   "test_click_context.py",
+   "test_click_tiers.py",
+   "test_clispeak.py",
+   "test_cloud_route.py",
+   "test_commands.py",
+   "test_context.py",
+   "test_contracts.py",
+   "test_deepseek_routes.py",
+   "test_fileagent.py",
+   "test_fileops.py",
+   "test_fuzzy.py",
+   "test_hints.py",
+   "test_keyactions.py",
+   "test_m2.py",
+   "test_m3.py",
+   "test_m6.py",
+   "test_orb.py",
+   "test_packs.py",
+   "test_prepared_specs.py",
+   "test_procctl.py",
+   "test_remember.py",
+   "test_step_tokens.py",
+   "test_supervise.py",
+   "test_target_binding.py",
+   "test_target_faults.py"
+  ],
+  "remember": [
+   "benchmark_workflows.py",
+   "test_contextstore.py",
+   "test_remember.py"
+  ],
+  "report": [
+   "test_autonomy.py",
+   "test_choose.py",
+   "test_cloud_route.py",
+   "test_contextstore.py",
+   "test_deepseek_routes.py",
+   "test_folderpick.py",
+   "test_makefiles.py",
+   "test_phase7_flow.py",
+   "test_private_state.py",
+   "test_routes.py",
+   "test_sourcelinks.py"
+  ],
+  "research": [
+   "test_morning_setup.py",
+   "test_webcatalog.py"
+  ],
+  "resultlist": [],
+  "resume": [
+   "test_resume.py"
+  ],
+  "revision": [],
+  "rewrite": [],
+  "runtime": [
+   "test_action_specs.py",
+   "test_approvals.py",
+   "test_autonomy.py",
+   "test_bound_targets.py",
+   "test_cancel_safety.py",
+   "test_capability_contract.py",
+   "test_commands.py",
+   "test_context.py",
+   "test_engine.py",
+   "test_faults.py",
+   "test_fileagent.py",
+   "test_fuzzy.py",
+   "test_injection.py",
+   "test_m2.py",
+   "test_m3.py",
+   "test_m6.py",
+   "test_observed.py",
+   "test_plan_eval.py",
+   "test_planning.py",
+   "test_remember.py",
+   "test_schedules.py",
+   "test_step_tokens.py",
+   "test_target_faults.py",
+   "test_taskplan.py",
+   "test_webcatalog.py"
+  ],
+  "schedules": [
+   "test_schedules.py"
+  ],
+  "screen": [
+   "live_flow.py",
+   "test_addon_prompt.py",
+   "test_autonomy.py",
+   "test_bridge_protocol.py",
+   "test_browse.py",
+   "test_clicks.py",
+   "test_context.py",
+   "test_controls.py",
+   "test_fileagent.py",
+   "test_handsfree.py",
+   "test_hints.py",
+   "test_keyactions.py",
+   "test_m3.py",
+   "test_perception.py",
+   "test_perception_paths.py",
+   "test_private_state.py",
+   "test_voice_os.py"
+  ],
+  "session": [
+   "live_flow.py",
+   "test_addon_prompt.py",
+   "test_m1.py",
+   "test_m2.py",
+   "test_private_state.py",
+   "test_voice_os.py"
+  ],
+  "sites": [
+   "test_cancel_safety.py",
+   "test_controls.py",
+   "test_m3.py",
+   "test_morning_setup.py",
+   "test_pagedraft.py",
+   "test_webcatalog.py"
+  ],
+  "snapshot": [
+   "test_observed.py"
+  ],
+  "speech": [
+   "test_layla.py",
+   "test_voice_os.py"
+  ],
+  "stepcheck": [
+   "test_capability_contract.py",
+   "test_commands.py"
+  ],
+  "stt": [
+   "test_readiness.py",
+   "test_voice_regression.py"
+  ],
+  "supervise": [
+   "test_supervise.py"
+  ],
+  "sysinfo": [
+   "test_controls.py"
+  ],
+  "targets": [
+   "test_bound_targets.py"
+  ],
+  "task": [
+   "test_approvals.py",
+   "test_bound_targets.py",
+   "test_cancel_safety.py",
+   "test_capability_contract.py",
+   "test_faults.py",
+   "test_m1.py",
+   "test_m2.py",
+   "test_observed.py",
+   "test_step_tokens.py",
+   "test_target_faults.py"
+  ],
+  "taskplan": [
+   "test_autonomy.py",
+   "test_fileagent.py",
+   "test_packs.py",
+   "test_taskplan.py"
+  ],
+  "taskstore": [
+   "test_action_specs.py",
+   "test_form_submit.py",
+   "test_longtask.py",
+   "test_observed.py",
+   "test_orchestrator.py",
+   "test_prepared_specs.py",
+   "test_private_state.py",
+   "test_supervise.py",
+   "test_task_approvals.py"
+  ],
+  "termagents": [],
+  "testgen": [],
+  "text": [
+   "test_readiness.py",
+   "test_voice_os.py"
+  ],
+  "visualcheck": [
+   "test_visualcheck.py"
+  ],
+  "webcatalog": [
+   "test_webcatalog.py"
+  ],
+  "webplace": [
+   "test_webplace.py"
+  ],
+  "webresults": [
+   "test_webresults.py"
+  ],
+  "windows": [
+   "benchmark_workflows.py",
+   "test_benchmark.py",
+   "test_bound_targets.py",
+   "test_cross_safety.py",
+   "test_engine.py",
+   "test_keyactions.py",
+   "test_longtask.py",
+   "test_orchestrator.py",
+   "test_target_binding.py",
+   "test_windows.py"
+  ],
+  "writing": [
+   "test_aios.py"
+  ],
+  "xping": [
+   "test_procctl.py"
+  ]
+ },
+ "typing": {
+  "actorschedules": [
+   "ptt"
+  ],
+  "contextstore": [
+   "report"
+  ],
+  "task": [
+   "snapshot"
+  ]
+ }
+}

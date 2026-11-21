@@ -36,6 +36,61 @@ What was tried live before this work:
 | Conversation mode (30 seconds without the name) | The window started; it was not spoken to: MANUAL-PENDING | docs/TESTLOG.md, 2026-11-01 15:40 |
 | Typed live tests B, C, D and E on the real desktop | PASS, typed phrases, no microphone | docs/TESTLOG.md, 2026-11-01 14:58 and 16:40–19:22 |
 
+## Layla (2026-11-10, branch `feat/layla`)
+
+The assistant is called **Layla** now. The program, its folder and the `./voice-os` command keep their names.
+
+**The one sentence for the morning.** Your saved setting has hands-free off (`"hands_free": false` in
+`state/settings.json`, read on 2026-11-10 23:30). Start Layla, then either left-click the orb once, or hold Space in
+the details window and say:
+
+```text
+Layla, hands free on
+```
+
+The choice is saved at once, so from then on she listens whenever she runs. Since 2026-11-14 a simple command needs no
+name: one fixed command that needs no approval and changes no data, such as `open Firefox`, `scroll down` or `what
+can I say`. Anything
+else starts with her name: a command with your own words, several at once, anything that asks for approval, writing,
+autopilot and questions, and `Layla, approve submit`.
+`Layla, hands free off` turns it off again. Other phrasings work too: `turn on hands free`, `go hands free`,
+`listen all the time`; `turn off hands free`, `stop hands free`.
+
+**Her name.** `Layla`, `hey Layla`, `hi Layla`, `hello Layla`, `okay Layla` and `ok Layla` address her: "Layla,
+open Firefox", "hey Layla, what can I say". The older names still work: `AIOS`, `hey AIOS`, `computer`,
+`hey desktop`. Her bare name counts only before a command, a question, an answer or a stop, so "Layla on the
+toggle" (how the model once heard "lay it on the table") and "Layla is my sister" are ignored (her bare name
+wakes before a question only when it starts with what, why, how, tell me, explain, define or describe); `later`, `lay`, `louder` and `well` never
+count. `stop` and `stop Layla` stop her. `who are you` gets "I'm Layla…".
+
+**Hands-free answers, without the details window.** While she waits for you, `approve` and `reject` need no
+name. `approve submit` (tier 3: send, submit, push, delete) always needs it: say `Layla, approve submit` (or
+`Layla`, then `approve submit` as your next words), or hold the button. Said without her name it is shown as not
+for her, and while something waits for it she says "Say Layla, approve submit. Nothing has been sent." The old
+names ("AIOS", "computer") do not count for it. `stop` always works. `Layla, pause listening` pauses her without a click to come back:
+the microphone stays on, the lamp is orange and the orb says "Paused · say “Layla, resume”", and she listens only
+for `Layla, resume` (or `resume, Layla`) and the stop words. Everything else said while paused is dropped: not
+acted on, not shown, not kept, and a plain "resume" (from a video, say) does not unpause her. To close the
+microphone completely, say `Layla, hands free off` or click the orb; then a click (or holding Space) is needed to
+talk to her again.
+
+**Her voice** is the Piper voice Amy (`en_US-amy-medium`, female). `ryan voice` switches to Ryan, and
+`Layla, use your own voice` (or `female voice`, `amy voice`) switches back. Without Piper she speaks with espeak's
+female variant (`en-us+f3`).
+
+**The listening indicator** stays as it was: the orb's lamp is red whenever the microphone is open, hands-free or
+not, and the orb is always on screen while Layla runs.
+
+**Pending gate (AGENTS.md §3): your menu and login entries.** Start-at-login is already on: Voice OS wrote
+`~/.config/autostart/voice-os.desktop` and `~/.local/share/applications/voice-os.desktop` earlier, both named
+"Voice OS" and starting `/home/ahmad/Desktop/OS/voice-os`. Nothing in this branch touches them. After you land
+this branch in `main`, this rewrites both with the name Layla (it changes only those two files, which Voice OS
+marks as its own):
+
+```bash
+cd /home/ahmad/Desktop/OS && ./voice-os install --autostart
+```
+
 ## 1. Start
 
 The orb and the hidden details window are new at `663e4fa`. This section says what the code does; none of it was
@@ -74,10 +129,10 @@ Last, Screen and Next lines, the Stop and Pause buttons, and Settings.
 
 | Setting | What it does |
 |---|---|
-| Listen (say “AIOS” to start a conversation) | Hands-free listening. It is on unless you turned it off. The orb's left click is the same switch. Kept as `hands_free` in `state/settings.json`. |
-| Start Voice OS when I log in | Adds or removes `~/.config/autostart/voice-os.desktop`. |
-| Open this window when Voice OS starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
-| Quit Voice OS | Turns the microphone off and closes the orb and the details window. |
+| Hands-free: listen for commands | Hands-free listening. It is on unless you turned it off. The orb's left click is the same switch, and so is saying `hands free on` or `off`. Kept as `hands_free` in `state/settings.json`. |
+| Start Layla when I log in | Adds or removes `~/.config/autostart/voice-os.desktop`. |
+| Open this window when Layla starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
+| Quit Layla | Turns the microphone off and closes the orb and the details window. |
 
 The first start asks "Start Voice OS when you log in?" inside the details window. That window is hidden by
 default, so right-click the orb once to answer, or use `./voice-os install`.
@@ -89,31 +144,36 @@ from the menu, each start and stop is written with its reason to `state/logs/pan
 
 ### Hands-free, the default
 
-Say the name and the command in one go:
+A simple command needs no name (2026-11-14): one whole fixed command that needs no approval and is no click,
+writing or change to data (forget, discard, cancel, copy, summarize, close a tab), such as `open Firefox`, `scroll down`, `pause the video` or `what can I say`. It does not start the 8-second
+window or the conversation below, and while an approval waits it does not count. For anything else, say the name and
+the command in one go:
 
 ```text
+Layla, open Firefox
+hey Layla, what is my ip address
 AIOS, open Firefox
-computer, what is my ip address
 ```
 
 The small speech model hears "AIOS" as a run of short sounds ("a i o s", "ios" and others). Two or more of them in
 a row, followed by a command, count as the name. One alone ("and", "I") never counts, because everyday sentences
 start that way. "hey AIOS" and "computer" count too.
 
-Speech without the name is ignored. The details window's Heard line shows it with "(not for me: no “AIOS”)"; the
-orb shows only words meant for Voice OS.
+Other speech without the name is ignored. The details window's Heard line shows it with "(not for me: no command, and
+no “Layla”)"; the orb shows only words meant for Voice OS.
 
-Without the name, only these act:
+Without the name, only these act besides simple commands:
 
 - the stop words (see [Stop](#4-stop));
-- `approve`, `approve submit`, `reject`, `yes` and `no` while something waits for them;
+- `approve`, `reject`, `yes` and `no` while something waits for them (`approve submit` needs the name:
+  `Layla, approve submit`);
 - your words while dictation is on: they are typed.
 
 **After a reply** the name is not needed for a while:
 
 ```mermaid
 flowchart LR
-  W["Listening for the name<br/>only AIOS or computer and a command act"]
+  W["Listening for the name<br/>the name and a command act; so does a simple command alone"]
   F["8 seconds after the reply<br/>the next words act once, whatever they are"]
   C["Conversation, until 30 seconds of quiet<br/>commands act without the name<br/>other speech is ignored"]
   W -->|"AIOS and a command"| F
@@ -148,7 +208,7 @@ only the orb showing there is no hold to talk; the orb's left click turns hands-
 | Circle | First line | Meaning |
 |---|---|---|
 | Grey | Microphone off · click to listen | Not listening. |
-| Red | Say “AIOS” and a command | Hands-free: the microphone is on. |
+| Red | Say “Layla” or a simple command | Hands-free: the microphone is on. |
 | Red, pulsing | Listening… | Recording while you hold Space. |
 | Orange, pulsing | Working…, or the words it heard | A command runs. |
 | Blue, pulsing | Speaking | The reply is being spoken. |
@@ -208,13 +268,13 @@ yes or no." Say `yes` only when it is. Anything else, or 30 seconds without an a
 | `comma`, `period`, `question mark`, `new line`, `new paragraph` | Punctuation and line breaks. Enter is never pressed. |
 | `delete the last sentence`, `replace the last word with there` | Changes only text Voice OS wrote, after checking that it is still just before the cursor. |
 | `undo` (or `scratch that`) | Undoes Voice OS's last change in the field. |
-| `select everything` | Selects the whole field; the next phrase replaces it. |
+| `select everything` | Selects the whole field; the next phrase replaces it. Like `clear this field`, it first checks that the field still holds what it held when dictation began, plus your words; in a field that was empty then, say a phrase first. |
 | `paste it` | Pastes the clipboard as a phrase and reads it back. Up to 2,000 characters. |
 | `next field` | Moves to the next field on a Firefox page and proves it before typing. |
 | `read this field`, `change this field to london`, `clear this field` | A field on a Firefox page: read it, replace it, empty it. |
 | `pause dictation`, `resume dictation` | Pause, and go on. |
-| `send it` | Only in ChatGPT, Claude or Grok, or a coding agent's box in VS Code. Waits for `approve submit`, then presses Enter once. |
-| `submit the form` | A field on a Firefox page. Waits for `approve submit`, then presses Enter once. |
+| `send it` | Only in ChatGPT, Claude or Grok (known by the page's address from the browser add-on, never by its title), or a coding agent's box. First says the words and where they go, then waits for `approve submit`. If the words change meanwhile (`undo last action`, say), the approval no longer counts. Right before Enter your words must read back before the cursor; if a dialog or another field took the keyboard, nothing is pressed and dictation stops. |
+| `submit the form` | A field on a Firefox page. Waits for `approve submit`, checks the field again, then presses Enter once. |
 | `stop dictation` | Ends dictation. |
 
 **Writing in Mousepad.** With Mousepad in front, `start writing`, then speak. `write hello period` inserts
@@ -254,7 +314,7 @@ Each of them, the **Stop** button in the details window, and Escape in that wind
 - dictation ends;
 - whatever waits for an approval or an answer is dropped, and can no longer be granted;
 - a task that waits on a step ends as cancelled;
-- the running step is cancelled, and the programs it started are ended;
+- the running step is cancelled, and the helper programs it started (a command, a test run) are ended; an app it opened (Firefox, a terminal, an editor, a folder window) stays open;
 - an autopilot plan ends and `state/autopilot.json` is removed, so there is nothing to continue;
 - a held Alt or Ctrl key is released;
 - a site's follow-up mode, a brainstorm and a pause end.
@@ -274,7 +334,18 @@ during a long step (an autopilot plan, a test run, a web search and its click) u
 details window, or Escape there. It cancels at once and also cuts a spoken reply short. Measured so far, without
 the microphone: the worker's process group was gone 3.4 ms after a stop (docs/TESTLOG.md, 2026-10-28, S3 cancel),
 and with a fake desktop a stop returned in 201 ms and no later step ran (docs/TESTLOG.md, 2026-10-31, synthetic
-cancellation timing). A spoken stop through the microphone has not been timed: MIC-06 is MANUAL-PENDING.
+cancellation timing). The Stop button during several steps with the real desktop is MIC-06, still MANUAL-PENDING;
+a spoken stop while a command runs is not heard, so it is not timed.
+A command or test run that ignores the polite stop signal (a build or server that traps SIGTERM) is ended with
+SIGKILL 0.3 s later; measured without the microphone, its last write came 280-300 ms after Stop (docs/TESTLOG.md,
+2026-11-11, sec-s2-step-timeouts-and-stop). If a step runs past its time limit you hear "That timed out.". If its
+work still finishes afterwards, the window shows and says "A step that timed out finished after all: ..."; if it
+may have done its work but could not say so, "A step that timed out may have finished after all: ... Check it
+before you ask for it again." (for a private step it names the step, not your words). The log records either as
+unverified. Meanwhile the same command is not started again: a step that changes something (one you approve)
+until that work has ended, so check it first; a read for at most ten times its time limit, and the reply says how
+many seconds to wait. The late line is said when the work ends, even while another reply is being said, the way a
+due reminder is.
 
 **Pause listening.** `pause listening`, or the **Pause** button, turns the microphone off. The orb turns orange:
 "Paused · microphone off". A plan that is running holds before its next step ("Paused the plan after 2 of 5 steps.
@@ -309,8 +380,8 @@ hands-free mode these words need no name while something waits.
 | `quit mousepad`, `restart firefox`, `force quit mousepad` | `press enter`, `press space` (pressed once) |
 | `save the file`, `undo`, `format the document`, `delete the line` | `send it` while dictating in a chat page or a coding agent's box |
 | `press the delete key`, `press alt f four` | `submit the form` while dictating in a field on a Firefox page |
-| `double click`, `click anyway`, `lock the screen` | |
-| `move my newest download to my documents folder` | |
+| `double click`, `lock the screen` | `click anyway` (nothing names what it presses) |
+| `move my newest download to my documents folder` (a file still downloading, such as Firefox's empty file beside its `.part`, is never the newest) | `undo the change` when the change made a new file (tests from `propose tests`): the ask names the file it deletes |
 | `organize my robotics notes`, `move these documents into a folder called reports`, `rename these files consistently`, `put everything back` (the approval names the plan; see "Organizing and renaming files") | |
 | Voice OS's own questions: resume a task, continue a plan after a crash, run a model's plan, forget task history, fix the failing tests | |
 
@@ -321,7 +392,10 @@ submitting, buying, deleting, installing, downloading. A click is judged by its 
 buy, pay, order, delete, remove, publish, post, install, confirm, share, upload, reply and download, and the
 labels "save file" and "add to firefox", make it tier 3; `click save` stays tier 1. A click never presses more than
 you said: when your words are part of a longer label holding such a word, Voice OS says the whole label and clicks
-nothing.
+nothing. A control found by the name a page or program gave it is also judged by what it is: when the words shown
+on it, where its link leads, or the dialog or form it is in (from the Bridge add-on) name such an effect, the click
+waits for `approve submit` and the request says so ("click the learn more control, which the page also labels
+order"); when only the screen shows them ("That control shows place order"), say those words instead.
 
 **One at a time, used once, and they expire.** One request waits at a time. A new one replaces it, and the old one
 can then never be granted. A grant is spent at once, on exactly what was asked: the same command, the same
@@ -377,7 +451,84 @@ when it stopped and may have happened; check it first." Look at the screen, then
 `reject`. When the screen changed since then, it says that too: "The screen changed since then: it was …, now …".
 
 `task history` gives the last three tasks and how far each got. `cancel the task` drops the unfinished task.
-`forget my task history` waits for `approve`; the audit log is kept.
+`forget my task history` deletes stored data, so it waits for `approve submit`, and deletes only the tasks it
+counted when it asked; the audit log is kept.
+
+### Long tasks, their budget and how far along they are (Phase 11)
+
+```text
+long task within thirty minutes and twenty steps make a folder called alpha in my documents folder then create a text file called notes in my documents folder then close this window
+how far along are you
+```
+
+`long task` and then the steps, one after another, makes a task with a budget of its own: at most the steps and the
+time you say (minutes or hours, up to 30 steps and 8 hours). Without them it is twice the number of steps you said
+and 30 minutes. Only the time the steps run counts (a step's approved run included), so time while Voice OS is
+closed, or while a step waits for your approve, does not. A step counts against the step budget as soon as it starts,
+so a step a crash cut off counts too. The reply starts with
+the budget: "Long task, with a budget of 20 steps and 30 minutes." Each step runs with its own check, and every
+step of tier 2 or 3 still asks `approve` or `approve submit` when its turn comes. A budget never approves anything:
+when it runs out, the task stops before the next step ("I stopped before step 4 of 6 because its budget of 3 steps is
+used up. I did not run: …") and nothing more of it runs.
+
+`how far along are you` (with or without the name in front) says how many steps are done, when the last one was
+confirmed, what the task is doing or waiting for, and what the budget has used, for example:
+
+```text
+Task: <goal>. 1 of 3 steps are done. The last one was confirmed 2 minutes ago. Step 2, close this window, is waiting
+for your approval. Budget used: 2 of 6 steps and less than a minute of 30 minutes.
+```
+
+After a restart, `resume the task` goes on with a long task without running a confirmed step again. A step that was
+running when Voice OS stopped is never repeated blind: when Voice OS can look at what it makes (a new folder or
+file), it looks. Found, you hear "…, and it had happened: the file notes.txt is in Documents now. I will not run it
+again."; not found, "…, and it did not happen: … So I run it again." A step that only reads runs again. Any other
+step is reported, not repeated: "… may have happened. I cannot check it, so I will not run it again; check it
+yourself.", and `approve` goes on from the step after it. Each verified step leaves a checkpoint in
+`state/tasks.sqlite3` (what the step was and when it was confirmed, never what was said or read);
+`forget my task history` deletes them with the tasks.
+
+### Watch over a task: the plan, pause, retry, why it failed (Phase 8)
+
+```text
+Layla, show me the plan
+Layla, pause the task
+Layla, resume this task
+Layla, retry the failed step
+Layla, why did it fail
+Layla, what is done and what is left
+```
+
+These work for the task of several steps in hand, or else the newest one on record. None of them ever approves
+anything: `approve` and `approve submit` still go only to the step that asked.
+
+- `show me the plan` says every step by its number with its state: done, failed, may have happened, not run again,
+  running now, waiting for your approval, or to do (and, for a step that asks, "it asks approve when it runs").
+  `show the plan` says the same while such a task runs, waits, or is paused.
+- `pause the task` holds this task, not the microphone: the step that runs now finishes and is checked, and the next
+  one does not start. If a step was waiting for your approval, that request is withdrawn, so `approve` runs nothing
+  of it until you resume. `resume the task` or `resume this task` says what is done and waits for `approve`; a step
+  that needs `approve` or `approve submit` asks again when its turn comes.
+- `retry the failed step` first checks whether the step happened. When Voice OS can look at what it makes (a folder
+  or a file) it looks: there already, it is not run again and the task goes on after it; not there, it runs again.
+  A step whose own check said it did not take effect runs again. A step that may have happened unseen is never
+  repeated, unless it only reads: "… may have happened, and I cannot check it, so I will not run it again; check it
+  yourself." Each way waits for one `approve`.
+- `why did it fail` names the task and the kind of failure (the network was down, the page failed to load, the browser was not
+  running, it ran past its time limit, it was refused before it acted, its check found the effect missing) and
+  quotes the evidence the step recorded.
+- `what is done and what is left` lists the steps done and the steps left, by number.
+
+When a step fails because the network was down, the page did not load, or Firefox was not running and the step opens
+a page itself, Voice OS waits a moment and tries that one step again: up to three more times for the network (after
+2, 4 and 8 seconds), once for a page or the browser, and at most three times in one task. You hear "Step 2 failed: the
+network was down. I try it once more in 2 seconds." Only a step that is safe to repeat (it changes nothing that
+needs approval, and repeating it does no harm) is tried again; `stop` ends the wait. A plan (`autopilot …`) keeps
+its own retry.
+
+While you dictate, these words are written like any others; stop dictating first. Not yet: while a step is running,
+the window does not listen, so say these words between steps or when a step waits
+for you. The window's Pause button still pauses listening as before.
 
 ### Continue the plan
 
@@ -424,6 +575,14 @@ At most three steps are named in a group, then "and N more". A plan that is all 
 request was carried out and checked: N parts, M steps." Rejecting a plan step's approve ends the plan with the same
 account: "Rejected. Autopilot ended. Done and checked: …".
 
+What the steps themselves reported always comes first, then that closing line. The model that checks the outcome
+may add a remark of its own; it is said last and labelled: "The checking model's own words, not a record of what
+ran: …", and only when every part is done. Its reason for a part it judges not done is said as "(the checking model
+says: …)". Sentences of the model's that copy Layla's own account ("carried out and checked", "Not done: …") are
+left out. Only the closing line is Layla's record. A step that was skipped is never counted done, and when the record
+of a run that waited for your approve is missing, Layla says "I have no record of what that run did", counts none of
+its steps done, repeats none of them, and says "check it yourself": there is nothing of that run to resume.
+
 Known limits:
 
 - The command line (`./voice-os run`) keeps tasks in memory only. After a crash there, every step of the round
@@ -447,8 +606,8 @@ Known limits:
 
 ### Nothing happens
 
-- In hands-free mode, start with "AIOS" or "computer". Words heard without the name show in the details window's
-  Heard line with "(not for me: no “AIOS”)".
+- In hands-free mode only a simple command needs no name; anything else starts with "Layla". Words that were
+  neither a simple command nor addressed show in the details window's Heard line as not for Voice OS.
 - Voice OS does not listen while it speaks, while a command runs, or while paused. Wait for the reply, then speak.
 - "Say approve or reject." means something waits. Answer it, or say `stop`.
 - "I did not catch that." means the words named no command. Try `what can I say`, `help with sites` (also video,
@@ -489,6 +648,26 @@ Known limits:
 - What may leave the computer is set in `config/agent.txt`: `cloud_page_text`, `cloud_command_output`,
   `cloud_screen_text`, `cloud_choice_text` (the options "choose for me" picks from; off) and `cloud_files`.
   Secret-looking lines are withheld first.
+- `describe my screen` and the rewrites (`rewrite professionally`, `make it shorter`, …) use the local model only
+  while `cloud_screen_text` is `no` (the default). With `yes`, a cloud model gets them only after `approve`: "Say
+  approve to send the words on the screen to OpenRouter deepseek/deepseek-v4.1-flash, a cloud model, to describe
+  the screen." (a rewrite: "Say approve to send the draft to …, to make it shorter, or reject.").
+- With `cloud_files yes`, project files go to a cloud model only after `approve`: `explain this file`, `explain
+  the architecture`, `why did the tests fail`, `propose a change …`, `propose a fix …` and `propose tests for …`
+  ask "Say approve to send project files to DeepSeek, then OpenAI, … models through OpenRouter, Groq …, cloud
+  models each named in the plan, to …" (tier 2, as `ask claude to explain the architecture` is). `show the plan`
+  says every model, in order ("… It may send them to, in order: deepseek/deepseek-v4.1-flash at OpenRouter,
+  openai/gpt-4o at OpenRouter, …"); only those models may get the files. If they changed before you approve (a key,
+  a model out of credit), nothing is sent: "The cloud models changed since I asked, so I sent nothing. Say it
+  again." OpenRouter's free router and Developers Digest's default model, which pick the model themselves, never
+  get them. A schedule of one of these commands says it will ask each time.
+- A name such as "DeepSeek … through OpenRouter" is the model's maker, not necessarily who runs it: OpenRouter can
+  serve one model id from several inference hosts, and Voice OS sets no host preference, so
+  `deepseek/deepseek-v4.1-flash` may be run by a company other than DeepSeek. Pinning hosts (OpenRouter's
+  `provider` preferences) is an open choice for Ahmad; nothing pins them today.
+- While a rewrite's question waits, `show the plan` lists every model the draft may go to, in order. When the local model would answer, they run as before, on this
+  computer, and never fall through to a cloud provider. A model's plan cannot choose the route; it is read from
+  `config/agent.txt` and the keys present when the step starts. With `cloud_files no` nothing of a project leaves.
 - Each cloud request adds one line to `state/logs/model-usage.jsonl`: provider, model, purpose, seconds, tokens
   and the reported cost; never the prompt or the answer.
 - With no model ready, the fixed commands still work. Plans say "Complex task planning is unavailable: … Fixed
@@ -634,9 +813,10 @@ Where keys never go:
 |---|---|---|
 | `move the mouse to the center` (also `to the top left`; add `of the screen` for the screen) | Moves the pointer to that place of the window in use, a tenth in from its edges. | nothing |
 | `move the mouse down three` (also `move the mouse up a bit`) | Moves in 50-pixel steps, up to 20, and stops at the screen's edge. | nothing |
-| `click here` (or `click`) | Clicks the word under the pointer. It refuses a word that sends, pays or deletes (say `click` and the words, which waits for `approve submit`), and refuses when nothing readable is there (say `click anyway`). | nothing |
+| `click here` (or `click`) | Clicks the word under the pointer. It refuses a word that sends, pays or deletes (say `click` and the words, which waits for `approve submit`), and refuses when nothing readable is there, a count or badge without letters included (say `click anyway`). | nothing |
 | `right click` | Opens the menu under the pointer. | nothing |
-| `double click`, `click anyway` | | `approve` |
+| `double click` | Refuses when nothing readable or named is under the pointer. | `approve` |
+| `click anyway` | Clicks where nothing readable is: it may be an icon-only Send or Delete. | `approve submit` |
 | `middle click` | Never: it would paste the selection into whatever is under the pointer. | never |
 | `scroll down five times` (also `scroll up three times`, `scroll left`, `scroll right`) | Turns the wheel over the window in use; a terminal scrolls with its own keys. `scroll down` alone is still the older page scroll. | nothing |
 
@@ -652,7 +832,7 @@ comes from OCR, so a misread word on a button can be clicked at tier 1.
 | `search facebook for cats` | Refused: "I cannot search Facebook by voice. Say open facebook." | never |
 | `open calculator` (also `open gimp`, `open document viewer`) | An installed app of that name first; on this laptop calculator is MATE Calculator. With no app of that name, a web search, as for `open lichess`. | nothing |
 | `open the calculator` (also `open calculator app`) | Looks for an installed app only, never on the web: "There is no app called … on this computer." | nothing |
-| `open lichess` | No app or known site has the name, so Voice OS searches DuckDuckGo in Firefox and clicks the result whose own address names it (ads are skipped), then checks the page title. When no result names it, it says the first three titles and opens nothing; `open the second result` then opens one. | nothing |
+| `open lichess` | No app or known site has the name, so Voice OS searches DuckDuckGo in Firefox and clicks the result whose address is the site's own name (`lichess.org`; ads are skipped), then reads the opened page's address and says its host (`Opened ... at lichess.org.`). A host that only contains the name (`lichess.org.example.net`, `lichess.fandom.com`) or a title that names it is never opened on its own: it says the first three titles with their hosts and opens nothing; `open the second result` then opens the one you choose. | nothing |
 | `open lichess website` | The web only. | nothing |
 | `open anydesk`, `open transmission` | Never started, with the reason: remote access, and peer-to-peer file sharing. The same goes for system and settings tools, the session (log out, shut down), terminals other than `open terminal`, scripts, and programs in your home folder. | never |
 
@@ -748,23 +928,27 @@ like. Picking only says which one and why; opening, installing or using it is yo
 | `browse extensions` (also `open extensions`, `go to extensions`, `show the extensions`) | VS Code's extensions view opens, with the keyboard in its search box. | nothing |
 | `search themes` (also `search for dark themes`, `find a python extension`, `search the extensions for git`) | The words go into the extensions search box after accessibility shows the keyboard is there; they are read back with Ctrl+A, Ctrl+Insert (your clipboard is put back), and the first three results are read. Enter is never pressed. While the extensions list shows, any `search …` searches it. | nothing |
 | `what are my options` (also `read the options`, `read the extensions`; `read more options`) | The list in front, numbered: VS Code's quick pick if one is open, else its extensions list, else the list that has the keyboard. | nothing |
-| `i like dark themes with blue colors` (also `i prefer …`, `my favorite theme is …`, `pick a dark theme for me`, `something calm`) | Picks one and says why. `choose for me` uses what you said last, or asks. | nothing |
+| `i like dark themes with blue colors` (also `i prefer …`, `my favorite theme is …`, `pick a dark theme for me`, `something calm`) | Picks one and says why. `choose for me` uses what you said last, or asks. | `approve` when a cloud model would answer, else nothing |
 | `open it` (also `open the second one`, `open number two`) | Opens the pick (an extension's page), pressed through accessibility; checked by the editor's title. | nothing |
 | `install it` (also `install number two`) | Presses that extension's Install button, then waits until VS Code shows it installed. A question VS Code asks (trust the publisher) is yours to answer. | `approve submit` |
 | `use it` (also `set it as my theme`, `use that theme`) | Makes the chosen color theme VS Code's theme, checked in its `settings.json`. To go back: `change the color theme`, then pick the old one. | `approve` |
 | `change the color theme` | Opens VS Code's color theme picker; then `read the options` or `i like …`. | nothing |
-| `which folder has my robotics work` (also `where do i keep my resume`, `find the folder for my photos`) | The folder that fits, from your desktop and home folders and one level inside them; then `open it`. | nothing |
-| `open the folder for my thesis` | The same pick, opened in the file manager at once. | nothing |
+| `which folder has my robotics work` (also `where do i keep my resume`, `find the folder for my photos`) | The folder that fits, from your desktop and home folders and one level inside them; then `open it`. | `approve` when a cloud model would answer, else nothing |
+| `open the folder for my thesis` | The same pick, opened in the file manager at once. | `approve` when a cloud model would answer, else nothing |
 | `what is inside projects` (also `list the subfolders of documents`) | The folders inside it, numbered; then `open the second one`. | nothing |
 | `what folders are here` (in the file manager) | The folders inside the folder the file manager shows, numbered. | nothing |
 | `go into robotics sim` (also `open the src folder here`, `open robotics sim` while that folder shows; `open number two` after the list) | The same file manager window moves into that folder; checked by its title. `go up a folder` and `go back a folder` go back. | nothing |
-| `which one is about beginners` (also `i want the one that explains …`), on a DuckDuckGo or YouTube results page | Reads the results, picks one and says why; then `open it`. | nothing |
-| `open the one about kalman filters` (also `play the video about …`) | Picks the result, VS Code extension, file or folder that fits and opens it at once. | nothing |
+| `which one is about beginners` (also `i want the one that explains …`), on a DuckDuckGo or YouTube results page | Reads the results, picks one and says why; then `open it`. | `approve` when a cloud model would answer, else nothing |
+| `open the one about kalman filters` (also `play the video about …`) | Picks the result, VS Code extension, file or folder that fits and opens it at once. | `approve` when a cloud model would answer, else nothing |
 
 What leaves the computer: with a cloud model, only your own words about what you like are sent, and the list is
 matched on this computer. `cloud_choice_text yes` in `config/agent.txt` also sends the names and descriptions of
-the options (extension names, folder names) so the model can use what it knows about them. A quick pick's commands
-(the command palette) are read but never pressed by voice.
+the options (extension names, folder names) so the model can use what it knows about them; search results go with
+`cloud_page_text`. When a cloud model would answer, each of these asks first (since 2026-11-16): "Say approve to send
+your words and the search results on the screen to <makers> models through <services>, cloud models each named in
+the plan, to pick the option that fits: …". Nothing goes before `approve`, only what the question named goes, and
+only to the models named; with hands-free on, these commands need her name. A quick pick's commands (the command
+palette) are read but never pressed by voice.
 
 ### Whole goals in one sentence (Phase 6)
 
@@ -803,7 +987,7 @@ list is in state/fileops/plan-3f9a2c1b4d5e.txt." A plan not approved within two 
 
 | Say | What happens |
 |---|---|
-| `organize my robotics notes` (also `documents`, `pictures`, `pdf files`, `files`) | Visible files below your home folder whose names hold the words go into `Documents/Robotics`, made when missing |
+| `organize my robotics notes` (also `documents`, `pictures`, `pdf files`, `files`) | Visible files below your home folder whose names hold the words as whole words ("robot" also finds "robots", and "robotics" finds "RoboticsNotes" and "robotics2026"; "ai" does not find "email") go into `Documents/Robotics`, made when missing |
 | `move these documents into a folder called reports` | "These" are the files just listed (`show me the pdf files in downloads`), or the files in the folder in use; they go into a folder of that name beside them. With nothing to point at, Voice OS asks which files |
 | `move the pdf files in downloads into a folder called invoices` | The same, for the files directly in a folder you name |
 | `rename these files consistently`, `rename the files in documents consistently` | Lower-case words joined by hyphens, a leading date first as 2024-03-05, the extension kept: "Lab Report (Final).TXT" becomes lab-report-final.txt |
@@ -814,7 +998,9 @@ Never moved or renamed: hidden files and folders, secret-looking files (keys, pa
 files inside a project (a folder with `.git`), links, files still downloading, and `~/Documents/robotics-notes*.txt`.
 Nothing is ever deleted or written over: a file whose new name is taken is skipped and listed. A file is never copied
 to another disk. Two files with the same content are reported, and both are kept. If Voice OS stops part way, the
-next file command says how far it got, and `put everything back` undoes what was done. Each change is kept in
+next file command says how far it got, and `put everything back` undoes what was done. If you say stop part way,
+the reply says how many files were done ("Stopped after 1 of 3 files ... say put everything back to undo it").
+A dry run or read-only session writes nothing, not even the plan's list. Each change is kept in
 `state/fileops/` (private to your account).
 
 ### Writing at the cursor
@@ -833,7 +1019,12 @@ say` reads its last answer from the screen (nothing is logged or sent). "it" in 
 With no terminal running that agent (Phase 7), `ask codex to inspect my robotics repository and explain the failing
 tests` becomes a read-only job: Voice OS says which agent and version, which folder, that it can only read, and the
 request as it will be sent, and starts it after `approve submit`. `is codex done`, `what did codex say` answer from the
-job; `cancel the codex job` (or Stop) ends it. Its answer is read out and kept in `state/agentjobs/`, never followed.
+job; `cancel the codex job` (or Stop) ends it, also a job left running by a Voice OS that crashed (the window takes
+it over as it starts). Its answer is read out and kept in `state/agentjobs/`, never followed. The Voice OS folder
+itself (the approved project `voice-os`) is never sent to an agent: it holds Voice OS's own private state (what you
+said and approved, its memory and form drafts), so `ask codex to … my voice os project` is refused, saying why. This
+is not a wall: Codex's read-only sandbox can still read files outside the folder it works in, as the plan says, so
+approve a job only on a repository you trust.
 
 ### Pages by the Bridge add-on, and what Voice OS remembers (Phase 7)
 
@@ -841,12 +1032,31 @@ job; `cancel the codex job` (or Stop) ends it. Its answer is read out and kept i
   the page itself: `open the second result` clicks the exact link and says where it landed ("Opened …, at <address>");
   a page whose address is not the result's is said to be unconfirmed, never opened. `find the search box`, `select
   the documentation tab`, `read this article` also work. Without the add-on, the screen is read as before.
+  A button or link that something covers (a cookie banner, a dialog's backdrop) or that is scrolled out of view is
+  not offered; scroll or close the banner first. Private windows are never read by the add-on (0.2.2; reload it in
+  `about:debugging` after updating). A short page text from the add-on is checked against the screen.
 - `save the summaries to a text file called …` now says what the file will hold, then waits for `approve`.
 - `research <topic>, summarize three useful papers, and save the results in my notes` searches, opens and summarizes
   the first three results one by one, and saves them after your approve.
 - `what do you remember (about this task)`, `forget that`, `clear this task context`, `open it again`, `summarize it`:
   the folder, file, results, page and summaries of your task are kept for 7 days in `state/context.sqlite3`, also
-  after a restart; never passwords, tokens or private addresses.
+  after a restart (each page summary 7 days after it was made); nothing shaped like a password, token or key that
+  Voice OS knows, and no address that is itself a credential (a webhook, a reset or sign-in link). It knows common
+  shapes only, so do not rely on it to keep a secret out. A damaged file is set aside as
+  `context.sqlite3.corrupt-<time>`; the copy is deleted after 7 days or by `forget the context` (at once when it still
+  held something you had asked to forget). A damaged `tasks.sqlite3` or `schedules.json` is set aside the same way;
+  those copies are never deleted by age, only the newest 3 of each are kept. If the file cannot be changed (another program holds
+  it), a forget says so instead of "Forgotten" and is made after your next command, or at the next start (it is
+  noted, by item name only, in `state/context-forgets.json`). The command line
+  (`./voice-os run`) keeps its own memory: what it forgets is "for this run only", and the window's file is not
+  changed. Results and summaries remembered from before a restart are told to the autopilot as remembered, not as on
+  the screen; result titles reach a cloud planner only with `cloud_choice_text` or `cloud_page_text` on, a summary
+  only with `cloud_page_text`. `open it again` opens only an https page, by its
+  host and path (no query), and never a file download.
+- `open the second result` never clicks a result whose address is an installer or archive unless the browser bridge
+  bound its exact address for `approve submit`; a click that only saves a file is said as a download. Writing into a
+  chat page (`start writing`) clicks the text field only where the browser bridge reports one; otherwise click it
+  yourself ("Typed where the cursor was").
 
 ### Talking to Claude Code or Codex in a terminal
 
@@ -854,7 +1064,9 @@ In Xfce Terminal running `claude` or `codex`, `start dictation` types into the a
 while the program in front of the terminal's shell is that agent and its screen shows the message box: nothing is
 typed while the agent asks a question ("Do you want to proceed? 1. Yes …") or works ("esc to interrupt"), and words
 starting with ! / # @ or ? are refused (they would run a command or open a picker there). Each phrase is read back
-on the screen. `send it` waits for `approve submit`, then presses Enter once. Editing commands are refused in the
+on the screen, and the whole box must be your words: words already in the box at the start, a box edited by hand or
+one that shows a paste marker (`[Pasted text #1 +3 lines]`) instead of the words stops dictation or sending.
+`send it` waits for `approve submit`, then presses Enter once. Editing commands are refused in the
 terminal: say `stop dictation` and fix the words yourself. Live on 2026-11-03 with Claude Code 2.1.317 (nothing
 sent).
 
@@ -871,7 +1083,8 @@ before anything is typed. A list or a button with the keyboard is still refused,
 |---|---|---|
 | `autopilot search the web for model predictive control and summarize the first result` (also `agent …`) | A model plans known commands for the goal. Each step runs with its own tier and its own check, up to 30 steps, with at most two replans. The final reply keeps done, failed, unconfirmed, blocked, skipped and not run apart (see [Resume](#6-resume)). | each step as its tier says |
 | `continue the plan`, `resume the task`, `task history` | See [Resume](#6-resume). | `approve` for a step that may have happened |
-| `summarize this page`, then `save the summary to a text file called source test` | The file, in Documents, holds one block per page: its title, its web address (or "(web address not read)"), and its summary. To read the address Voice OS presses Ctrl+L and Ctrl+Insert in Firefox, only after checking that Firefox is in front, and puts your clipboard back. The keyboard is then left in the address bar. | nothing |
+| `long task <steps>`, `long task within <minutes> and <n> steps <steps>`, `how far along are you` | A task with its own step and time budget, and its progress. See [Long tasks](#long-tasks-their-budget-and-how-far-along-they-are-phase-11). | each step as its tier says |
+| `summarize this page`, then `save the summary to a text file called source test` | The file, in Documents, holds one block per page: its title, its web address (or "(web address not read)"), and its summary. To read the address Voice OS presses Ctrl+L and Ctrl+Insert in Firefox, only after checking that Firefox is in front, and puts your clipboard back. The keyboard is then left in the address bar. | `approve` for the summary when a cloud model would answer, else nothing |
 | `model status` | Which model answers now, the routes, and today's cloud use. | nothing |
 
 ## Read more

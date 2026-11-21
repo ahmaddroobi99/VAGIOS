@@ -5,7 +5,10 @@ open in the VS Code window in use (or a file you name, “propose a change to
 app dot py: …”) inside an approved project. The local model answers with the
 file's new text; Voice OS makes the diff itself, checks it (one file, inside
 the project, not a secret file, at most MAX_CHANGED lines changed, not a
-wholesale deletion) and saves it to state/patches/ (mode 600). The editor
+wholesale deletion) and saves it to state/patches/ (mode 600). A file the
+tests run as their configuration (conftest.py, package.json, ...:
+voice_os.devtools.is_runner_file) is never proposed: it is changed by hand,
+since applying runs the tests in the same step. The editor
 and the project are untouched until “apply the change”, which is tier 2;
 the file must still be exactly as it was when the change was proposed. The
 project's own declared tests run after it. “undo the change” (tier 2) puts
@@ -35,6 +38,7 @@ from typing import Any
 
 from voice_os import patchfiles
 from voice_os.cancel import CancelToken, Cancelled
+from voice_os.devtools import is_runner_file
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.files import SKIP_DIRS, _withhold, is_secret
 from voice_os.paths import STATE, private_dir
@@ -214,6 +218,9 @@ def run_propose_change(arguments: dict[str, str], ctx: Any) -> str:
     relative = str(path.relative_to(root.path))
     if is_secret(path):
         return f"{relative} looks like a secret file, so I will not send it to the model."
+    if is_runner_file(relative):
+        return (f"{relative} is part of how the project is built and tested, so I will not have the model change it. "
+                "Change it by hand.")
     try:
         snapshot = patchfiles.capture(root.path, path)
         original = snapshot.contents.decode("utf-8")
@@ -223,13 +230,18 @@ def run_propose_change(arguments: dict[str, str], ctx: Any) -> str:
         return f"{relative} is too long for the local model to rewrite safely (over {MAX_LINES} lines). Change it by hand."
     if _withhold(original)[1]:
         return f"{relative} has lines that look like passwords or keys, so I will not send it to the model."
-    from voice_os.llm import for_purpose
+    from voice_os.llm import model_words, routed, within_step
 
-    # The chain's "code" route (config/agent.txt), or the local model alone when project files stay here.
-    model = for_purpose(ctx.local_model, "code")
+    # The chain's "change" route (else its "code" route; config/agent.txt), or its local models alone when project
+    # files stay here or the step's route is local (a cloud route is approved first: registry.ROUTED); bounded by
+    # this step's time limit and Stop.
+    chosen, moved = routed(ctx.local_model, arguments, "change")
+    if moved:
+        return moved
+    model = within_step(chosen, ctx, "propose_change")
     if model is None or str(model.ready() or ""):
         why = str(model.ready()) if model is not None else "no local model is set up."
-        return f"Proposing a code change needs the local model: {why}"
+        return f"Proposing a code change needs {model_words(arguments)}: {why}"
     ctx.cancel.check()
     prompt = f"Request: {arguments['instruction']}\nFile {relative}:\n```\n{original}```"
     answer = model.ask(prompt, system=SYSTEM)
@@ -253,7 +265,7 @@ def save_new_file(project: str, path: Path, relative: str, instruction: str, pro
         patchfiles.absent(snapshot)
     except (OSError, patchfiles.FileChanged):
         return f"{relative} appeared while the proposal was being prepared. Propose it again."
-    if is_secret(path) or not _inside(root.path, path.parent):
+    if is_secret(path) or is_runner_file(relative) or not _inside(root.path, path.parent):
         return f"{relative} may not be created, so I did not keep the proposal."
     prepared = _prepared(relative, "", proposed)
     if isinstance(prepared, str):
@@ -280,6 +292,8 @@ def save_new_file(project: str, path: Path, relative: str, instruction: str, pro
 def _check_and_save(project: str, path: Path, relative: str, instruction: str, original: str, proposed: str,
                     ctx: Any, snapshot: patchfiles.Snapshot | None = None) -> str:
     ctx.cancel.check()
+    if is_runner_file(relative):
+        return f"{relative} may not be changed, so I did not keep the proposal."
     try:
         root = ctx.files.named(project)
         if root is None:
@@ -367,7 +381,7 @@ def save_changeset(project: str, instruction: str, edits: list[Edit], ctx: Any) 
             patchfiles.check(edit.snapshot)
         except (OSError, patchfiles.FileChanged):
             return f"{edit.relative} changed while the proposal was being prepared. Propose it again."
-        if is_secret(edit.path) or not _inside(root.path, edit.path):
+        if is_secret(edit.path) or is_runner_file(edit.relative) or not _inside(root.path, edit.path):
             return f"{edit.relative} may not be changed, so I did not keep the proposal."
         prepared = _prepared(edit.relative, edit.original, edit.proposed)
         if prepared == "The model proposed no change.":
@@ -570,13 +584,40 @@ def verify_apply_change(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
     return written and said.startswith("Applied the change"), evidence if written else said
 
 
-def run_undo_change(_arguments: dict[str, str], ctx: Any) -> str:
+def _deleted_by_undo(entry: Proposal | ChangeSet) -> str:
+    """The files undoing this change deletes (those it made), as said: "tests/test_ops.py"; "" for none."""
+    return ", ".join(member.relative for member in _members(entry) if member.new_file and member.applied)
+
+
+def bind_undo_change(arguments: dict[str, str], ctx: Any) -> str:
+    """Before "undo the change" is tiered and asked: the files it would delete become its "removes" argument, so the
+    ask names the deletion and a deletion is tier 3 ("approve submit", undo_tier). Always ""."""
+    entry = ctx.notes.get("patch")
+    removes = _deleted_by_undo(entry) if isinstance(entry, (Proposal, ChangeSet)) else ""
+    if removes:
+        arguments["removes"] = removes
+    else:
+        arguments.pop("removes", None)
+    return ""
+
+
+def undo_tier(arguments: dict[str, str]) -> int:
+    """Undo that deletes a file the change made is a delete: tier 3."""
+    return 3 if arguments.get("removes") else 2
+
+
+def run_undo_change(arguments: dict[str, str], ctx: Any) -> str:
     entry = ctx.notes.get("patch")
     if not isinstance(entry, (Proposal, ChangeSet)):
         return "There is no applied change to undo."
     members = _members(entry)
     if not all(member.applied and member.after is not None for member in members):
         return "There is no applied change to undo."
+    removes = _deleted_by_undo(entry)
+    if arguments.get("removes", "") != removes:
+        # The deletion was not what was approved (or not approved at all): nothing is deleted or put back.
+        return (f"Undoing this change deletes {removes or 'no file'}, which is not what was approved, so I did not "
+                "undo it. Say undo the change again.")
     try:
         _approved(members[0], ctx)
         # None or all: a file edited since the change keeps every file as it is.

@@ -1,45 +1,112 @@
-"""Listening without a button. Speech is found by its loudness; it is acted on only when addressed.
+"""Listening without a button. Speech is found by its loudness; it is acted on when addressed, or a simple command.
 
-You turn this on yourself (the window's switch or settings.json); the window
-then says the microphone is on. A command must start with the name: "AIOS",
-"hey AIOS" or "computer". For FOLLOW_SECONDS after the reply to an addressed
-command the next words need no name, so "AIOS, open YouTube" then "search for
-robotics" works. After that a conversation goes on for CONVERSATION_SECONDS of
-quiet: commands, sentences of commands and autopilot goals need no name, each one
-renewing it, while other speech is ignored; "that's all" ends it at once.
-Without the name, only these act: stop words, the words of a waiting
-approval or VS Code question, "resume listening" while paused, and dictation
-while it is on (dictated words are typed into the proven field, as with the
-button). Listening pauses while Voice OS speaks and while the button is held.
+It is on unless you turned it off (the window's switch, settings.json, or
+"hands free off"); the window and the orb say the microphone is on. Simple
+commands are direct (Ahmad, 2026-11-14, "safe direct"): one whole fixed
+command phrase whose tier the words fix at 0 or 1 and that is no click, no
+writing and changes no data ("open firefox", "scroll down", "what can I
+say"; direct) acts without her name.
+Anything else starts with her name: "Layla", "hey Layla", "hi Layla", "hello
+Layla", "ok Layla"; the older names "AIOS", "hey AIOS" and "computer" still
+work. For FOLLOW_SECONDS after the reply to a named command the next words
+need no name, so "Layla, open YouTube" then "search for robotics" works.
+After that a conversation goes on for CONVERSATION_SECONDS of quiet: commands,
+sentences of commands and autopilot goals need no name, each one renewing it,
+while other speech is ignored; "that's all" ends it at once. A simple command
+said without her name opens neither. While an approval waits, only its
+answers, stop words and speech with her name act, so nothing said nearby can
+take the question's place. Without her name, only these act besides simple
+commands: stop words, the words of a waiting approval or VS Code
+question, and dictation while it is on (dictated words are typed into the
+proven field, as with the button). "approve submit" is the exception: it
+grants tier 3 (send, submit, push, delete), so it needs her name ("Layla,
+approve submit", or "Layla" alone and then "approve submit" as the next
+words) or the button, every time, even in a follow-up, a conversation or
+dictation. The words are judged as the actor will read them (parse.heard_words
+then parse.strip_aios), so "i approve submit" or "approve submit." are the
+same words; the sounds heard for "AIOS", "computer" and the other old wake
+words do not name her for it. Said without her name it is shown, and while a
+tier-3 approval waits she answers HINT, once per request; for
+ECHO_GUARD_SECONDS after saying it no tier-3 grant is taken (it holds the
+words of one); nothing is granted. Listening pauses while Voice OS speaks and
+while the button is held.
+
+Paused ("Layla, pause listening") still listens, with the lamp and orb saying
+so, but only for "Layla, resume" (or "resume, Layla") and the stop words; the
+window decodes with a grammar of just those, and every other word is dropped:
+not acted on, not shown, not kept.
 """
 
 from __future__ import annotations
 
+import functools
+import re
 import time
 from collections.abc import Callable
 from typing import Any
 
-from voice_os.parse import AIOS_SOUNDS, WAKES, is_command_phrase, strip_wake
+from voice_os.parse import (AIOS_SOUNDS, LAYLA_WAKES, WAKES, heard_words, is_command_phrase, strip_aios,
+                            strip_layla, strip_wake)
 from voice_os.text import normalize
 
 FOLLOW_SECONDS = 8.0
-# Conversation mode (Ahmad, 2026-11-01): after "AIOS" and a command, more commands need no name until this much
+# Conversation mode (Ahmad, 2026-11-01): after her name and a command, more commands need no name until this much
 # quiet. Only command-shaped speech counts in it, so a video or a conversation nearby still cannot act.
 CONVERSATION_SECONDS = 30.0
 # Said in a conversation, these end it at once: the name is needed again.
 _DONE = frozenset({"that's all", "that is all", "thats all", "we are done", "that will be all", "end the conversation"})
 # Shorter than this is a cough or a click, not words.
 MIN_AUDIO_BYTES = 9600
-_STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing"})
+_STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing",
+                   "stop layla", "cancel layla"})
 # Heard for "AIOS" and never the first word of an ordinary sentence, so one of them is enough.
 _DISTINCT = frozenset({"ios", "aios"})
+# A question for the local model: "Layla, what is a kalman filter".
+# Only explicit asks: "layla is my sister" and "layla can come tomorrow" are sentences about someone called Layla.
+_ASKS = re.compile(r"^(?:what|why|how|tell me|explain|define|describe)\b")
+# While paused, only her name with one of these resumes (a television saying "resume" does not).
+_RESUME = frozenset({"resume", "resume listening"})
+# What paused writing takes without her name: nothing is typed while it is paused, so other words are not dictation
+# and must not become commands (review of fb898c3: a bystander's "search the web for x" ran during paused Mousepad
+# writing, and tier 2 was approvable without the name).
+_WRITING_RESUME = frozenset({"resume", "resume writing", "resume dictation", "resume dictating", "continue writing",
+                             "continue dictation"})
+_RESUME_AFTER = frozenset({"resume layla", "resume listening layla"})
+# Grants tier 3, so it counts only with her name (or the button): Gate.admit.
+_TIER_3 = "approve submit"
+# Said when those words are heard without her name while a tier-3 approval waits (HandsFree.once).
+HINT = "Say Layla, approve submit. Nothing has been sent."
+# The hint holds a whole named grant, so for this long after it has been said no tier-3 grant is taken: an echo of her
+# own voice (longer than the window's 0.6 s echo guard) must not approve. Said once per waiting request.
+ECHO_GUARD_SECONDS = 2.5
 _ANSWERS = frozenset({"approve", "approve step", "approve submit", "reject", "reject step", "yes", "no", "yeah", "nope"})
+# Safe direct (Ahmad, 2026-11-14): without her name only a fixed command phrase that needs no approval acts (direct).
+# Of the phrases that are no plan, only these controls count: they change nothing outside Voice OS.
+_DIRECT_CONTROLS = frozenset({"what can i say", "help", "pause listening", "hands free on", "hands free off",
+                              "hands free mode", "hands free mode on", "hands free mode off", "enable hands free",
+                              "disable hands free", "go hands free", "always listen"})
+_HELP_WITH = re.compile(r"^help with [a-z ]+$")
+# A click's tier can rise once the control is found (Runtime._bind), so a click always needs her name.
+_CLICKS = frozenset({"click_control", "click_hint", "click_pointer"})
+# Fixed phrases the actor takes as the start of writing (an email, a text into a page or a file): her name needed.
+_WRITES = frozenset({"new email", "write an email", "gmail compose"})
+# A tier decided at run time from arguments bound then (a cloud route, the list item opened, the link played) is not
+# known from the words, so such a capability needs her name. Key actions and key presses take their tier from the
+# keys said, so they may act (reviewed 2026-11-14); a new capability like that needs the same review to be added.
+_TIER_FROM_WORDS = frozenset({"key_action", "press_keys"})
+# Simple commands that delete, cancel, overwrite or send something still need her name (Ahmad, 2026-11-14), as does
+# anything that changes what Voice OS keeps (the memory effect, Capability.effects).
+_CHANGES_DATA = frozenset({"discard_change", "cancel_agent_job", "cancel_agent_pipeline", "copy_selection",
+                           "summarize_page", "summarize_it"})
+_CHANGES_DATA_ACTIONS = frozenset({("page_control", "close_tab")})
 
 
 def addressed(heard: str) -> tuple[str, bool]:
     """The words after the name, and whether the name was said.
 
-    A wake phrase counts at once. Sounds the model hears for "AIOS" count only
+    A wake phrase counts at once ("Layla", "hey Layla", "computer" …). Another
+    reading of her name (parse.LAYLA_HEARD: "leila", "lila" …) counts only
+    before a command. Sounds the model hears for "AIOS" count only
     as two or more in a row followed by a command, because single ones ("a",
     "i", "and") start ordinary sentences. The one exception is a single
     "ios" or "aios", which no ordinary sentence starts with, followed by a
@@ -49,8 +116,15 @@ def addressed(heard: str) -> tuple[str, bool]:
     """
     text = " ".join(normalize(heard).replace("[unk]", " ").split())
     rest, woke = strip_wake(text)
+    if woke and rest and text.split()[0] in {"layla", "i"} and not _for_her(rest):
+        # Her bare name before words that are no command, question or answer is a sentence: Ryan's "lay it on the
+        # table" was heard as "layla on the toggle" (synthetic, 2026-11-10). "hey Layla" and the others still count.
+        return text, False
     if woke:
         return rest, True
+    named = strip_layla(text)
+    if named and (is_command_phrase(named) or _is_command(named)):
+        return named, True
     words = text.split()
     for count in range(min(6, len(words) - 1), 1, -1):
         if all(word in AIOS_SOUNDS for word in words[:count]):
@@ -63,6 +137,65 @@ def addressed(heard: str) -> tuple[str, bool]:
         if is_command_phrase(tail) or _is_command(tail):
             return tail, True
     return text, False
+
+
+@functools.lru_cache(maxsize=2048)
+def direct(text: str) -> bool:
+    """Whether ``text`` acts without her name outside a conversation (Ahmad, 2026-11-14, "safe direct"): one whole
+    fixed command phrase (parse.is_command_phrase) whose plan needs no approval (tier 0 or 1, computed by the
+    runtime's planner from the words alone, and no capability whose tier is bound at run time) and is no click, no
+    writing, no recipe and changes no data (_CHANGES_DATA, the memory effect), or one of _DIRECT_CONTROLS or "help
+    with …". Commands with words of your own, sentences of several, autopilot goals and anything that asks first
+    need her name."""
+    if not is_command_phrase(text) or text in _WRITES:
+        return False
+    if text in _DIRECT_CONTROLS or _HELP_WITH.match(text):
+        return True
+    from voice_os.ptt import COMPOSE, WRITE_INTO
+    from voice_os.runtime import plan
+    from voice_os.task import Task
+
+    from voice_os.installcap import browser_capabilities
+    from voice_os.recipes import recipe
+
+    if COMPOSE.match(text) or WRITE_INTO.match(text) or recipe(strip_aios(text)) is not None:
+        # The actor takes these before the runtime: writing, or a recipe's plan (autopilot).
+        return False
+    try:
+        task = plan(strip_aios(text), library=None)
+    except Exception:
+        return False
+    if not isinstance(task, Task) or task.risk > 1:
+        return False
+    table = browser_capabilities()
+    for step in task.steps:
+        capability = table.get(step.capability)
+        if (capability is None or step.capability in _CLICKS or step.capability in _CHANGES_DATA
+                or "memory" in capability.effects):
+            return False
+        if (step.capability, str(step.arguments.get("action", ""))) in _CHANGES_DATA_ACTIONS:
+            return False
+        bound_later = capability.bind is not None or bool(capability.bound_arguments)
+        if capability.tier_of is not None and bound_later and step.capability not in _TIER_FROM_WORDS:
+            return False
+    return True
+
+
+@functools.cache
+def _answers() -> frozenset[str]:
+    """Words that answer what waits: the approval words, and the actor's own yes and no for the VS Code and
+    coding-agent questions (ptt._YES, ptt._NO: "yep", "yes in the editor", "correct", "no it is not" …). None of
+    them grants tier 3; "approve submit" keeps its own rule."""
+    from voice_os.ptt import _NO, _YES
+
+    return _ANSWERS | frozenset(_YES) | frozenset(_NO)
+
+
+def _for_her(text: str) -> bool:
+    """Words that make sense said to Layla: a command or a sentence of them, a goal, a question, a stop or an
+    answer to a waiting approval."""
+    return (text in _STOP or text in _ANSWERS or text in _DONE or _ASKS.match(text) is not None
+            or is_command_phrase(text) or _is_command(text) or _is_goal(text))
 
 
 def _is_goal(text: str) -> bool:
@@ -115,6 +248,17 @@ def _sounds_then_a_name(text: str) -> bool:
     return not text.startswith(("open ", "go to ", "navigate to ")) and _opens_by_name(text)
 
 
+def _tier_3_waiting(actor: Any) -> str:
+    """Which tier-3 approval waits ("" for none): the broker's request by its id (a step, the actor's own question),
+    else a send or a form submit by what holds it."""
+    request = actor.approvals.waiting()
+    if request is not None and request.tier >= 3:
+        return str(request.request_id)
+    if actor.field.awaiting_confirmation:
+        return f"send:{id(actor.field)}"
+    return f"submit:{actor.forms.submit_pid}" if actor.forms.submit_pid else ""
+
+
 class Gate:
     """Decides, for each stretch of speech, what the actor hears. None means it is ignored.
 
@@ -130,6 +274,13 @@ class Gate:
         self.follow_until = 0.0
         self.talk_until = 0.0
         self.renew = False
+        # Until when her name said alone ("Layla", "hey Layla") names the next words, for tier 3; one stretch only.
+        self.named_until = 0.0
+        # What to say about the last words ignored ("" for nothing): HINT for tier-3 words without her name.
+        self.hint = ""
+        # The waiting request the hint was said for (said once per request), and until when no tier-3 grant is taken.
+        self.hinted = ""
+        self.grant_after = 0.0
 
     def conversing(self) -> float:
         """Seconds left in the conversation (no name needed for commands); 0 when the name is needed."""
@@ -137,8 +288,32 @@ class Gate:
 
     def admit(self, heard: str, actor: Any) -> str | None:
         self.renew = False
+        self.hint = ""
+        named_just_now, self.named_until = self.clock() < self.named_until, 0.0
         rest, woke = addressed(heard)
+        if actor.paused:
+            # Paused: only a stop, or her name with resume ("Layla, resume"), is taken; nothing else is.
+            if rest in _STOP or (woke and rest in _RESUME):
+                return rest
+            return "resume" if rest in _RESUME_AFTER else None
+        if strip_aios(heard_words(rest)) == _TIER_3:
+            # What the actor will read grants tier 3, so speech that did not address her never may (SPEC Appendix A
+            # R7): a video or someone nearby must not send, submit or delete. Only her own name counts, said with
+            # the words or alone just before them; "a i o s", "computer" and name-like sounds do not.
+            words = heard_words(heard)
+            if self.clock() < self.grant_after:
+                # Just after her hint: maybe its echo. Not granted, and not hinted again.
+                return None
+            # After the name alone only the very words count, as heard: no lead-in sound, nothing around them.
+            if strip_layla(words) or (named_just_now and " ".join(heard.lower().split()) == _TIER_3):
+                return _TIER_3
+            asked = _tier_3_waiting(actor)
+            if asked and asked != self.hinted:
+                self.hint, self.hinted = HINT, asked
+            return None
         if woke:
+            if not rest and heard_words(heard) in {*LAYLA_WAKES, "i layla"}:
+                self.named_until = self.clock() + FOLLOW_SECONDS
             self.follow_until = self.clock() + FOLLOW_SECONDS
             self.talk_until = self.clock() + CONVERSATION_SECONDS
             self.renew = bool(rest)
@@ -149,15 +324,25 @@ class Gate:
             return None
         if text in _STOP:
             return text
-        if actor.paused:
-            return text if "resume" in text.split() else None
-        if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
-            return text
         waiting = (
             actor.runtime.pending is not None or actor.field.awaiting_confirmation or actor.forms.pending is not None
             or actor.approvals.waiting() is not None
         )
-        if waiting and text in _ANSWERS:
+        if waiting and text in _answers():
+            return text
+        if waiting:
+            # While an approval waits only its answers, stop and speech with her name act, dictation included:
+            # anything else would take the question's place, so the next "approve" would grant that instead, or would
+            # change words already asked about (reviews of 2026-11-14). "that's all" still ends a conversation.
+            if text in _DONE and self.clock() < self.talk_until:
+                self.talk_until = 0.0
+                self.follow_until = 0.0
+            return None
+        if any(part.drafting and getattr(part, "paused", False) for part in (actor.field, actor.writer, actor.page)):
+            # Paused writing: only resuming (or a stop, above) is taken without her name; "Layla, …" still acts.
+            return text if text in _WRITING_RESUME else None
+        if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
+            # Dictated words are typed, "that's all" too (it ends a conversation only when not dictating).
             return text
         if self.clock() < self.talk_until and text in _DONE:
             # "that's all": the conversation ends; nothing runs.
@@ -177,7 +362,15 @@ class Gate:
             self.talk_until = self.clock() + CONVERSATION_SECONDS
             self.renew = True
             return text
+        if direct(text):
+            # Safe direct (Ahmad, 2026-11-14): a fixed command phrase that needs no approval acts without her name.
+            # It opens no follow-up window and no conversation: the words after it count only if they are one too.
+            return text
         return None
+
+    def hint_said(self) -> None:
+        """The hint has been said in full: no tier-3 grant for ECHO_GUARD_SECONDS from now."""
+        self.grant_after = self.clock() + ECHO_GUARD_SECONDS
 
     def acted(self) -> None:
         """The reply has been spoken: a command's follow-up window and the conversation start now."""
@@ -192,7 +385,8 @@ class HandsFree:
 
     ``record(keep_going)`` returns one stretch of speech or b"";
     ``decode(audio)`` returns the words; ``act(text)`` runs them and speaks the reply;
-    ``ignored(words)`` shows speech that was not for Voice OS; ``ready()`` says whether to listen now.
+    ``ignored(words)`` shows speech that was not for Voice OS; ``ready()`` says whether to listen now;
+    ``say(line)``, when given, speaks the gate's hint about ignored words (Gate.hint), which grants nothing.
     """
 
     def __init__(
@@ -205,6 +399,7 @@ class HandsFree:
         actor: Any,
         gate: Gate | None = None,
         sleep: Callable[[float], None] = time.sleep,
+        say: Callable[[str], None] | None = None,
     ) -> None:
         self.record = record
         self.decode = decode
@@ -214,6 +409,7 @@ class HandsFree:
         self.actor = actor
         self.gate = gate or Gate()
         self.sleep = sleep
+        self.say = say
         self.running = True
         # True only while this loop holds the microphone.
         self.recording = False
@@ -233,8 +429,13 @@ class HandsFree:
         heard = self.decode(audio)
         text = self.gate.admit(heard, self.actor)
         if text is None:
-            if heard.strip():
+            # While paused nothing that was not "Layla, resume" is shown either: it is dropped here, unkept.
+            if heard.strip() and not self.actor.paused:
                 self.ignored(heard)
+            if self.gate.hint and self.say is not None:
+                # ``say`` returns when the hint has been said (the window speaks it on this thread).
+                self.say(self.gate.hint)
+                self.gate.hint_said()
             return "ignored"
         self.act(text)
         self.gate.acted()
@@ -252,4 +453,4 @@ class HandsFree:
         self.running = False
 
 
-__all__ = ["FOLLOW_SECONDS", "Gate", "HandsFree", "WAKES", "addressed"]
+__all__ = ["ECHO_GUARD_SECONDS", "FOLLOW_SECONDS", "HINT", "Gate", "HandsFree", "WAKES", "addressed"]

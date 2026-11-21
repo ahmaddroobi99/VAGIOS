@@ -8,6 +8,7 @@ import os
 import tempfile
 import time
 import unittest
+from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
 from tests.test_autonomy import Scripted
@@ -57,7 +58,7 @@ def _actor(model=None):
         desk.add("code" if argv[0] == "code" else "evince", f"{Path(argv[-1]).name} - viewer")
         return None
 
-    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model)
+    actor = Actor(desk, CancelToken(), spawn=spawn, agent_model=model, effects=memory_log())
     home = _home()
     actor.runtime.home = home
     return actor, spawned, home
@@ -107,9 +108,11 @@ class FileAgentTests(unittest.TestCase):
         actor, spawned, home = _actor()
         self.assertTrue(actor.accept("show me its python files").startswith("I do not know which folder you mean."))
         actor.accept("which folder has my robotics simulation project")
+        # This actor keeps its memory in memory only (as the command line does): no file is changed.
         self.assertEqual(actor.accept("forget the context"),
-                         "Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, "
-                         "summaries and files I remembered. The log of past actions is kept.")
+                         "Forgotten for this run only: the folder, file, options and likes I was keeping for this "
+                         "task, and the pages, summaries and files I remembered. The memory file is not changed. The "
+                         "log of past actions is kept.")
         self.assertEqual(place(actor.runtime.notes), (None, None))
 
     def test_walk_skips_hidden_links_and_tool_folders(self):

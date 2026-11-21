@@ -30,8 +30,10 @@
 5. **Verdict rule.** The address is the strong signal; title and content support; a robot check, nothing changed,
    another tab in front are vetoes. Title matches at another address → UNCERTAIN (a mirror or an ad with a copied
    title must not pass). Title only (address unread, OCR path) → SUCCESS at 0.7 confidence, as before Phase 7, and
-   the evidence says "title only". Reading the address bar presses keys in Firefox, so it is done only when the title
-   cannot decide.
+   the evidence says "title only". Since 2026-11-11 (tests/T3) a pick the add-on does not report always reads the
+   address bar (Ctrl+L, Ctrl+Insert, Escape; never Enter), also when the title agrees, and a title-only SUCCESS
+   whose address could not be read is said as "Opened X (I could not check its address)". Whether such a page
+   should count as verified at all is left to Ahmad (DECISIONS 2026-11-11).
 
 ## Benchmark
 

@@ -188,7 +188,7 @@ def run_voice(engine: Engine, transcriber: Any, speaker: Callable[[str], Any]) -
     device, label = chosen
     threshold = calibrate(device)
     print(f"Microphone: {label} ({device}). Threshold {threshold:.0f}.", flush=True)
-    speaker("Voice OS is listening. Say computer, then what you want.")
+    speaker("Layla is listening. Say Layla, then what you want.")
     follow_until = 0.0
     while True:
         time.sleep(0.2)

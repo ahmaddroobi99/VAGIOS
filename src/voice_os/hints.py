@@ -28,8 +28,8 @@ pressed by number waits for "approve submit" as the button that says delete woul
 that come and go, dictation.plain_title) or its size changes, and when the drawn numbers left the screen because
 another window came to the front or this one moved. Before the click the window is read again and the
 label must still be where it was, because scrolling moves labels without changing the title; otherwise nothing is
-clicked. A click counts only when something visible changed (voice_os.clicks.changed); one that changed nothing is
-reported as unconfirmed and never repeated. The numbers go away after a click. Terminals are never numbered or
+clicked. A click counts only when something visible changed (voice_os.visualcheck); one that changed nothing, or
+after which its window was no longer shown, is reported as unconfirmed and never repeated. The numbers go away after a click. Terminals are never numbered or
 clicked, nothing is typed, and Enter is never pressed.
 
 Nothing is numbered or clicked while the program has a menu or list open (desktop.popups): a menu is a window of
@@ -48,11 +48,12 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from voice_os import clicks
-from voice_os.clicks import CONSEQUENTIAL, ClickTarget, _look, changed, consequential, tier_for_label
+from voice_os.clicks import AGREE, CHOOSER_REFUSAL, CONTEXT_WORDS, IN_DIALOG, ClickTarget, browser_file_chooser, confirm_label, in_order, consequential, tier_for_label
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.pagecontrol import robot_check
 from voice_os.screen import Word
+from voice_os.visualcheck import CHANGED, GONE, take, wait_for_change
 
 MAX_HINTS = 60
 MAX_WORDS = 4
@@ -76,10 +77,10 @@ _ROBOT_WORDS = re.compile(r"\b(?:not a robot|i am human|i m human|you are human|
 _PUZZLE = re.compile(r"\b(?:select all (?:the )?(?:images|squares|pictures)|click verify once there are none left|"
                      r"if there are none click skip|click (?:on )?(?:each|every|all) (?:image|picture)s?|"
                      r"verify you are a human)\b")
-# Labels that only agree to what the window around them asks ("Delete this repository?  Cancel  OK").
-_AGREE = frozenset({"ok", "okay", "yes"})
-# How many of the window's consequential words such a label carries.
-_CONTEXT_WORDS = 3
+# Labels that only agree to what the window around them asks ("Delete this repository?  Cancel  OK"), and how many
+# of the window's consequential words a confirming label carries: voice_os.clicks.AGREE and CONTEXT_WORDS.
+_AGREE = AGREE
+_CONTEXT_WORDS = CONTEXT_WORDS
 _ONES = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
     "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15, "sixteen": 16, "seventeen": 17,
@@ -121,8 +122,11 @@ class Shown:
     geometry: tuple[int, int, int, int]
     hints: list[Hint] = field(default_factory=list)
     drawn: bool = False
-    # Consequential words and phrases read anywhere in the window when it was numbered (_risky), for _binding.
+    # Consequential words and phrases read anywhere in the window when it was numbered (_risky), for _binding; in a
+    # dialog its title's too.
     risky: tuple[str, ...] = ()
+    # The window is a dialog: a confirming label in it ("Continue", "Next") does what the dialog asks.
+    dialog: bool = False
 
     def hint(self, number: int) -> Hint | None:
         return self.hints[number - 1] if 1 <= number <= len(self.hints) else None
@@ -136,13 +140,7 @@ def _risky(tokens: list[str]) -> list[str]:
     """The words and phrases of ``tokens`` that make a click consequential (voice_os.clicks.consequential), in the
     order they first come: phrases of several words too ("save file", "add to firefox"), which no word of theirs
     makes consequential alone."""
-    found = consequential(tokens)
-
-    def first(item: str) -> int:
-        words = item.split()
-        return next(start for start in range(len(tokens)) if tokens[start : start + len(words)] == words)
-
-    return sorted(found, key=first)
+    return in_order(tokens)
 
 
 def rows(words: list[Word], spoken: bool = True) -> list[list[Word]]:
@@ -192,7 +190,7 @@ def label_of(run: list[Word]) -> Label | None:
     if len(text.replace(" ", "")) < 2 and min(word.conf for word, _tokens in head) < SURE:
         return None
     rest = [token for _word, tokens in parts[MAX_WORDS:] for token in tokens]
-    risky = list(dict.fromkeys(token for token in rest if token in CONSEQUENTIAL))
+    risky = list(dict.fromkeys(token for token in rest if consequential([token])))
     # A phrase of several words that the cut after MAX_WORDS parts ("click here to save | file") or that the rest holds.
     kept = text.split()
     risky += [phrase for phrase in _risky(kept + rest) if " " in phrase and phrase not in consequential(kept)]
@@ -205,10 +203,10 @@ def label_of(run: list[Word]) -> Label | None:
     return Label(text, left, top, right - left, bottom - top, long=len(parts) > MAX_WORDS)
 
 
-def labels(words: list[Word]) -> list[Label]:
-    """The labels of a window's words. A row that may hold a secret ("password: …", "api_key = …", the shape of a
-    key) gets no label at all, so its words are never said, shown in an approval or written to the audit log
-    (files._withhold); the whole row, because a gap may part the name from its value."""
+def readable_runs(words: list[Word]) -> list[list[Word]]:
+    """The runs of a window's words (runs), without any row that may hold a secret ("password: …", "api_key = …", the
+    shape of a key; files._withhold): the whole row, because a gap may part the name from its value. Such words are
+    never said, shown in an approval or written to the audit log (labels, voice_os.perception)."""
     from voice_os.files import _withhold
 
     kept = [
@@ -217,7 +215,12 @@ def labels(words: list[Word]) -> list[Label]:
         if not _withhold(" ".join(item.text for item in sorted(row, key=lambda item: item.left)))[1]
         for word in row
     ]
-    found = [label_of(run) for run in runs(kept)]
+    return runs(kept)
+
+
+def labels(words: list[Word]) -> list[Label]:
+    """The labels of a window's words. A row that may hold a secret gets no label at all (readable_runs)."""
+    found = [label_of(run) for run in readable_runs(words)]
     return [label for label in found if label is not None]
 
 
@@ -396,13 +399,15 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
         return "I do not number or click things in the terminal."
     if ctx.screen is None:
         return "I cannot read the screen."
+    if browser_file_chooser(ctx.desktop, target.wid, target.title):
+        return CHOOSER_REFUSAL
     menu = _menu_problem(ctx.desktop, target.wid, target.label,
                          f"{target.label} has a menu open. Close it first, or say click and the words on the menu.")
     if menu:
         return menu
     ctx.cancel.check()
     left, top, width, height = ctx.desktop.geometry(target.wid)
-    words = ctx.screen.control_words(target.wid)
+    words = ctx.screen.control_words(target.wid, cancel=ctx.cancel)
     ctx.cancel.check()
     text = page_text(words)
     if robot_page(target.title, words):
@@ -410,8 +415,13 @@ def run_show_hints(_arguments: dict[str, str], ctx: Any) -> str:
     hints = number(labels(words))
     if not hints:
         return f"I could not read any words to number in {target.label}."
-    risky = tuple(_risky(_spoken(text)))[:_CONTEXT_WORDS]
-    shown = Shown(target.wid, target.title, target.label, (left, top, width, height), hints, risky=risky)
+    try:
+        dialog = ctx.desktop.window_kind(target.wid) == "dialog"
+    except Exception:
+        dialog = False
+    risky = tuple(_risky((_spoken(target.title) if dialog else []) + _spoken(text)))[:_CONTEXT_WORDS]
+    shown = Shown(target.wid, target.title, target.label, (left, top, width, height), hints, risky=risky,
+                  dialog=dialog)
     ctx.notes[NOTE] = shown
     overlay = _overlay(ctx)
     if overlay is not None:
@@ -459,11 +469,14 @@ def _binding(hint: Hint, shown: Shown) -> dict[str, str]:
 
     A label that only agrees ("OK", "Yes") does what the window around it asks, so in a window whose words send,
     delete or pay it carries those words ("ok … delete"), and its tier is theirs: a confirmation pressed by number
-    waits for "approve submit" as the button that says delete would.
+    waits for "approve submit" as the button that says delete would. In a dialog every confirming label
+    (voice_os.clicks.confirm_label: "Continue", "Next", "Save") carries "in a dialog", which makes it tier 2, and the
+    words of the dialog's title and text ("continue … in a dialog … push"), as "click continue" does by its words.
     """
     label = hint.label.text
-    if shown.risky and set(label.split()) <= _AGREE:
-        label = f"{label} … {' '.join(shown.risky)}"
+    if (shown.dialog and confirm_label(label)) or set(label.split()) <= _AGREE:
+        parts = [label, *([IN_DIALOG] if shown.dialog else []), *([" ".join(shown.risky)] if shown.risky else [])]
+        label = " … ".join(parts)
     return {"label": label, "window": str(shown.wid), "place": f"{hint.label.left},{hint.label.top}"}
 
 
@@ -540,7 +553,7 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
     if overlay is not None:
         # The window is read again without the badges over it.
         overlay.hide()
-    words = ctx.screen.control_words(shown.wid)
+    words = ctx.screen.control_words(shown.wid, cancel=ctx.cancel)
     ctx.cancel.check()
     if robot_page(active.title, words):
         # A puzzle can open over the page without changing its title.
@@ -558,7 +571,7 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
     x, y = fresh.centre
     desktop.point(x, y, window=shown.wid)
     ctx.cancel.check()
-    before = _look(desktop, shown.wid)
+    before = take(desktop, shown.wid)
     ctx.cancel.check()
     # The pointer on the label can open a menu (a menu bar with another menu open does).
     problem = snapshot.problem(desktop) or _menu_problem(desktop, shown.wid, shown.app,
@@ -568,14 +581,13 @@ def run_click_hint(arguments: dict[str, str], ctx: Any) -> str:
         return problem
     desktop.click(x, y, window=shown.wid)
     forget(ctx)
-    end = time.monotonic() + clicks.CHANGE_SECONDS
-    reason = ""
-    while not reason and time.monotonic() < end:
-        ctx.cancel.check()
-        time.sleep(0.25)
-        ctx.cancel.check()
-        reason = changed(before, _look(desktop, shown.wid))
-    ctx.notes[CLICKED] = reason or "nothing changed after click"
+    # The click path's verdict (voice_os.visualcheck): a window that went away proves nothing about the click.
+    verdict = wait_for_change(desktop, shown.wid, before, time.monotonic() + clicks.CHANGE_SECONDS, ctx.cancel)
+    reason = verdict.reason if verdict.kind == CHANGED else ""
+    ctx.notes[CLICKED] = reason or (clicks.WINDOW_GONE if verdict.kind == GONE else "nothing changed after click")
+    if verdict.kind == GONE:
+        return (f"I clicked number {value}, {label}, in {shown.app}, and then its window was no longer shown, so I "
+                "cannot confirm what the click did. Check it before trying again.")
     if not reason:
         return (f"I clicked number {value}, {label}, in {shown.app}, but nothing visible changed. "
                 "Check it before trying again.")
@@ -604,7 +616,10 @@ def _click_ok(arguments: dict[str, str]) -> bool:
 
 def _click_tier(arguments: dict[str, str]) -> int:
     label = arguments.get("label", UNBOUND)
-    return tier_for_label(label) if label != UNBOUND else 1
+    if label == UNBOUND:
+        return 1
+    # A confirming label in a dialog (_binding) is at least tier 2; its carried words may make it 3.
+    return max(tier_for_label(label), 2 if f" … {IN_DIALOG}" in label else 1)
 
 
 def _click_goal(arguments: dict[str, str]) -> str:
@@ -622,13 +637,62 @@ def _no_arguments(arguments: dict[str, str]) -> bool:
 PACK = Pack(
     name="numbers on the screen",
     capabilities=(
-        PackCapability("show_hints", 0, frozenset(), run_show_hints, verify_show_hints, _no_arguments,
-                       lambda _arguments: "Number what can be clicked in the window in use.", timeout_s=45.0),
-        PackCapability("hide_hints", 0, frozenset(), run_hide_hints, verify_hide_hints, _no_arguments,
-                       lambda _arguments: "Hide the numbers.", timeout_s=5.0),
-        PackCapability("click_hint", 1, frozenset({"number", *BOUND}), run_click_hint, verify_click_hint,
-                       _click_ok, _click_goal, timeout_s=50.0, idempotent=False, tier_of=_click_tier,
-                       bind=bind_click_hint),
+        PackCapability(
+            name="show_hints",
+            tier=0,
+            arguments=frozenset(),
+            run=run_show_hints,
+            verify=verify_show_hints,
+            valid=_no_arguments,
+            goal=lambda _arguments: "Number what can be clicked in the window in use.",
+            timeout_s=45.0,
+            idempotent=True,
+            verify_level="effect",
+            method="read",
+            target_kind="window",
+            expects="Numbers are drawn over the controls of the window in use.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="hide_hints", reversible="yes",
+        ),
+        PackCapability(
+            name="hide_hints",
+            tier=0,
+            arguments=frozenset(),
+            run=run_hide_hints,
+            verify=verify_hide_hints,
+            valid=_no_arguments,
+            goal=lambda _arguments: "Hide the numbers.",
+            timeout_s=5.0,
+            idempotent=True,
+            verify_level="effect",
+            method="speech",
+            target_kind="none",
+            expects="No numbers are drawn or kept.",
+            retry_limit=0,
+            effects=frozenset(),
+            category="desktop-app-control", rollback="show_hints", reversible="yes",
+        ),
+        PackCapability(
+            name="click_hint",
+            tier=1,
+            arguments=frozenset({"number", *BOUND}),
+            run=run_click_hint,
+            verify=verify_click_hint,
+            valid=_click_ok,
+            goal=_click_goal,
+            timeout_s=50.0,
+            idempotent=False,
+            tier_of=_click_tier,
+            bind=bind_click_hint,
+            verify_level="delivered",
+            method="click",
+            target_kind="window",
+            expects="The control that number {number} stood for was clicked, and the window changed.",
+            retry_limit=0,
+            effects=frozenset({"pointer"}),
+            category="desktop-app-control", rollback="", reversible="no",
+        ),
     ),
     match=match,
     phrases=lambda: ("show numbers", "hide numbers"),
