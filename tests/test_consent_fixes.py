@@ -674,7 +674,8 @@ ASK_SITES = {("assistant", "_explain"): 2,  # Claude with the step's token (N-4)
 # these sends are pinned too: the Claude SDK's messages.create and messages.stream, a cloud model's _ask_model and
 # _ask_prompt, and every direct urlopen (a model's HTTP request, and the network reads that are no model's).
 LOW_SENDS = {
-    ("assistant", "Assistant.ask", "messages.create"): 1,  # the Claude SDK's send, inside the step's decided route
+    # the Claude SDK's send, inside the step's decided route: since GATE-3 through the guarded assistant._create
+    ("assistant", "_create", "messages.create"): 1,
     ("llm", "CloudModel.ask", "_ask_model"): 2,  # a provider's model, then its fallback model
     ("llm", "CloudModel._ask_model", "_ask_model"): 1,  # its one retry with fewer tokens
     ("llm", "CloudModel._ask_model", "_ask_prompt"): 1,  # the one request a model's ask makes

@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from types import FrameType
 from typing import Any
+from voice_os.authgate import require
 
 Opener = Callable[[str], bool]
 
@@ -71,6 +72,19 @@ def launch_file(url: str, folder: Path | None = None, seconds: float = LAUNCH_SE
 
 
 def open_in_browser(url: str) -> bool:
+    """Open ``url`` (the open_console capability, voice_os.console.pack): the effect guard's spawn primitive, then
+    ``_launch``."""
+    require("spawn", "console.cli.open_in_browser")
+    return _launch(url)
+
+
+def open_own(url: str) -> bool:
+    """Open Voice OS's own console page for the person's typed ``voice-os console`` (``run``'s default): Voice OS's own
+    window (authgate.INTERNAL), so it needs no grant; ``_launch``."""
+    return _launch(url)
+
+
+def _launch(url: str) -> bool:
     """Open ``url`` with xdg-open, or Firefox when xdg-open is missing or fails to start, through a launch file: the
     token is never an argument of another process. True when one started."""
     try:
@@ -90,7 +104,7 @@ def open_in_browser(url: str) -> bool:
     return False
 
 
-def run(args: argparse.Namespace, opener: Opener = open_in_browser, stop: threading.Event | None = None) -> int:
+def run(args: argparse.Namespace, opener: Opener = open_own, stop: threading.Event | None = None) -> int:
     """Serve until Ctrl+C, SIGTERM or ``stop``; 0 when it served, 1 when the port could not be had."""
     from voice_os.console.server import ConsoleConfig, ConsoleServer
     from voice_os.paths import STATE

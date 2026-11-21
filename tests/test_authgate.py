@@ -2046,10 +2046,11 @@ class GuardTests(unittest.TestCase):
     does not declare, keeps nothing in a copied context after its block, and a refusal part way is never said as
     "not run"."""
 
-    def test_the_exemptions_are_pinned_by_literal_and_the_guard_is_off(self):
-        self.assertEqual(authgate.EXEMPT, frozenset({"desktop.Desktop.release_modifiers", "cancel.CancelToken.cancel",
-                                                     "procctl.send_signal", "agentjobs.stop_all"}))
-        self.assertEqual(authgate.MODE, "off")
+    def test_the_exemptions_are_pinned_by_literal_and_the_guard_observes(self):
+        # GATE-3, A8: procctl.send_signal is a primitive now (stop_app, restart_app, force_stop_app act under their
+        # grant), and Stop's own entries reach no primitive (authgate.INTERNAL); only Stop's key release stays exempt.
+        self.assertEqual(authgate.EXEMPT, frozenset({"desktop.Desktop.release_modifiers"}))
+        self.assertEqual(authgate.MODE, "observe")
 
     def test_off_mode_checks_nothing(self):
         told: list[dict[str, str]] = []
@@ -2116,8 +2117,16 @@ class GuardTests(unittest.TestCase):
                 authgate.require("spawn", "commands.run_command")
                 gateway.stop()
                 authgate.require("spawn", "commands.run_command")
-        self.assertEqual(told, [{"where": "desktop.Desktop.key", "kind": "keys", "owner": ""},
-                                {"where": "commands.run_command", "kind": "spawn", "owner": "runtime"}])
+        self.assertEqual([{key: record[key] for key in ("event", "where", "kind", "owner", "decision")} for record in told],
+                         [{"event": "unauthorised_effect", "where": "desktop.Desktop.key", "kind": "keys", "owner": "",
+                           "decision": "no_grant"},
+                          {"event": "unauthorised_effect", "where": "commands.run_command", "kind": "spawn",
+                           "owner": "runtime", "decision": "not_live"}])
+        # Ahmad's D1: each observation names the site, the capability, its declared effects, the authorisation
+        # context, the target, the decision, the operation, the correlation id and the time; no argument's value.
+        self.assertEqual(set(told[1]), {"event", "ts", "where", "kind", "decision", "mode", "owner", "capability",
+                                        "effects", "grant_id", "correlation_id", "approval", "verdict", "target"})
+        self.assertEqual((told[1]["grant_id"], told[1]["correlation_id"]), (grant.grant_id, grant.decision_id))
 
     def test_a_refusal_part_way_through_a_run_is_not_said_as_not_run(self):
         from tests.test_m1 import Desk
@@ -2800,7 +2809,7 @@ class StaticTests(unittest.TestCase):
 
         self.assertLessEqual(voice_os_imports(SRC / "authgate.py"), {"authz", "approvals", "paths"})
         self.assertEqual(voice_os_imports(SRC / "authz.py"), set())
-        self.assertEqual(authgate.MODE, "off")
+        self.assertEqual(authgate.MODE, "observe")
 
 
 if __name__ == "__main__":

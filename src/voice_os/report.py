@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.paths import ROOT, STATE, open_private, private_dir
+from voice_os.authgate import require
 
 AGENT_FILE = ROOT / "config" / "agent.txt"
 REPORTS = STATE / "reports"
@@ -235,6 +236,7 @@ def verify_read_report(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
 
 
 def run_save_report(_arguments: dict[str, str], ctx: Any) -> str:
+    require("file_write", "report.run_save_report")
     reports = report_entries(ctx.notes.get("reports"))
     if not reports:
         return "The report is empty, so nothing was saved."

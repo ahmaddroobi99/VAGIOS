@@ -57,6 +57,7 @@ from voice_os.cancel import CancelToken
 from voice_os.files import scrub_text
 from voice_os.paths import ROOT, STATE
 from voice_os.report import PURPOSES, is_cloud
+from voice_os.authgate import require
 
 MODELS_FILE = ROOT / "config" / "cloud-models.txt"
 USAGE_LOG = STATE / "logs" / "model-usage.jsonl"
@@ -393,6 +394,7 @@ class CloudModel:
         twice the room: the model spent the budget thinking. The reasoning is the model's draft, never its answer. With
         a deadline the retry is sent only when one more ordinary request would still fit after it.
         """
+        require("cloud_send", "llm.CloudModel._ask_model")
         budget.check()
         left = budget.left(self.clock)
         if left < MIN_REQUEST_SECONDS:
@@ -497,6 +499,7 @@ class CloudModel:
         TLS certificates are verified as for every provider: the sample code that came with the key turned that
         off (verify=False), which would let anyone on the network read the key and every prompt.
         """
+        require("cloud_send", "llm.CloudModel._ask_prompt")
         prompt = "\n\n".join(message["content"] for message in messages if message.get("content"))
         if len(prompt) > PROMPT_LIMIT:
             return Answer(problem=f"The request is too long for {self.provider.label} ({len(prompt)} characters).",

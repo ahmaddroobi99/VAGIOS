@@ -64,6 +64,7 @@ from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
 from voice_os.policy import keeps
 from voice_os.projects import resolve
+from voice_os.authgate import require
 
 RUN_COMMAND = "run_command"
 LOGS = STATE / "commands"
@@ -576,6 +577,19 @@ def _link_problem(command: CommandLine, root: ApprovedRoot) -> str:
     return ""
 
 
+def _start(argv: list[str], folder: Path, env: dict[str, str]) -> subprocess.Popen[bytes]:
+    """One allowlisted command, started in a session of its own (the effect guard's spawn primitive)."""
+    require("spawn", "commands._start")
+    return subprocess.Popen(argv, cwd=folder, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def _start_fetch(argv: list[str], folder: Path, env: dict[str, str]) -> subprocess.Popen[bytes]:
+    """``git fetch``: a command that reaches the network (the effect guard's network primitive, then spawn's)."""
+    require("network", "commands._start_fetch")
+    return _start(argv, folder, env)
+
+
 def run_command(arguments: dict[str, str], ctx: Any) -> str:
     checked = parse_line(arguments["line"])
     if isinstance(checked, str):
@@ -607,10 +621,8 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     started = time.monotonic()
     limit = READ_SECONDS if checked.tier == 0 else WORK_SECONDS
     try:
-        process = subprocess.Popen(
-            argv, cwd=folder, env=env,
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True,
-        )
+        start = _start_fetch if checked.rule.prefix == _FETCH else _start
+        process = start(argv, folder, env)
     except OSError as error:
         return f"I could not start {checked.shown()}: {error.strerror or error}."
     ctx.cancel.track(process)

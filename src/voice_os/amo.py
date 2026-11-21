@@ -10,6 +10,7 @@ import urllib.request
 from dataclasses import dataclass
 
 from voice_os.text import normalize
+from voice_os.authgate import require
 
 _API = "https://addons.mozilla.org/api/v5/addons/search/"
 _FIXES = (
@@ -37,6 +38,7 @@ class AddonLookupError(RuntimeError):
 
 
 def search(query: str, limit: int = 8) -> list[Addon]:
+    require("network", "amo.search")
     params = urllib.parse.urlencode({
         "q": query,
         "type": "extension",

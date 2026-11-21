@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from voice_os.controls import MAX_VOLUME
+from voice_os.authgate import require
 
 Runner = Callable[[list[str]], "str | None"]
 
@@ -34,6 +35,7 @@ BLOCKED = ("I cannot read the browser's player from here: a security rule blocks
 
 def run_tool(argv: list[str]) -> str | None:
     """Standard output of one local program, or None when it failed."""
+    require("spawn", "media.run_tool")
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=3, check=False)
     except (OSError, subprocess.SubprocessError):

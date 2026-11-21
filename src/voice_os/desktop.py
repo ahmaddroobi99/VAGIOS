@@ -13,6 +13,7 @@ from typing import Any, Literal
 from voice_os.cancel import Cancelled, end_group, helpers, tracking
 
 from voice_os.motion import MotionSettings, glide_args, glide_path, load_motion
+from voice_os.authgate import require
 
 
 # xclip -i stays in the background to serve the clipboard. Without these it would
@@ -81,6 +82,10 @@ class Desktop:
 
     def glide(self, x: int, y: int, window: int | None = None) -> None:
         """Move the pointer visibly to (x, y) (inside ``window`` when given). Best effort: the exact move follows."""
+        require("pointer", "desktop.Desktop.glide")
+        self._glide(x, y, window)
+
+    def _glide(self, x: int, y: int, window: int | None = None) -> None:
         if not self.motion.animate:
             return
         try:
@@ -113,13 +118,16 @@ class Desktop:
         return self.wm_class(wid)
 
     def activate(self, wid: int) -> None:
+        require("pointer", "desktop.Desktop.activate")
         self._run(["xdotool", "windowactivate", "--sync", str(wid)])
         time.sleep(0.15)
 
     def resize(self, wid: int, width: int, height: int) -> None:
+        require("pointer", "desktop.Desktop.resize")
         self._run(["xdotool", "windowsize", str(wid), str(width), str(height)])
 
     def move(self, wid: int, x: int, y: int) -> None:
+        require("pointer", "desktop.Desktop.move")
         self._run(["xdotool", "windowmove", str(wid), str(x), str(y)])
 
     def geometry(self, wid: int) -> tuple[int, int, int, int]:
@@ -143,17 +151,20 @@ class Desktop:
         # Coordinates are inside the window image when a window is given, else on the screen.
         # No --sync: when the pointer already sat on the spot, xdotool waited 15 s for a move
         # that never came (2026-10-31). The server handles the move before the press either way.
-        self.glide(x, y, window)
+        require("pointer", "desktop.Desktop.click")
+        self._glide(x, y, window)
         self._run(["xdotool", *_move(x, y, window), "sleep", "0.05", "click", "1"])
         time.sleep(0.15)
 
     def point(self, x: int, y: int, window: int | None = None) -> None:
         """Move the pointer without clicking, so a hover colour shows before a click is judged."""
-        self.glide(x, y, window)
+        require("pointer", "desktop.Desktop.point")
+        self._glide(x, y, window)
         self._run(["xdotool", *_move(x, y, window)])
         time.sleep(0.15)
 
     def click_word(self, window: int, word: Any) -> None:
+        require("pointer", "desktop.Desktop.click_word")
         self.click(word.left + word.width // 2, word.top + word.height // 2, window=window)
 
     def pointer_window(self) -> int | None:
@@ -170,11 +181,13 @@ class Desktop:
 
     def press_button(self, button: int, count: int = 1) -> None:
         """Press a mouse button where the pointer is: 1 left, 2 middle, 3 right; two quick presses are a double click."""
+        require("pointer", "desktop.Desktop.press_button")
         self._run(["xdotool", "click", "--repeat", str(max(1, count)), "--delay", "80", str(button)])
         time.sleep(0.15)
 
     def wheel(self, button: int, clicks: int) -> None:
         """Turn the wheel where the pointer is: 4 up, 5 down, 6 left, 7 right."""
+        require("pointer", "desktop.Desktop.wheel")
         if clicks <= 0:
             return
         delay = str(self.motion.scroll_delay_ms if self.motion.animate else 15)
@@ -187,18 +200,21 @@ class Desktop:
         return int(found.group(1)) if found else None
 
     def key(self, combo: str) -> None:
+        require("keys", "desktop.Desktop.key")
         self._run(["xdotool", "key", "--clearmodifiers", combo])
         time.sleep(0.08)
 
     def release_modifiers(self) -> None:
         """Release every modifier key, so a Stop in the middle of a key press leaves none held down. Stop's own safety
         action (authgate.EXEMPT): it runs outside any tracking, so a cancelled token never refuses it."""
+        require("keys", "desktop.Desktop.release_modifiers")
         with tracking(None):
             self._run(["xdotool", "keyup", "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
                        "Super_L", "Super_R", "ISO_Level3_Shift"])
 
     def key_repeat(self, combo: str, count: int) -> None:
         """Press one key several times in one xdotool call."""
+        require("keys", "desktop.Desktop.key_repeat")
         if count <= 0:
             return
         self._run(["xdotool", "key", "--clearmodifiers", "--repeat", str(count), "--delay", "2", combo])
@@ -260,16 +276,20 @@ class Desktop:
         return list(reversed(found))
 
     def maximize(self, wid: int) -> None:
+        require("pointer", "desktop.Desktop.maximize")
         self._run(["wmctrl", "-i", "-r", hex(wid), "-b", "add,maximized_vert,maximized_horz"])
 
     def unmaximize(self, wid: int) -> None:
+        require("pointer", "desktop.Desktop.unmaximize")
         self._run(["wmctrl", "-i", "-r", hex(wid), "-b", "remove,maximized_vert,maximized_horz"])
 
     def minimize(self, wid: int) -> None:
+        require("pointer", "desktop.Desktop.minimize")
         self._run(["xdotool", "windowminimize", str(wid)])
 
     def close_window(self, wid: int) -> None:
         """Ask the window to close, as its title-bar button does. The program may ask to save first."""
+        require("pointer", "desktop.Desktop.close_window")
         self._run(["wmctrl", "-i", "-c", hex(wid)])
 
     def stacking(self) -> list[int]:
@@ -285,10 +305,11 @@ class Desktop:
         has already put the pointer there, and xdotool then waits about 15 s for a move that never comes (timed
         live, 2026-11-01: 16 s per scroll).
         """
+        require("pointer", "desktop.Desktop.scroll")
         here = self._run(["xdotool", "getmouselocation", "--shell"]).stdout.decode(errors="replace")
         place = dict(line.split("=", 1) for line in here.splitlines() if "=" in line)
         _x, _y, width, height = self.geometry(wid)
-        self.glide(width // 2, int(height * 0.6), wid)
+        self._glide(width // 2, int(height * 0.6), wid)
         delay = str(self.motion.scroll_delay_ms if self.motion.animate else 15)
         self._run(
             [
@@ -332,21 +353,28 @@ class Desktop:
         return result.stdout.decode("utf-8", errors="replace")
 
     def set_clipboard_text(self, text: str) -> None:
+        require("clipboard", "desktop.Desktop.set_clipboard_text")
         self._clip_write(text.encode("utf-8"))
 
     def paste_text(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
         """Paste into the focused window and put the old clipboard back: whether Ctrl+V was pressed (``paste`` says
         whether a paste that was not was even attempted)."""
-        return self.paste(text, guard=guard) == "pasted"
+        require("type", "desktop.Desktop.paste_text")
+        return self._attempt(text, guard) == "pasted"
 
     def paste(self, text: str, *, guard: Callable[[], bool] | None = None) -> Pasted:
         """``paste_text``, saying what it did (Pasted): ``guard`` is asked after the clipboard holds the text and just
         before Ctrl+V, and a refusal there is "not_attempted", as is a clipboard that could not be saved or written."""
+        require("type", "desktop.Desktop.paste")
+        return self._attempt(text, guard)
+
+    def _attempt(self, text: str, guard: Callable[[], bool] | None) -> Pasted:
         if text == "":
             return "not_attempted"
         return self._paste(text, guard=guard)
 
     def type_text(self, text: str) -> None:
+        require("type", "desktop.Desktop.type_text")
         if text == "":
             return
         # Keystrokes keep the text inside the focused window. Paste is the
@@ -414,6 +442,10 @@ class Desktop:
 
     def restore_clipboard(self, saved: tuple[str, bytes]) -> None:
         """Put back what ``save_clipboard`` read. An empty clipboard comes back empty, not holding our words."""
+        require("clipboard", "desktop.Desktop.restore_clipboard")
+        self._restore(saved)
+
+    def _restore(self, saved: tuple[str, bytes]) -> None:
         target, data = saved
         args = ["xclip", "-selection", "clipboard", "-i"]
         if target not in {"", "text"}:
@@ -447,7 +479,7 @@ class Desktop:
             return "pasted"
         finally:
             # PRIMARY is never changed. Restore CLIPBOARD even if paste fails.
-            self.restore_clipboard(previous)
+            self._restore(previous)  # inside the type primitive
 
     def _clip_read(self, args: list[str]) -> subprocess.CompletedProcess[bytes]:
         """One ``xclip -o``, waited for at most CLIPBOARD_SECONDS (TimeoutExpired past it). Inside a phrase or a step

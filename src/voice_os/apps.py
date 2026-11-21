@@ -10,6 +10,7 @@ from typing import Any
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Window
 from voice_os.text import normalize
+from voice_os.authgate import require
 
 
 @dataclass(frozen=True)
@@ -146,6 +147,7 @@ def _spawn(app: App, spawn: Any) -> subprocess.Popen[bytes] | None:
 
 
 def _default_spawn(argv: tuple[str, ...]) -> subprocess.Popen[bytes]:
+    require("spawn", "apps._default_spawn")
     return subprocess.Popen(
         list(argv),
         start_new_session=True,

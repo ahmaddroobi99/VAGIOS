@@ -244,6 +244,17 @@ class Broker:
             line["reason"] = reason
         self._write(line)
 
+    def unauthorised(self, record: Mapping[str, str]) -> None:
+        """An effect primitive reached without a live grant of its kind (RFC-01 §4.6, BC-4: ``unauthorised_effect``):
+        the guard's ``where``, ``kind`` and ``decision`` (keys only added), with the grant's ids when one was held; the
+        same names and ids as every line, never an argument's value."""
+        line: dict[str, Any] = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "event": "unauthorised_effect",
+                                "request": str(record.get("approval", "")), "owner": str(record.get("owner", "")),
+                                "task": "", "step": "", "capability": str(record.get("capability", "")), "tier": 0,
+                                "digest": "", "where": str(record.get("where", "")), "kind": str(record.get("kind", "")),
+                                "guard": str(record.get("decision", "")), "grant": str(record.get("grant_id", ""))}
+        self._write(line)
+
     def end_lease(self, reason: str = "ended") -> None:
         if self.lease is not None:
             self._note_lease(f"lease_{reason}")

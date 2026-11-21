@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.dictation import plain_title
+from voice_os.authgate import require
 
 FOLDERS = {"home": "", "documents": "Documents", "downloads": "Downloads", "desktop": "Desktop",
            "pictures": "Pictures", "music": "Music", "videos": "Videos"}
@@ -43,6 +44,7 @@ def _shown(desktop: Any, name: str) -> list[int]:
 
 
 def _spawn(argv: tuple[str, ...]) -> Any:
+    require("spawn", "folders._spawn")
     return subprocess.Popen(list(argv), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

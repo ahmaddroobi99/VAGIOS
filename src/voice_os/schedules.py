@@ -58,6 +58,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.paths import SET_ASIDE_KEEP, prune_set_aside, set_aside, write_private
+from voice_os.authgate import require
 
 SAY, RUN = "say", "run"
 ONCE, AFTER, DAILY, WEEKDAYS, EVENT = "once", "after", "daily", "weekdays", "event"
@@ -936,6 +937,7 @@ class Scheduler:
         return f"Your download finished: {', '.join(names)}."
 
     def add(self, request: Request, action: str, capability: str = "", tier: int = 0) -> Schedule:
+        require("schedule", "schedules.Scheduler.add")
         with self.book.lock:
             schedule = self.book.add(request, action, capability, tier)
             if schedule.when.kind == EVENT and not self.watch.watching:
@@ -943,6 +945,7 @@ class Scheduler:
         return schedule
 
     def cancel(self, ids: list[str]) -> None:
+        require("schedule", "schedules.Scheduler.cancel")
         with self.book.lock:
             self.book.remove(ids)
             if not self._triggers():

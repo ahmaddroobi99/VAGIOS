@@ -6,7 +6,7 @@ This module imports, of voice_os, only the leaf contract ``authz``, the broker `
 ``Gateway`` (unit A2) is the one place permission is decided: ``authorise`` (RFC-01 §4.3's fixed order, deny by
 default), ``ask`` and ``confirm`` (the broker's question and the person's words), ``executing`` (the only way to act,
 holding a grant), ``revoke`` and ``stop``. One gateway per process (I-A4): the actor makes it and hands it to the
-runtime, the forms and the writer. The effect guard (``current``, ``require``, ``MODE``, §4.6) is off until unit A8.
+runtime, the forms and the writer. The effect guard (``current``, ``require``, ``MODE``, ``PRIMITIVES``, §4.6) is at every effect primitive (GATE-3).
 
 The effect log (C2 audit completeness, Ahmad 2026-11-18): ``EffectLog`` writes the events of voice_os.authz's
 contract, schema ``aios.effect-event/2`` (the events, their fields, the lifecycle and what each event means as a
@@ -104,6 +104,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
+from types import MappingProxyType
 from typing import Any, Literal
 
 from voice_os import authz
@@ -686,23 +687,90 @@ def writer_alive(pid: object, run: object) -> bool:
 
 # ------------------------------------------------------------------------------------------------- the effect guard
 #
-# RFC-01 §4.6: the grant a running effect holds, in a context variable that Gateway.executing sets, with the effect
-# kinds it may use (never more than the grant declares) and a check that it is still live. ``require`` is the check an
-# effect primitive makes; MODE says what it does when no live grant, or none for that kind, is held: "off" nothing
-# (today), "observe" tell the observer and go on (unit A8, a measurement), "enforce" raise Unauthorised (unit A9,
-# BC-6, on Ahmad's word). Live means: the block of Gateway.executing that set it has not ended (a context copied into
-# a thread keeps nothing after it), no Stop came since it began, and its scope was not revoked (RFC-01 §4.5: a worker
-# "keeps running only until its next effect"). No primitive calls ``require`` before A8; T6's sentinel
-# (tests/test_authgate.py) reads ``current``.
+# RFC-01 §4.6 (GATE-3: A8, then A9): the grant a running effect holds, in a context variable that Gateway.executing
+# sets, with the effect kinds it may use (never more than the grant declares) and a check that it is still live.
+# ``require`` is the first statement of every effect primitive (``PRIMITIVES``; tests/test_effect_guard.py pins both).
+# MODE says what it does when no live grant, or none for that kind, is held: "off" nothing, "observe" tell the
+# observer and go on (A8, the measurement), "enforce" raise Unauthorised (A9, BC-6). Live means: the block of
+# Gateway.executing that set it has not ended (a context copied into a thread keeps nothing after it), no Stop came
+# since it began, and its scope was not revoked (RFC-01 §4.5: a worker "keeps running only until its next effect").
+# Rollback: MODE = "off", one line.
 
 GuardMode = Literal["off", "observe", "enforce"]
-MODE: GuardMode = "off"
-# Effects that need no grant, by "module.function" (reviewed like OWNER_TIERS, RFC-01 I-A5, and pinned by literal in
-# tests/test_authgate.py): Stop's own safety actions.
-EXEMPT: frozenset[str] = frozenset({"desktop.Desktop.release_modifiers", "cancel.CancelToken.cancel",
-                                    "procctl.send_signal", "agentjobs.stop_all"})
-# Told of an effect with no live grant in observe mode: where, its kind, the owner of a grant held for another kind.
+MODE: GuardMode = "observe"
+# Effects that need no grant, by the primitive's "module.function" (reviewed like OWNER_TIERS, RFC-01 I-A5, and pinned
+# by literal in tests/test_effect_guard.py): Stop's own key release, which runs after Stop removed every grant. Stop's
+# other actions (its signals to the helpers and jobs Voice OS started) go through no primitive at all (``INTERNAL``).
+EXEMPT: frozenset[str] = frozenset({"desktop.Desktop.release_modifiers"})
+# Every effect primitive, "module.function" -> the kinds it requires, in order (Ahmad's D1 list: RFC-01 §4.6 and the
+# sink reconciliation's §3). Each calls ``require`` once for each kind, with its own name, as its first statements;
+# nothing else calls it (tests/test_effect_guard.py).
+_POINTER = ("glide", "click", "point", "click_word", "press_button", "wheel", "scroll", "move", "resize", "activate",
+            "maximize", "unmaximize", "minimize", "close_window")
+PRIMITIVES: Mapping[str, tuple[str, ...]] = MappingProxyType({
+    # keys
+    "desktop.Desktop.key": ("keys",), "desktop.Desktop.key_repeat": ("keys",),
+    "desktop.Desktop.release_modifiers": ("keys",), "a11y.activate_action": ("keys",),
+    # pointer and windows
+    **{f"desktop.Desktop.{name}": ("pointer",) for name in _POINTER},
+    "a11y.press_action": ("pointer",), "a11y.grab_focus": ("pointer",),
+    # typing
+    "desktop.Desktop.type_text": ("type",), "desktop.Desktop.paste_text": ("type",), "desktop.Desktop.paste": ("type",),
+    "a11y.set_text_contents": ("type",),
+    # the clipboard
+    "desktop.Desktop.set_clipboard_text": ("clipboard",), "desktop.Desktop.restore_clipboard": ("clipboard",),
+    # processes: the programs opened for the person (untracked by design), the helpers that run long
+    "sites._spawn": ("spawn",), "apps._default_spawn": ("spawn",), "folders._spawn": ("spawn",),
+    "projects._spawn_code": ("spawn",), "projectreport._spawn": ("spawn",), "console.cli.open_in_browser": ("spawn",),
+    "extension.ExtensionInstaller._open": ("spawn",), "media.run_tool": ("spawn",), "devtools.execute_tests": ("spawn",),
+    "commands._start": ("spawn",),
+    # a coding agent: a process that sends the repository to its provider
+    "agentjobs.Board.start": ("spawn", "cloud_send"),
+    # signals to the person's programs and to the jobs a capability cancels
+    "procctl.send_signal": ("signal",), "agentjobs.Board.cancel": ("signal",),
+    # the person's files and settings
+    "filejournal.move_noreplace": ("file_write",), "filejournal._make_folder": ("file_write",),
+    "filejournal._remove_folder": ("file_write",), "patches._save_private": ("file_write",),
+    "patchfiles.replace": ("file_write",), "patchfiles.create": ("file_write",), "patchfiles.remove": ("file_write",),
+    "makefiles._write_new": ("file_write",), "makefiles._new_folder": ("file_write",),
+    "report.run_save_report": ("file_write",), "projectreport.save_new": ("file_write",),
+    "nav.jsonsettings.replace": ("file_write",), "nav.desktopconf.write": ("file_write",),
+    # model requests: every provider attempt and retry, the Claude SDK's
+    "llm.CloudModel._ask_model": ("cloud_send",), "llm.CloudModel._ask_prompt": ("cloud_send",),
+    "assistant.Assistant.ask": ("cloud_send",), "assistant._create": ("cloud_send",),
+    # the network
+    "amo.search": ("network",), "webresults.fetch_text": ("network",), "commands._start_fetch": ("network",),
+    # the person's schedules
+    "schedules.Scheduler.add": ("schedule",), "schedules.Scheduler.cancel": ("schedule",),
+    # what Voice OS keeps about the person, forgotten on the person's word
+    "contextstore.ContextStore.forget": ("memory",), "contextstore.ContextStore.forget_summary": ("memory",),
+    "contextstore.ContextStore.forget_all": ("memory",), "contextstore.ContextStore.forget_scope": ("memory",),
+})
+# Voice OS's own effects, which ask no grant (class C of the sink inventory, GATE-3's brief §1), by entry, each with
+# why. None of them passes through a primitive a capability uses; tests/test_effect_guard.py pins each entry's callers,
+# so the exemption cannot spread. The test session's audit hook (tests/guard_recorder.py) reads an effect under one of
+# these as internal.
+INTERNAL: Mapping[str, str] = MappingProxyType({
+    "cancel.CancelToken.cancel": "Stop and a step's time limit: SIGTERM to the helpers Voice OS started for the task",
+    "cancel.CancelToken.track": "a helper started after Stop is signalled at once, as cancel would have",
+    "cancel._kill": "SIGKILL after the grace time to a helper cancel signalled, from its timer",
+    "cancel.end_group": "a helper past its own time limit is ended: one Voice OS started and waits for",
+    "agentjobs.stop_all": "Stop and Quit: the coding-agent jobs Voice OS started are ended",
+    "agentjobs.Board._watch": "a job past its own time limit, or whose record failed, is ended by its watcher",
+    "agentjobs.Board._watch_adopted": "a job adopted after a restart, past its time limit, is ended by its watcher",
+    "agentjobs.Board._finish": "a job that ended is settled: what is left of its group is ended",
+    "console.cli.open_own": "the person's typed `voice-os console`: Voice OS's own console page in the browser",
+    "extension.ExtensionInstaller._stop_ours": "the Firefox the installer itself started is ended",
+    "speech": "Voice OS's own voice: the speech engine and the player it starts and ends",
+    "listen": "the microphone recorder Voice OS starts and ends while the person holds the key",
+    "screen": "screen capture and OCR into Voice OS's own temporary files: it reads the screen",
+})
+# Told of every effect without a live grant of its kind, as an observation (``observation``): the process's trail
+# (``observe_into``: ``unauthorised_effect`` in state/approvals.jsonl, BC-4), which its gateway gives as it is made.
 observer: Callable[[dict[str, str]], None] | None = None
+# The test session's recorder (tests/guard_recorder.py, on only when VOICE_OS_GUARD_RECORD names its file): told of
+# every guarded call, granted or not. Nothing in src sets it (tests/test_effect_guard.py).
+witness: Callable[[dict[str, str]], None] | None = None
 # Said when an effect's permission ended while it ran (enforce mode only, A9): part of it may have been done (BC-12).
 PART_WAY = ("That stopped part way because its permission ended, so some of it may have been done. Check it before "
             "you ask again.")
@@ -761,18 +829,71 @@ def current() -> tuple[Grant, frozenset[str]] | None:
     return (held.grant, held.kinds) if held is not None and held.live() else None
 
 
+def observation(kind: str, where: str, held: _Held | None, decision: str, mode: str) -> dict[str, str]:
+    """One observation of an effect primitive (Ahmad's D1): the site (``where``), the operation (``kind``), the guard's
+    decision ("granted"; else "no_grant", "not_live" or "kind", the grant held does not permit it), the calling
+    capability (``owner``, ``capability``), its declared effects, the authorisation context (``grant_id``, the
+    decision's ``correlation_id``, the ``approval``, the gateway's ``verdict``), the execution ``target`` and a
+    timestamp. Names, kinds and ids only: never an argument's value, typed text, file contents or prompt text."""
+    grant = held.grant if held is not None else None
+    verdict = getattr(grant, "verdict", None)
+    return {
+        "event": "effect" if decision == "granted" else "unauthorised_effect", "ts": now(), "where": where,
+        "kind": kind, "decision": decision, "mode": mode,
+        "owner": grant.owner if grant is not None else "",
+        "capability": grant.scope.capability if grant is not None else "",
+        "effects": ",".join(sorted(held.kinds)) if held is not None else "",
+        "grant_id": grant.grant_id if grant is not None else "",
+        "correlation_id": grant.decision_id if grant is not None else "",
+        "approval": grant.approval if grant is not None else "",
+        "verdict": str(getattr(verdict, "value", verdict or "")),
+        "target": grant.scope.target if grant is not None else "",
+    }
+
+
 def require(kind: str, where: str) -> None:
-    """An effect primitive's check (``where``: "module.function", never an argument's value)."""
-    if MODE == "off" or where in EXEMPT:
+    """An effect primitive's check (``where``: "module.function", never an argument's value): it goes on under a live
+    grant that permits ``kind``; otherwise the observer is told (``observation``) and, in enforce mode, Unauthorised is
+    raised before the effect."""
+    mode = MODE
+    if mode == "off" or where in EXEMPT:
         return
     held = _CURRENT.get()
-    if held is not None and kind in held.kinds and held.live():
+    live = held is not None and held.live()
+    granted = live and held is not None and kind in held.kinds
+    seen = witness
+    if granted and seen is None:
         return
-    if MODE == "enforce":
-        raise Unauthorised(f"{where}: {kind} without a live grant")
+    decision = "granted" if granted else "no_grant" if held is None else "not_live" if not live else "kind"
+    record = observation(kind, where, held, decision, mode)
+    if seen is not None:
+        seen(record)
+    if granted:
+        return
     told = observer
     if told is not None:
-        told({"where": where, "kind": kind, "owner": held.grant.owner if held is not None else ""})
+        with contextlib.suppress(Exception):
+            told(record)
+    if mode == "enforce":
+        raise Unauthorised(f"{where}: {kind} without a live grant")
+
+
+def observe_into(broker: Broker) -> None:
+    """Make ``broker``'s trail the process's record of effects without a live grant (``observer``, BC-4's
+    ``unauthorised_effect``), held weakly. The gateway does this as it is made: one per process (I-A4), so in a
+    process with several (the tests') the newest one's trail is told."""
+    global observer
+    try:
+        held = weakref.ref(broker)
+    except TypeError:
+        return  # a stand-in that cannot be held weakly (a test's) keeps no trail of these
+
+    def told(record: dict[str, str]) -> None:
+        found = held()
+        if found is not None:
+            found.unauthorised(record)
+
+    observer = told
 
 
 # ----------------------------------------------------------------------------------------------------- the gateway
@@ -870,6 +991,7 @@ class Gateway:
         self._consents: deque[tuple[authz.Consent, str, str]] = deque(maxlen=64)
         # The model that answered each consented send while its block runs, by grant id (``answered``).
         self._answered: dict[str, str] = {}
+        observe_into(broker)  # the guard's record of an effect without a live grant goes to this trail (BC-4)
         self.effects.recover_once()
 
     # -- reading what waits (the window, hands-free, the actor)

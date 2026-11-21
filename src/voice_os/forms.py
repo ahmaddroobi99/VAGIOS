@@ -24,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os import authz
+from voice_os.a11y import press_action, set_text_contents
 from voice_os.approvals import EXPIRED, Request
 from voice_os.authgate import PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal
@@ -960,8 +961,7 @@ def _collect(node: Any, pyatspi: Any, fields: list[Field], buttons: list[Button]
 def _setter(node: Any) -> Callable[..., bool]:
     def set_text(value: str, node: Any = node) -> bool:
         try:
-            edited = node.queryEditableText()
-            if not edited.setTextContents(value):
+            if not set_text_contents(node, value):
                 return False
             seen = node.queryText().getText(0, len(value) + 8)
         except Exception:
@@ -988,7 +988,7 @@ def _press(node: Any) -> Callable[..., bool | None]:
             return False
         chosen = next((index for index, name in enumerate(names) if name in {"click", "press", "activate"}), 0)
         try:
-            return bool(action.doAction(chosen))
+            return bool(press_action(action, chosen))
         except Exception:
             return None
 
