@@ -479,13 +479,41 @@ class QuestionProofTests(unittest.TestCase):
         for passed, end in ((True, "verified"), (False, "verification_failed")):
             with self.subTest(passed=passed):
                 def job(actor, passed=passed):
-                    actor.runtime.notes["tests"] = mock.Mock(spec=TestRun, exit_code=0 if passed else 1,
-                                                             timed_out=False, failed=[] if passed else ["t"])
+                    actor.runtime.notes["tests"] = TestRun("calc", "pytest", 0 if passed else 1, 0.1,
+                                                          "1 passed" if passed else "1 failed",
+                                                          failed=[] if passed else ["t"])
                     return "Round 1 did not help (1 still failing). I put it back." if not passed else "Pass now."
 
                 events, level = self._approved("lease", job, {"job": "fix the failing tests", "project": "calc"})
                 self.assertEqual(events[-2:], ["completed", end])
                 self.assertEqual(level, "effect")
+
+    def test_the_fix_job_cannot_reuse_an_earlier_passing_test_run(self):
+        from voice_os.autofix import FixLoop
+        from voice_os.devtools import TestRun
+
+        for project in ("calc", "another-project"):
+            with self.subTest(earlier_project=project):
+                actor, _folder_ = _logged_actor(self)
+                actor.runtime.notes["tests"] = TestRun(project, "pytest", 0, 0.1, "1 passed")
+                loop = FixLoop(lambda _phrase: ("The test runner could not start.", []), actor.runtime.notes,
+                               lambda: False)
+                actor._ask_confirm("Say approve, or reject.", lambda loop=loop: loop.go("calc"), "lease",
+                                   {"job": "fix the failing tests", "project": "calc"})
+                self.assertIn("I could not run the tests of calc", actor.accept("approve"))
+                events = _actor_events(actor, "lease")
+                self.assertEqual([event["event"] for event in events][-2:],
+                                 ["completed", "verification_failed"])
+
+    def test_the_fix_job_cannot_use_a_fresh_passing_run_of_another_project(self):
+        from voice_os.devtools import TestRun
+
+        def job(actor):
+            actor.runtime.notes["tests"] = TestRun("another-project", "pytest", 0, 0.1, "1 passed")
+            return "Tests passed."
+
+        events, level = self._approved("lease", job, {"job": "fix the failing tests", "project": "calc"})
+        self.assertEqual((events[-2:], level), (["completed", "verification_failed"], "effect"))
 
     def test_forgetting_is_proved_when_the_tasks_are_gone(self):
         for deleted, end in ((True, "verified"), (False, "verification_failed")):
@@ -518,6 +546,23 @@ class QuestionProofTests(unittest.TestCase):
                     self.assertEqual((events[-2:], level), (["completed", end], "task"))
         events, _level = self._approved("run_plan", lambda _actor: "Nothing ran.", {"plan": "x"})
         self.assertEqual(events[-2:], ["completed", "verification_failed"])  # no task ran: nothing proved
+
+    def test_a_task_is_not_proved_when_either_snapshot_cannot_be_read(self):
+        for unreadable in ("before", "after"):
+            with self.subTest(unreadable=unreadable):
+                actor, _folder_ = _logged_actor(self)
+                task = actor.tasks.create("t-old", "look", ["what windows are open"], [0], "sentence")
+                for state in ("planned", "running", "verifying", "completed"):
+                    actor.tasks.move(actor.tasks.get(task.task_id), state)
+                recent = actor.tasks.recent(20)
+                snapshots = [OSError("Task store could not be read."), recent] if unreadable == "before" else \
+                            [recent, OSError("Task store could not be read.")]
+                actor._ask_confirm("Say approve, or reject.", lambda: "Nothing ran.", "run_plan", {"plan": "x"})
+                with mock.patch.object(actor.tasks, "recent", side_effect=snapshots):
+                    self.assertEqual(actor.accept("approve"), "Nothing ran.")
+                events = _actor_events(actor, "run_plan")
+                self.assertEqual([event["event"] for event in events][-2:],
+                                 ["completed", "verification_failed"])
 
     def test_a_rewrite_is_proved_when_its_proposal_is_held(self):
         for held, end in ((True, "verified"), (False, "verification_failed")):

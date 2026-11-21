@@ -14,6 +14,8 @@ import os
 import re
 import shutil
 import tempfile
+import threading
+from dataclasses import replace
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -32,6 +34,7 @@ from tests.test_m5 import _form
 from voice_os import autofix, keyactions, procctl
 from voice_os.files import ApprovedRoot, FileLibrary, load_library
 from voice_os.taskstore import TaskStore
+from voice_os.registry import CAPABILITIES
 
 
 def _editor_that_saves(desk, wid: int, file: Path) -> None:
@@ -823,6 +826,73 @@ class ForgetTasksTests(unittest.TestCase):
         self.actor.accept("forget my tasks")
         self.assertEqual(self.actor.accept("reject"), "Rejected. Nothing ran.")
         self.assertEqual(TaskStore(self.path).count(), 2)
+
+
+class TimeoutInPlanTests(unittest.TestCase):
+    """A step of a plan that times out, through the real actor, orchestrator and task store at the default round size.
+    The runtime cancels the child step token, while nobody said stop: the plan ends with its
+    account, the step that may have happened is named and never repeated, and what came after it is not run."""
+
+    setUp = CancelTaskTests.setUp
+
+    def _actor(self, slow: str, *answers):
+        """``slow``'s capability takes longer than its timeout; ``self.ran`` counts how often it was started."""
+        self.ran: list[dict[str, str]] = []
+        release = threading.Event()
+        finished = threading.Event()
+        self.addCleanup(lambda: finished.wait(5))
+        self.addCleanup(release.set)
+
+        def run(arguments, _ctx):
+            self.ran.append(dict(arguments))
+            release.wait(10)
+            finished.set()
+            return "Done."
+
+        # The model-step validator and Runtime must prepare the same contract, including its test timeout.
+        changed = replace(CAPABILITIES[slow], run=run, timeout_s=0.05)
+        patcher = mock.patch.dict(CAPABILITIES, {slow: changed})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        actor = _actor(self.desk, tasks=self.path, agent_model=Scripted(*answers),
+                       capabilities=dict(CAPABILITIES), files=self.library)
+        actor.autopilot.store = self.plan_file
+        return actor
+
+    def test_a_step_that_times_out_ends_the_plan_with_its_account_not_as_a_stop(self):
+        goal = "tell me what windows are open, tell me what app this is and save the file"
+        actor = self._actor("where_am_i", _plan(
+            ["tell me what windows are open", "tell me what app this is", "save the file"],
+            {"part": 1, "do": "what windows are open"}, {"part": 2, "do": "what app is this"},
+            {"part": 3, "do": "save the file"}))
+        said = actor.accept(f"autopilot {goal}")
+        # Before this fix: "Step 2, what app is this: That timed out. ... Autopilot ended.", the plan cancelled as if
+        # the person had said stop, with no word of what was done and what may have happened.
+        self.assertIn("Step 2, what app is this: That timed out.", said)
+        self.assertNotIn("Autopilot ended", said)
+        self.assertIn("I will not repeat a step that may have happened", said)
+        self.assertTrue(said.endswith("Done and checked: 1 of 3 steps. Not confirmed, so it may have happened: what "
+                                      "app is this. Not run: save the file."), said)
+        session = actor.autopilot.last
+        self.assertEqual((session.state, session.unknown, list(session.done)), ("failed", ["s2"], ["s1"]))
+        stored = actor.tasks.recent(1)[0]
+        self.assertEqual((stored.status, stored.step_states), ("failed", ["verified", "running", "pending"]))
+        self.assertEqual((len(self.ran), self.desk.keys), (1, []))
+
+    def test_an_approved_plan_step_that_times_out_is_named_as_may_have_happened(self):
+        goal = "save the file and tell me what windows are open"
+        actor = self._actor("key_action", _plan(["save the file", "tell me what windows are open"],
+                                                {"part": 1, "do": "save the file"},
+                                                {"part": 2, "do": "what windows are open"}))
+        self.assertIn("Say approve to press the keys for save", actor.accept(f"autopilot {goal}"))
+        said = actor.accept("approve")
+        # Before this fix the plan ended "Autopilot ended." here too.
+        self.assertNotIn("Autopilot ended", said)
+        self.assertTrue(said.endswith("Done and checked: 0 of 2 steps. Not confirmed, so it may have happened: save the "
+                                      "file. Not run: what windows are open."), said)
+        self.assertEqual((actor.autopilot.last.state, actor.autopilot.last.unknown), ("failed", ["s1"]))
+        self.assertEqual(actor.tasks.recent(1)[0].step_states, ["running", "pending"])
+        self.assertEqual(len(self.ran), 1)
 
 
 if __name__ == "__main__":

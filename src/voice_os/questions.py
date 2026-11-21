@@ -103,18 +103,20 @@ def refusal(actor: Any, decision: Decision, capability: str) -> str:
     return "Stopped." if decision.reason == "stopped" else UNLISTED
 
 
-def _tasks(actor: Any) -> dict[str, tuple[str, tuple[str, ...]]]:
-    """The newest stored tasks, each with its status and its steps' states, to see which an action moved."""
+def _tasks(actor: Any) -> dict[str, tuple[str, tuple[str, ...]]] | None:
+    """The newest stored tasks, each with its status and its steps' states; None when the snapshot is unreadable."""
     try:
         return {task.task_id: (task.status, tuple(task.step_states)) for task in actor.tasks.recent(20)}
     except Exception:
-        return {}
+        return None
 
 
 def _before(actor: Any, capability: str) -> Any:
     """What a question's proof (``proved_by``) compares its action's end with, read just before the action runs."""
     if capability in TASK_PROOFS:
         return _tasks(actor)
+    if capability == "lease":
+        return actor.runtime.notes.get("tests")
     if capability == "rewrite_draft":
         return getattr(getattr(actor, "writer", None), "revision", None)
     return None
@@ -130,21 +132,24 @@ def proved_by(actor: Any, capability: str, arguments: dict[str, Any], before: An
     at a bare "completed"), read back from Voice OS's own state after it, never from what it said:
 
     - ``forget_tasks``: none of the tasks asked about is stored any more (level "effect");
-    - ``lease`` (the fix job): the project's last test run passed (voice_os.autofix: a job that fixed nothing is not
-      proved);
+    - ``lease`` (the fix job): a new test run from this action passed for the approved project;
     - ``resume_task``, ``run_plan``, ``resume_plan``: every task the action started or moved ended completed, and there
-      was one (level "task");
+      was one, with both snapshots readable (level "task");
     - ``rewrite_draft``: a new proposed revision is held for the person to approve;
     - any other: not proved."""
     try:
         if capability == "forget_tasks":
             return not set(map(str, arguments.get("tasks") or ())) & set(actor.tasks.ids()), "effect"
         if capability == "lease":
-            from voice_os.autofix import _failing
+            from voice_os.devtools import TestRun
 
-            return _failing(actor.runtime.notes) == 0, "effect"
+            run = actor.runtime.notes.get("tests")
+            return (isinstance(run, TestRun) and run is not before and run.project == arguments.get("project")
+                    and run.exit_code == 0 and not run.timed_out), "effect"
         if capability in TASK_PROOFS:
             now = _tasks(actor)
+            if before is None or now is None:
+                return False, "task"
             moved = [state for task_id, state in now.items() if before.get(task_id) != state]
             return bool(moved) and all(status == "completed" for status, _steps in moved), "task"
         if capability == "rewrite_draft":

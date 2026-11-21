@@ -291,32 +291,36 @@ class LateCompletionTests(unittest.TestCase):
     def test_the_refusal_to_start_it_again_expires(self):
         with tempfile.TemporaryDirectory() as folder:
             target, writes = Path(folder) / "out.txt", []
-            # A limit of 0.1 s: refused for ten times that (1 s) from its worker's start at most, though the worker
-            # runs for 2 s.
-            stuck = late_writer(target, writes, seconds=2.0, limit=0.1)
+            # A limit of 0.3 s: refused for ten times that (3 s) from its worker's start at most, though the worker
+            # runs for 6 s. (It was 0.1 s and 2 s; a loaded machine took more than the 0.5 s that left between the
+            # report and the second ask: the 2026-11-20 merge of #32, stop report AIOS-STOP-20261120T1046-merge.)
+            stuck = late_writer(target, writes, seconds=6.0, limit=0.3)
             runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": stuck}, gateway=memory_gateway())
-            # No collection inside the 1 s window measured here: in the whole run the heap is large (decisions entry
-            # 46), and a full collection between the report and the second ask outlasted the window twice in GATE-3's
-            # gate runs (GATE-3 decisions entry 2). The margins are unchanged.
+            # Preserve main's timing slack and guard the measured interval from heap collection.
             gc.collect()
+            collecting = gc.isenabled()
             gc.disable()
             try:
                 self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])),
                                  "That timed out.")
-                # Reported timed out at least 0.5 s after its worker began (its limit, then the runtime's 0.4 s wait),
-                # so the refusal has at most 0.5 s left here, however late the worker began.
+                # Reported timed out at least 0.7 s after its worker began (its 0.3 s limit, then the runtime's 0.4 s
+                # wait), so the refusal has at most 2.3 s left here, however late the worker began: the second ask has
+                # that long to come, which outlasts a pause such as a long collection on a loaded machine (decisions
+                # entry 46).
                 reported = time.monotonic()
                 said = runtime.execute(Task("t2", "Look.", 0, [step("inspect_active_window", {})]))
             finally:
-                gc.enable()
-            self.assertEqual(said, "The last inspect active window step is still running past its time limit, so I "
-                                   "did not start it again. If it does not finish, say it again in 1 second.")
-            time.sleep(max(0.0, reported + 0.51 - time.monotonic()))
-            # It runs again because its refusal ended, not because its worker did: the first worker has not written.
+                if collecting:
+                    gc.enable()
+            self.assertRegex(said, r"^The last inspect active window step is still running past its time limit, so I "
+                                   r"did not start it again\. If it does not finish, say it again in [123] seconds?\.$")
+            time.sleep(max(0.0, reported + 2.31 - time.monotonic()))
+            # It runs again because its refusal ended, not because its worker did: the first worker, 6 s long, began
+            # at most 0.7 s before the report, so it has not written yet.
             self.assertEqual(writes, [])
             self.assertEqual(runtime.execute(Task("t3", "Look.", 0, [step("inspect_active_window", {})])),
                              "That timed out.")
-            self.assertTrue(self.wait_for(lambda: len(writes) == 2, seconds=4))
+            self.assertTrue(self.wait_for(lambda: len(writes) == 2, seconds=12))
 
     def test_a_tier_2_step_is_refused_until_its_late_worker_ends(self):
         with tempfile.TemporaryDirectory() as folder:

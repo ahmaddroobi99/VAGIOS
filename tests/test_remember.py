@@ -8,6 +8,8 @@ and a scripted model. No browser, desktop, network or real home folder; every st
 
 from __future__ import annotations
 
+import contextlib
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -15,7 +17,8 @@ from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+from unittest import mock
 
 from tests.test_autonomy import Scripted
 from tests.test_contextstore import _locked
@@ -672,6 +675,76 @@ class SecretTests(MemoryTestCase):
                                "it may hold a secret); the page Kalman filter - Wikipedia, at en.wikipedia.org. I keep "
                                "it for 7 days.")
         self.assertNotIn("hunter2", said)
+
+
+@contextlib.contextmanager
+def _write_locked(path: Path) -> Iterator[None]:
+    """Block writes while the old rows remain readable, with a short real SQLite timeout."""
+    real = sqlite3.connect
+
+    def connect(target: Any, timeout: float = 5.0, **kwargs: Any) -> sqlite3.Connection:
+        return real(target, timeout=0.05, **kwargs)
+
+    holder = sqlite3.connect(path, isolation_level=None)
+    holder.execute("BEGIN IMMEDIATE")
+    try:
+        with mock.patch("voice_os.contextstore.sqlite3.connect", connect):
+            yield
+    finally:
+        holder.rollback()
+        holder.close()
+
+
+class HonestRecallTests(MemoryTestCase):
+    def test_recall_does_not_claim_a_replacement_is_kept_while_only_the_old_value_is_readable(self):
+        actor = self.actor()
+        actor.accept("find the latest version of my resume")
+        with _write_locked(self.state / "context.sqlite3"):
+            self.assertEqual(actor.accept("no the folder is documents"),
+                             "I will use Documents as the folder in use.")
+            # This is a readable stale row, not a read failure or a missing item.
+            stored_place = actor.memory.stored()["place"][1]["place"]
+            self.assertEqual(stored_place["file"], str(self.home / "Downloads" / "Resume_2026.pdf"))
+            self.assertGreater(actor.memory.waiting(), 0)
+            said = actor.accept("what do you remember")
+            self.assertIn("the folder Documents in use (for this session only: it could not be written)", said)
+            self.assertNotIn("I keep it for 7 days", said)
+        # The next command retries the replacement; only now is its durability claim true.
+        said = actor.accept("what do you remember")
+        self.assertIn("the folder Documents in use. I keep it for 7 days.", said)
+        self.assertNotIn("it could not be written", said)
+        self.assertEqual(actor.memory.waiting(), 0)
+        self.assertNotIn(b"Resume_2026", self.raw())
+        self.assertIn("the folder Documents in use", self.actor().accept("what do you remember"))
+
+    def test_recall_counts_only_the_unchanged_durable_item_while_a_replacement_waits(self):
+        actor = self.actor()
+        actor.accept("open the second result")
+        actor.accept("find the latest version of my resume")
+        with _write_locked(self.state / "context.sqlite3"):
+            actor.accept("no the folder is documents")
+            said = actor.accept("what do you remember")
+            self.assertIn("the folder Documents in use (for this session only: it could not be written)", said)
+            self.assertIn("the page Kalman filter - Wikipedia, at en.wikipedia.org. I keep it for 7 days.", said)
+            self.assertNotIn("I keep them for 7 days", said)
+
+    def test_recall_keeps_a_durable_scopes_claim_while_another_scopes_write_waits(self):
+        actor = self.actor()
+        notes = actor.runtime.notes
+        notes.update(project="two", place={"folder": str(self.home / "Documents")})
+        actor.memory.sync(notes)
+        notes.update(project="one", place={"folder": str(self.home / "Downloads")})
+        actor.memory.sync(notes)
+        with _write_locked(self.state / "context.sqlite3"):
+            notes["place"] = {"folder": str(self.home / "Desktop" / "Projects" / "Robotics-Sim")}
+            actor.memory.sync(notes)
+            notes["project"] = "two"
+            actor.memory.enter(notes)
+            said = remember.run_recall_context({"scope": "all"}, actor.runtime)
+            self.assertGreater(actor.memory.waiting(), 0)
+            self.assertIn("the folder Documents in use. I keep it for 7 days.", said)
+            self.assertNotIn("it could not be written", said)
+            self.assertNotIn("Robotics-Sim", said)
 
 
 class HonestForgetTests(MemoryTestCase):

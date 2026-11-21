@@ -361,3 +361,48 @@ class NoEvidenceTests(unittest.TestCase):
         said = Orchestrator(hooks, store).start("demo", ["open firefox", "do the last thing"])
         self.assertEqual(said, "Step 2, do the last thing: I will not do that. I could not check it.")
         self.assertEqual(store.recent(1)[0].status, "failed")
+
+
+class PapersRestartTests(unittest.TestCase):
+    """The papers recipe on the Phase 7 stand-ins (tests.test_phase7_flow), cut off by a crash while its save waits for
+    approve: a new Voice OS on the same state folder goes on with the kept plan from the save, through the real actor,
+    orchestrator, task store and context store, and runs nothing again that was done before the crash. (Going on past
+    a web step that had not finished needs the browser's place in its pages, which a restart does not keep: Phase 8.)"""
+
+    def setUp(self):
+        from tests.test_phase7_flow import ResearchFlowTests
+
+        ResearchFlowTests.setUp(self)  # self.state (the state folder) and self.home (a temporary home)
+
+    def _actor(self, model):
+        from tests.test_phase7_flow import ResearchFlowTests
+
+        actor, _desk, spawned = ResearchFlowTests._actor(self, model)
+        actor.autopilot.store = self.state / "autopilot.json"
+        return actor, spawned
+
+    def test_a_restart_at_the_save_approval_goes_on_from_the_save_and_repeats_nothing(self):
+        from tests.test_autonomy import Scripted
+        from tests.test_phase7_flow import CHECK, FIRST, GOAL, SECOND, TUTORIAL, WIKI
+
+        actor, _spawned = self._actor(Scripted(FIRST, SECOND))
+        self.assertIn("Say approve to", actor.accept(GOAL))
+        self.assertTrue((self.state / "autopilot.json").exists())
+        # Voice OS dies here, before the approve; a new one starts on the same state folder.
+        later, spawned = self._actor(Scripted(CHECK))
+        mark = later.runtime.audit.mark()
+        self.assertIn("continue the plan", later.resume_hint())
+        said = later.accept("continue the plan")
+        self.assertIn("will hold 2 summaries (Kalman Filter Tutorial; Kalman filter - Wikipedia)", said)
+        notes = self.home / "Documents"
+        self.assertEqual([path.name for path in notes.glob("kalman*")], [])
+        said = later.accept("approve")
+        self.assertEqual((notes / "kalman-filter-notes.txt").read_text(encoding="utf-8"),
+                         f"Kalman Filter Tutorial\n{TUTORIAL}\n{FIRST}\n\nKalman filter - Wikipedia\n{WIKI}\n{SECOND}\n")
+        self.assertIn("checked", said)
+        # Nothing done before the crash ran again: no search, pick or summary, only the save.
+        self.assertEqual((spawned, {record.get("capability") for record in later.runtime.audit.since(mark)}),
+                         ([], {"save_summary_file"}))
+        self.assertFalse((self.state / "autopilot.json").exists())
+        self.assertEqual((later.resume_hint(), later.accept("resume the task")),
+                         ("", "There is no interrupted task to resume."))

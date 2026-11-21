@@ -2409,6 +2409,25 @@ Raw logs are in main `state/backups/program/p8-contract-rework/`.
   or parse: **1174 passed, 3986 subtests in 69.40s**. `mypy --strict src`: Success, 123 files. ruff: clean.
   Catalog: up to date. ptt.py 1964, autopilot.py 1092.
 
+## 2026-11-11 — sec-s2-addon-install-hardening (07:02 MST)
+
+- Fail-before: `tests/test_addon_prompt.py` copied into an export of 24ad410
+  (`state/backups/program/s2-2026-11-11/exports/addon-install-base`), run under the lock with
+  PYTHONPATH=<export>/src:<export>: **28 failed, 4 passed, 8 subtests passed** (prompt clicks recorded with no prompt
+  and for another add-on's prompt; tier 2 against 3; "Say approve to install"; backslash, newline, userinfo and port
+  URLs allowed; `~/.config/mozilla/firefox/...`, Flatpak and `/tmp` profiles accepted). Output:
+  `state/backups/program/s2-2026-11-11/sec-s2-addon-install-hardening.fail-before.txt`. PASS (reproduced).
+- Each fix commit checked on its own index tree: after `6e0a4bc` test_m3 46 passed; after `503c7f5` test_m3,
+  test_voice_os and the new file: 86 passed, 2 failed (the tier tests, fixed in the next commit).
+- After, HEAD, under the lock: test_addon_prompt, test_m3, test_voice_os, test_choose, test_capability_contract,
+  test_parse_golden, test_voice_regression, test_m2, test_engine, test_browse, test_autonomy, test_context,
+  test_clicks, test_controls, test_fileagent, test_m4, test_hints, test_m6, test_keyactions, test_m5,
+  test_handsfree, test_projects, test_m1, test_perception_paths, test_private_state, test_perception,
+  test_approvals, test_task_approvals, test_layla, test_fuzzy: **864 passed, 2859 subtests passed in 63.94s**. PASS.
+- `mypy --strict src`: Success, 123 files. ruff: All checks passed. `capability_catalog.py --check`: up to date.
+  ptt.py 1964 (unchanged), autopilot.py 1092. PASS.
+- Live: the real Firefox install prompt clicked by its OCR-read Add: MANUAL-PENDING (not run; no Firefox driven).
+
 ## 2026-11-11 06:03 MST — sec-s2-file-effects (`fix/sec-s2-file-effects`, base `24ad410`)
 
 - Reproduced first: the reverify probes (state/backups/2026-11-06-phase7/reverify/safety--*.test.py) on the export

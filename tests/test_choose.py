@@ -330,7 +330,9 @@ class FlowTests(unittest.TestCase):
             self.assertEqual(words.prompts, [])
             said = actor.accept("approve")
         self.assertTrue(said.startswith("I would pick number 2, Night Owl"), said)
-        self.assertIn("the list itself did not leave this computer", said)
+        # From what the request did (options.match_note): the words went to the cloud model, the list did not.
+        self.assertIn("A cloud model got your words, not the list, and I matched its answer to the list on this "
+                      "computer.", said)
         self.assertEqual(words.systems, [TERMS_SYSTEM])
         self.assertNotIn("Night Owl", words.prompts[0])
         shared = Scripted({"pick": 3, "why": "Bold colors."}, cloud=True)
