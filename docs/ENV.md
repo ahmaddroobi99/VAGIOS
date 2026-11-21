@@ -119,3 +119,12 @@ Facts from the M0 probes on 2026-10-28. Each line is the command that produced i
 - `./voice-os check` → exit 0: both speech-model directories, desktop tools, three capture devices, GTK and accessibility available; Ryan voice; approved project voice-os; hands-free and start at login on.
 - The same command reports “The local model qwen3:0.6b is not installed.” and Claude API key not set; supersedes the earlier local-server-not-running observation for this session.
 - `free -m` → 7,609 MiB RAM, 3,611 MiB available; 11,996 MiB swap, 0 used. `ps -p 3095 -o pid,lstart,etime,%cpu,rss,args` → Voice OS started 08:49:14, lifetime CPU 10.1%, RSS 275,460 KiB. `rg 'VmRSS|VmHWM' /proc/3095/status` → both 275,460 KiB (269 MiB); not a controlled idle benchmark.
+
+## 2026-11-20 — Current system-design rerun
+
+- `.venv/bin/python --version` → Python 3.14.4. Source baseline `git rev-parse HEAD` → `9096ede6bbc378d8839d71474e7a21f09f1e8579`.
+- Host `./voice-os check` → exit 0: both Vosk model paths, listed desktop tools, GTK/accessibility and three microphones (DMIC, DMIC16kHz, HDA Analog). Voice is Layla/Amy; hands-free is off; start at login remains on. The sandbox check returned no microphone devices, so it was not used to infer host hardware absence.
+- Same host check → local `qwen3:4b` installed (2.3 GB) but unavailable at that observation: 577 MiB available versus 3,613 MiB needed; `qwen3:0.6b` absent. Configured cloud routes are listed; no provider completion was tested. Direct Claude API key remains unset.
+- Host `ss -ltn` → the existing local model server listens on 11434. Other observed listeners: 53, 631, 5345, 35089, 57130, 42865. No service or listener was changed.
+- Host `/proc` process inspection → Voice OS PID 3130, RSS 22,188 KiB at that instant (not a controlled idle benchmark). `./voice-os` → exit 0, `Voice OS is already running. Its window is in front.` Existing process source revision was not determined.
+- `/usr/bin/time -v ./voice-os check` → wall 0.92 s, peak RSS 68,672 KiB; launcher → 0.75 s, 68,720 KiB. Commands and raw-output paths: `docs/log.d/2026-11-20-system-design-current.testlog.md`.
