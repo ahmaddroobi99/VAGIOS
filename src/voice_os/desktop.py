@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from collections.abc import Callable
 from typing import Any, Literal
 
-from voice_os.cancel import Cancelled, end_group, helpers
+from voice_os.cancel import Cancelled, end_group, helpers, tracking
 
 from voice_os.motion import MotionSettings, glide_args, glide_path, load_motion
 
@@ -23,6 +23,10 @@ _DETACHED: dict[str, Any] = {"stdout": subprocess.DEVNULL, "stderr": subprocess.
 HELPER_SECONDS = 5.0
 CLIPBOARD_SECONDS = 2.0
 TYPE_MARGIN = 2.0
+# The longest one typing helper may run (GATE-3 step 0, entry 85: typing's limit had no ceiling). A longer text is
+# typed by several helpers, each of at most this time limit, and Stop is looked for before each (a tracked helper
+# raises Cancelled once its token is cancelled), so no one helper outlasts it.
+TYPE_CEILING = 60.0
 
 
 class HelperFailed(OSError):
@@ -33,6 +37,12 @@ class HelperFailed(OSError):
 def typing_seconds(text: str, delay_ms: float) -> float:
     """The time limit of ``xdotool type`` for ``text`` at ``delay_ms`` a character: twice that, and TYPE_MARGIN."""
     return TYPE_MARGIN + 2.0 * len(text) * max(float(delay_ms), 1.0) / 1000.0
+
+
+def typing_chunks(text: str, delay_ms: float) -> list[str]:
+    """``text`` in pieces each typed within TYPE_CEILING (``typing_seconds``), in order; one piece when it fits."""
+    most = max(1, int((TYPE_CEILING - TYPE_MARGIN) * 1000.0 / (2.0 * max(float(delay_ms), 1.0))))
+    return [text[start:start + most] for start in range(0, len(text), most)] or [text]
 # What one paste did (Desktop.paste, GATE-3 step 0: the auth re-check 4's N4-1): "pasted", Ctrl+V pressed; "failed",
 # Ctrl+V tried and reported a failure (the text may have landed); "not_attempted", it returned before Ctrl+V (the
 # clipboard could not be saved or written, or its guard refused), so nothing can have landed.
@@ -181,9 +191,11 @@ class Desktop:
         time.sleep(0.08)
 
     def release_modifiers(self) -> None:
-        """Release every modifier key, so a Stop in the middle of a key press leaves none held down."""
-        self._run(["xdotool", "keyup", "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
-                   "Super_L", "Super_R", "ISO_Level3_Shift"])
+        """Release every modifier key, so a Stop in the middle of a key press leaves none held down. Stop's own safety
+        action (authgate.EXEMPT): it runs outside any tracking, so a cancelled token never refuses it."""
+        with tracking(None):
+            self._run(["xdotool", "keyup", "Shift_L", "Shift_R", "Control_L", "Control_R", "Alt_L", "Alt_R",
+                       "Super_L", "Super_R", "ISO_Level3_Shift"])
 
     def key_repeat(self, combo: str, count: int) -> None:
         """Press one key several times in one xdotool call."""
@@ -312,12 +324,7 @@ class Desktop:
 
     def clipboard_text(self) -> str:
         try:
-            result = subprocess.run(
-                ["xclip", "-selection", "clipboard", "-o"],
-                capture_output=True,
-                check=False,
-                timeout=CLIPBOARD_SECONDS,
-            )
+            result = self._clip_read(["xclip", "-selection", "clipboard", "-o"])
         except subprocess.TimeoutExpired:
             return ""  # not read in time: read as unreadable, as an exit that is not 0
         if result.returncode != 0:
@@ -325,10 +332,7 @@ class Desktop:
         return result.stdout.decode("utf-8", errors="replace")
 
     def set_clipboard_text(self, text: str) -> None:
-        subprocess.run(
-            ["xclip", "-selection", "clipboard", "-i"],
-            input=text.encode("utf-8"), check=True, timeout=CLIPBOARD_SECONDS, **_DETACHED,
-        )
+        self._clip_write(text.encode("utf-8"))
 
     def paste_text(self, text: str, *, guard: Callable[[], bool] | None = None) -> bool:
         """Paste into the focused window and put the old clipboard back: whether Ctrl+V was pressed (``paste`` says
@@ -349,7 +353,8 @@ class Desktop:
         # fallback for characters this keyboard layout cannot type.
         delay = str(self.motion.typing_delay_ms if self.motion.animate else 8)
         if text.isascii() and "\n" not in text:
-            self._typed(["xdotool", "type", "--delay", delay, "--clearmodifiers", text], text, float(delay))
+            for piece in typing_chunks(text, float(delay)):
+                self._typed(["xdotool", "type", "--delay", delay, "--clearmodifiers", piece], piece, float(delay))
             return
         if self._paste(text) == "pasted":
             if "\n" in text:
@@ -357,7 +362,8 @@ class Desktop:
         lines = text.split("\n")
         for index, line in enumerate(lines):
             if line and line.isascii():
-                self._typed(["xdotool", "type", "--delay", delay, "--clearmodifiers", line], line, float(delay))
+                for piece in typing_chunks(line, float(delay)):
+                    self._typed(["xdotool", "type", "--delay", delay, "--clearmodifiers", piece], piece, float(delay))
             elif line:
                 self._paste(line)
             if index < len(lines) - 1:
@@ -387,10 +393,7 @@ class Desktop:
         ChatGPT). A picture is kept by its own type, not as text.
         """
         try:
-            listed = subprocess.run(
-                ["xclip", "-selection", "clipboard", "-o", "-t", "TARGETS"],
-                capture_output=True, check=False, timeout=2,
-            )
+            listed = self._clip_read(["xclip", "-selection", "clipboard", "-o", "-t", "TARGETS"])
         except (OSError, subprocess.SubprocessError):
             return None
         if listed.returncode != 0:
@@ -402,10 +405,7 @@ class Desktop:
         if target is None:
             return "", b""
         try:
-            held = subprocess.run(
-                ["xclip", "-selection", "clipboard", "-o", "-t", target],
-                capture_output=True, check=False, timeout=2,
-            )
+            held = self._clip_read(["xclip", "-selection", "clipboard", "-o", "-t", target])
         except (OSError, subprocess.SubprocessError):
             return None
         if held.returncode != 0:
@@ -430,10 +430,7 @@ class Desktop:
             return "not_attempted"
         try:
             try:
-                subprocess.run(
-                    ["xclip", "-selection", "clipboard", "-i"],
-                    input=text.encode("utf-8"), check=True, timeout=2, **_DETACHED,
-                )
+                self._clip_write(text.encode("utf-8"))
             except (OSError, subprocess.SubprocessError):
                 return "not_attempted"
             time.sleep(0.05)
@@ -451,6 +448,38 @@ class Desktop:
         finally:
             # PRIMARY is never changed. Restore CLIPBOARD even if paste fails.
             self.restore_clipboard(previous)
+
+    def _clip_read(self, args: list[str]) -> subprocess.CompletedProcess[bytes]:
+        """One ``xclip -o``, waited for at most CLIPBOARD_SECONDS (TimeoutExpired past it). Inside a phrase or a step
+        (voice_os.cancel.helpers) it runs in a session of its own, tracked by that token: refused once Stop came
+        (Cancelled), and Stop ends it (GATE-3 step 0, entry 85)."""
+        token = helpers()
+        if token is None:
+            return subprocess.run(args, capture_output=True, check=False, timeout=CLIPBOARD_SECONDS)
+        if token.cancelled:
+            raise Cancelled()
+        process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        token.track(process)
+        try:
+            output, late = end_group(process, CLIPBOARD_SECONDS)
+        finally:
+            token.untrack(process)
+        if token.cancelled:
+            raise Cancelled()
+        if late:
+            raise subprocess.TimeoutExpired(args, CLIPBOARD_SECONDS)
+        return subprocess.CompletedProcess(args, process.returncode if process.returncode is not None else -9,
+                                           output, b"")
+
+    def _clip_write(self, data: bytes) -> None:
+        """``xclip -i`` with ``data``, waited for at most CLIPBOARD_SECONDS. Refused once Stop came inside a phrase or a
+        step (Cancelled); never tracked, since the process it leaves to serve the clipboard must outlive the paste."""
+        token = helpers()
+        if token is not None and token.cancelled:
+            raise Cancelled()
+        subprocess.run(["xclip", "-selection", "clipboard", "-i"], input=data, check=True, timeout=CLIPBOARD_SECONDS,
+                       **_DETACHED)
 
     def _search(self, flag: str, value: str) -> list[int]:
         result = self._run(["xdotool", "search", flag, value])

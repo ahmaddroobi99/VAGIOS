@@ -23,7 +23,7 @@ from voice_os.contextstore import ContextStore
 from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, contract_keys, expected, target_for
 from voice_os.dictation import words_digest
 from voice_os.report import PHRASES as REPORT_PHRASES
-from voice_os.cancel import CancelToken, Cancelled
+from voice_os.cancel import CancelToken, Cancelled, tracking
 from voice_os.files import CONFIG, FileIntent, FileLibrary, interpret, load_library
 from voice_os.parse import heard_slips, parse
 from voice_os.cloudsend import SENDS
@@ -892,8 +892,10 @@ class Runtime:
                 # attempted (synced first: no record, no effect), then completed, failed or cancelled (C2). Its
                 # token is looked at again after that record, the last moment before the run: a Stop that came while
                 # it was written means the step does not run (Stopped), and so does its own time limit, recorded as such.
+                # The desktop and clipboard helpers the run starts are tracked by its own token, so Stop and its time
+                # limit end them (GATE-3 step 0, entry 85: the runtime's steps were time-limited but untracked).
                 with self.gateway.executing(grant, frozenset(capability.effects), stopped=lambda: token.cancelled and (
-                        "stopped" if utterance.cancelled else "timed_out")):
+                        "stopped" if utterance.cancelled else "timed_out")), tracking(token):
                     box["said"] = capability.run(step.arguments, self)
             except Stopped:
                 box["cancelled"] = True

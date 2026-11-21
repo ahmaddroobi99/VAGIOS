@@ -56,3 +56,22 @@ its source, the alternatives, the reason. "For Ahmad to confirm" marks a reading
    `authgate._flush_at_exit`): both kinds of `cancelled` read "cancelled" alike, and the events tell them apart by
    `execution`; with several brokers or logs on one file the exit flush writes each one's kept lines in its own order,
    so lines of two can stand out of time order, and each carries its time. Acceptable as it is (the brief).
+6. **Entry 85's tracking items: the runtime's steps tracked, the clipboard tracked where it can be, Stop's key release
+   never refused, typing given a ceiling** (`desktop.py`, `runtime.py`; `tests/test_helper_tracking.py`).
+   - A runtime step's run is inside `cancel.tracking(token)` with the step's own token, so the desktop and clipboard
+     helpers it starts are ended by Stop and by its time limit, as a typing phrase's already were. A helper that does
+     not finish now fails the step (`HelperFailed`: "That did not finish.") instead of reading as an exit that is not 0;
+     only a real desktop meets it (the tests' desktops are fakes).
+   - The clipboard's reads (`xclip -o`) run in a session of their own, tracked by the phrase's or the step's token,
+     and are refused once Stop came (`Cancelled`). Its writes (`xclip -i`) are refused once Stop came and are never
+     tracked: the process `xclip -i` leaves to serve the clipboard must outlive the paste, so it is never ended or
+     waited for. What a paste saved is always put back, after Stop too: the person's clipboard is never left holding
+     our words.
+   - `Desktop.release_modifiers` (Stop's own, `authgate.EXEMPT`) runs outside any tracking, so a cancelled token never
+     refuses it; the EXEMPT helper stays out of `tracking`.
+   - Typing's time limit has a ceiling, `TYPE_CEILING` (60 s a helper). A text whose typing would take longer is typed
+     by several helpers in order, each within the ceiling, and Stop is looked for before each (a tracked helper raises
+     `Cancelled` once its token is cancelled).
+   For Ahmad to confirm, with the 60 s value. Alternatives: track the `xclip -i` parent only (its holder would still
+   outlive it; not done: a second tracking mechanism for one helper); paste a long text instead of typing it (changes
+   what the person sees).
