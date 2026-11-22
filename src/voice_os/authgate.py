@@ -1525,6 +1525,23 @@ class Gateway:
             return  # settled already (revoke's own end comes before its dropped hook), or never asked here
         self._denied(request, decision, reason)
 
+    def withdraw(self, decision: Decision, reason: str = "released") -> None:
+        """End a decision that asks and was never asked (``ask_now`` False, its caller returned before ``ask``: no
+        change to propose, a target gone, a preview not ready): ``denied`` with ``reason``, so the effect log shows no
+        question waiting that was never put (the e2e findings' F1), and it cannot be asked after. Anything else (a
+        grant, a question put, a refusal) is left as it is: ``release`` ends a grant."""
+        if decision.verdict not in ASKS or decision.asked is None or decision.request is not None \
+                or decision.grant is not None:
+            return
+        with self._lock:
+            if decision.decision_id in self._asked_once:
+                return
+            self._asked_once.append(decision.decision_id)
+        if decision.generation != self._stops:
+            reason = "stopped"  # a Stop came since it was decided: said as ``ask`` would have said it
+        self._write("denied", decision.asked, decision.decision_id, tier=decision.tier, verdict=decision.verdict,
+                    reason=reason, authorization="refused")
+
     def _denied(self, request: Request, decision: Decision, reason: str) -> None:
         asked = decision.asked
         self._safe(lambda: effect_event(

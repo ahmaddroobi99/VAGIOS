@@ -12,7 +12,7 @@ from voice_os import authz
 from voice_os.approvals import EXPIRED, Request
 from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
 from voice_os.authz import AuthorisationRequest, Refusal, Verdict
-from voice_os.cancel import tracking
+from voice_os.cancel import Cancelled, tracking
 from voice_os.policy import UNLISTED
 from voice_os.text import apply_punctuation
 from voice_os.revision import Revision, cleanup, replace_words
@@ -242,26 +242,17 @@ class Writer:
             if decision.reason == "unrecorded":
                 return WriteResult(UNRECORDED, False, Unrecorded.evidence, "preview_revision", log=False)
             return WriteResult(UNLISTED, False, "unlisted owner action", "preview_revision", log=False)
-        wid, error = self._lock()
-        if error or wid is None:
-            return self._refused(error or "The editor is not in focus.")
-        original = self._copy(wid)
-        if original is None or not original.strip():
-            return WriteResult("I could not read a draft to revise.", False, "empty or unreadable", "preview_revision")
-        if len(original) > 600:
-            return WriteResult("This draft is too long for a complete revision preview. Use a draft under 600 characters.", False, "size limit", "preview_revision")
-        if rewrite is not None:
-            # A model's rewrite (voice_os.rewrite): the same preview, approval and undo as a cleanup.
-            proposed, problem = rewrite(original)
-            if problem:
-                return WriteResult(problem, False, "rewrite unavailable", "preview_revision")
-        else:
-            proposed = replace_words(original, old, new) if old else cleanup(original)
-        if proposed == original:
-            return WriteResult("No matching correction found. Offline cleanup only adjusts typography.", True,
-                               "unchanged", "preview_revision", outcome="No correction needed.")
-        if len(proposed) > 600:
-            return WriteResult("The proposed draft is too long for a complete preview.", False, "preview limit", "preview_revision")
+        try:
+            prepared = self._revision_text(old, new, rewrite)
+        except BaseException as error:
+            # Stop during a model's rewrite (it takes seconds), or a failure reading the draft: ended, then raised (F1).
+            self.gateway.withdraw(decision, "stopped" if isinstance(error, (Cancelled, Stopped)) else "error")
+            raise
+        if isinstance(prepared, WriteResult):
+            # Nothing to ask about (no change, no draft, a limit): the decision ends here, never left waiting (F1).
+            self.gateway.withdraw(decision)
+            return prepared
+        wid, original, proposed = prepared
         decision = self.gateway.ask(decision, arguments=_revision_arguments(wid, original, proposed),
                                     summary="replace the draft in Mousepad", on_drop=self._dropped)
         if decision.request is None and decision.reason == "stopped":
@@ -483,6 +474,30 @@ class Writer:
         if self.window_id is not None and self.window_id in self._candidates():
             return True
         return self._active_candidate() is not None
+
+    def _revision_text(self, old: str, new: str, rewrite: Any) -> tuple[int, str, str] | WriteResult:
+        """The editor's window, its draft and the revision proposed for it, or why there is nothing to propose."""
+        wid, error = self._lock()
+        if error or wid is None:
+            return self._refused(error or "The editor is not in focus.")
+        original = self._copy(wid)
+        if original is None or not original.strip():
+            return WriteResult("I could not read a draft to revise.", False, "empty or unreadable", "preview_revision")
+        if len(original) > 600:
+            return WriteResult("This draft is too long for a complete revision preview. Use a draft under 600 characters.", False, "size limit", "preview_revision")
+        if rewrite is not None:
+            # A model's rewrite (voice_os.rewrite): the same preview, approval and undo as a cleanup.
+            proposed, problem = rewrite(original)
+            if problem:
+                return WriteResult(problem, False, "rewrite unavailable", "preview_revision")
+        else:
+            proposed = replace_words(original, old, new) if old else cleanup(original)
+        if proposed == original:
+            return WriteResult("No matching correction found. Offline cleanup only adjusts typography.", True,
+                               "unchanged", "preview_revision", outcome="No correction needed.")
+        if len(proposed) > 600:
+            return WriteResult("The proposed draft is too long for a complete preview.", False, "preview limit", "preview_revision")
+        return wid, original, proposed
 
     def _refused(self, error: str) -> WriteResult:
         evidence = "window gone" if error == "The editor is gone." else "focus refused"

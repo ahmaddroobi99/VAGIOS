@@ -659,36 +659,15 @@ class Runtime:
             return said
         if decision.verdict is Verdict.BLOCK:
             return self._refused(task, step, decision)
-        if tier >= 1 and capability.target_kind in {"window", "tab", "file", "project", "job", "app", "folder"}:
-            target = step.target or capability.locate(step.arguments, self)
-            if isinstance(target, str):
-                task.status = "blocked"
-                self.gateway.release(decision.grant)
-                self._log(task, step, approval="rejected", outcome=target, verified=False, evidence="target unavailable")
-                return target
-            step.target = target
-        # What the person sees as a tier 2 or 3 step is asked about (or run, with no question), compared again in its
-        # worker. A step acting on a window or tab is checked by its bound target instead (targets.changed and its own
-        # check of the window in use, which name the window); voice_os.snapshot says why.
-        step.seen = (self.snapshot(tier, task.id) if tier >= 2 and capability.target_kind not in WINDOW_KINDS
-                     else None)
-        shown, ready = self._preview(step) if decision.verdict in ASKS else ("", True)
-        if not ready:
-            task.status = "failed"
-            self.gateway.release(decision.grant)
-            self._log(task, step, approval="not_required", outcome=shown, verified=False, evidence="nothing to do")
-            return shown
-        prepared = self._prepared_spec(task, step, tier, shown)
-        if (step.prepared is not None and (step.prepared.target.identity or step.prepared.preview_digest)
-                and prepared.digest() != step.prepared.digest()):
-            said = "That prepared action or preview changed, so I did nothing. Say the command again."
-            task.status = "blocked"
-            self.gateway.release(decision.grant, "changed")
-            self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="target changed")
-            return said
-        step.prepared = prepared
-        if self.on_prepared is not None:
-            self.on_prepared(prepared)
+        try:
+            early, shown = self._prepare_step(task, step, tier, capability, decision)
+        except BaseException as error:
+            # An exception before the question or the run (Stop while the target is found, a snapshot that failed):
+            # the decision ends here too, never left waiting (F1).
+            self._give_up(decision, "stopped" if isinstance(error, Cancelled) else "error")
+            raise
+        if early is not None:
+            return early
         if decision.verdict in ASKS:
             # A job you approved as a whole (voice_os.autofix) may hold a lease for this tier-2 step in this project;
             # a schedule's step never spends it: the schedule's preview said it would ask (the gateway's ``ask``).
@@ -718,6 +697,48 @@ class Runtime:
             self._log(task, step, approval="pending", outcome=asked, verified=False, evidence="waiting")
             return said
         return self._run(task, step, "not_required", decision.grant)
+
+    def _prepare_step(self, task: Task, step: Step, tier: int, capability: Any,
+                      decision: Decision) -> tuple[str | None, str]:
+        """What a decided step needs before it is asked or run: its bound target, the snapshot, the preview and the
+        prepared spec. The words to say when it ends here (its decision given up), else None; and the preview shown."""
+        if tier >= 1 and capability.target_kind in {"window", "tab", "file", "project", "job", "app", "folder"}:
+            target = step.target or capability.locate(step.arguments, self)
+            if isinstance(target, str):
+                task.status = "blocked"
+                self._give_up(decision)
+                self._log(task, step, approval="rejected", outcome=target, verified=False, evidence="target unavailable")
+                return target, ""
+            step.target = target
+        # What the person sees as a tier 2 or 3 step is asked about (or run, with no question), compared again in its
+        # worker. A step acting on a window or tab is checked by its bound target instead (targets.changed and its own
+        # check of the window in use, which name the window); voice_os.snapshot says why.
+        step.seen = (self.snapshot(tier, task.id) if tier >= 2 and capability.target_kind not in WINDOW_KINDS
+                     else None)
+        shown, ready = self._preview(step) if decision.verdict in ASKS else ("", True)
+        if not ready:
+            task.status = "failed"
+            self._give_up(decision)
+            self._log(task, step, approval="not_required", outcome=shown, verified=False, evidence="nothing to do")
+            return shown, shown
+        prepared = self._prepared_spec(task, step, tier, shown)
+        if (step.prepared is not None and (step.prepared.target.identity or step.prepared.preview_digest)
+                and prepared.digest() != step.prepared.digest()):
+            said = "That prepared action or preview changed, so I did nothing. Say the command again."
+            task.status = "blocked"
+            self._give_up(decision, "changed")
+            self._log(task, step, approval="rejected", outcome=said, verified=False, evidence="target changed")
+            return said, shown
+        step.prepared = prepared
+        if self.on_prepared is not None:
+            self.on_prepared(prepared)
+        return None, shown
+
+    def _give_up(self, decision: Decision, reason: str = "released") -> None:
+        """A step that returns before it acts or asks: its grant is released, or its decision, never asked, is withdrawn
+        (the e2e findings' F1), each ending with ``denied`` and ``reason``."""
+        self.gateway.release(decision.grant, reason)
+        self.gateway.withdraw(decision, reason)
 
     def _authorisation(self, task: Task, step: Step, tier: int, capability: Any, unattended: bool) -> AuthorisationRequest:
         """What the gateway is asked for a step: its tier from tier_for, its contract, and how many times and how long
