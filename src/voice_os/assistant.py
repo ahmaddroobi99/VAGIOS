@@ -321,10 +321,16 @@ class LocalModel:
             from voice_os.llm import may_have_left
 
             sent = may_have_left(error)
-        if reply is None:
+        if problem:
             self.manager.record(choice, None, time.monotonic() - began, problem)
             return Answer(problem=problem, sent=sent)
-        text = speakable(str((reply.get("message") or {}).get("content") or ""))
+        if not isinstance(reply, dict):
+            # It answered, with JSON that is no chat reply (a list, null): no answer, never an error (WS07-D1).
+            problem = "The local model sent an answer I could not read."
+            self.manager.record(choice, None, time.monotonic() - began, problem)
+            return Answer(problem=problem)
+        message = reply.get("message")
+        text = speakable(str((message if isinstance(message, dict) else {}).get("content") or ""))
         meta = Answer(
             model=str(reply.get("model") or choice.model),
             asked=f"local:{choice.model}",
