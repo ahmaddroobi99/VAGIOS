@@ -28,6 +28,7 @@ from voice_os.dictation import plain_title
 from voice_os.extract import key_sentences
 from voice_os.files import SKIP_DIRS, _withhold, is_secret
 from voice_os.paths import private_dir
+from voice_os.authgate import require
 
 REPORTS = "reports"
 OPEN_SECONDS = 10.0
@@ -158,6 +159,7 @@ def compose(name: str, root: Path, now: datetime) -> str:
 
 def save_new(directory: Path, stem: str, text: str) -> Path:
     """A new file of exactly this text: never over an existing one, never through a symbolic link."""
+    require("file_write", "projectreport.save_new")
     if directory.is_symlink():
         raise OSError("The reports folder is a symbolic link.")
     private_dir(directory)
@@ -188,6 +190,7 @@ def _editor_windows(desktop: Any, name: str) -> list[int]:
 
 
 def _spawn(argv: tuple[str, ...]) -> Any:
+    require("spawn", "projectreport._spawn")
     return subprocess.Popen(list(argv), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

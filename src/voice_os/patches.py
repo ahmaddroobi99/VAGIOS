@@ -43,6 +43,7 @@ from voice_os.dictation import plain_title, window_in_use
 from voice_os.files import SKIP_DIRS, _withhold, is_secret
 from voice_os.paths import STATE, private_dir
 from voice_os.projects import resolve
+from voice_os.authgate import require
 
 PATCHES = STATE / "patches"
 MAX_LINES = 160
@@ -462,6 +463,7 @@ def verify_show_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
 
 def _save_private(path: Path, data: bytes, ctx: Any, *, exists_ok: bool = False) -> None:
     """Create private artifacts with their final permissions, never following links."""
+    require("file_write", "patches._save_private")
     ctx.cancel.check()
     try:
         handle = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)

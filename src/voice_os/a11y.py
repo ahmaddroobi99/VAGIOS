@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
+from voice_os.authgate import require
 
 _MAX_NODES = 500
 _MAX_DEPTH = 14
@@ -463,10 +464,38 @@ def press_in(pid: int, title: str, path: tuple[tuple[str, str], ...], budget: fl
         action = scope.queryAction()
         for index in range(action.nActions):
             if (action.getName(index) or "").lower() in _PRESS_ACTIONS:
-                return PRESSED if action.doAction(index) is True else FAILED
+                return PRESSED if press_action(action, index) is True else FAILED
     except Exception:
         return NO_ACTION
     return NO_ACTION
+
+
+# The AT-SPI calls that act (GATE-3, A8; the sink reconciliation's M4 and §3): a press, an activate, a text set and a
+# focus grab go through these primitives, each checked by the effect guard first (voice_os.authgate.require).
+
+
+def press_action(action: Any, index: int) -> Any:
+    """``action.doAction(index)`` for a press or a click of a button or an item: a pointer effect."""
+    require("pointer", "a11y.press_action")
+    return action.doAction(index)
+
+
+def activate_action(action: Any, index: int) -> Any:
+    """``action.doAction(index)`` for an "activate" of a text box (as Enter is): a key effect."""
+    require("keys", "a11y.activate_action")
+    return action.doAction(index)
+
+
+def set_text_contents(node: Any, text: str) -> Any:
+    """``setTextContents`` of the node's editable text: typing."""
+    require("type", "a11y.set_text_contents")
+    return node.queryEditableText().setTextContents(text)
+
+
+def grab_focus(component: Any) -> Any:
+    """``grabFocus`` of a component: a pointer effect (it moves the focus, as a click does)."""
+    require("pointer", "a11y.grab_focus")
+    return component.grabFocus()
 
 
 def focused_field_in(pid: int, budget: float = 1.5, limit: int = 6000) -> Field | None:
@@ -575,14 +604,14 @@ def go_location_in(pid: int, title: str, old: str, new: str, budget: float = 1.5
         return MISSING if not boxes else SEVERAL
     box = boxes[0]
     try:
-        box.queryEditableText().setTextContents(new)
+        set_text_contents(box, new)
         text = box.queryText()
         if text.getText(0, text.characterCount) != new:
             return FAILED
         action = box.queryAction()
         for index in range(action.nActions):
             if (action.getName(index) or "").lower() == "activate":
-                return PRESSED if action.doAction(index) is True else FAILED
+                return PRESSED if activate_action(action, index) is True else FAILED
     except Exception:
         return FAILED
     return NO_ACTION
@@ -685,7 +714,7 @@ def _focus(node: Any) -> bool:
     try:
         component = node.queryComponent()
         # AT-SPI returns a bool: a false result is not successful focus.
-        return component.grabFocus() is True
+        return grab_focus(component) is True
     except Exception:
         pass
     try:
@@ -693,7 +722,7 @@ def _focus(node: Any) -> bool:
         for index in range(action.nActions):
             label = (action.getName(index) or "").lower()
             if label in {"click", "press", "activate"}:
-                return action.doAction(index) is True
+                return press_action(action, index) is True
         # Never invoke arbitrary action zero (possibly submit/delete).
     except Exception:
         pass

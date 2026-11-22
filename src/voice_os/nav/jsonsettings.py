@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.cancel import CancelToken
+from voice_os.authgate import require
 
 MAX_BYTES = 1024 * 1024
 ABSENT = "absent"
@@ -220,6 +221,7 @@ def edited(loaded: Loaded, key: str, value: Any, *, remove: bool = False) -> str
 def replace(path: Path, text: str, planned: str, cancel: CancelToken, mode: int = 0o600) -> str:
     """Put ``text`` in place of the file, which must still have the digest ``planned``; the new digest. Changed when
     the file moved on since it was planned, NotPlain when it cannot be reached safely."""
+    require("file_write", "nav.jsonsettings.replace")
     data = text.encode("utf-8")
     folder = _folder(path)
     temporary = f".{path.name}.voice-os-{uuid.uuid4().hex}.tmp"

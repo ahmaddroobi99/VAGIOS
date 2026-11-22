@@ -18,6 +18,7 @@ from voice_os.browse import repo_from_title
 from voice_os.dictation import plain_title, window_in_use
 from voice_os.files import ApprovedRoot, FileLibrary
 from voice_os.stt import available_memory_bytes
+from voice_os.authgate import require
 
 CODE_SUFFIX = " - Visual Studio Code"
 # "switch to vs code" this soon after a repository opened on GitHub brings that project's window.
@@ -280,6 +281,7 @@ def verify_open_project(_arguments: dict[str, str], ctx: Any, said: str) -> tupl
 
 
 def _spawn_code(argv: tuple[str, ...]) -> Any:
+    require("spawn", "projects._spawn_code")
     import subprocess
 
     return subprocess.Popen(list(argv), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -46,6 +46,7 @@ from typing import TYPE_CHECKING, Any
 
 from voice_os.paths import SET_ASIDE_SECONDS, open_private, prune_set_aside, set_aside, set_aside_copies, write_private
 from voice_os.sessiononly import session_copy
+from voice_os.authgate import require
 
 if TYPE_CHECKING:
     from voice_os.files import ApprovedRoot
@@ -1273,6 +1274,7 @@ class ContextStore:
         """Forget these items in the session and in the file, in one transaction; what they were, as said. A file or
         folder one of them names is forgotten with it wherever another item names it too (the file opened is also the
         file in use): said after them, as "also …"."""
+        require("memory", "contextstore.ContextStore.forget")
         said = [self.entries[name].said() for name in names if name in self.entries]
         known = [name for name in names if name in BY_NAME]
         paths = {path for name in known for path in named_paths(name, notes)}
@@ -1312,6 +1314,7 @@ class ContextStore:
         """The newest page summary only, in the session and in the file: the summary said last when the report does
         not hold it (key sentences, said without a model), else the report's last entry, with the summary said last
         when it is that entry's. The rest of the report stays, with its task and times. What was forgotten, as said."""
+        require("memory", "contextstore.ContextStore.forget_summary")
         if "summaries" not in self.entries:
             return []
         summary = notes.get("summary")
@@ -1350,6 +1353,7 @@ class ContextStore:
 
     def forget_all(self, notes: dict[str, Any]) -> list[str]:
         """Forget every item, in the session and in the file (rows of any item, known or not)."""
+        require("memory", "contextstore.ContextStore.forget_all")
         said = [entry.said() for entry in self.ordered()]
         names = [item.name for item in ITEMS]
         for name in names:
@@ -1432,6 +1436,7 @@ class ContextStore:
         """Forget every item of one scope (REQ-P8-005.4), in the session when it is the current one and in the file
         (every row of that scope, known item or not), and the names of its expired items; other scopes are left as
         they are. What was forgotten, as said, newest first."""
+        require("memory", "contextstore.ContextStore.forget_scope")
         remembered = self._scoped.get(scope, {})
         said = [entry.said() for entry in self.ordered(scope=scope)]
         for name in list(remembered):

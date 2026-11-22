@@ -26,6 +26,10 @@ import pytest
 
 PREFIX = "voice-os-tests-"
 _RUN = pytest.StashKey[tuple[Path, str | None, str | None]]()
+# GATE-3's measurement (tests/guard_recorder.py): on only when VOICE_OS_GUARD_RECORD names the JSON file it writes at
+# the run's end. The variable is taken out of the environment once read, so the processes a test starts record nothing.
+RECORD = "VOICE_OS_GUARD_RECORD"
+_RECORDER = pytest.StashKey[tuple[Any, Path]]()
 
 
 def pytest_configure(config: pytest.Config) -> None:
@@ -33,9 +37,36 @@ def pytest_configure(config: pytest.Config) -> None:
     config.stash[_RUN] = (folder, os.environ.get("TMPDIR"), tempfile.tempdir)
     os.environ["TMPDIR"] = str(folder)
     tempfile.tempdir = str(folder)
+    # The tests run the guard's own table (voice_os.authgate.MODE and its per-kind modes): its limit is raised from
+    # the shipped "off", which the running Voice OS keeps until the person's config/agent.txt says otherwise.
+    # Every composition root a test builds (an actor, a window, the listen engine) passes on report.guard_setting, so the
+    # tests' own setting is given there: the session's report.guard_setting reads "enforce" (report.read_guard, which
+    # reads the file, is what tests/test_effect_guard.py tests).
+    from voice_os import authgate, report
+
+    report.guard_setting = lambda path=None: "enforce"  # type: ignore[assignment]
+    authgate.limit("enforce")
+    wanted = os.environ.pop(RECORD, "")
+    if wanted:
+        from tests.guard_recorder import start
+
+        config.stash[_RECORDER] = (start(str(folder) + os.sep), Path(wanted))
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> Any:
+    found = item.config.stash.get(_RECORDER, None)
+    if found is not None:
+        found[0].test = item.nodeid
+    yield
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
+    found = config.stash.get(_RECORDER, None)
+    if found is not None:
+        recorder, path = found
+        recorder.on = False
+        recorder.report(path)
     run = config.stash.get(_RUN, None)
     if run is None:
         return

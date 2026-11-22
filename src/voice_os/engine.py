@@ -77,6 +77,11 @@ class Engine:
         # One gateway for the listen path (RFC-01 Q2, BC-5): every runtime it makes and its dictator ask it, its
         # questions wait in one broker whose trail is ``approvals_log`` (state/approvals.jsonl from ``voice-os
         # listen``), and its Stop goes through it. A registered capability's tier is the browser table's.
+        # What the effect guard may do here is the person's setting (config/agent.txt effect_guard; "off" by default).
+        from voice_os import authgate
+        from voice_os.report import guard_setting
+
+        authgate.limit(guard_setting())
         self.gateway = Gateway(Broker(trail=approvals_log), registry_tier=self._registered_tier, redact=redact,
                                effects=self.effects)
         self.session = session or Session.load()

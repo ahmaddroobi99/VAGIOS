@@ -53,6 +53,7 @@ from typing import Any
 
 from voice_os import agentjobs
 from voice_os.agentjobs import AGENTS, CANCELLED, DONE, FAILED, INTERRUPTED, NONE, RUNNING, Board, Job
+from voice_os.authgate import Refused, Stopped
 from voice_os.cancel import CancelToken
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.paths import write_private
@@ -281,7 +282,7 @@ class Pipelines:
                     self._end(pipe, FAILED, f"step 1 of {count}, {first.label}, did not start")
                 self._live.pop(pipe.id, None)
             if job is not None:
-                self.jobs.cancel(job)
+                self.jobs._cancel(job)  # Voice OS ends the job it started and cannot keep: no grant is asked
             try:
                 self.save(pipe)
             except OSError:
@@ -291,10 +292,16 @@ class Pipelines:
             with self._lock:
                 self._live.pop(pipe.id, None)
             return "Stopped." if started is None else started
-        threading.Thread(target=self._run, args=(pipe, ctx), daemon=True, name=f"agent-pipeline-{pipe.id}").start()
+        # Its later steps go on in their thread, each under the continuation of the grant this start holds (the
+        # person approved every step with it; Gateway.continues): none acts after Stop or a revocation.
+        gateway = getattr(ctx, "gateway", None)
+        later = gateway.continues(len(pipe.steps) - 1, len(pipe.steps) * agentjobs.JOB_SECONDS) if (
+            gateway is not None and len(pipe.steps) > 1) else None
+        threading.Thread(target=self._run, args=(pipe, ctx, later), daemon=True,
+                         name=f"agent-pipeline-{pipe.id}").start()
         return ""
 
-    def _start(self, pipe: Pipeline, index: int, ctx: Any) -> str | None:
+    def _start(self, pipe: Pipeline, index: int, ctx: Any, later: Any = None) -> str | None:
         """Start step ``index``: checked again just before (agentjobs.checked), its agent free, the answers of the steps
         before it handed on as quoted data. "" when it started; None when the pipeline no longer runs (Stop or a cancel
         came first, so nothing starts); else why it could not start (the pipeline then fails there)."""
@@ -315,18 +322,40 @@ class Pipelines:
             busy = self.jobs.running(stage.agent)
             if not problem and busy:
                 problem = f"{stage.label} was busy with another job, on {busy[0].name}, so I started nothing"
+            stopped = False
             if not isinstance(ready, str) and not problem:
-                job, problem = agentjobs.launch(stage.arguments(), ready[0], ready[1], self.jobs, earlier)
-                if not problem:
-                    stage.state, stage.job = RUNNING, job.id
-                    self._jobs[pipe.id] = job
+                try:
+                    job, problem = self._launch(stage, ready, earlier, ctx, later if index else None)
+                except Stopped:
+                    # Stop came since the pipeline was approved, and its continuation was refused as Stop (Stop's
+                    # first part lands before it marks the pipelines): it ends as Stop's own mark would end it.
+                    self._end(pipe, CANCELLED, "you said stop")
+                    stopped = True
+                else:
+                    if not problem:
+                        stage.state, stage.job = RUNNING, job.id
+                        self._jobs[pipe.id] = job
             if problem:
                 stage.state, stage.error = FAILED, problem.rstrip(".")
                 self._end(pipe, FAILED, f"step {index + 1} of {len(pipe.steps)}, {stage.label}, did not start")
         self.save(pipe)
-        return problem
+        return None if stopped else problem
 
-    def _run(self, pipe: Pipeline, ctx: Any) -> None:
+    def _launch(self, stage: Any, ready: Any, earlier: list[tuple[int, str, str]], ctx: Any,
+                later: Any) -> tuple[Any, str]:
+        """Step 1 under the start's own grant; a later step under its continuation (``later``), refused with what
+        to say when the gateway refuses it (a revocation, its time or its uses spent); Stopped when Stop refused it."""
+        if later is None:
+            return agentjobs.launch(stage.arguments(), ready[0], ready[1], self.jobs, earlier)
+        try:
+            with ctx.gateway.continuing(later):
+                return agentjobs.launch(stage.arguments(), ready[0], ready[1], self.jobs, earlier)
+        except Stopped:
+            raise
+        except Refused as refused:
+            return None, f"its approval no longer holds ({refused.evidence}), so I started nothing"
+
+    def _run(self, pipe: Pipeline, ctx: Any, later: Any = None) -> None:
         """One pipeline's thread: each step's job is waited for and judged, then the next step started, until a step
         does not answer, the pipeline is stopped, or the last step has answered."""
         try:
@@ -341,7 +370,7 @@ class Pipelines:
                 if not self._settle(pipe, index, job):
                     return
                 index += 1
-                if self._start(pipe, index, ctx) != "":
+                if self._start(pipe, index, ctx, later) != "":
                     return
         except Exception as error:
             # The thread never ends silently with steps left: the pipeline fails, saying why, and its job ends.
@@ -349,7 +378,7 @@ class Pipelines:
                 # Saved only once its job was told to end: a save that fails again never leaves that job running.
                 live, left = self._mark(pipe.id, FAILED, f"Voice OS could not go on with it ({error})", save=False)
                 if left is not None:
-                    self.jobs.cancel(left, wait=False)
+                    self.jobs._cancel(left, wait=False)  # Voice OS ends the job of a pipeline that cannot go on
                 if live is not None:
                     self.save(live)
             except Exception:

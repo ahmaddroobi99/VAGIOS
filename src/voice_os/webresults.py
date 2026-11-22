@@ -22,6 +22,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable
+from voice_os.authgate import require
 
 FETCH_SECONDS = 10.0
 MAX_RESULTS = 10
@@ -36,6 +37,7 @@ class Found:
 
 
 def fetch_text(url: str) -> str:
+    require("network", "webresults.fetch_text")
     request = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept-Language": "en"})
     with urllib.request.urlopen(request, timeout=FETCH_SECONDS) as response:  # noqa: S310 - fixed https hosts only
         data: bytes = response.read(3_000_000)

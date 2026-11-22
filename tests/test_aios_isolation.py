@@ -30,7 +30,10 @@ ALLOWED: dict[str, dict[str | None, frozenset[str]]] = {
     "console": {None: frozenset({"voice_os.paths", "voice_os.contracts"}),
                 "catalog": frozenset({"voice_os.paths", "voice_os.contracts", "voice_os.packs",
                                       "voice_os.installcap"}),
-                "pack": frozenset({"voice_os.paths", "voice_os.contracts", "voice_os.packs"})},
+                "pack": frozenset({"voice_os.paths", "voice_os.contracts", "voice_os.packs"}),
+                # GATE-3 (A8): its browser opener is the open_console capability's spawn primitive, checked by the
+                # effect guard (voice_os.authgate.require); the typed `voice-os console` opens through open_own.
+                "cli": frozenset({"voice_os.paths", "voice_os.contracts", "voice_os.authgate"})},
 }
 # The modules that may start a process, and why.
 PROCESS_MODULES = {

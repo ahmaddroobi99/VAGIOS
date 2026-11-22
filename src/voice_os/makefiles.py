@@ -20,6 +20,7 @@ from typing import Any, NamedTuple
 
 from voice_os.files import is_secret
 from voice_os.folders import FOLDERS
+from voice_os.authgate import require
 
 MAX_NAME = 64
 MAX_TEXT = 2000
@@ -69,6 +70,7 @@ def _write_new(target: Path, data: bytes) -> tuple[OSError | None, bool]:
     to disk: (None, False) when it is written. When the write fails, the file this call made is removed again, so a
     full disk never leaves an empty or half-written file: (the error, True), or (the error, False) when it could not
     be removed or the name is no longer that file. The open's own errors (FileExistsError first) are raised."""
+    require("file_write", "makefiles._write_new")
     fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
     made = os.fstat(fd)
     try:
@@ -111,6 +113,12 @@ def _file_name(words: str) -> str:
     return name
 
 
+def _new_folder(target: Path) -> None:
+    """Make the folder ``target`` (never one that exists): the effect guard's file_write primitive."""
+    require("file_write", "makefiles._new_folder")
+    target.mkdir()
+
+
 def run_create_folder(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop("made", None)
     ctx.notes.pop(WRITE_PROBLEM, None)
@@ -123,7 +131,7 @@ def run_create_folder(arguments: dict[str, str], ctx: Any) -> str:
     target = place / name
     ctx.cancel.check()
     try:
-        target.mkdir()
+        _new_folder(target)
     except FileExistsError:
         return f"There is already something called {name} there, so I made nothing."
     except OSError as error:

@@ -323,6 +323,11 @@ class Panel:
         from voice_os.installcap import browser_capabilities, browser_planner
 
         self.cancel = CancelToken()
+        # What the effect guard may do here is the person's setting (config/agent.txt effect_guard; "off" by default).
+        from voice_os import authgate
+        from voice_os.report import guard_setting
+
+        authgate.limit(guard_setting())
         # The lookup runs only after the actor below exists.
         planner = browser_planner(here=lambda: self.actor.runtime.project_here())
         desktop = Desktop()

@@ -25,6 +25,7 @@ from voice_os.screen import (
     find_phrase,
     find_phrases,
 )
+from voice_os.authgate import require
 
 HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
 SEARCH = "https://addons.mozilla.org/en-US/firefox/search/?q="
@@ -100,6 +101,7 @@ class ExtensionInstaller:
             raise ActionError("The throwaway Firefox window did not take focus.")
 
     def _open(self) -> None:
+        require("spawn", "extension.ExtensionInstaller._open")
         safe = safe_profile(self.profile)
         if safe is None:
             raise ActionError(profile_refusal(self.profile))

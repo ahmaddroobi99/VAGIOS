@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.paths import ROOT, STATE, open_private, private_dir
+from voice_os.authgate import require
 
 AGENT_FILE = ROOT / "config" / "agent.txt"
 REPORTS = STATE / "reports"
@@ -78,7 +79,7 @@ CLOSED = AgentSettings(cloud_page_text=False, cloud_command_output=False, cloud_
 # read as "_" and a ":" or "=" after the name as the space it stands for, reads CLOSED; so does a route line whose
 # purpose is not one of PURPOSES (a plural, a colon), or that names no provider. settings_problem names the line.
 KNOWN_SETTINGS = frozenset({*SWITCHES, "providers", "route", "autonomy", "animate", "glide_ms", "typing_delay_ms",
-                            "scroll_delay_ms", "page_fetch"})
+                            "scroll_delay_ms", "page_fetch", "effect_guard"})
 
 
 def setting_line(line: str) -> list[str]:
@@ -169,6 +170,29 @@ def _read(path: Path) -> tuple[AgentSettings, str]:
     ), ""
 
 
+def guard_setting(path: Path = AGENT_FILE) -> str:
+    """What the effect guard may do in this process (voice_os.authgate.limit), as config/agent.txt says it
+    (``read_guard``): what each composition root passes on."""
+    return read_guard(path)
+
+
+def read_guard(path: Path) -> str:
+    """config/agent.txt's "effect_guard off|observe|enforce" (GATE-3). "off" when the line is missing, its value is
+    another word, or the file cannot be read as written: the guard is turned on only by the person's own setting."""
+    if settings_problem(path):
+        return "off"
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return "off"
+    found = "off"
+    for line in lines:
+        words = setting_line(line)
+        if len(words) >= 2 and words[0] == "effect_guard":
+            found = words[1] if words[1] in {"off", "observe", "enforce"} else "off"
+    return found
+
+
 def is_cloud(model: Any) -> bool:
     """True when ``model`` would send text off this computer now."""
     cloud = getattr(model, "cloud", None)
@@ -235,6 +259,7 @@ def verify_read_report(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
 
 
 def run_save_report(_arguments: dict[str, str], ctx: Any) -> str:
+    require("file_write", "report.run_save_report")
     reports = report_entries(ctx.notes.get("reports"))
     if not reports:
         return "The report is empty, so nothing was saved."

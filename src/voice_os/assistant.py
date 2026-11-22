@@ -25,6 +25,7 @@ from voice_os.files import WITHHELD, Bundle, project_bundle, scrub_text
 from voice_os.models import METRICS, Choice, Fetch, ModelManager, available_mib, http_fetch
 from voice_os.projects import resolve
 from voice_os.paths import ROOT
+from voice_os.authgate import require
 
 MODEL = "claude-opus-5-5"
 LABEL = "Claude Opus 5.5"
@@ -131,6 +132,7 @@ class Assistant:
         """One request to Claude. ``cancel`` (the step's token): no request is sent after Stop (the SDK's own retry is
         off; Voice OS's checks Stop first), and an answer that comes after it is not used ("Stopped."; the consent
         re-check's N-4)."""
+        require("cloud_send", "assistant.Assistant.ask")
         problem = self.ready()
         if problem:
             return Answer(problem=problem, sent=False)
@@ -144,7 +146,8 @@ class Assistant:
             if _stopped(cancel):
                 return Answer(problem="Stopped.")
             try:
-                response = sender.beta.messages.create(
+                response = _create(
+                    sender,
                     model=MODEL,
                     max_tokens=MAX_TOKENS,
                     betas=[FALLBACK_BETA],
@@ -178,6 +181,12 @@ class Assistant:
         if not text:
             return replace(meta, problem="Claude returned no answer.")
         return replace(meta, text=" ".join(text.split()))
+
+
+def _create(sender: Any, **request: Any) -> Any:
+    """One request through the Anthropic SDK (its ``messages.create``): each attempt checked by the effect guard."""
+    require("cloud_send", "assistant._create")
+    return sender.beta.messages.create(**request)
 
 
 def _stopped(cancel: Any) -> bool:

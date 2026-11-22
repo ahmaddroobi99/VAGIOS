@@ -76,6 +76,7 @@ from voice_os.cancel import CancelToken
 from voice_os.packs import Match, Pack, PackCapability
 from voice_os.paths import STATE, open_private, private_dir, write_private
 from voice_os.policy import keeps
+from voice_os.authgate import require
 
 JOBS = STATE / "agentjobs"
 # An agent reading a repository takes minutes; a job past this is stopped and failed.
@@ -887,6 +888,8 @@ class Board:
         ``cancel``: the request's token. A Stop that lands while the process starts (after the caller's last check,
         before the job is on the board, where Stop looks) is seen once it is there: the job is cancelled at once and
         "Stopped." is said."""
+        require("spawn", "agentjobs.Board.start")
+        require("cloud_send", "agentjobs.Board.start")  # a coding agent sends the repository to its provider
         problem = unsafe(job.agent, argv)
         if problem:
             return f"I will not start {AGENTS[job.agent].label} that way ({problem}): it might change something."
@@ -933,7 +936,7 @@ class Board:
         # Stop marks the token before it ends the jobs on the board, so a Stop that read the board before this job
         # was on it is seen here.
         if cancel is not None and cancel.cancelled:
-            self.cancel(job, wait=False)
+            self._cancel(job, wait=False)
             return "Stopped."
         return ""
 
@@ -1058,6 +1061,13 @@ class Board:
         return _member(self.proc, job)
 
     def cancel(self, job: Job, *, wait: bool = True) -> float | None:
+        """A capability's cancel of a running job (cancel_agent_job, a pipeline's): the effect guard's signal
+        primitive, then ``_cancel``. Stop's own (``stop_all``) and Voice OS's own end of a job it could not record call
+        ``_cancel``, which no grant is needed for (authgate.INTERNAL)."""
+        require("signal", "agentjobs.Board.cancel")
+        return self._cancel(job, wait=wait)
+
+    def _cancel(self, job: Job, *, wait: bool = True) -> float | None:
         """Cancel a running job: marked cancelled first, then its process group ended. Seconds until the group was
         gone (None without ``wait``, or when the job was not running).
 
@@ -1096,7 +1106,7 @@ class Board:
         after a last wait."""
         running = self.running()
         for job in running:
-            self.cancel(job, wait=False)
+            self._cancel(job, wait=False)
         end = time.monotonic() + GRACE_SECONDS + 2.5
         while wait and time.monotonic() < end and not all(_gone(job.pid) for job in running):
             time.sleep(0.01)

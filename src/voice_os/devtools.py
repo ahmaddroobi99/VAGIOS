@@ -31,6 +31,7 @@ from voice_os.cancel import end_group
 from voice_os.files import ApprovedRoot
 from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
+from voice_os.authgate import require
 
 RUNS = STATE / "test-runs"
 TEST_SECONDS = 600.0
@@ -180,6 +181,7 @@ def run_tests(arguments: dict[str, str], ctx: Any) -> str:
 
 def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun | str:
     """Run ``command`` in ``root``: the run (also kept in ctx.notes["tests"]), or why it could not start."""
+    require("spawn", "devtools.execute_tests")
     ctx.cancel.check()
     private_dir(RUNS)
     started = time.monotonic()
