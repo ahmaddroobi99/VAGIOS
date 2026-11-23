@@ -5,7 +5,14 @@ only: `git status --porcelain=v1 --branch` and `git diff --numstat HEAD`,
 with GIT_OPTIONAL_LOCKS=0 so git does not even refresh its index, no shell,
 a ten-second limit and secret-looking environment variables left out. Only
 the branch, file names and line counts are spoken, and a secret-looking file
-is called "a private file". "why did the tests fail" explains the last
+is called "a private file". The status header also says how many commits are
+not pushed to the branch's upstream and how many it is behind, as the local
+remote-tracking ref has them: git fetch never runs, so the answer says "as of
+the last fetch"; a branch with no upstream (in a repository with a remote,
+`git remote`) is said to have none. Whether the branch is merged into the
+default branch (a remote's HEAD, else main, else master: `git for-each-ref`)
+comes from `git branch --list --merged`, which only lists; when git cannot
+say, nothing is said. "why did the tests fail" explains the last
 failing run: with the local model, from the failure lines and the files the
 failures name (sent as data, never as instructions); without a model, by
 saying the first failure lines themselves. "summarize this page" gives the
@@ -117,6 +124,82 @@ def changes_line(status: str, numstat: str) -> tuple[str, int]:
     return f"{where}{len(files)} {noun} changed. {shown}{more}.", len(files)
 
 
+def _header(status: str) -> tuple[str, str, int, int, bool]:
+    """(branch, upstream, ahead, behind, gone) from the "## " line of `git status --porcelain=v1 --branch`; the branch
+    is "" for a detached HEAD or a branch with no commit yet, and the upstream is "" when the branch tracks none."""
+    first = status.splitlines()[0] if status else ""
+    if not first.startswith("## ") or first.startswith(("## HEAD (no branch)", "## No commits yet on ")):
+        return "", "", 0, 0, False
+    head, _space, counts = first[3:].partition(" [")
+    branch, _dots, upstream = head.partition("...")
+    numbers: dict[str, int] = {}
+    for part in counts.rstrip("]").split(","):
+        word, _between, number = part.strip().partition(" ")
+        if number.isdigit():
+            numbers[word] = int(number)
+    return branch.strip(), upstream.strip(), numbers.get("ahead", 0), numbers.get("behind", 0), counts == "gone]"
+
+
+def upstream_line(status: str, remote: bool) -> str:
+    """What the porcelain header says about pushing: commits not pushed to the upstream and commits behind it, as the
+    local remote-tracking ref has them (git fetch never runs, and the sentence says so), or that the branch has no
+    upstream. "" for a detached HEAD, a branch with no commit, or a repository with no remote at all."""
+    branch, upstream, ahead, behind, gone = _header(status)
+    if not branch:
+        return ""
+    if not upstream:
+        return f"{branch} has no upstream, so I cannot say whether it is pushed." if remote else ""
+    if gone:
+        return f"The upstream of {branch}, {upstream}, is gone, so I cannot say whether it is pushed."
+    if ahead and behind:
+        return (f"{ahead} commit{'s' if ahead != 1 else ''} not pushed to {upstream} and {behind} behind it, "
+                "as of the last fetch.")
+    if ahead:
+        return f"{ahead} commit{'s' if ahead != 1 else ''} not pushed to {upstream}, as of the last fetch."
+    if behind:
+        return f"{behind} commit{'s' if behind != 1 else ''} behind {upstream}, as of the last fetch."
+    return f"Up to date with {upstream}, as of the last fetch."
+
+
+def _default_branch(root: Path) -> str | None:
+    """The default branch as this repository knows it, without asking any remote: the branch a remote's HEAD names
+    (origin's first, as a clone sets it), else a local main, else a local master; "" when there is none, None when
+    git could not list the refs."""
+    code, listing = _git(root, "for-each-ref", "--format=%(refname)%09%(symref)", "refs/remotes/*/HEAD",
+                         "refs/heads/main", "refs/heads/master")
+    if code != 0:
+        return None
+    found = {name: target for name, _tab, target in (line.partition("\t") for line in listing.splitlines() if line)}
+    remote_heads = sorted((name for name in found if name.startswith("refs/remotes/") and found[name]),
+                          key=lambda name: name != "refs/remotes/origin/HEAD")
+    for name in remote_heads:
+        if found[name].startswith("refs/remotes/"):
+            return found[name].removeprefix("refs/remotes/")
+    return next((local.removeprefix("refs/heads/") for local in ("refs/heads/main", "refs/heads/master")
+                 if local in found), "")
+
+
+def merged_line(root: Path, branch: str) -> str:
+    """Whether ``branch`` is merged into the default branch (`git branch --list --merged`, which only lists); "" on
+    the default branch itself or when git cannot say."""
+    if not branch:
+        return ""
+    default = _default_branch(root)
+    if default is None:
+        return ""
+    if not default:
+        return f"I found no main or master branch to say whether {branch} is merged."
+    if branch in {default, default.partition("/")[2]}:
+        return ""
+    # --no-column: a column.ui setting would put the names on one line.
+    code, listing = _git(root, "branch", "--list", "--merged", default, "--no-column", "--no-color",
+                         "--format=%(refname)")
+    if code != 0:
+        return ""
+    merged = f"refs/heads/{branch}" in listing.splitlines()
+    return f"{branch} is {'merged' if merged else 'not merged'} into {default}."
+
+
 def run_project_changes(arguments: dict[str, str], ctx: Any) -> str:
     from voice_os.projects import resolve
 
@@ -135,9 +218,17 @@ def run_project_changes(arguments: dict[str, str], ctx: Any) -> str:
     ctx.cancel.check()
     _code, numstat = _git(root.path, "diff", "--numstat", "HEAD")
     said, count = changes_line(status, numstat)
+    branch, upstream, *_counts = _header(status)
+    remote = bool(upstream)
+    if branch and not upstream:
+        ctx.cancel.check()
+        code, remotes = _git(root.path, "remote")
+        remote = code == 0 and bool(remotes.strip())
+    ctx.cancel.check()
+    after = [line for line in (upstream_line(status, remote), merged_line(root.path, branch)) if line]
     ctx.notes["project"] = root.name
     ctx.notes["changes"] = count
-    return f"In {root.name}. {said}"
+    return " ".join([f"In {root.name}. {said}", *after])
 
 
 def verify_project_changes(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[bool, str]:
