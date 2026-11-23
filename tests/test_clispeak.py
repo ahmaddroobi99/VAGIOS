@@ -38,6 +38,7 @@ from voice_os.controls import control_command, goal_line
 from voice_os.files import ApprovedRoot, FileLibrary
 from voice_os.parse import parse
 from voice_os.registry import CAPABILITIES, tier_for, validate
+from tests.grants import with_grant
 
 
 def _line(phrase: str) -> str:
@@ -386,6 +387,7 @@ class RunTests(unittest.TestCase):
         ok, evidence = verify_cli_answer(found[1], self.ctx, said)
         return said, ok, evidence
 
+    @with_grant("spawn")
     def test_git_questions_are_answered_from_the_repository(self):
         _git(self.root, "init", "-q", "-b", "main")
         _git(self.root, "add", "README.md")
@@ -400,11 +402,13 @@ class RunTests(unittest.TestCase):
         said, ok, _ = self._ask("which branch am i on")
         self.assertEqual((said, ok), ("You are on branch main in demo.", True))
 
+    @with_grant("spawn")
     def test_a_failed_command_is_said_and_not_verified(self):
         said, ok, _ = self._ask("show the last two commits")
         self.assertTrue(said.startswith("git log --oneline -2 did not work in demo: "), said)
         self.assertFalse(ok)
 
+    @with_grant("spawn")
     def test_a_spoken_file_name_is_found_in_the_project(self):
         said, ok, _ = self._ask("count the lines in read me dot md")
         self.assertEqual((said, ok), ("README.md has 3 lines.", True))
@@ -436,6 +440,7 @@ class RunTests(unittest.TestCase):
                 self.assertEqual((said, ok), (expected, False))
         self.assertNotIn("command", self.ctx.notes)
 
+    @with_grant("spawn")
     def test_searches_by_name_and_by_words(self):
         said, ok, _ = self._ask("list the files named kalman")
         self.assertEqual((said, ok), ("1 file in demo has kalman in the name: src/kalman_filter.py.", True))
@@ -445,6 +450,7 @@ class RunTests(unittest.TestCase):
         said, ok, _ = self._ask("grep for nowhere to be found")
         self.assertEqual((said, ok), ("No line in demo mentions nowhere to be found.", True))
 
+    @with_grant("spawn")
     def test_a_question_about_this_computer_needs_no_project(self):
         self.ctx.files = FileLibrary(())
         said, ok, _ = self._ask("what kernel am i running")

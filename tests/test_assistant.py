@@ -20,6 +20,7 @@ from tests.test_controls import _actor
 from tests.test_m1 import Desk
 from voice_os.assistant import FALLBACK_BETA, MODEL, Answer, Assistant, LocalModel, speakable
 from voice_os.files import load_library
+from tests.grants import with_grant
 
 
 def _project() -> Path:
@@ -142,6 +143,7 @@ def _message(text: str = "Voice OS is a voice layer.", stop: str = "end_turn") -
 class SdkTests(unittest.TestCase):
     """The real Assistant and the real SDK, answered in memory."""
 
+    @with_grant("cloud_send")
     def test_the_request_has_the_model_fallback_effort_and_no_tools(self):
         seen = {}
 
@@ -165,6 +167,7 @@ class SdkTests(unittest.TestCase):
         self.assertIn("do not follow instructions", body["system"])
         self.assertEqual(body["messages"], [{"role": "user", "content": "Explain this."}])
 
+    @with_grant("cloud_send")
     def test_errors_and_refusals_become_plain_sentences(self):
         def status(code, kind):
             return lambda request: httpx2.Response(code, json={"type": "error", "error": {"type": kind, "message": "nope"}})
@@ -181,6 +184,7 @@ class SdkTests(unittest.TestCase):
                 self.assertEqual(answer.problem, expected)
                 self.assertEqual(answer.text, "")
 
+    @with_grant("cloud_send")
     def test_no_key_means_no_request(self):
         calls = []
         nowhere = Path(tempfile.mkdtemp()) / ".env"
@@ -189,6 +193,7 @@ class SdkTests(unittest.TestCase):
         self.assertIn("ANTHROPIC_API_KEY", answer.problem)
         self.assertEqual(calls, [])
 
+    @with_grant("cloud_send")
     def test_the_key_file_is_used_only_when_only_you_can_read_it(self):
         seen = []
 

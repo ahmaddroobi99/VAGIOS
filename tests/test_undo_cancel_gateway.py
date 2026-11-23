@@ -27,6 +27,7 @@ from tests.test_authgate import _folder
 from tests.test_revision import setup
 from tests.test_schedules import Scheduled, _book
 from voice_os import authgate, authz
+from tests.grants import with_grant
 
 NO_LONGER = "That approval is no longer valid. The draft is unchanged."
 
@@ -420,6 +421,7 @@ class PasteAttemptTests(unittest.TestCase):
     """GATE-3 step 0: the auth re-check 4's N4-1 (a focus loss inside the paste helper, before its Ctrl+V, read as
     "may have landed") and N4-2 (an undo whose paste was never attempted spent its derivation)."""
 
+    @with_grant("type")
     def test_the_desktop_says_whether_its_paste_was_attempted(self):
         from tests.test_readiness import _xclip
         from voice_os.desktop import Desktop

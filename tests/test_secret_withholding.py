@@ -27,6 +27,7 @@ from voice_os.cancel import CancelToken
 from voice_os.codehelp import run_explain_file
 from voice_os.files import ApprovedRoot, FileLibrary, _withhold, is_secret, read_report, search_report
 from voice_os.llm import CloudModel, scrub
+from tests.grants import with_grant
 
 GITHUB = "ghp_" + "a1B2c3D4e5F6" * 3
 # Each line, and what of it must not get through.
@@ -118,6 +119,7 @@ class SharedPatternTests(unittest.TestCase):
 class ExplainFileTests(unittest.TestCase):
     """'explain the file config.json' (tier 0) with cloud_files yes: what the provider receives."""
 
+    @with_grant("cloud_send")
     def test_a_quoted_credential_in_a_project_file_never_reaches_the_provider(self):
         root = Path(tempfile.mkdtemp())
         (root / "config.json").write_text(
@@ -247,6 +249,7 @@ class NextLineValueTests(unittest.TestCase):
                 self.assertEqual(shown.splitlines()[1:], text.splitlines()[1:])
                 self.assertEqual(scrub(text), text)
 
+    @with_grant("cloud_send")
     def test_explain_file_on_the_cloud_chain_sends_no_next_line_value(self):
         root = Path(tempfile.mkdtemp())
         (root / "settings.py").write_text(
@@ -278,6 +281,7 @@ class ClaudePathTests(unittest.TestCase):
         ask(Assistant({"ANTHROPIC_API_KEY": "test-key"}, _transport_client(handler)))
         return seen["body"]
 
+    @with_grant("cloud_send")
     def test_the_prompt_and_system_text_are_scrubbed(self):
         body = self._sent(lambda claude: claude.ask(f"Explain: password: hunter2 and {GITHUB}",
                                                     system=f"Be brief. token = sysTOKENvalue {GITHUB}"))
@@ -286,6 +290,7 @@ class ClaudePathTests(unittest.TestCase):
             self.assertNotIn(leak, sent)
         self.assertIn("Explain:", body["messages"][0]["content"])
 
+    @with_grant("cloud_send")
     def test_a_project_bundle_sends_no_secret_value(self):
         root = Path(tempfile.mkdtemp())
         (root / "README.md").write_text("# Demo\n\nexport GITHUB_TOKEN=envTOKENval\n", encoding="utf-8")
@@ -434,6 +439,7 @@ def _explain_sent(text: str) -> str:
 class PluralAndGapTests(unittest.TestCase):
     """Second review: plural names, and the last value-continuation gaps, on every route to a cloud model."""
 
+    @with_grant("cloud_send")
     def test_plural_names_never_reach_a_cloud_model(self):
         for name, (text, leak) in PLURALS.items():
             with self.subTest(shape=name):
@@ -448,6 +454,7 @@ class PluralAndGapTests(unittest.TestCase):
                 self.assertEqual(_withhold(text), (text, 0))
                 self.assertEqual(scrub(text), text)
 
+    @with_grant("cloud_send")
     def test_values_after_blank_lines_comments_and_open_triple_quotes_are_withheld(self):
         for name, (text, leak) in MORE_NEXT_LINE.items():
             with self.subTest(shape=name):
@@ -458,6 +465,7 @@ class PluralAndGapTests(unittest.TestCase):
         shown, withheld = _withhold('{\n  "password":\n\n    "blankLEAK1"\n}')
         self.assertEqual((withheld, shown.splitlines()[-1]), (3, "}"))
 
+    @with_grant("cloud_send")
     def test_scrub_alone_agrees_with_withhold(self):
         for name, (text, leak) in SCRUB_ONLY.items():
             with self.subTest(shape=name):

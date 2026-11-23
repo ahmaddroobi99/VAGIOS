@@ -1,43 +1,43 @@
 # aios-guard (GATE-3: RFC-01 A8 and A9, the effect guard measured then enforced; coverage report)
 
-Branch `feat/aios-guard` (worktree `.claude/worktrees/aios-guard`), draft PR #69. Not pushed by this agent, not merged.
-The guard ships **off**: `authgate.LIMIT = "off"`, and only config/agent.txt `effect_guard observe|enforce` turns it on
-(Ahmad's decision of 2026-11-21: #69 merges with the guard off; observe or enforce in the live Voice OS is not
-authorised, review condition 6). The tests run it at the code's own table (`tests/conftest.py`). `gate3/` is
-`state/backups/program/aios-2026-11-18-phase3/gate3/`; the commands and results are in
-`docs/log.d/2026-11-21-aios-guard-step2.testlog.md`.
+Branch `feat/aios-guard` (worktree `.claude/worktrees/aios-guard`), draft PR #69. Not pushed by its agents, not
+merged. The guard ships **off**: `authgate.LIMIT = "off"`, and only config/agent.txt `effect_guard observe|enforce`
+turns it on (neither the tracked config/agent.txt nor the main checkout's has the line). The test session runs it
+**enforced**, every kind (`tests/conftest.py` raises the limit). `gate3/` is
+`state/backups/program/aios-2026-11-18-phase3/gate3/`, `g3a9/` is `state/verification/finish-2026-11-21/g3-a9/`.
 
-Done before: GATE-2's residuals (N4-1, N4-2; R4-1 and N-5; entry 85; C2 information): `2c26f74`, `17812ed`,
-`2289571`. A8, `require(kind, where)` at 65 primitives, observe mode: `52c6ef8`.
+Done before: GATE-2's residuals (`2c26f74`, `17812ed`, `2289571`); A8, `require(kind, where)` at the primitives,
+observe mode (`52c6ef8`); step 2 and the review's conditions 1-5 (`b65eb86`); origin/main `19b6881` merged (`dc2f609`);
+the whole suite at `dc2f609`, 3594 passed (`267598e`).
 
-## Ahmad's MUST list for the merge of #69 (2026-11-21): all five done (head of the records commit on `feat/aios-guard`)
+## A9 (2026-11-22): done on this branch
 
-- [x] 1. Step 2 (a)-(e): the pipeline's later steps under a continuation of its grant, its own ends of a job through
-      the internal `_cancel`, Stop before every provider request, a grant Stop ended refused as Stop, the recorder's
-      places and `_end_group`: `b65eb86`. Before: 29 failed, 4 passed on `52c6ef8`'s code
-      (`gate3/step2-before-2026-11-21.txt`); after: ruff and `mypy --strict src` clean, the eleven files it reaches
-      most 405 passed, 508 subtests.
-- [x] 2. The review's conditions 1-5 (A8's records moved, the switch shipped off, observations in their own file
-      written with one lock try, the observe branch contained): `b65eb86`, decisions entries 18-22, pinned in
-      `tests/test_effect_guard.py`.
-- [x] 3. Measurement 2, the whole suite in observe mode under both recorders: production `unauthorised_effect` 0
-      (measurement 1: 24 in 4 rows); its two failures were this change's pins, fixed (`gate3/measure-2-summary.txt`,
-      `gate3/measure-2-fixes.txt`).
-- [x] 4. origin/main `19b6881` merged: `dc2f609`, no conflict; `scripts/gate.py --targeted --committed` (base
-      `19b6881`) every check PASS, exit 0 (`gate3/gate-merge-main.txt`).
-- [x] 5. The whole suite at `dc2f609` under both recorders: 3594 passed, 0 failed, 0 skipped, 3 warnings, 9853 subtests passed in 979.94 s (wall 19:39, peak RSS 1.53 GB, exit 0) (`gate3/whole-suite-dc2f609.txt`);
-      measurement 3: production `unauthorised_effect` 0 calls in 0 rows, as in measurement 2 (`gate3/measure-3-summary.txt`).
+- [x] Enforce per kind: `authgate.MODES`, every kind "enforce", capped by `LIMIT`; rollback one line per kind
+      (decisions entry 23). `bbccd457`
+- [x] D3's eight requirements, BC-7, the alternate paths and the media reads tested (`tests/test_effect_enforce.py`;
+      before: 94 failed, 5 passed on `267598e`'s src).
+- [x] The review's finding 5 (`agents._spawn` a primitive, `lifecycle.raise_window` internal) and finding 4's media
+      reads (`media.read_tool`).
+- [x] Tests that call a handler, part or primitive themselves hold a real test gateway's grant (`tests/grants.py`;
+      173 places in 36 files).
+- [x] The whole suite enforced: 3608 passed, 0 failed, 0 skipped, 9953 subtests, 914.9 s (`g3a9/whole-suite-a9-2.txt`); with the recorders (measurement 4): production
+      refusals 0 (`g3a9/measure-4-summary.txt`).
+- [x] Coverage report `docs/aios/EFFECT_COVERAGE.json` and `.md`: 1054 sites, 0 unresolved (generated at `bbccd457`; committed `15d86d6d`).
 
-## SHOULD (Ahmad's list, until 15:00): open
+## What Ahmad must decide
 
-- [ ] A9: enforce, per kind, behind the same switch (prepared as a patch, not on this branch: `gate3/drafts/a9.patch`).
-- [ ] Static and pin tests (`tests/test_effect_guard.py`), beyond what steps 1 and 2 pinned.
-- [ ] Coverage report (`docs/aios/EFFECT_COVERAGE.json`, `.md`), the scanner re-run.
-- [ ] The whole suite at the final head, if A9 lands.
+1. **Condition 6 (his product decision):** whether, and for how long, his own Voice OS runs `effect_guard observe`
+   (the review asks for a stated period with the file `state/effect_guard.jsonl` tallied by `where`, `kind` and
+   `decision` afterwards), and only after that whether it runs `effect_guard enforce`.
+2. Before any `enforce` in his session: the live paths the suite cannot see (decisions entry 28): the actor raising a
+   terminal agent's window and Mousepad before a phrase grant, and PICK's clipboard read. Each needs its own gateway
+   decision or a reading that it is internal.
+3. The decisions marked "for Ahmad to confirm" (entries 13-29); the merge of #69.
 
-Measured (the whole suite at `dc2f609`, `/usr/bin/time -v`): wall 19:39 for 3594 tests under the recorders, peak RSS 1.53 GB, user 353.6 s, system 41.4 s, 33 % of a CPU (other agents shared the machine).
+Not in this round (entry 29): cloud sends bound to the grant's route; "live" ignoring a grant's expiry (finding 6);
+nested primitives counted twice (finding 9); who may call `assistant._create` (finding 10).
 
-Blockers: none in the code. Open for Ahmad: condition 6 (his word to run observe mode in his session), the
-decisions marked "for Ahmad to confirm" (entries 13-22), the merge of #69.
+Measured (whole suite 1, recorders on, `/usr/bin/time -v`): wall 15:31, peak RSS 1.48 GB, user 275.1 s, system
+49.0 s. Whole suite 2 (no recorders): wall 15:54, peak RSS 1.46 GB, user 276.1 s, system 47.0 s.
 
-Next: A9 behind the switch (SHOULD); then the whole suite at the final head.
+Blockers: none in the code. Next: Ahmad's decisions above; the integrator folds this file into docs/STATUS.md.

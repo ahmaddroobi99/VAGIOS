@@ -17,6 +17,7 @@ import unittest
 from unittest import mock
 
 from voice_os.cancel import CancelToken, Cancelled, helpers, tracking
+from tests.grants import with_grant
 
 
 def _desktop():
@@ -72,6 +73,7 @@ class RuntimeTrackingTests(unittest.TestCase):
 
 
 class ClipboardTrackingTests(unittest.TestCase):
+    @with_grant("clipboard")
     def test_a_clipboard_read_is_tracked_and_refused_after_stop(self):
         desk = _desktop()
         token = CancelToken()
@@ -91,6 +93,7 @@ class ClipboardTrackingTests(unittest.TestCase):
                 desk.set_clipboard_text("x")
         self.assertEqual((len(_Process.started), ran.call_count), (0, 0))
 
+    @with_grant("type")
     def test_what_a_paste_saved_is_put_back_after_stop_and_its_holder_is_never_tracked(self):
         desk = _desktop()
         token = CancelToken()
@@ -126,6 +129,7 @@ class ReleaseModifiersTests(unittest.TestCase):
 
 
 class TypingCeilingTests(unittest.TestCase):
+    @with_grant("type")
     def test_a_long_text_is_typed_by_helpers_each_within_the_ceiling(self):
         from voice_os.desktop import TYPE_CEILING, typing_seconds
 

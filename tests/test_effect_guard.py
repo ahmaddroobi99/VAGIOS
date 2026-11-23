@@ -14,6 +14,7 @@ import functools
 import unittest
 from pathlib import Path
 
+from tests.grants import granted
 from voice_os import authgate
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "voice_os"
@@ -119,7 +120,8 @@ class InternalEntryTests(unittest.TestCase):
             "cancel.CancelToken.cancel", "cancel.CancelToken.track", "cancel._kill", "cancel.end_group",
             "agentjobs.stop_all", "agentjobs.Board._watch", "agentjobs.Board._watch_adopted", "agentjobs.Board._finish",
             "agentjobs.Board._end_group",
-            "console.cli.open_own", "extension.ExtensionInstaller._stop_ours", "speech", "listen", "screen"})
+            "console.cli.open_own", "lifecycle.raise_window", "extension.ExtensionInstaller._stop_ours", "speech",
+            "listen", "screen"})
         self.assertTrue(all(reason for reason in authgate.INTERNAL.values()))
         self.assertEqual(set(authgate.INTERNAL) & set(authgate.PRIMITIVES), set())
 
@@ -133,6 +135,7 @@ class InternalEntryTests(unittest.TestCase):
             "end_group": {"commands.run_command", "desktop.Desktop._clip_read", "desktop.Desktop._run",
                           "devtools.execute_tests", "nav.desktopconf.run_program"},
             "open_own": {"console.cli.run"},
+            "raise_window": {"panel.run_panel"},  # a second start: the running window comes forward (finding 5)
             "_stop_ours": {"extension.ExtensionInstaller._open", "extension.ExtensionInstaller.install_addon"},
             "_cancel": {"agentjobs.Board.cancel", "agentjobs.Board.start", "agentjobs.Board.stop_all",
                         # the pipeline's own ends of a job it started and cannot keep, or cannot go on with
@@ -163,7 +166,7 @@ class ObserveTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             trail = Path(folder) / "approvals.jsonl"
             gateway = memory_gateway(approvals=Broker(trail=trail))  # the file beside its broker's trail is told
-            with mock.patch.object(authgate, "MODE", "observe"), mock.patch.object(authgate, "LIMIT", "enforce"):
+            with mock.patch.object(authgate, "LIMIT", "observe"):
                 authgate.require("keys", "desktop.Desktop.key")  # goes on: observe mode refuses nothing
             self.assertEqual(authgate.OBSERVED, GUARD_FILE)
             lines = [json.loads(line) for line in (Path(folder) / GUARD_FILE).read_text().splitlines()]
@@ -341,7 +344,8 @@ class StepTwoTests(unittest.TestCase):
         provider = dataclasses.replace(PROVIDERS[0], fallbacks=("the-next-model",))
         model = CloudModel(provider, environ={provider.key_env: "k"}, opener=opener)
         guarded: list[dict[str, str]] = []
-        with mock.patch.object(authgate, "witness", guarded.append), self.assertRaises(Cancelled):
+        with (granted("cloud_send"), mock.patch.object(authgate, "witness", guarded.append),
+              self.assertRaises(Cancelled)):  # the send's own grant, as a consented request holds it
             model.ask("x", budget=Budget(cancel=token))
         self.assertEqual(sent, ["request"])
         self.assertEqual([record["where"] for record in guarded].count("llm.CloudModel._ask_model"), 1)
@@ -400,7 +404,7 @@ class ObserveContainmentTests(unittest.TestCase):
             gateway = self._gateway(folder)
             held = self._held(folder, "approvals.jsonl", GUARD_FILE)
             try:
-                with mock.patch.object(authgate, "MODE", "observe"):
+                with mock.patch.object(authgate, "LIMIT", "observe"):
                     began = time.monotonic()
                     for _call in range(10):
                         authgate.require("keys", "desktop.Desktop.key")
@@ -409,7 +413,7 @@ class ObserveContainmentTests(unittest.TestCase):
                 self._free(held)
             path = Path(folder) / GUARD_FILE
             kept = path.exists()
-            with mock.patch.object(authgate, "MODE", "observe"):
+            with mock.patch.object(authgate, "LIMIT", "observe"):
                 authgate.require("pointer", "desktop.Desktop.click")
             lines = [json.loads(line) for line in path.read_text().splitlines()]
         del gateway
@@ -446,7 +450,7 @@ class ObserveContainmentTests(unittest.TestCase):
             collecting = gc.isenabled()
             gc.disable()  # a collector pause is not the guard's cost (decisions entry 2)
             try:
-                with mock.patch.object(authgate, "MODE", "observe"):
+                with mock.patch.object(authgate, "LIMIT", "observe"):
                     step = threading.Thread(target=a_step_starts)
                     step.start()
                     self.assertTrue(inside.wait(5))
@@ -474,7 +478,7 @@ class ObserveContainmentTests(unittest.TestCase):
             trail = Path(folder) / "approvals.jsonl"
             gateway.broker.note("revoked", owner="runtime", capability="open_app", tier=1)
             before = trail.read_bytes()
-            with mock.patch.object(authgate, "MODE", "observe"), mock.patch.object(approvals, "TRAIL_LIMIT", 2_000):
+            with mock.patch.object(authgate, "LIMIT", "observe"), mock.patch.object(approvals, "TRAIL_LIMIT", 2_000):
                 for _call in range(40):
                     authgate.require("keys", "desktop.Desktop.key")
             self.assertEqual(trail.read_bytes(), before)
@@ -496,7 +500,7 @@ class ObserveContainmentTests(unittest.TestCase):
 
         for name in ("observer", "observation", "witness"):
             with self.subTest(raising=name):
-                with mock.patch.object(authgate, name, fails), mock.patch.object(authgate, "MODE", "observe"):
+                with mock.patch.object(authgate, name, fails), mock.patch.object(authgate, "LIMIT", "observe"):
                     authgate.require("keys", "desktop.Desktop.key")  # goes on
                 with mock.patch.object(authgate, name, fails), mock.patch.object(authgate, "MODE", "enforce"):
                     with self.assertRaises(authgate.Unauthorised):
@@ -510,7 +514,7 @@ class ObserveContainmentTests(unittest.TestCase):
         token = authgate._CURRENT.set(authgate._Held(grant, frozenset({"keys"}), fails, fails))
         try:
             with self.subTest(raising="live"):
-                with mock.patch.object(authgate, "MODE", "observe"):
+                with mock.patch.object(authgate, "LIMIT", "observe"):
                     authgate.require("keys", "desktop.Desktop.key")  # a check that cannot answer: not live, goes on
                 with mock.patch.object(authgate, "MODE", "enforce"), self.assertRaises(authgate.Unauthorised):
                     authgate.require("keys", "desktop.Desktop.key")

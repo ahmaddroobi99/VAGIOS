@@ -23,6 +23,7 @@ from voice_os.files import ApprovedRoot, FileLibrary
 from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.runtime import plan
 from voice_os.stepcheck import check_step
+from tests.grants import with_grant
 
 
 def _git(folder: Path, *argv: str) -> None:
@@ -95,6 +96,7 @@ class GitFetchTests(_Project):
         self.assertFalse((self.root / ".git" / "FETCH_HEAD").exists())
         self.assertEqual(self.logs(), [])
 
+    @with_grant("network", "spawn")
     def test_a_folder_that_is_no_remote_is_refused_when_it_runs_and_a_remote_still_fetches(self):
         _repository(self.root, "mine\n")
         _repository(self.root / "other", "theirs\n")
@@ -264,6 +266,7 @@ class LinkTests(_Project):
             said = self.run_line("code notes")
         self.assertTrue(said.startswith("I did not run it: notes is a link"), said)
 
+    @with_grant("spawn")
     def test_grep_searches_recursively_without_following_links(self):
         # Before: grep -R was allowed and printed "./notes:DEMO_SETTING=invented-plain-4711" from outside the project.
         self.assertEqual(parse_line("grep -R invented ."),
@@ -273,6 +276,7 @@ class LinkTests(_Project):
         self.assertNotIn(self.PLAIN, self.ctx.notes["command"].output)
         self.assertNotIn(self.FOLDER_VALUE, self.ctx.notes["command"].output)
 
+    @with_grant("spawn")
     def test_the_projects_own_files_are_still_read(self):
         for line in ("cat a.txt", "wc -l a.txt", "ls -la", "grep -rn plain .", "git status"):
             with self.subTest(line=line):
@@ -313,6 +317,7 @@ class EqualsValueTests(_Project):
             with self.subTest(line=line):
                 self.assertEqual(tier_of(line), tier, parse_line(line))
 
+    @with_grant("spawn")
     def test_a_make_value_never_writes_outside_the_project(self):
         # A stand-in Makefile that writes into the folder its OUT names.
         (self.root / "Makefile").write_text("all:\n\tmkdir -p $(OUT) && touch $(OUT)/made\n")
@@ -339,6 +344,7 @@ class RepositoryConfigTests(_Project):
 
         _root, self.marks = hostile_repository(self.base)
 
+    @with_grant("spawn")
     def test_git_reads_run_no_command_the_repository_config_names(self):
         for line, seen in (("git status", "modified:   app.py"), ("git status --porcelain", " M app.py"),
                            ("git diff", "+y = 2"), ("git diff --stat", "app.py | 1 +"), ("git log -p", "+x = 1"),
@@ -352,6 +358,7 @@ class RepositoryConfigTests(_Project):
                 self.assertEqual(self.ctx.notes["command"].command, line)
         self.assertEqual(sorted(path.name for path in self.marks.iterdir()), [])
 
+    @with_grant("spawn")
     def test_inherited_git_variables_do_not_reach_it(self):
         other = self.base / "elsewhere"
         other.mkdir()
@@ -361,6 +368,7 @@ class RepositoryConfigTests(_Project):
         self.assertIn("+y = 2", self.ctx.notes["command"].output)
         self.assertEqual(sorted(path.name for path in self.marks.iterdir()), [])
 
+    @with_grant("spawn")
     def test_a_signature_check_the_repository_asks_for_runs_no_program(self):
         from tests.test_codehelp import signed_head
 
@@ -377,6 +385,7 @@ class RepositoryConfigTests(_Project):
 class RepositoryRefusalTests(_Project):
     """review/run-command-git-config, round 2: what the shared helper refuses or empties for run_command too."""
 
+    @with_grant("spawn")
     def test_a_filter_driver_named_with_an_equals_sign_runs_nothing(self):
         from tests.test_codehelp import equals_filter_repository
 
@@ -491,6 +500,7 @@ class FetchConfigTests(_Project):
         self.assertEqual(victim.read_text(), "ORIGINAL\n")
         self.assertEqual(self._marks(), [])
 
+    @with_grant("network", "spawn")
     def test_the_users_own_cookie_jar_is_never_written_by_a_fetch(self):
         # The same keys in the user's own config are theirs, so the fetch runs, but with http.saveCookies false and
         # no cookie file: what the server sends is not saved anywhere.
@@ -530,6 +540,7 @@ class FetchConfigTests(_Project):
         self.assertEqual(dict(commands._FETCH_SETTINGS)["protocol.fd.allow"], "never")
         self.assertEqual(dict(commands._FETCH_SETTINGS)["protocol.ext.allow"], "never")
 
+    @with_grant("network", "spawn")
     def test_a_hook_planted_in_the_project_does_not_run_and_the_fetch_still_works(self):
         _git(self.root, "remote", "add", "origin", str(self.base / "upstream"))
         hook = self.root / ".git" / "hooks" / "reference-transaction"
@@ -540,6 +551,7 @@ class FetchConfigTests(_Project):
         self.assertIn(str(self.base / "upstream"), (self.root / ".git" / "FETCH_HEAD").read_text())
         self.assertEqual(self._marks(), [])
 
+    @with_grant("network", "spawn")
     def test_ordinary_projects_still_fetch(self):
         import shutil
 
@@ -565,6 +577,7 @@ class FetchConfigTests(_Project):
         said = self.run_line("git fetch origin")
         self.assertTrue(said.startswith("Ran git fetch origin in demo: it finished."), said)
 
+    @with_grant("network", "spawn")
     def test_the_users_own_ssh_command_is_still_used(self):
         home = self.base / "home"
         home.mkdir()

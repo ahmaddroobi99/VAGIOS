@@ -35,6 +35,7 @@ from voice_os.pagecontrol import web_results_from
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.runtime import Runtime
+from tests.grants import with_grant
 
 WIKI_TITLE = "Kalman filter - Wikipedia — Mozilla Firefox"
 SUMMARY = "It explains how the filter estimates a state from noisy measurements."
@@ -408,6 +409,7 @@ class ProjectScopeTests(MemoryTestCase):
 
     # Codex's tests of 887215c, ported: the scope is the project in use, "forget this project", "that is wrong",
     # the folder corrections and the weekday in recall.
+    @with_grant("memory")
     def test_scope_is_current_project_and_forget_this_project_removes_only_that_scope(self):
         store = ContextStore(self.state / "context.sqlite3")
         notes = {"project": "voice-os", "place": {"folder": str(self.home)}}
