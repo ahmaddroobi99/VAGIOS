@@ -69,3 +69,17 @@ WS_GAP_MAP.md, Defects D1-D3, and observations O-7 and O-4), test first, one com
   run in the focused set, unchanged.
 - **Alternatives:** `setdefault` on load (a file that says false would read as real); a label drawn by `player.js`
   from the field (no label when the script does not run; the static text shows without it).
+
+## D4. The task store scrubs deleted rows itself (WS06 O-4)
+
+- **Decision:** `TaskStore._connect` runs `PRAGMA secure_delete=ON` on every file connection and on its in-memory
+  one, as `contextstore.ContextStore._connect` does, so a forgotten or trimmed task's goal and steps are overwritten
+  with zeros in `tasks.sqlite3` whatever SQLite build Voice OS runs on. The read-only session copy
+  (`sessiononly.session_copy`) is in memory only and is not changed.
+- **Test:** `SecureDeleteTests` makes every `sqlite3.connect` start with the pragma off, as a build compiled without
+  `SQLITE_SECURE_DELETE` starts (this machine's 3.46.1 is compiled with it, so the default would not show the fault):
+  the pragma read on the store's own connection is 1, and a forgotten goal's bytes are gone from the file and its
+  journal. Both failed on the unfixed tree (0; "kalman" still in the file).
+- **Spike:** the pragma reads nothing from the file (`PRAGMA secure_delete=ON` on a file of garbage succeeds; the
+  store's `PRAGMA quick_check` then fails as before), so a damaged file is set aside exactly as before.
+- **Cost:** freed content is written over on delete only (forget, and the trim to `KEEP_TASKS`).
