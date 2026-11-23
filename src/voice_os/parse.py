@@ -617,8 +617,11 @@ def command_phrases() -> list[str]:
         "scratch that",
         "paste it",
         "review the form",
+        "review all fields",
         "submit the form",
         "show me the fields that still need information",
+        # The record of the forms submitted (voice_os.forms, SPEC-2.5.6).
+        "show my applications",
         "what did you hear",
         "model status",
         "which model are you using",
