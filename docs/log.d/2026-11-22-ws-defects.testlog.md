@@ -16,3 +16,10 @@ browser, provider or desktop result.
 | 10:57 | D2, D3 and O-4 fixed in the working tree on 3f43cd26: one lock, `pytest -q -p no:cacheprovider` over `tests/test_ws_recovery.py test_orchestrator.py test_longtask.py test_ws_studio.py test_theater_cli.py test_theater_episode.py test_theater_lifecycle.py test_theater_store.py test_studio_theater.py test_studio_web.py test_console_apps.py test_hostile_repos.py test_aios_isolation.py test_ws_persistence.py test_taskstore_transitions.py test_ws_models.py`, then the probe (`PYTHONPATH=. pytest -q -p no:cacheprovider -c pyproject.toml --rootdir . state/verification/ws-gaps/defects/ws_defects_probe.py`) (`runs/05-d2-d3-o4-focused.txt`) | PASS: 195 passed, 582 subtests passed, 7.42 s; probe 3 passed, 4 subtests passed (it failed 5 of 6 on 19b68814) |
 | 23:59 (11-22) | `scripts/gate.py --targeted --message-file msg-d2.txt` (`runs/06-gate-d2.txt`) | PASS, exit 0: every check PASS, targeted PASS (7 advisories, as for D1). Committed as c528e105 |
 | 00:46 (11-23) | `scripts/gate.py --targeted --message-file msg-d3.txt` (`runs/07-gate-d3.txt`; its pytest waited about 20 minutes for the lock) | PASS, exit 0: every check PASS, targeted PASS (7 advisories). Committed as 90682278 |
+| 01:27 (11-23) | `scripts/gate.py --targeted --message-file msg-o4.txt` (`runs/08-gate-o4.txt`; its pytest waited about 26 minutes for the lock) | PASS, exit 0: every check PASS, targeted PASS (7 advisories). Committed as f7e287da |
+
+The code at f7e287da is the code of the 10:57 run above (05): the D3 and O-4 changes were set aside as patches
+(`pending/d3-full.patch`, `pending/o4-full.patch`) and applied back unchanged, one commit each; so the probe passes on
+the fixed code (3 passed, 4 subtests). The last combined run (every `tests/test_ws_*.py` with the touched modules'
+tests, and the probe again, on the final tree) runs after this documents commit; its record is
+`runs/09-final.txt` in the notes folder.
