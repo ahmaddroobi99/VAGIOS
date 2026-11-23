@@ -141,6 +141,44 @@ class RetentionTests(unittest.TestCase):
         self.assertNotIn(b"task-000", raw)
 
 
+class SecureDeleteTests(unittest.TestCase):
+    """WS06 O-4 (docs/verification/2026-11-21/WS_GAP_MAP.md): the task store relied on the SQLite build for scrubbing
+    deleted rows. Here every connection starts as on a build compiled without SQLITE_SECURE_DELETE (the pragma reads
+    0), as this machine's 3.46.1 (compiled with it) would not show; the store turns it on for its own connections, as
+    the context store does, so a forgotten goal leaves no bytes in the file."""
+
+    def setUp(self) -> None:
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        self.path = folder / "tasks.sqlite3"
+        real = sqlite3.connect
+
+        def connect(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+            db = real(*args, **kwargs)
+            db.execute("PRAGMA secure_delete=OFF")  # as a build without SQLITE_SECURE_DELETE starts
+            return db
+
+        patcher = mock.patch.object(sqlite3, "connect", connect)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_store_turns_secure_delete_on_for_its_connections(self) -> None:
+        on_file = TaskStore(self.path)._connect()
+        self.addCleanup(on_file.close)
+        self.assertEqual(on_file.execute("PRAGMA secure_delete").fetchone()[0], 1)
+        in_memory = TaskStore(None)._connect()
+        self.assertEqual(in_memory.execute("PRAGMA secure_delete").fetchone()[0], 1)
+
+    def test_a_forgotten_goal_leaves_no_bytes_where_the_build_would_keep_them(self) -> None:
+        store = TaskStore(self.path)
+        store.create("t0", "goal kalman filter notes", ["open the kalman notes"], [1], "sentence")
+        store.create("t1", "goal other", ["open mousepad"], [1], "sentence")
+        self.assertIn(b"kalman filter notes", _raw(self.path))
+        self.assertEqual(store.forget(["t0"]), 1)
+        self.assertEqual(store.ids(), ["t1"])
+        self.assertNotIn(b"kalman", _raw(self.path))
+
+
 class _Failing:
     """A connection whose ``executemany`` fails on one statement, after the transaction's earlier ones succeeded."""
 

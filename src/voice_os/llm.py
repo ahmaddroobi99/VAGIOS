@@ -288,6 +288,29 @@ def may_have_left(error: BaseException) -> bool:
         error, (ConnectionRefusedError, socket.gaierror))
 
 
+def _json_object(data: bytes) -> dict[str, Any] | None:
+    """A provider's reply body as a JSON object; None when it is not one (not UTF-8, not JSON, or JSON of another
+    shape: a list, null, a number), an answer that could not be read (WS07-D1, O-7)."""
+    try:
+        reply = json.loads(data.decode("utf-8"))
+    except (ValueError, RecursionError):
+        return None
+    return reply if isinstance(reply, dict) else None
+
+
+def _object(value: Any) -> dict[str, Any]:
+    """A part of a reply that should be a JSON object (a choice's message, the usage); empty when it is not."""
+    return value if isinstance(value, dict) else {}
+
+
+def _count(value: Any) -> int:
+    """A token count from a reply; 0 when it is not a whole number, so a count never stops an answer."""
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError, OverflowError):
+        return 0
+
+
 class CloudModel:
     """One OpenAI-compatible provider. Answers are text only: a model here never gets tools."""
 
@@ -443,7 +466,7 @@ class CloudModel:
         began = self.clock()
         try:
             with self.opener(request, timeout) as response:
-                reply: dict[str, Any] = json.loads(response.read().decode("utf-8"))
+                data = response.read()
         except urllib.error.HTTPError as error:
             self._record(name, began, False, f"status {error.code}", purpose=purpose)
             if error.code in {401, 403}:
@@ -460,11 +483,16 @@ class CloudModel:
             self._record(name, began, False, "unreachable", purpose=purpose)
             return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
                           sent=may_have_left(error)), 0
-        choices = reply.get("choices") or []
-        first = choices[0] if choices and isinstance(choices[0], dict) else {}
-        message = first.get("message") or {}
+        reply = _json_object(data)
+        if reply is None:
+            # It answered, with a body that is no chat completion: no answer, as after a timeout (WS07-D1, O-7).
+            self._record(name, began, False, "unreadable", purpose=purpose)
+            return Answer(problem=f"{self.provider.label} sent an answer I could not read."), 0
+        choices = reply.get("choices")
+        first = choices[0] if isinstance(choices, list) and choices and isinstance(choices[0], dict) else {}
+        message = _object(first.get("message"))
         raw = str(message.get("content") or "")
-        usage = reply.get("usage") or {}
+        usage = _object(reply.get("usage"))
         thought = bool(str(message.get("reasoning") or message.get("reasoning_content") or "").strip())
         self._record(name, began, bool(raw.strip()), "" if raw.strip() or not thought else "reasoning only", usage,
                      purpose=purpose)
@@ -484,8 +512,8 @@ class CloudModel:
         meta = Answer(
             model=f"{self.provider.name}:{reply.get('model') or name}",
             stop_reason=str(first.get("finish_reason") or ""),
-            input_tokens=int(usage.get("prompt_tokens") or 0),
-            output_tokens=int(usage.get("completion_tokens") or 0),
+            input_tokens=_count(usage.get("prompt_tokens")),
+            output_tokens=_count(usage.get("completion_tokens")),
         )
         if not raw.strip():
             return Answer(meta.text, meta.model, meta.stop_reason, meta.input_tokens, meta.output_tokens,
@@ -516,7 +544,7 @@ class CloudModel:
         began = self.clock()
         try:
             with self.opener(request, timeout) as response:
-                reply: dict[str, Any] = json.loads(response.read().decode("utf-8"))
+                data = response.read()
         except urllib.error.HTTPError as error:
             self._record(name or "default", began, False, f"status {error.code}", purpose=purpose)
             if error.code in {401, 403}:
@@ -533,6 +561,10 @@ class CloudModel:
             self._record(name or "default", began, False, "unreachable", purpose=purpose)
             return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
                           sent=may_have_left(error)), 0
+        reply = _json_object(data)
+        if reply is None:
+            self._record(name or "default", began, False, "unreadable", purpose=purpose)
+            return Answer(problem=f"{self.provider.label} sent an answer I could not read."), 0
         raw = str(reply.get("text") or "")
         used = str(reply.get("model") or name or "default")
         credits, balance = reply.get("creditsSpent"), reply.get("balance")
@@ -552,7 +584,7 @@ class CloudModel:
             "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "provider": self.provider.name, "model": name,
             # Which kind of request it was, as one fixed word (purpose_word); never any of its text.
             "purpose": purpose_word(purpose), "ok": ok, "seconds": round(self.clock() - began, 3), "problem": problem,
-            "input_tokens": int(usage.get("prompt_tokens") or 0), "output_tokens": int(usage.get("completion_tokens") or 0),
+            "input_tokens": _count(usage.get("prompt_tokens")), "output_tokens": _count(usage.get("completion_tokens")),
             # The provider's own figure (OpenRouter reports it); free tiers report none.
             "cost_usd": float(cost) if isinstance(cost, (int, float)) else 0.0,
             # A credit-priced provider (Developers Digest): credits spent and the balance left after the request.
