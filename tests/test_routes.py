@@ -20,6 +20,7 @@ from voice_os.cancel import CancelToken
 from voice_os.codehelp import run_summarize_page
 from voice_os.llm import PROVIDERS, CloudModel, ModelChain, agent_chain, default_chain, for_purpose, purpose_word
 from voice_os.report import PURPOSES, AgentSettings, load_settings
+from tests.grants import with_grant
 
 GOAL = "open youtube and play the second kalman filter tutorial"
 FULL = _plan(["open youtube", "play the second kalman filter tutorial"],
@@ -161,6 +162,7 @@ class PurposeTests(unittest.TestCase):
             self.assertIn("sending page text to a cloud model is off", said)
             self.assertEqual((seen, local.prompts), ([], []))
 
+    @with_grant("cloud_send")
     def test_the_usage_log_names_the_purpose_as_one_word_and_never_the_prompt(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "usage.jsonl"

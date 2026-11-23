@@ -33,6 +33,7 @@ from voice_os.forms import FormNote, FormSession, _press, inspect_active
 from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.ptt import Actor
 from voice_os.taskstore import TaskStore
+from tests.grants import with_grant
 
 TITLE = "Voice OS form — Mozilla Firefox"
 THANKS = "Thank you — Mozilla Firefox"
@@ -449,6 +450,7 @@ class AccessibleReadTests(unittest.TestCase):
         self.assertEqual({item.label: item.invalid for item in snapshot.fields}, {"First name": False, "Email": True})
         self.assertEqual([button.label for button in snapshot.buttons], ["Submit"])
 
+    @with_grant("pointer")
     def test_a_press_that_fails_with_no_answer_may_have_been_pressed(self):
         cases = (
             ((("press",), True), True, [0]),

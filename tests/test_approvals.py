@@ -24,6 +24,7 @@ from voice_os.cancel import CancelToken
 from voice_os.registry import CAPABILITIES, Capability
 from voice_os.runtime import Runtime
 from voice_os.task import Task
+from tests.grants import with_grant
 
 # The contract every capability states (voice_os.contracts); these fakes only stand in for one.
 FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
@@ -314,6 +315,7 @@ class SpokenAgentPlanTests(agentjob_tests.Fixture):
     """The coding-agent plan (agentjobs.goal_start: agent, version, folder, path, request) is a long sentence before
     "approve submit"; held-button "approve submit" said after it must still find the question waiting."""
 
+    @with_grant("signal")
     def test_approve_submit_said_after_the_plan_sentence_starts_the_job(self):
         clock = Clock()
         self.actor.runtime.clock = clock

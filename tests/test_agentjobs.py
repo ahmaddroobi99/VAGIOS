@@ -23,6 +23,7 @@ from tests.test_dictation import AgentScreen, TerminalDesk, _actor, _proc
 from voice_os import agentjobs, commands, devtools
 from voice_os.agentjobs import AGENTS, Board, Job, command_line, unsafe
 from voice_os.files import ApprovedRoot, FileLibrary
+from tests.grants import granted, with_grant
 
 FAKE = '''#!{python}
 import json, os, signal, subprocess, sys, time
@@ -171,7 +172,8 @@ class Fixture(unittest.TestCase):
     def tearDown(self) -> None:
         for board in getattr(self, "boards", []):
             for job in board.running():
-                board.cancel(job)
+                with granted("signal"):  # the test's own clean-up of a fake job it left running
+                    board.cancel(job)
         for patch in reversed(self.patches):
             patch.stop()
 
@@ -325,6 +327,7 @@ class PlanAndApprovalTests(Fixture):
         self.assertIsNone(self.record("codex"))
         self.assertEqual(self.board.jobs(), [])
 
+    @with_grant("signal")
     def test_an_approval_is_bound_to_the_exact_request(self):
         self.actor.accept("ask codex to inspect my robotics repository and explain the failing tests")
         pending = self.actor.runtime.pending
@@ -492,6 +495,7 @@ class CommandLineTests(Fixture):
             self.assertFalse(any(marker in token for token in record["argv"]))
             self.assertIn(marker, record["stdin"])
 
+    @with_grant("cloud_send", "spawn")
     def test_the_last_check_refuses_any_argument_list_that_could_write(self):
         claude = command_line("claude", "/opt/claude", self.sim, self.sim / "a.txt")
         codex = command_line("codex", "/opt/codex", self.sim, self.sim / "a.txt")
@@ -515,6 +519,7 @@ class CommandLineTests(Fixture):
         self.assertIn("will not start Codex that way", self.board.start(
             Job("x", "codex", "1", str(self.sim), "s", "r"), bad["codex"][0], {}, "r"))
 
+    @with_grant("cloud_send", "spawn")
     def test_the_last_check_refuses_equals_forms_short_aliases_subcommands_and_prompts(self):
         """command_line() never makes these; the check before every start refuses them too. An =-form or a short alias
         slips past a check that counts a flag and reads the word after it (--sandbox=danger-full-access, Codex's -s
@@ -581,6 +586,7 @@ class JobTests(Fixture):
         self.assertTrue(self.actor.accept("what did claude say").startswith(f"Claude Code answered about Robotics-Sim: "
                                                                             f"{ANSWER}"))
 
+    @with_grant("signal")
     def test_a_running_job_says_so(self):
         self.configure("codex", mode="sleep")
         self.ask_and_approve()
@@ -635,6 +641,7 @@ class JobTests(Fixture):
         self.assertEqual((saved["agent"], saved["version"], saved["repo"], saved["state"]),
                          ("codex", "0.166.0", str(self.sim), "done"))
 
+    @with_grant("signal")
     def test_after_a_restart_a_running_job_is_interrupted_unless_its_own_process_still_runs(self):
         jobs = self.folder / "restart"
         ended = subprocess.Popen([sys.executable, "-c", "pass"])
@@ -807,6 +814,7 @@ class RetentionTests(Fixture):
         kept = sorted(path.name for path in jobs.iterdir())
         self.assertEqual(kept, [f"job-{number:02d}" for number in range(5, agentjobs.JOB_KEEP + 5)])
 
+    @with_grant("signal")
     def test_a_job_this_board_watches_is_never_deleted(self):
         self.configure("codex", mode="sleep")
         self.ask_and_approve()
@@ -840,6 +848,7 @@ class CancelTests(Fixture):
         self.assertEqual(self.actor.accept("stop codex"),
                          "No Codex job is running. The last one, on Robotics-Sim, is cancelled.")
 
+    @with_grant("signal")
     def test_a_process_that_ignores_sigterm_gets_sigkill_after_the_grace_time(self):
         with mock.patch.object(agentjobs, "GRACE_SECONDS", 0.3):
             job, child = self._running("stubborn")
@@ -967,6 +976,7 @@ class ProcessIdentityTests(Fixture):
         (proc / str(pid) / "cmdline").write_bytes(b"\0".join(part.encode() for part in argv) + b"\0")
         return proc
 
+    @with_grant("signal")
     def test_a_reused_pid_of_an_adopted_job_is_never_signalled(self):
         marker = f"marker-{uuid.uuid4().hex}"
         pid = _orphan(marker)
@@ -1039,6 +1049,7 @@ class ProcessIdentityTests(Fixture):
             self.boards.append(restarted)
             self.assertTrue(_wait(lambda: _gone(child), 10), "the job's child outlives its time limit")
 
+    @with_grant("signal")
     def test_stop_ends_what_is_left_of_an_adopted_job_whose_first_process_ended(self):
         """Its pid is free while the group lives on (Linux keeps a pid that is still a group's id), so the group is
         still the job's own: it is ended, and the job is cancelled."""
@@ -1151,6 +1162,7 @@ class GroupLeftoverTests(Fixture):
         fields = ["S", "1", str(group), str(session)] + ["0"] * 15 + [str(ticks)] + ["0"] * 10
         (proc / str(pid) / "stat").write_text(f"{pid} (python3) {' '.join(fields)}\n", encoding="utf-8")
 
+    @with_grant("signal")
     def test_a_group_whose_first_process_is_gone_is_the_jobs_only_with_a_member_of_its_session_started_after_it(self):
         """The pid is gone and a group with that id lives: it is the job's own only when one of its members has the
         job's pid as its session and started no earlier than the job; otherwise nothing is signalled."""
@@ -1290,6 +1302,7 @@ class LastCheckTests(Fixture):
     """Board.start is the last check before an agent runs, whoever calls it: the folder is inside the home folder, holds
     none of Voice OS's own state, and is the one --cd Codex is given."""
 
+    @with_grant("cloud_send", "spawn")
     def test_a_folder_outside_home_or_another_cd_starts_nothing(self):
         answer = self.folder / "jobs" / "answer.txt"
         codex = command_line("codex", str(self.fakes / "bin" / "codex"), self.sim, answer)
@@ -1316,6 +1329,7 @@ class LastCheckTests(Fixture):
         self.assertIsNone(self.record("codex"))
         self.assertIsNone(self.record("claude"))
 
+    @with_grant("cloud_send", "spawn")
     def test_codex_writes_its_answer_only_to_the_jobs_own_answer_file(self):
         """Codex writes the --output-last-message file itself, outside its read-only sandbox."""
         bashrc = self.home / ".bashrc"
@@ -1327,6 +1341,7 @@ class LastCheckTests(Fixture):
         self.assertFalse(bashrc.exists())
         self.assertIsNone(self.record("codex"))
 
+    @with_grant("cloud_send", "spawn")
     def test_a_relative_folder_starts_nothing_wherever_voice_os_runs(self):
         claude = command_line("claude", str(self.fakes / "bin" / "claude"), self.sim, self.folder / "answer.txt")
         here = os.getcwd()

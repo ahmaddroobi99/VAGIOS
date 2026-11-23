@@ -2046,15 +2046,15 @@ class GuardTests(unittest.TestCase):
     does not declare, keeps nothing in a copied context after its block, and a refusal part way is never said as
     "not run"."""
 
-    def test_the_exemptions_are_pinned_by_literal_and_the_guard_observes(self):
+    def test_the_exemptions_are_pinned_by_literal_and_the_guard_enforces(self):
         # GATE-3, A8: procctl.send_signal is a primitive now (stop_app, restart_app, force_stop_app act under their
         # grant), and Stop's own entries reach no primitive (authgate.INTERNAL); only Stop's key release stays exempt.
         self.assertEqual(authgate.EXEMPT, frozenset({"desktop.Desktop.release_modifiers"}))
-        self.assertEqual(authgate.MODE, "observe")
+        self.assertEqual((authgate.MODE, authgate.LIMIT), ("enforce", "enforce"))  # A9; the tests raise the limit
 
     def test_off_mode_checks_nothing(self):
         told: list[dict[str, str]] = []
-        with mock.patch.object(authgate, "MODE", "off"), mock.patch.object(authgate, "observer", told.append):
+        with mock.patch.object(authgate, "LIMIT", "off"), mock.patch.object(authgate, "observer", told.append):
             authgate.require("keys", "desktop.Desktop.key")
         self.assertEqual(told, [])
 
@@ -2115,7 +2115,7 @@ class GuardTests(unittest.TestCase):
         gateway = _gateway()
         grant = gateway.authorise(_request(effects=frozenset({"spawn"}))).grant
         told: list[dict[str, str]] = []
-        with mock.patch.object(authgate, "MODE", "observe"), mock.patch.object(authgate, "observer", told.append):
+        with mock.patch.object(authgate, "LIMIT", "observe"), mock.patch.object(authgate, "observer", told.append):
             authgate.require("keys", "desktop.Desktop.key")
             with gateway.executing(grant):
                 authgate.require("spawn", "commands.run_command")
@@ -2813,7 +2813,7 @@ class StaticTests(unittest.TestCase):
 
         self.assertLessEqual(voice_os_imports(SRC / "authgate.py"), {"authz", "approvals", "paths"})
         self.assertEqual(voice_os_imports(SRC / "authz.py"), set())
-        self.assertEqual(authgate.MODE, "observe")
+        self.assertEqual(authgate.MODE, "enforce")
 
 
 if __name__ == "__main__":

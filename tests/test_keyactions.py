@@ -31,6 +31,7 @@ from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for, validate
 from voice_os.screen import Word
 from voice_os.windows import unbound
+from tests.grants import with_grant
 
 # The window a key, press or pointer-click step is for, as parsed: named only when the step is asked
 # (voice_os.keyactions.bind_window; tests/test_target_binding.py).
@@ -1373,6 +1374,7 @@ class WhatCanIDoTests(Shortcuts):
 
 
 class DesktopMethodTests(unittest.TestCase):
+    @with_grant("pointer")
     def test_pointer_window_screen_size_and_workspace_are_read_from_xdotool_and_xprop(self):
         import subprocess
 

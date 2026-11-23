@@ -17,6 +17,7 @@ from tests.test_controls import _actor
 from tests.test_dictation import Desk
 from voice_os.files import load_library
 from voice_os.projectreport import compose, git_facts, headings, lead, save_new
+from tests.grants import with_grant
 
 README = """# Lesson Builder
 
@@ -88,6 +89,7 @@ class ComposeTests(unittest.TestCase):
 
 
 class SaveTests(unittest.TestCase):
+    @with_grant("file_write")
     def test_new_files_only_private_and_never_through_a_link(self):
         folder = Path(tempfile.mkdtemp()) / "reports"
         first = save_new(folder, "a", "one")

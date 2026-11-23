@@ -18,6 +18,7 @@ import json
 import tempfile
 import unittest
 from tests.gateways import memory_gateway, memory_log  # noqa: F401
+from tests.grants import with_grant
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -689,6 +690,7 @@ class TruthfulReplyTests(unittest.TestCase):
                 self.assertEqual(said, note)
         self.assertEqual(never_asked.models[0].prompts, [])
 
+    @with_grant("cloud_send")  # it calls options.choose itself, as a capability's step would
     def test_a_real_cloud_model_is_recorded_as_cloud_whether_it_answers_or_fails(self):
         # Real providers count as cloud by their type (report.is_cloud), not by a "cloud" attribute the stand-ins have.
         from tests.test_autonomy import _opener

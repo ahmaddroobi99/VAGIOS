@@ -33,6 +33,7 @@ from voice_os.options import place
 from voice_os.ptt import Actor
 from voice_os.remember import bind_open_again, run_correct_wrong, run_forget_last, run_recall_context
 from voice_os.report import AgentSettings, add_to_report
+from tests.grants import with_grant
 
 WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
 
@@ -275,6 +276,7 @@ class StoreTests(Base):
 
 
 class ForgetTests(Base):
+    @with_grant("memory")
     def test_forgotten_items_are_gone_from_the_session_and_the_raw_file(self):
         notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI},
                                     "summary": "It explains the filter.", "summary_url": WIKI}
@@ -290,6 +292,7 @@ class ForgetTests(Base):
         self.assertNotIn(b"It explains the filter", self.raw())
         self.assertFalse(self.path.with_name("context.sqlite3-journal").exists())
 
+    @with_grant("memory")
     def test_a_forgotten_file_leaves_every_item_that_names_it_and_what_is_left_keeps_its_place(self):
         page = {"title": "Kalman filter - Wikipedia", "url": WIKI}
         notes: dict[str, object] = {"place": {"folder": "/home/a/Documents", "file": "/home/a/Documents/summary.txt"},
@@ -314,6 +317,7 @@ class ForgetTests(Base):
         self.assertEqual(self.store().restore(restored), 2)
         self.assertEqual(restored, notes)
 
+    @with_grant("memory")
     def test_forgetting_a_summary_takes_only_the_newest_one(self):
         first = ("Kalman Filter Tutorial", "Summary of the tutorial.", "https://example.org/tutorial")
         notes: dict[str, object] = {"reports": [first, ("Kalman filter - Wikipedia", "Summary of the article.", WIKI)],
@@ -677,6 +681,7 @@ class DamageTests(Base):
         self.store()
         self.assertEqual(self.copies(), [])
 
+    @with_grant("memory")
     def test_forget_the_context_deletes_the_set_aside_copies_says_so_and_is_verified(self):
         self._garbage()
         store = self.store()
@@ -690,6 +695,7 @@ class DamageTests(Base):
         # With none left, nothing about them is said.
         self.assertNotIn("set aside", run_forget_context({}, SimpleNamespace(notes={}, memory=self.store())))
 
+    @with_grant("memory")
     def test_a_copy_that_could_not_be_deleted_fails_the_check_of_forget_the_context(self):
         self._garbage()
         store = self.store()
@@ -703,6 +709,7 @@ class DamageTests(Base):
         self.assertIn(f"but I could not delete {self.copies()[0]}", said)
         self.assertNotIn("file_done", ctx.notes)
 
+    @with_grant("memory")
     def test_the_reply_of_forget_the_context_with_an_undeletable_copy(self):
         """Review round 2: the whole reply, word for word: no "Forgotten" while a copy is left."""
         self._garbage()
@@ -715,6 +722,7 @@ class DamageTests(Base):
                                "actions is kept.")
         self.assertNotIn("Forgotten", said)
 
+    @with_grant("memory")
     def test_a_file_set_aside_while_a_forget_waited_is_deleted_and_said(self):
         """Review 2026-11-11 (Kalman probe): the copy of a damaged file still held the item the person had asked to
         forget, and the waiting forget was then dropped as done."""
@@ -775,6 +783,7 @@ class DamageTests(Base):
                 self.assertEqual((self.copies(), self.path.read_bytes()), ([], good))
         self.assertEqual(self.store().restore({}), 1)
 
+    @with_grant("memory")
     def test_a_copy_that_cannot_be_deleted_after_a_waiting_forget_is_named_and_the_store_still_starts(self):
         """Review round 2: an unlink that fails (PermissionError) on the copy that held a waiting forget never stops
         ContextStore() and the copy left is named."""
@@ -1027,6 +1036,7 @@ class WriteFailureTests(Base):
         self.assertEqual((store.failed, list(store.stored())), ("", ["page"]))
         self.assertEqual(self.store().restore({}), 1)
 
+    @with_grant("memory")
     def test_a_forget_the_file_refused_is_done_by_the_next_sync(self):
         notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE), OPENED_FILE: "/home/a/Documents/notes.txt"}
         store = self.store()
@@ -1043,6 +1053,7 @@ class WriteFailureTests(Base):
         store.sync(notes)
         self.assertEqual((store.failed, store.stored()), ("", {}))
 
+    @with_grant("memory")
     def test_forget_the_context_under_a_lock_says_the_file_kept_it_and_is_not_verified(self):
         notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
         store = self.store()
@@ -1072,6 +1083,7 @@ class WriteFailureTests(Base):
         store.sync(notes)
         self.assertEqual((store.waiting(), store.stored()["file"][1]), (0, {OPENED_FILE: "/home/a/Documents/notes-19.txt"}))
 
+    @with_grant("memory")
     def test_a_refused_forget_is_done_at_the_next_start_after_a_crash(self):
         # Review should-fix 3: the forget is kept in a private file (keys only) and made before the file is read.
         notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE), OPENED_FILE: "/home/a/Documents/notes.txt"}
@@ -1094,6 +1106,7 @@ class WriteFailureTests(Base):
         self.assertEqual((again, forgets.exists()), ({}, False))
         self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
 
+    @with_grant("memory")
     def test_a_forget_with_a_newer_write_behind_it_is_still_done_after_a_crash(self):
         # Round-2 review must-fix 1: the new page's write waits behind the forget; the forget stays in the file.
         notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
@@ -1111,6 +1124,7 @@ class WriteFailureTests(Base):
         self.assertNotIn(OPENED_PAGE, again)
         self.assertNotIn(b"Kalman filter - Wikipedia", self.raw())
 
+    @with_grant("memory")
     def test_a_forget_that_rewrote_other_items_is_done_after_a_crash_and_says_what_goes_with_it(self):
         # Round-2 review must-fix 2: the file in use (here and in project b) named the forgotten file.
         resume = "/home/a/Documents/Resume_2026.pdf"
@@ -1135,6 +1149,7 @@ class WriteFailureTests(Base):
                       "start, I will forget all of the folder and file in use and the folder and file in use in "
                       "project b then.", said)
 
+    @with_grant("memory")
     def test_a_rewrite_in_another_project_is_named_in_the_reply(self):
         # Round-3 review should-fix 2: only project b's file in use names the file; project a has no folder in use.
         resume = "/home/a/Documents/Resume_2026.pdf"
@@ -1149,6 +1164,7 @@ class WriteFailureTests(Base):
         self.assertIn("If that has to wait for the start, I will forget all of the folder and file in use in project "
                       "b then.", said)
 
+    @with_grant("memory")
     def test_a_stale_forgets_file_is_removed_by_the_next_transaction_that_succeeds(self):
         # Round-3 review should-fix 1: the forgets file could not be rewritten once, then a transaction succeeds.
         notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
@@ -1169,6 +1185,7 @@ class WriteFailureTests(Base):
         self.assertEqual(self.store().restore(again), 1)
         self.assertEqual(again[OPENED_PAGE], newer)
 
+    @with_grant("memory")
     def test_forget_the_context_is_verified_from_the_file_itself(self):
         notes: dict[str, object] = {OPENED_PAGE: dict(self.PAGE)}
         store = self.store()
@@ -1217,6 +1234,7 @@ class ExpiredNameTests(Base):
     """S2 2026-11-11, memory/expired-names-survive-forget: "forget the context" also forgets the names of what expired,
     so "open it again" no longer speaks a forgotten page's title."""
 
+    @with_grant("memory")
     def test_forget_all_and_forget_let_go_of_the_names_of_expired_items(self):
         for forget in ("all", "page"):
             with self.subTest(forget=forget):
@@ -1237,6 +1255,7 @@ class ExpiredNameTests(Base):
 
 
 class ExpiredElsewhereTests(Base):
+    @with_grant("memory")
     def test_a_forgotten_file_leaves_the_expired_names_of_other_projects(self):
         # Review should-fix 1: notes.txt was opened in project b (now expired) and in project a; "forget that" in a.
         notes: dict[str, object] = {"project": "b", OPENED_FILE: "/home/a/Documents/notes.txt"}
@@ -1261,6 +1280,7 @@ class ExpiredElsewhereTests(Base):
 
 
 class RefusedReasonTests(Base):
+    @with_grant("memory")
     def test_that_is_wrong_without_a_file_still_asks_what_to_remember(self):
         # Review should-fix 4: the command line's reply starts "Forgotten for this run only".
         notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}

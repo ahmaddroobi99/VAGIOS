@@ -16,6 +16,7 @@ from voice_os.bridge import BridgedScreen, Snapshot
 from voice_os.cancel import CancelToken
 from voice_os.copying import PLACEHOLDER
 from voice_os.pagecontrol import read_address, source_link
+from tests.grants import with_grant
 
 URL = "https://example.org/install-notes?lang=en"
 
@@ -151,6 +152,7 @@ class SavedSourceTests(unittest.TestCase):
         bridge.snapshot = lambda timeout=2.0: Snapshot("https://elsewhere.example", "Other tab", 10, 100, 1, ())
         self.assertEqual(read_address(ctx, desk.wid), (URL, ""))
 
+    @with_grant("file_write")
     def test_the_report_keeps_the_addresses_too(self):
         from voice_os import report
 

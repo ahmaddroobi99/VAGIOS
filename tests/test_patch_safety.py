@@ -9,6 +9,7 @@ import pytest
 from voice_os import patches
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.files import ApprovedRoot, FileLibrary
+from tests.grants import granted, with_grant
 
 ORIGINAL = "def total(values):\n    return sum(values)\n"
 PROPOSED = 'def total(values):\n    """Add values."""\n    return sum(values)\n'
@@ -23,10 +24,12 @@ def proposal(tmp_path, monkeypatch):
     path.write_text(ORIGINAL)
     ctx = SimpleNamespace(notes={}, files=FileLibrary((ApprovedRoot("demo", root),)), cancel=CancelToken())
     monkeypatch.setattr(patches, "PATCHES", tmp_path / "previews")
-    patches._check_and_save("demo", path, "src/app.py", "add a docstring", ORIGINAL, PROPOSED, ctx)
+    with granted("file_write"):  # the proposal's preview, saved as its capability's step would save it
+        patches._check_and_save("demo", path, "src/app.py", "add a docstring", ORIGINAL, PROPOSED, ctx)
     return root, path, ctx
 
 
+@with_grant("file_write")
 def test_apply_refuses_parent_redirect_outside_approved_root(proposal, tmp_path):
     root, path, ctx = proposal
     outside = tmp_path / "unapproved"
@@ -40,6 +43,7 @@ def test_apply_refuses_parent_redirect_outside_approved_root(proposal, tmp_path)
     assert not ctx.notes["patch"].applied
 
 
+@with_grant("file_write")
 def test_undo_refuses_parent_redirect_outside_approved_root(proposal, tmp_path):
     root, path, ctx = proposal
     patches.run_apply_change({}, ctx)
@@ -54,6 +58,7 @@ def test_undo_refuses_parent_redirect_outside_approved_root(proposal, tmp_path):
     assert ctx.notes["patch"].applied
 
 
+@with_grant("file_write")
 def test_stop_during_backup_prevents_source_write(proposal, monkeypatch):
     _, path, ctx = proposal
     if hasattr(patches, "_save_private"):
@@ -84,6 +89,7 @@ def test_stop_during_backup_prevents_source_write(proposal, monkeypatch):
     assert path.read_text() == ORIGINAL, "The source changed after Stop during backup creation."
 
 
+@with_grant("file_write")
 def test_cancelled_model_reply_cannot_publish_a_proposal(proposal, monkeypatch):
     root, path, ctx = proposal
     ctx.notes.clear()
@@ -104,6 +110,7 @@ def test_cancelled_model_reply_cannot_publish_a_proposal(proposal, monkeypatch):
     assert path.read_text() == ORIGINAL
 
 
+@with_grant("file_write")
 def test_undo_preserves_original_crlf_bytes(proposal, monkeypatch):
     root, path, ctx = proposal
     original_bytes = ORIGINAL.replace("\n", "\r\n").encode()
@@ -122,6 +129,7 @@ def test_undo_preserves_original_crlf_bytes(proposal, monkeypatch):
     assert path.stat().st_mode & 0o777 == 0o755
 
 
+@with_grant("file_write")
 def test_redirect_at_replace_cannot_write_foreign_file(proposal, tmp_path, monkeypatch):
     root, path, ctx = proposal
     outside = tmp_path / "unapproved"
@@ -140,6 +148,7 @@ def test_redirect_at_replace_cannot_write_foreign_file(proposal, tmp_path, monke
     assert foreign.read_text() == ORIGINAL
 
 
+@with_grant("file_write")
 def test_identical_replacement_file_does_not_inherit_approval(proposal):
     _, path, ctx = proposal
     path.rename(path.with_suffix(".old"))
@@ -149,6 +158,7 @@ def test_identical_replacement_file_does_not_inherit_approval(proposal):
     assert not ctx.notes["patch"].applied
 
 
+@with_grant("file_write")
 def test_current_project_permission_is_rechecked(proposal):
     _, path, ctx = proposal
     ctx.files = FileLibrary(())
@@ -157,6 +167,7 @@ def test_current_project_permission_is_rechecked(proposal):
     assert not ctx.notes["patch"].applied
 
 
+@with_grant("file_write")
 def test_apply_undo_can_repeat_with_verified_new_identities(proposal):
     _, path, ctx = proposal
     for _ in range(2):
@@ -168,6 +179,7 @@ def test_apply_undo_can_repeat_with_verified_new_identities(proposal):
         assert path.read_text() == ORIGINAL
 
 
+@with_grant("file_write")
 def test_cancel_after_replace_keeps_an_undoable_record(proposal, monkeypatch):
     _, path, ctx = proposal
     replace = patches.os.replace
@@ -191,6 +203,7 @@ def test_cancel_after_replace_keeps_an_undoable_record(proposal, monkeypatch):
     assert path.read_text() == ORIGINAL
 
 
+@with_grant("file_write")
 def test_completed_write_survives_parent_access_loss(proposal, monkeypatch):
     _, path, ctx = proposal
     replace = patches.os.replace
@@ -214,6 +227,7 @@ def test_completed_write_survives_parent_access_loss(proposal, monkeypatch):
     assert patches.verify_undo_change({}, ctx, undone)[0], undone
 
 
+@with_grant("file_write")
 def test_recycled_inode_does_not_inherit_approval(proposal, monkeypatch):
     _, path, ctx = proposal
     snapshot = ctx.notes["patch"].before
@@ -255,6 +269,7 @@ def test_no_way_of_proposing_keeps_a_change_to_a_file_the_tests_run(tmp_path, mo
     assert not list((tmp_path / "previews").glob("*.diff"))
 
 
+@with_grant("file_write")
 def test_public_existing_backup_is_refused(proposal):
     _, path, ctx = proposal
     backup = ctx.notes["patch"].diff_file.with_suffix(".orig")

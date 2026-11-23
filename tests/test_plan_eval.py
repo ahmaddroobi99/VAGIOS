@@ -22,6 +22,7 @@ from voice_os.assistant import Answer
 from voice_os.files import FileLibrary
 from voice_os.llm import PROVIDERS, CloudModel, ModelChain
 from voice_os.runtime import plan
+from tests.grants import with_grant
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "plan_eval.py"
 
@@ -140,6 +141,7 @@ class GoalTests(unittest.TestCase):
 
 
 class CloudPurposeTests(unittest.TestCase):
+    @with_grant("cloud_send")
     def test_a_real_providers_requests_reach_its_usage_log_with_the_purpose_words(self):
         provider = next(provider for provider in PROVIDERS if provider.name == "groq")
         replies = [json.dumps(FULL), json.dumps({"say": "Done."})]

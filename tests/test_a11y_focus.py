@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from voice_os.a11y import A11y, _focus
+from tests.grants import with_grant
 
 
 class States:
@@ -71,6 +72,7 @@ def fixture(*frames):
 
 
 class FocusTests(unittest.TestCase):
+    @with_grant("pointer")
     def test_password_fields_do_not_count_or_focus(self):
         password = Node("password", "Password", ("showing", "editable"))
         user = Node("entry", "User", ("showing", "editable"))
@@ -97,6 +99,7 @@ class FocusTests(unittest.TestCase):
             self.assertFalse(A11y().focus_sheet("budget"))
             self.assertEqual(first.focus_calls + second.focus_calls, 0)
 
+    @with_grant("pointer")
     def test_unique_sheet_name_can_focus(self):
         item = Node("tab", "Sheet 1", ("showing",))
         with patch.dict(sys.modules, {"pyatspi": fixture(Node(states=("active",), children=(item,)))}):
@@ -120,6 +123,7 @@ class FocusTests(unittest.TestCase):
                 self.assertFalse(a.focus_field(0))
         self.assertEqual(edit.focus_calls, 0)
 
+    @with_grant("pointer")
     def test_focus_false_not_counted_as_success(self):
         edit = Node(result=False)
         self.assertFalse(_focus(edit))
@@ -131,6 +135,7 @@ class FocusTests(unittest.TestCase):
         self.assertFalse(_focus(node))
         self.assertEqual(node.action_calls, [])
 
+    @with_grant("pointer")
     def test_fallback_named_action_must_report_success(self):
         node = Node(result=False, actions=("activate",))
         node.queryComponent = lambda: (_ for _ in ()).throw(RuntimeError("no component"))

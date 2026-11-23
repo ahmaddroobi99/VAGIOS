@@ -7,6 +7,7 @@ from unittest.mock import patch
 from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from voice_os.text import apply_punctuation
 from voice_os import stt
+from tests.grants import with_grant
 
 
 class ReadinessTests(unittest.TestCase):
@@ -42,6 +43,7 @@ def _xclip(held=b'old clipboard', offered=b'TARGETS\nUTF8_STRING\nSTRING\n', own
 
 
 class ClipboardTests(unittest.TestCase):
+    @with_grant("type")
     def test_paste_restores_clipboard_on_failure_and_leaves_primary_alone(self):
         from voice_os.desktop import Desktop
         calls = []
@@ -53,6 +55,7 @@ class ClipboardTests(unittest.TestCase):
         self.assertNotIn('-t', writes[-1][0])
         self.assertFalse(any('primary' in args for args, _data in calls))
 
+    @with_grant("type")
     def test_empty_clipboard_still_pastes_and_is_left_empty(self):
         # 2026-10-30 22:11: nothing was copied, xclip -o exited 1, and every phrase in ChatGPT failed.
         from voice_os.desktop import Desktop
@@ -65,6 +68,7 @@ class ClipboardTests(unittest.TestCase):
         writes = [data for args, data in calls if '-i' in args]
         self.assertEqual(writes, [b'hello there', b''])
 
+    @with_grant("pointer")
     def test_scrolling_never_waits_for_a_pointer_that_is_already_there(self):
         # 2026-11-01: "mousemove --sync" to where the glide had left the pointer waited 15 s on every scroll.
         from types import SimpleNamespace
@@ -80,6 +84,7 @@ class ClipboardTests(unittest.TestCase):
         self.assertNotIn('--sync', wheel[0])
         self.assertEqual(calls[-1], ['xdotool', 'mousemove', '5', '6'])
 
+    @with_grant("type")
     def test_a_copied_picture_is_put_back_as_a_picture(self):
         from voice_os.desktop import Desktop
         calls = []
@@ -92,6 +97,7 @@ class ClipboardTests(unittest.TestCase):
         self.assertEqual(data, b'\x89PNG')
         self.assertEqual(args[args.index('-t') + 1], 'image/png')
 
+    @with_grant("type")
     def test_unreadable_clipboard_is_not_overwritten(self):
         from voice_os.desktop import Desktop
         calls = []
@@ -118,6 +124,7 @@ class DraftVersionTests(unittest.TestCase):
             self.assertNotIn('Ada', path.read_text())
 
 class PasteGuardTests(unittest.TestCase):
+    @with_grant("type")
     def test_changed_focus_or_cancel_after_clipboard_write_prevents_paste(self):
         from voice_os.desktop import Desktop
         allowed = [True]

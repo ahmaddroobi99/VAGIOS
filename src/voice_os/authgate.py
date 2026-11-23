@@ -699,7 +699,16 @@ def writer_alive(pid: object, run: object) -> bool:
 # Rollback: the line `effect_guard off` in config/agent.txt (or none), then a restart; in the code, MODE = "off".
 
 GuardMode = Literal["off", "observe", "enforce"]
-MODE: GuardMode = "observe"
+# What ``require`` does for a kind the table below does not name (none today).
+MODE: GuardMode = "enforce"
+# A9 (RFC-01 BC-6, BC-7; Ahmad's D3), after the observe-mode compatibility gate of GATE-3's step 2: each kind's own
+# mode, pinned by literal in tests/test_effect_enforce.py. Whatever it says, a process does no more than its LIMIT, the
+# person's setting ("off" as shipped). Rollback, one line: a kind's mode back to "observe" (measured, never refused).
+MODES: Mapping[str, GuardMode] = MappingProxyType({
+    "keys": "enforce", "pointer": "enforce", "type": "enforce", "clipboard": "enforce", "spawn": "enforce",
+    "signal": "enforce", "file_write": "enforce", "cloud_send": "enforce", "network": "enforce", "memory": "enforce",
+    "schedule": "enforce",
+})
 # The most a process lets the guard do, whatever MODE or a kind's own mode says: "off" until its composition root
 # reads the person's setting (config/agent.txt "effect_guard off|observe|enforce", voice_os.report.guard_setting; a
 # missing or unreadable one reads "off") and passes it to ``limit``. So the running Voice OS neither observes nor
@@ -731,6 +740,7 @@ PRIMITIVES: Mapping[str, tuple[str, ...]] = MappingProxyType({
     # processes: the programs opened for the person (untracked by design), the helpers that run long
     "sites._spawn": ("spawn",), "apps._default_spawn": ("spawn",), "folders._spawn": ("spawn",),
     "projects._spawn_code": ("spawn",), "projectreport._spawn": ("spawn",), "console.cli.open_in_browser": ("spawn",),
+    "agents._spawn": ("spawn",),
     "extension.ExtensionInstaller._open": ("spawn",), "media.run_tool": ("spawn",), "devtools.execute_tests": ("spawn",),
     "commands._start": ("spawn",),
     # a coding agent: a process that sends the repository to its provider
@@ -771,6 +781,8 @@ INTERNAL: Mapping[str, str] = MappingProxyType({
     "agentjobs.Board._end_group": "the second half of an end already decided (Board.cancel's guarded signal, Stop's "
                                   "or a time limit's): SIGKILL after the grace time, from its own thread",
     "console.cli.open_own": "the person's typed `voice-os console`: Voice OS's own console page in the browser",
+    "lifecycle.raise_window": "a second start of the window brings Voice OS's own running window forward (xdotool "
+                              "windowactivate of the window titled Layla), before any capability exists",
     "extension.ExtensionInstaller._stop_ours": "the Firefox the installer itself started is ended",
     "speech": "Voice OS's own voice: the speech engine and the player it starts and ends",
     "listen": "the microphone recorder Voice OS starts and ends while the person holds the key",
@@ -901,7 +913,8 @@ def require(kind: str, where: str) -> None:
     Nothing but enforce mode's refusal can come out of it (the GATE-3 review's condition 5): a liveness check that
     cannot answer reads not live, and building the observation, the test witness and the observer are each contained,
     so in observe mode no failure of the guard's own can fail, or hold up, an effect."""
-    mode = MODE if _ORDER[MODE] <= _ORDER[LIMIT] else LIMIT
+    wanted = MODES.get(kind, MODE)
+    mode = wanted if _ORDER[wanted] <= _ORDER[LIMIT] else LIMIT
     if mode == "off" or where in EXEMPT:
         return
     held = _CURRENT.get()

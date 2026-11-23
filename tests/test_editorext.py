@@ -20,6 +20,7 @@ from tests.test_dictation import Desk
 from voice_os import editorext
 from voice_os.cancel import CancelToken
 from voice_os.nav import journal, jsonsettings, manifests, spoken
+from tests.grants import with_grant
 
 PYLANCE_SETTINGS = {
     "python.analysis.typeCheckingMode": {"type": "string", "enum": ["off", "basic", "standard", "strict"],
@@ -289,6 +290,7 @@ class SetTests(unittest.TestCase):
     def planned(self, key: str, value: str) -> dict[str, str]:
         return _bound({"editor": "code", "key": key, "value": value, "digest": "new"}, self.ctx)
 
+    @with_grant("file_write")
     def test_change_previews_writes_one_value_backs_up_verifies_and_undoes(self):
         arguments = self.planned("type checking mode", "strict")
         self.assertEqual(arguments, {"editor": "code", "key": "python.analysis.typeCheckingMode", "value": '"strict"',
@@ -317,6 +319,7 @@ class SetTests(unittest.TestCase):
         self.assertTrue(editorext.verify_change(undo, self.ctx, "")[0])
         self.assertIn("no editor setting change", editorext.bind_undo({"entry": "new"}, self.ctx))
 
+    @with_grant("file_write")
     def test_a_new_key_is_added_with_the_files_indentation_and_undo_removes_it(self):
         arguments = self.planned("indexing", "off")
         self.assertEqual(arguments["value"], "false")
@@ -404,6 +407,7 @@ class SetTests(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="utf-8"), changed)
         self.assertFalse(editorext.verify_change(arguments, self.ctx, said)[0])
 
+    @with_grant("file_write")
     def test_replace_refuses_a_file_that_moved_on_between_its_checks(self):
         loaded = jsonsettings.load(self.path)
         text = jsonsettings.edited(loaded, "a.b", True)
@@ -412,6 +416,7 @@ class SetTests(unittest.TestCase):
             jsonsettings.replace(self.path, text, loaded.digest, CancelToken())
         self.assertEqual(sorted(item.name for item in self.tree.user.iterdir()), ["settings.json"])
 
+    @with_grant("file_write")
     def test_undo_refuses_when_the_value_moved_on_or_the_change_may_not_have_finished(self):
         arguments = self.planned("type checking mode", "strict")
         editorext.run_set(dict(arguments), self.ctx)
@@ -426,6 +431,7 @@ class SetTests(unittest.TestCase):
         journal.append(self.tree.state / "editor-settings.jsonl", "done", "bbbbbb123456")
         self.assertIn("another settings file", editorext.bind_undo({"entry": "new"}, self.ctx))
 
+    @with_grant("file_write")
     def test_a_missing_settings_file_is_made_and_dry_run_writes_nothing(self):
         self.path.unlink()
         arguments = self.planned("indexing", "off")

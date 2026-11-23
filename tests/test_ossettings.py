@@ -21,6 +21,7 @@ from voice_os import ossettings
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.nav import desktopconf, journal
 from voice_os.nav.desktopconf import BY_ID, NOT_LISTED
+from tests.grants import with_grant
 
 
 class Tools:
@@ -214,6 +215,7 @@ class ChangeTests(unittest.TestCase):
         self.tools = self.place.tools
         self.ctx = self.place.ctx()
 
+    @with_grant("file_write")
     def test_turning_do_not_disturb_on_previews_sets_reads_back_and_undoes(self):
         arguments = _bound({"setting": "do_not_disturb", "value": "on", "seen": "new"}, self.ctx)
         self.assertEqual(arguments["value"], "true")
@@ -242,6 +244,7 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(ossettings.bind_undo({"entry": "new"}, self.ctx),
                          "There is no system setting change to put back.")
 
+    @with_grant("file_write")
     def test_a_theme_must_be_installed_and_is_named_exactly(self):
         arguments = _bound({"setting": "icon_theme", "value": "papirus light", "seen": "new"}, self.ctx)
         self.assertEqual(arguments["value"], "Papirus-Light")
@@ -278,6 +281,7 @@ class ChangeTests(unittest.TestCase):
                           "11. Say undo the system setting to put it back.", True))
         self.assertEqual(_bound({"setting": "screen_blank", "value": "never", "seen": "new"}, self.ctx)["value"], "0")
 
+    @with_grant("file_write")
     def test_a_choice_goes_to_gsettings_quoted(self):
         arguments = _bound({"setting": "color_scheme", "value": "dark", "seen": "new"}, self.ctx)
         self.assertEqual(arguments["value"], "prefer-dark")
@@ -290,6 +294,7 @@ class ChangeTests(unittest.TestCase):
                                              self.ctx),
                          "Where notifications show is one of: top left, top right, bottom left, bottom right.")
 
+    @with_grant("file_write")
     def test_a_setting_that_is_not_set_is_made_with_its_type_and_undo_resets_it(self):
         arguments = _bound({"setting": "key_repeat_delay", "value": "five hundred", "seen": "new"}, self.ctx)
         self.assertEqual((arguments["value"], arguments["seen"]), ("500", "absent"))
@@ -316,6 +321,7 @@ class ChangeTests(unittest.TestCase):
                          "Do not disturb changed after you were asked, so I changed nothing. Say it again.")
         self.assertEqual(self.tools.writes(), [])
 
+    @with_grant("file_write")
     def test_a_refused_value_and_a_different_read_back_are_said_and_journaled(self):
         arguments = _bound({"setting": "do_not_disturb", "value": "on", "seen": "new"}, self.ctx)
         self.tools.refuse_sets = True
@@ -324,6 +330,7 @@ class ChangeTests(unittest.TestCase):
         self.assertEqual(journal.entries(self.place.state / "os-settings.jsonl")[-1].state, "failed")
         self.assertFalse(ossettings.verify_change(arguments, self.ctx, "x")[0])
 
+    @with_grant("file_write")
     def test_undo_refuses_a_value_that_moved_on_or_a_change_that_may_not_have_finished(self):
         arguments = _bound({"setting": "do_not_disturb", "value": "on", "seen": "new"}, self.ctx)
         ossettings.run_set(dict(arguments), self.ctx)
@@ -350,6 +357,7 @@ class ChangeTests(unittest.TestCase):
             ossettings.run_set(dict(arguments), stopped)
         self.assertEqual(self.tools.writes(), [])
 
+    @with_grant("file_write")
     def test_no_value_starting_with_a_dash_or_holding_a_newline_reaches_a_tool(self):
         for value in ("-r", "--help", "a\nb", ""):
             with self.subTest(value=value):
@@ -544,6 +552,7 @@ class UnsureOutcomeTests(unittest.TestCase):
         self.tools = self.place.tools
         self.ctx = self.place.ctx()
 
+    @with_grant("file_write")
     def test_applied_then_timed_out_is_done_when_the_read_back_shows_it(self):
         arguments = _bound({"setting": "do_not_disturb", "value": "on", "seen": "new"}, self.ctx)
         real = self.tools.xfconf_query
@@ -559,6 +568,7 @@ class UnsureOutcomeTests(unittest.TestCase):
         assert entry is not None
         self.assertEqual(entry.state, "done")
 
+    @with_grant("file_write")
     def test_an_unreadable_outcome_is_said_as_may_have_changed_and_never_undone_blindly(self):
         older = _bound({"setting": "notification_fade", "value": "off", "seen": "new"}, self.ctx)
         ossettings.run_set(dict(older), self.ctx)

@@ -21,6 +21,7 @@ import tests.test_agentjobs as agentjob_tests
 from tests.test_agentjobs import ANSWER, Fixture, _gone, _wait
 from voice_os import agentjobs
 from voice_os.agentjobs import Board, Job, command_line
+from tests.grants import granted, with_grant
 
 PHRASE = "ask codex to find why the tests fail in my robotics repository, then ask claude code to review that answer"
 REVIEW = ("I agree with Codex: step() adds the time twice.\nThe fix is to return t + dt.\nNothing else in the repository "
@@ -44,7 +45,8 @@ class PipelineFixture(Fixture):
             if pipes is not None and getattr(pipes, "jobs", None) is board:
                 pipes.stop_all()
             for job in board.running():
-                board.cancel(job)
+                with granted("signal"):  # the test's own clean-up of a fake job it left running
+                    board.cancel(job)
         for thread in threading.enumerate():
             if thread.name.startswith("agent-pipeline-"):
                 thread.join(10)
@@ -141,6 +143,7 @@ class PlanTests(PipelineFixture):
                                "OpenAI. Claude Code may read files there and change none; what it reads goes to "
                                "Anthropic.")
 
+    @with_grant("signal")
     def test_one_approval_is_bound_to_every_agent_folder_and_request_in_the_pipeline(self):
         web = str(self.home / "Desktop" / "Projects" / "Apps-Web")
         for key, value in (("agent1", "claude"), ("request1", "delete every test file"), ("repo1", web),
@@ -161,6 +164,7 @@ class PlanTests(PipelineFixture):
         # Unchanged, the same words get their own approval and run.
         self.assertTrue(self.approve().startswith("Started the pipeline on Robotics-Sim"))
 
+    @with_grant("signal")
     def test_a_fourth_step_or_a_second_pipeline_is_refused_and_nothing_waits(self):
         four = ("ask codex to read the tests then ask claude code to review that answer then ask codex to check it "
                 "then ask claude code to sum it up")

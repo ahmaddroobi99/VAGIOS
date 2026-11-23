@@ -9,6 +9,7 @@ command, OCR, speech) must not be.
 
 from __future__ import annotations
 
+import contextvars
 import os
 import shutil
 import signal
@@ -35,6 +36,7 @@ from voice_os.registry import CAPABILITIES, Capability
 from voice_os.runtime import Runtime
 from voice_os.sites import _HOSTS, open_https
 from voice_os.task import Task
+from tests.grants import with_grant
 
 # The contract every capability states (voice_os.contracts); these fakes only stand in for one.
 FAKE_CONTRACT = {"verify_level": "self_reported", "method": "read", "target_kind": "none",
@@ -187,6 +189,7 @@ class StopLeavesOpenedAppsRunning(unittest.TestCase):
             self.assertEqual(desk.activated, [])
             self.assertTrue(running(starting.started[0]), "Stop ended Firefox as it started")
 
+    @with_grant("file_write")
     def test_every_launcher_leaves_what_it_started_running_when_stop_comes_during_the_start(self):
         with tempfile.TemporaryDirectory() as folder:
             home = Path(folder) / "home"
@@ -406,10 +409,13 @@ class StubbornHelpers(unittest.TestCase):
             except Cancelled as stop:
                 box["cancelled"] = str(stop) or True
 
-        thread = threading.Thread(target=run, daemon=True)
+        # The work runs on its own thread as a capability's step runs on the runtime's worker: in a copy of the
+        # caller's context, so it holds the test's grant (a thread started without one holds nothing, BC-7).
+        thread = threading.Thread(target=contextvars.copy_context().run, args=(run,), daemon=True)
         thread.start()
         return thread, box
 
+    @with_grant("spawn")
     def test_stop_ends_a_command_that_ignores_sigterm_and_its_last_effect_is_within_half_a_second(self):
         token = CancelToken()
         ctx = self.context(token)
@@ -425,6 +431,7 @@ class StubbornHelpers(unittest.TestCase):
         self.assertTrue(self.gone(), "the command's process group still runs after Stop")
         self.assertLess(self.last_tick() - stopped, 0.5, "the command went on acting more than 500 ms after Stop")
 
+    @with_grant("spawn")
     def test_a_command_past_its_time_limit_that_ignores_sigterm_still_ends(self):
         ctx = self.context(CancelToken())
         with mock.patch.object(commands, "WORK_SECONDS", 0.3):
@@ -436,6 +443,7 @@ class StubbornHelpers(unittest.TestCase):
         self.assertTrue(self.gone())
         self.assertFalse(commands.verify_run_command({"line": "python3 stubborn.py"}, ctx, box["said"])[0])
 
+    @with_grant("spawn")
     def test_a_test_run_past_its_time_limit_that_ignores_sigterm_still_ends(self):
         ctx = self.context(CancelToken())
         command = devtools.TestCommand(["python3", "stubborn.py"], "pytest")
@@ -457,6 +465,7 @@ class StubbornHelpers(unittest.TestCase):
             token.cancel()
         killpg.assert_not_called()
 
+    @with_grant("spawn")
     def test_a_finished_command_is_no_longer_tracked(self):
         (self.root / "a.txt").write_text("one\n")
         token = CancelToken()

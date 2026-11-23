@@ -20,6 +20,7 @@ from tests.test_patches import NEW, ORIGINAL, _fenced
 from voice_os.cancel import Cancelled, CancelToken
 from voice_os.llm import PROVIDERS, CloudModel, ModelChain, default_chain
 from voice_os.report import PURPOSES, AgentSettings, load_settings
+from tests.grants import with_grant
 
 ROOT = Path(__file__).resolve().parents[1]
 FLASH = "deepseek/deepseek-v4.1-flash"
@@ -71,6 +72,7 @@ def _shipped_chain(transport: Requests, log: Path, local: Scripted) -> ModelChai
 
 
 class ShippedRouteTests(unittest.TestCase):
+    @with_grant("cloud_send")
     def test_flash_answers_plans_checks_summaries_and_code_and_pro_answers_code_changes(self):
         with tempfile.TemporaryDirectory() as folder:
             transport, local = Requests(), Scripted("local")
@@ -100,6 +102,7 @@ class ShippedRouteTests(unittest.TestCase):
                 self.assertIn("groq", names)
                 self.assertIn("gemini", names)
 
+    @with_grant("cloud_send")
     def test_flash_out_of_credit_hands_over_to_gpt_4o_and_then_to_groq(self):
         with tempfile.TemporaryDirectory() as folder:
             transport = Requests(402, 402, _reply("groq plan", model="openai/gpt-oss-120b"))
@@ -142,6 +145,7 @@ class ChangeRouteTests(unittest.TestCase):
 
 
 class ReasoningModelTests(unittest.TestCase):
+    @with_grant("cloud_send")
     def test_pro_reasons_with_room_for_an_answer_and_more_time(self):
         transport = Requests()
         CloudModel(_provider("openrouter-pro"), environ={"OPENROUTER_API_KEY": "k"}, opener=transport).ask("x")
@@ -154,6 +158,7 @@ class ReasoningModelTests(unittest.TestCase):
         self.assertNotIn("reasoning", flash.seen[0][1])
         self.assertEqual(flash.seen[0][1]["max_tokens"], 2000)
 
+    @with_grant("cloud_send")
     def test_content_none_with_reasoning_is_asked_again_with_more_room_and_the_reasoning_is_never_the_answer(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "u.jsonl"
@@ -167,6 +172,7 @@ class ReasoningModelTests(unittest.TestCase):
         self.assertEqual([body["max_tokens"] for _m, body, _t in transport.seen], [2000, 8000])
         self.assertEqual([(entry["ok"], entry["problem"]) for entry in entries], [(False, "reasoning only"), (True, "")])
 
+    @with_grant("cloud_send")
     def test_a_model_that_only_reasons_falls_through_to_the_next_model(self):
         thinking = "The user wants the secret plan; I reason at length"
         transport = Requests(*[_reply(None, reasoning=thinking, finish="length", model=PRO)] * 2)
@@ -183,12 +189,14 @@ class ReasoningModelTests(unittest.TestCase):
         self.assertEqual(problem, "OpenRouter spent its whole answer on reasoning and gave none.")
         self.assertNotIn("secret plan", problem)
 
+    @with_grant("cloud_send")
     def test_an_empty_answer_without_reasoning_is_not_asked_again(self):
         transport = Requests(_reply(None, finish="stop"))
         model = CloudModel(_provider("openrouter"), environ={"OPENROUTER_API_KEY": "k"}, opener=transport)
         self.assertEqual(model.ask("x").problem, "OpenRouter returned no answer.")
         self.assertEqual(len(transport.seen), 1)
 
+    @with_grant("cloud_send")
     def test_every_model_of_a_provider_without_credit_skips_it_for_a_while(self):
         now = [100.0]
         model = CloudModel(_provider("openrouter"), environ={"OPENROUTER_API_KEY": "k"}, opener=Requests(402, 402),
@@ -228,6 +236,7 @@ class DeadlineTests(unittest.TestCase):
                   CloudModel(_provider("openrouter"), environ=environ, opener=flash, clock=clock), local]
         return ModelChain(models, clock=clock)
 
+    @with_grant("cloud_send")
     def test_a_slow_pro_and_its_retry_never_run_past_the_deadline(self):
         for seconds, pro_waits, flash_waits in ((160.0, [120.0], [40.0]), (300.0, [120.0, 120.0], [40.0]),
                                                 (100.0, [100.0], [])):
@@ -246,6 +255,7 @@ class DeadlineTests(unittest.TestCase):
                     self.assertEqual(local.prompts, [])
                     self.assertIn("no time was left", answer.problem)
 
+    @with_grant("cloud_send")
     def test_stop_between_models_ends_the_chain(self):
         now, token = [0.0], CancelToken()
         pro = Slow(now, 429, cancel=token)
@@ -254,6 +264,7 @@ class DeadlineTests(unittest.TestCase):
             self._chain(now, pro, flash, local).within(160.0, token).ask("change this file")
         self.assertEqual((len(pro.seen), flash.seen, local.prompts), (1, [], []))
 
+    @with_grant("cloud_send")
     def test_stop_before_the_reasoning_retry_sends_no_retry(self):
         now, token = [0.0], CancelToken()
         pro = Slow(now, _thinking(), _thinking(), cancel=token)
@@ -285,6 +296,7 @@ class DeadlineTests(unittest.TestCase):
         self.assertEqual([timeout for _m, _b, timeout in flash.seen], [35.0])
         self.assertLessEqual(now[0], 155.0)
 
+    @with_grant("cloud_send")
     def test_the_step_token_reaches_the_chain_so_stop_ends_it(self):
         from types import SimpleNamespace
 
@@ -304,6 +316,7 @@ class DeadlineTests(unittest.TestCase):
 
 
 class CreditTests(unittest.TestCase):
+    @with_grant("cloud_send")
     def test_a_model_without_credit_is_skipped_while_the_providers_next_model_answers(self):
         now = [0.0]
         transport = Requests(402, _reply("gpt answer", model="openai/gpt-4o"), _reply("gpt again", model="openai/gpt-4o"),
@@ -317,6 +330,7 @@ class CreditTests(unittest.TestCase):
         self.assertEqual(model.ask("three").text, "flash back")
         self.assertEqual(transport.models, [FLASH, "openai/gpt-4o", "openai/gpt-4o", FLASH])
 
+    @with_grant("cloud_send")
     def test_pro_is_the_last_cloud_provider_for_requests_without_a_route(self):
         shipped = load_settings(ROOT / "config" / "agent.txt").providers
         for providers in (shipped, AgentSettings().providers):

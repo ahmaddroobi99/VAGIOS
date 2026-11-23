@@ -19,6 +19,7 @@ from voice_os import authgate, authz, consent
 from voice_os.assistant import Answer
 from voice_os.installcap import browser_capabilities
 from voice_os.report import AgentSettings
+from tests.grants import with_grant
 
 
 class Cloud:
@@ -441,6 +442,7 @@ class StopTests(unittest.TestCase):
                 ends = [event["event"] for event in actor.gateway.effects.events if event["capability"] == sender]
                 self.assertEqual(ends[-1], "cancelled")
 
+    @with_grant("cloud_send")
     def test_a_runtime_send_is_bounded_by_its_step_s_token(self):
         from types import SimpleNamespace
 
@@ -1543,6 +1545,7 @@ class RetrySentTests(unittest.TestCase):
         return CloudModel(provider, environ={provider.key_env: "test-key"}, key_file=Path("/nonexistent"),  # type: ignore[attr-defined]
                           opener=opener, usage=None)
 
+    @with_grant("cloud_send")
     def test_a_retry_that_never_left_does_not_unsay_a_request_that_did(self):
         import socket
         import urllib.error
@@ -1584,6 +1587,7 @@ class RetrySentTests(unittest.TestCase):
             answer = consent.gated(actor, ModelChain([self._model(alpha, [refused])]), "answer_question").ask("q")
         self.assertFalse(answer.sent)
 
+    @with_grant("cloud_send")
     def test_claude_s_own_retry_keeps_a_request_that_left(self):
         from pathlib import Path
 
@@ -1614,6 +1618,7 @@ class RetrySentTests(unittest.TestCase):
 class ClaudeStopTests(unittest.TestCase):
     """GATE-2 fix round 2, the consent re-check's N-4: nothing goes to the Claude API after Stop."""
 
+    @with_grant("cloud_send")
     def test_the_sdk_retries_nothing_and_an_answer_after_stop_is_not_used(self):
         from pathlib import Path
         from types import SimpleNamespace
