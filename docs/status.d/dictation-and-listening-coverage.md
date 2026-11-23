@@ -3,14 +3,14 @@
 - Milestone: the requirements synthesis of 2026-11-22, batch 5 (`state/verification/finish-2026-11-21/requirements/
   BATCHES.md` §5): pin with tests the dictation and listening behaviour nothing protected, and add the spoken
   "bullet point". Base `integrate/finish-2026-11-22` = 250b2449.
-- Commits: (1) the pins, both new test files, which pass on the unchanged code; (2) "bullet point" in
+- Commits: 29c60995 (1) the pins, both new test files, which pass on the unchanged code; (2) "bullet point" in
   `src/voice_os/text.py` with its test (failed first, test log). `stt.py` unchanged (decisions D1).
 - Tests: `tests/test_listen_dictation_controls.py`, `tests/test_listening_pins.py`, category speech in
   `scripts/test_report.py`. Fakes, text, generated audio arrays and temporary folders only; no microphone or recording.
 - Checklist (requirement id → test):
   - [x] REQ-W-1b → `test_listen_dictation_controls.py::WriteAliasTests::test_type_and_dictate_write_like_write`
   - [x] REQ-W-3b → `PunctuationTests::test_comma`
-  - [ ] SPEC-2.3.3 (bullet part) → `PunctuationTests::test_bullet_point` (commit 2)
+  - [x] SPEC-2.3.3 (bullet part) → `PunctuationTests::test_bullet_point` (failed first, then the `text.py` change)
   - [x] REQ-RS-2b → `FieldMoveTests::test_previous_field`; REQ-RS-4 → `::test_field_three_from_field_one`,
     `SheetTests::test_sheet_budget_uses_accessibility_first`; REQ-RS-3b → `SheetTests::test_previous_sheet_keys_follow_the_app`
   - [x] REQ-RS-6b → `ResumeTests::test_plain_resume_and_resume_sheet_budget`,

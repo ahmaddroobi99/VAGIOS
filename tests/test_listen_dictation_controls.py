@@ -23,7 +23,7 @@ from pathlib import Path
 from tests.gateways import memory_log
 from tests.test_bridge import TOKEN, AddOn, NoTree
 from tests.test_dictation import Box, Desk, _actor, _firefox
-from tests.test_voice_os import FakeDesktop, FakeInstaller, NoA11y, word
+from tests.test_voice_os import NO_ENTER, FakeDesktop, FakeInstaller, NoA11y, word
 from voice_os.bridge import BridgedScreen, BrowserBridge
 from voice_os.engine import Engine
 from voice_os.parse import parse
@@ -114,6 +114,33 @@ class PunctuationTests(ListenCase):
         actor.accept("start dictation")
         self.assertEqual(actor.accept("a comma b"), "Wrote that.")
         self.assertEqual(page.text, "A, b")
+        self.assertNotIn("Return", desk.keys)
+
+    def test_bullet_point(self):
+        # SPEC 2.3.3: "bullet point" starts a list item, a new line and "- ".
+        self.assertEqual(apply_punctuation("shopping list colon bullet point milk bullet point eggs"),
+                         "Shopping list:\n- milk\n- eggs")
+        self.assertEqual(apply_punctuation("bullet point"), "\n- ")
+        self.assertEqual(apply_punctuation("Bullet Point bread"), "\n- bread")
+        # A word that only contains the words stays a word.
+        self.assertEqual(apply_punctuation("the bullet pointed north"), "The bullet pointed north")
+
+        # In listen mode a bullet's new line would need Enter, which listen mode never presses: it is refused.
+        engine = self.engine()
+        engine.handle("computer write a comma b")
+        keys = list(self.desktop.keys)
+        self.assertEqual(engine.handle("bullet point milk").say, NO_ENTER)
+        self.assertEqual((self.desktop.typed, self.desktop.keys), (["A, b"], keys))
+        self.assertNotIn("Return", keys)
+
+        # In the window's field dictation the item lands in the proved field, and Enter is never pressed.
+        desk, _wid, _panel, page = _firefox()
+        actor = _actor(desk)
+        actor.accept("start dictation")
+        self.assertEqual(actor.accept("a comma b"), "Wrote that.")
+        self.assertEqual(actor.accept("colon bullet point milk"), "Wrote that.")
+        self.assertEqual(actor.accept("bullet point eggs"), "Wrote that.")
+        self.assertEqual(page.text, "A, b:\n- milk\n- eggs")
         self.assertNotIn("Return", desk.keys)
 
 

@@ -31,3 +31,6 @@ three `tempfile.mkdtemp()` folders replaced by folders removed at test end, and 
 |---|---|---|
 | 2026-11-23 00:20 | `pytest tests/test_listen_dictation_controls.py tests/test_listening_pins.py -q -p no:cacheprovider` (`text.py` as at 250b2449) | FAIL as intended: 1 failed, 18 passed, 10 subtests passed in 2.82 s (`run4-unfixed-both.txt`). The failure: `PunctuationTests::test_bullet_point`, `'Shopping list: bullet point milk bullet point eggs' != 'Shopping list:\n- milk\n- eggs'`. Every other test (the pins) passes on the unchanged code |
 
+| 2026-11-23 00:21–01:01 | `scripts/gate.py --targeted` for commit 1 (the pins, the bullet test held back) | exit 1: ruff F401, `NO_ENTER` imported but unused once the bullet test was held back (`gate2-commit1.txt`); the import was dropped from that commit |
+| 2026-11-23 01:01–01:38 | the same gate, again | exit 0, every check PASS, targeted PASS (`gate3-commit1.txt`); committed as 29c60995 |
+| 2026-11-23 01:54 | `pytest tests/test_listen_dictation_controls.py tests/test_listening_pins.py tests/test_dictation.py tests/test_voice_os.py -q -p no:cacheprovider` (after the `text.py` change, with `test_bullet_point` back) | PASS: 92 passed, 10 subtests passed in 14.40 s (`run5-fixed.txt`) |
