@@ -4,7 +4,12 @@ from __future__ import annotations
 
 import re
 
+# A spoken "bullet point" starts a list item: a new line, then "- " (SPEC 2.3.3). The mark stands in for the dash until
+# the spaces are tidied, so the space after the dash is kept; it is a private-use character speech never gives.
+_ITEM = "\ue000"
+
 _SWAPS = (
+    ("bullet point", "\n" + _ITEM),
     ("exclamation mark", "!"),
     ("exclamation point", "!"),
     ("question mark", "?"),
@@ -54,7 +59,7 @@ def number_word(token: str) -> int | None:
 
 def apply_punctuation(text: str) -> str:
     """Turn dictation words into punctuation and sentence case."""
-    raw = re.sub(r"[ \t]+", " ", text).strip(" \t")
+    raw = re.sub(r"[ \t]+", " ", text.replace(_ITEM, "")).strip(" \t")
     for source, target in _SWAPS:
         raw = re.sub(r"(?<!\w)" + re.escape(source) + r"(?!\w)",
                      target, raw, flags=re.IGNORECASE)
@@ -62,7 +67,7 @@ def apply_punctuation(text: str) -> str:
     raw = re.sub(r"[ \t]*\n[ \t]*", "\n", raw)
     raw = re.sub(r" {2,}", " ", raw).strip(" \t")
     raw = re.sub(r"\bi\b", "I", raw)
-    return _sentence_case(raw)
+    return re.sub(_ITEM + " ?", "- ", _sentence_case(raw))
 
 
 def _sentence_case(text: str) -> str:
