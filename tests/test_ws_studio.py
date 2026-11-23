@@ -6,11 +6,15 @@ repository may hold: more bytes than the total cap, a FIFO where a source file s
 markup, a newline, a leading dash and bytes that are not UTF-8. Checked: the caps hold and say so, a FIFO is never
 opened or waited on, and every drawing stays well-formed SVG with each name only as text. Nothing is run from the
 project, and git reads no user or system configuration.
+
+WS09 theater (the last tests): an episode, kept and loaded, and its player page say they are simulated (WS09-D3).
 """
 
 from __future__ import annotations
 
+import html
 import os
+import re
 import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -86,3 +90,52 @@ def test_hostile_file_names_stay_text_in_every_drawing(tmp_path: Path) -> None:
             for name, value in element.attrib.items():
                 assert not name.lower().startswith("on"), (name, value)
                 assert not value.strip().lower().startswith("javascript:"), (name, value)
+
+
+def _visible(page: str) -> str:
+    """The text a viewer of ``page`` sees: no script, no style, no markup."""
+    shown = re.sub(r"<script\b.*?</script>|<style\b.*?</style>", "", page, flags=re.S | re.I)
+    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", shown)).split())
+
+
+def _episode() -> dict[str, Any]:
+    from tests.theater_fixture import FIXTURE, NEWEST
+    from voice_os.theater.design import history, load_design
+    from voice_os.theater.episode import generate
+
+    return generate(load_design(FIXTURE / f"{NEWEST}.json"), history(FIXTURE), persona="coding", seed=7)
+
+
+def test_an_episode_and_its_exported_page_say_they_are_simulated(tmp_path: Path) -> None:
+    """WS09-D3 (docs/verification/2026-11-21/WS_GAP_MAP.md): the directive asks that theater output be labelled
+    simulated. The episode says so in a top-level field that keeping and loading it keep, and the player page (the
+    exported file and the page the console serves) shows a visible label."""
+    from voice_os.theater import web
+    from voice_os.theater.export import write_export
+    from voice_os.theater.store import Memories
+
+    episode = _episode()
+    assert episode["simulated"] is True
+    memories = Memories(tmp_path / "state")
+    memories.keep(episode)
+    assert memories.load(str(episode["id"]))["simulated"] is True
+    exported = write_export(episode, tmp_path)
+    assert re.search(r"\bSimulated\b", _visible(exported.read_text(encoding="utf-8")))
+    assert re.search(r"\bSimulated\b", _visible((web.STATIC / "index.html").read_text(encoding="utf-8")))
+
+
+def test_an_older_episode_without_the_field_still_loads_and_reads_as_simulated(tmp_path: Path) -> None:
+    """An episode kept before the field existed loads, is listed, and reads as simulated; so does one whose file says
+    otherwise, since every Theater episode is generated (voice_os.theater.episode.generate)."""
+    from voice_os.theater.export import render
+    from voice_os.theater.store import Memories
+
+    episode = _episode()
+    older = {key: value for key, value in episode.items() if key != "simulated"}
+    memories = Memories(tmp_path / "state")
+    memories.keep(older)
+    assert [entry["id"] for entry in memories.list()] == [episode["id"]]
+    assert memories.load(str(episode["id"])) == {**older, "simulated": True}
+    assert re.search(r"\bSimulated\b", _visible(render(older)))
+    memories.keep({**older, "simulated": False})
+    assert memories.load(str(episode["id"]))["simulated"] is True

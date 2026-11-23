@@ -166,6 +166,9 @@ class Memories:
             raise StoreError(f"the memory cannot be read: {error}") from error
         if not isinstance(data, dict) or data.get("schema") != "aios.episode/1":
             raise StoreError("the memory is not an aios.episode/1 episode")
+        # Every episode is generated (voice_os.theater.episode): one kept before the field existed, or a file that
+        # says otherwise, still reads as simulated (WS09-D3).
+        data["simulated"] = True
         return data
 
     def load(self, memory_id: str) -> dict[str, Any]:

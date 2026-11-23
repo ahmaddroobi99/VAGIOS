@@ -51,3 +51,21 @@ WS_GAP_MAP.md, Defects D1-D3, and observations O-7 and O-4), test first, one com
   step 1's own reply, the sentence, and both steps not run. Nothing else in the old test changed.
 - **Alternatives:** say the step done after the stop sentence (keeps the old start, but in the other order from the
   budget path, which the brief asked to be consistent with).
+
+## D3. A Theater episode and its player say they are simulated (WS09-D3)
+
+- **Decision:** `theater.episode.generate` puts `"simulated": true` in the episode, after `id`; the memories store
+  (`theater.store.Memories._load_path`, used by `load` and the index rebuild) sets it true on every load, so an
+  episode kept before the field existed, and a file that says false, read as simulated: the Theater only ever
+  generates episodes. The player page (`theater/static/index.html`, which the console serves at `/apps/theater/` and
+  `theater.export.render` inlines into every exported file) shows a "Simulated" badge beside "Theater" in its header,
+  with a title saying that every person, company, chat and run in the episode is invented; its look is one rule in
+  `theater.css` (`.th-simulated`), no inline style (the console's CSP: `test_the_console_app_interface`).
+- **Not changed:** the memory index's entries (`entry_of`): every entry is a Theater memory; the player's script.
+- **Tests that pin the episode or the page, checked:** `test_theater_episode.py` (no test pins the key set; the
+  brand check reads strings only), `test_theater_store.py` (a loaded memory equals the kept episode: a generated
+  episode carries the field, so it still does; the page has no inline script or style), `test_theater_cli.py` (the
+  escaped title; the exported page still has two `</script>`), `test_studio_theater.py`, `test_console_apps.py`:
+  run in the focused set, unchanged.
+- **Alternatives:** `setdefault` on load (a file that says false would read as real); a label drawn by `player.js`
+  from the field (no label when the script does not run; the static text shows without it).

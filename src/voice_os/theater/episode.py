@@ -8,7 +8,9 @@ seconds. :class:`voice_os.theater.scenes.Director` fills each scene with events;
 is scaled by one factor so the episode still ends at DURATION (largest-remainder style proportional fitting).
 
 Schema (one JSON object):
-    schema, id, title, seed, persona {kind, id, name, role, title, initials, color}, project {name, slug},
+    schema, id, simulated (always true: every person, company and run in it is invented; an episode kept before the
+    field existed reads as simulated too, voice_os.theater.store), title, seed,
+    persona {kind, id, name, role, title, initials, color}, project {name, slug},
     version {commit, short, date, subject, index, of}, company {...}, quarter (1..20), lifecycle (aios.lifecycle/1),
     duration (seconds), clock {start, end: story minutes after midnight; a working day told in one hour},
     screen (geometry), source (git, worktree or synthesised), panes (system settings), focus {path, test, issue,
@@ -118,6 +120,7 @@ def generate(design: Design, points: Sequence[Point] = (), persona: str = "codin
     version = design.version
     return {
         "schema": SCHEMA, "id": episode_id(design.slug, version.commit, persona, seed, quarter),
+        "simulated": True,  # the directive's label (WS09-D3): nothing in an episode happened
         "title": f"{person.name} at {company.name}: {plot.issue_key}",
         "subtitle": plot.issue_title, "seed": seed,
         "persona": {"kind": persona, "id": person.id, "name": person.name, "role": person.role,
