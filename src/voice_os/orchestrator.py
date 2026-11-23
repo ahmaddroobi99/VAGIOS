@@ -278,7 +278,9 @@ class Orchestrator:
                                         f"run: {', '.join(steps[index:])}."])
             if budget is None and self.clock() - began > MAX_SECONDS:
                 self.store.move(task, "failed", self.hooks.screen())
-                return f"I stopped before step {index + 1}: the task ran longer than {int(MAX_SECONDS // 60)} minutes.{rest}"
+                # As a long task's budget says it: the steps done, then every step not run, this one first (WS05-D2).
+                return " ".join([*done, f"I stopped before step {index + 1}: the task ran longer than "
+                                        f"{int(MAX_SECONDS // 60)} minutes. I did not run: {', '.join(steps[index:])}."])
             if self.hooks.held(task):
                 # "Pause the task": held as for the window's Pause, and the microphone stays on.
                 self.store.move(task, "interrupted", self.hooks.screen())

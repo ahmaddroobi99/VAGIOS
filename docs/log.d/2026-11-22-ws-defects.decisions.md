@@ -37,3 +37,17 @@ WS_GAP_MAP.md, Defects D1-D3, and observations O-7 and O-4), test first, one com
 - **Alternatives:** catch AttributeError around the parse (would hide other faults and still say nothing true);
   treat a malformed body like 503 so the provider's own fallback models are asked (more requests than a timeout
   makes, and a change to which models are asked).
+
+## D2. The time-limit reply says the steps done and every step not run (WS05-D2)
+
+- **Decision:** the `MAX_SECONDS` branch of `Orchestrator._run` returns, as the long-task budget branch just above it
+  does, the steps done first and then every step from the one it stopped before: `" ".join([*done, "I stopped before
+  step N: the task ran longer than 5 minutes. I did not run: <steps[N-1:]>."])`. The branch's own sentence is kept
+  word for word (the budget path's "of <total>" and "because" are not taken over: no change beyond the fix).
+- **A test changed:** `TaskTimeLimitTests.test_a_task_past_its_time_limit_runs_no_further_step_by_itself` pinned the
+  reply's start (`startswith("I stopped before step 2: ...")`); the step done is now said before that sentence, so the
+  line asserts the sentence with `assertIn`, and the new test
+  (`test_the_time_limit_reply_names_every_step_it_did_not_run_and_the_steps_done`) pins the whole reply exactly:
+  step 1's own reply, the sentence, and both steps not run. Nothing else in the old test changed.
+- **Alternatives:** say the step done after the stop sentence (keeps the old start, but in the other order from the
+  budget path, which the brief asked to be consistent with).

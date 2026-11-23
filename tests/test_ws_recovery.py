@@ -210,7 +210,8 @@ class TaskTimeLimitTests(ScenarioCase):
 
     def test_a_task_past_its_time_limit_runs_no_further_step_by_itself(self) -> None:
         actor, said = self.run_past_the_limit()
-        self.assertTrue(said.startswith("I stopped before step 2: the task ran longer than 5 minutes."), said)
+        # The step done is said first (WS05-D2); the whole reply is pinned by the next test.
+        self.assertIn(" I stopped before step 2: the task ran longer than 5 minutes.", said)
         self.assertEqual([argv[0] for argv in self.spawned], ["mousepad"])
         stored = actor.tasks.recent(1)[0]
         self.assertEqual((stored.status, stored.step_states), ("failed", ["verified", "pending", "pending"]))
@@ -222,6 +223,17 @@ class TaskTimeLimitTests(ScenarioCase):
         self.assertEqual(len(self.spawned), 1)
         self.assertTrue(self.say(actor, "resume the task").endswith("Say approve to continue from step 2, or reject."))
         self.assertEqual(len(self.spawned), 1)
+
+    def test_the_time_limit_reply_names_every_step_it_did_not_run_and_the_steps_done(self) -> None:
+        """WS05-D2 (docs/verification/2026-11-21/WS_GAP_MAP.md): "I did not run: ..." named only the steps after the
+        one it stopped before, and the step done was not said. Now as a long task's own budget says it: the steps
+        done first, then every step from the one it stopped before."""
+        actor, said = self.run_past_the_limit()
+        self.assertEqual([argv[0] for argv in self.spawned], ["mousepad"])
+        first = actor.orchestrator.replies[0][0]  # what step 1 said when it ran
+        self.assertTrue(first)
+        self.assertEqual(said, f"{first} I stopped before step 2: the task ran longer than 5 minutes. I did not run: "
+                               "open firefox, open the terminal.")
 
 
 class ReplanBoundTests(unittest.TestCase):
