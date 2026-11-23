@@ -61,6 +61,18 @@ _ALIASES = {
     "phone": "Phone",
     "password": "Password",
 }
+# Words a person says for a field the page labels otherwise (SPEC-2.4.3): each group names one field (_fits).
+_SYNONYMS = (
+    frozenset({"first name", "given name", "forename"}),
+    frozenset({"last name", "surname", "family name"}),
+    frozenset({"email", "e mail", "email address", "e mail address"}),
+    frozenset({"phone", "phone number", "telephone", "telephone number"}),
+    frozenset({"mobile", "mobile phone", "mobile number", "cell", "cell phone"}),
+    frozenset({"zip", "zip code", "postcode", "postal code"}),
+)
+# "my <one to four words> is", the fewest words that "is" follows, tried at every "my" (a lookahead, so one that
+# names no field does not hide the next).
+_SAID = re.compile(r"(?=\b(my\s+((?:[a-z0-9]+\s+){0,3}?[a-z0-9]+)\s+is\s+))")
 _PROFILE_KEYS = {
     "first_name": "First name",
     "last_name": "Last name",
@@ -236,10 +248,7 @@ def pid_allowed(pid: int, command_line: Any) -> bool:
 def parse_facts(spoken: str) -> dict[str, str]:
     """Pull 'my label is value' pairs out of one spoken sentence."""
     text = normalize(spoken)
-    keys = sorted(_ALIASES, key=len, reverse=True)
-    pattern = "|".join(re.escape(key) for key in keys)
-    finder = re.compile(rf"(?:my\s+)?({pattern})\s+is\s+")
-    found = list(finder.finditer(text))
+    found = list(_alias_finder().finditer(text))
     facts: dict[str, str] = {}
     for index, match in enumerate(found):
         start = match.end()
@@ -250,6 +259,84 @@ def parse_facts(spoken: str) -> dict[str, str]:
         label = _ALIASES[match.group(1)]
         facts[label] = _present(label, raw)
     return facts
+
+
+def _alias_finder() -> re.Pattern[str]:
+    """"(my) <a name in _ALIASES> is", the longest name first."""
+    pattern = "|".join(re.escape(key) for key in sorted(_ALIASES, key=len, reverse=True))
+    return re.compile(rf"(?:my\s+)?({pattern})\s+is\s+")
+
+
+def _spoken_facts(spoken: str, current: Snapshot) -> tuple[dict[str, str], list[str]]:
+    """'my <words> is <value>' pairs matched to the form's own labels (SPEC-2.4.3), with what is asked instead of
+    filled. The words are parse_facts' names or any that fit a label of this form (_fits); other "my ... is" words
+    stay inside the value before them. Words that fit two labels fill neither: which one is asked, never guessed.
+    The fill stays behind its preview and approve (tier 2)."""
+    labels = [item.label for item in current.fields if item.label]
+    text = normalize(spoken)
+    starts: list[tuple[int, int, str]] = []
+    for match in _SAID.finditer(text):
+        said, start, end = match.group(2), match.start(), match.start() + len(match.group(1))
+        if (said in _ALIASES or _fits(said, labels)) and not any(
+                begun < end and start < ended for begun, ended, _said in starts):
+            starts.append((start, end, said))
+    for match in _alias_finder().finditer(text):
+        if not any(start < match.end() and match.start() < end for start, end, _said in starts):
+            starts.append((match.start(), match.end(), match.group(1)))
+    starts.sort()
+    facts: dict[str, str] = {}
+    asked: list[str] = []
+    for index, (_start, end, said) in enumerate(starts):
+        raw = text[end:starts[index + 1][0] if index + 1 < len(starts) else len(text)].strip(" .,")
+        if not raw:
+            continue
+        fits = _fits(said, labels)
+        if len(fits) > 1:
+            asked.append(f"{_words(said).capitalize()} could be {_either(fits)}; say which one, as my "
+                         f"{_words(fits[0])} is.")
+            continue
+        kind = _alias(said)
+        label = fits[0] if fits else kind
+        value = _present(kind or label, raw)
+        if kind == "Email" and label != "Email" and not _EMAIL.match(value):
+            # _plan checks the one labelled Email itself.
+            asked.append(f"{label} is not valid. It stays blank.")
+            continue
+        facts[label] = value
+    return facts, asked
+
+
+def _words(text: str) -> str:
+    """A label or spoken name as plain words: "Surname *" is "surname"."""
+    return " ".join(re.findall(r"[a-z0-9]+", normalize(text)))
+
+
+def _fits(said: str, labels: list[str]) -> list[str]:
+    """The form's labels that ``said`` (the words of "my <words> is") may name: the label it is exactly, if any;
+    else the labels in its synonym group (_SYNONYMS); else the labels whose words hold it or a synonym."""
+    said = _words(said)
+    names = next((group for group in _SYNONYMS if said in group), frozenset({said}))
+    exact = [label for label in labels if _words(label) == said]
+    if exact:
+        return exact[:1]
+    same = [label for label in labels if _words(label) in names]
+    if same:
+        return same
+    held = re.compile(r"\b(?:" + "|".join(re.escape(name) for name in sorted(names)) + r")\b")
+    return [label for label in labels if held.search(_words(label))]
+
+
+def _alias(said: str) -> str:
+    """The name _present and the email check know ``said`` by ("First name", "Email", ...), or ""."""
+    said = _words(said)
+    if said in _ALIASES:
+        return _ALIASES[said]
+    group = next((group for group in _SYNONYMS if said in group), frozenset())
+    return next((_ALIASES[name] for name in sorted(group) if name in _ALIASES), "")
+
+
+def _either(labels: list[str]) -> str:
+    return " or ".join(labels) if len(labels) == 2 else f"{', '.join(labels[:-1])}, or {labels[-1]}"
 
 
 def load_profile(path: Path | None) -> dict[str, str] | None:
@@ -587,12 +674,10 @@ class FormSession:
         return None
 
     def _propose(self, rest: str) -> str:
-        if "from my profile" in rest or rest.strip() in {"from my approved profile", "from my profile"}:
-            facts = load_profile(self.profile)
-            if facts is None:
-                return "There is no approved profile."
-        else:
-            facts = parse_facts(rest)
+        profiled = "from my profile" in rest or rest.strip() in {"from my approved profile", "from my profile"}
+        facts = load_profile(self.profile) if profiled else {}
+        if facts is None:
+            return "There is no approved profile."
         try:
             current = self.inspect()
         except FormNote as exc:
@@ -602,7 +687,11 @@ class FormSession:
             return problem
         # Decided by the gateway before anything is asked (read-only blocks, a dry run previews: recorded, BC-4); the
         # words stay the mode's first, then the owner table's (C1.3), as before.
-        speech, changes = _plan(current, facts)
+        asked: list[str] = []
+        if not profiled:
+            # Said in the person's words, matched to this form's labels (SPEC-2.4.3).
+            facts, asked = _spoken_facts(rest, current)
+        speech, changes = _plan(current, facts, asked)
         target = self._form_target(current)
         decision = self._ask_fill(target, changes)
         if self.read_only:
@@ -1112,7 +1201,8 @@ def _press(node: Any) -> Callable[..., bool | None]:
     return press
 
 
-def _plan(current: Snapshot, facts: dict[str, str]) -> tuple[str, dict[str, str]]:
+def _plan(current: Snapshot, facts: dict[str, str],
+          asked: list[str] | None = None) -> tuple[str, dict[str, str]]:
     changes: dict[str, str] = {}
     notes: list[str] = []
     known = {normalize(item.label): item for item in current.fields}
@@ -1127,7 +1217,7 @@ def _plan(current: Snapshot, facts: dict[str, str]) -> tuple[str, dict[str, str]
             notes.append("Email is not valid. It stays blank.")
             continue
         changes[match.label] = value
-    return _plan_changes(current, changes, notes)
+    return _plan_changes(current, changes, [*notes, *(asked or [])])
 
 
 def _plan_changes(current: Snapshot, changes: dict[str, str], notes: list[str] | None = None) -> tuple[str, dict[str, str]]:

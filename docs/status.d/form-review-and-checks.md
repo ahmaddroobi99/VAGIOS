@@ -14,7 +14,8 @@
   - [x] SPEC-2.5.6: destination, page, draft and resume versions in every submit record, a kept line per press, and
     "show my applications" (read only).
   - [x] Found and fixed: a form was read from its last field up (decisions D5).
-  - [ ] Stretch SPEC-2.4.3 (free labels): see the testlog for whether it was reached.
+  - [x] Stretch SPEC-2.4.3: "my <words> is" matched to the form's own labels (synonyms, exact first);
+    two fits are asked about, never filled (decisions D7).
 - Tiers, consent and wording unchanged: submit is tier 3 with "approve submit"; fill tier 2 behind its preview.
 - Blockers: none. Not pushed, not merged.
 - Next: the owner of tests/test_form_submit.py and tests/test_m5.py fills the fixture's required fields, then the

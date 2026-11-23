@@ -345,5 +345,65 @@ class SubmitRecordTests(unittest.TestCase):
             self.assertEqual(len(actor.runtime.audit.records), before)
 
 
+def _labelled_form(*labels: str) -> tuple[Snapshot, list[bool]]:
+    """A form whose fields carry the page's own ``labels``, none of them filled."""
+    presses: list[bool] = []
+    snapshot = Snapshot("Voice OS form", 50, [_field(label) for label in labels],
+                        [Button("Submit", lambda: presses.append(True) or True)])
+    snapshot.window = TITLE
+    return snapshot, presses
+
+
+class FreeLabelTests(unittest.TestCase):
+    """SPEC-2.4.3: "my <words> is <value>" is matched against the form's own labels (normalized, a small synonym
+    list); two labels that fit are asked about, never guessed; the fill stays tier 2 behind its preview."""
+
+    def test_my_words_are_matched_to_the_forms_own_labels(self):
+        snapshot, presses = _labelled_form("Given name", "Surname *", "Email address", "Mobile phone", "Postcode",
+                                           "City")
+        actor = _actor(snapshot)
+        said = actor.accept("fill the form my first name is ada my surname is lovelace my email is ada at example dot "
+                            "com my phone is 555 010 0199 my zip code is 90210 my city is london")
+        self.assertEqual(said, "Given name Ada. Surname * Lovelace. Email address ada@example.com. Mobile phone 555 "
+                               "010 0199. Postcode 90210. City London. Say approve to fill. I will not submit.")
+        # Behind the preview: nothing is written before approve, and approve is tier 2.
+        self.assertEqual([item.writes for item in snapshot.fields], [[], [], [], [], [], []])
+        self.assertEqual(actor.accept("approve"), "Filled Given name, Surname *, Email address, Mobile phone, "
+                                                  "Postcode, and City. I did not submit.")
+        self.assertEqual([item.writes for item in snapshot.fields],
+                         [["Ada"], ["Lovelace"], ["ada@example.com"], ["555 010 0199"], ["90210"], ["London"]])
+        record = [item for item in actor.runtime.audit.records if item.get("capability") == "fill_form"][-1]
+        self.assertEqual(record["tier"], 2)
+        self.assertEqual(presses, [])
+
+    def test_two_labels_that_fit_are_asked_about_and_neither_is_filled(self):
+        snapshot, presses = _labelled_form("First name", "Last name", "Home phone", "Mobile phone", "City")
+        actor = _actor(snapshot)
+        said = actor.accept("fill the form my name is ada lovelace my phone is 555 010 0199 my city is london")
+        self.assertEqual(said, "First name stays blank. Last name stays blank. Home phone stays blank. Mobile phone "
+                               "stays blank. City London. Name could be First name or Last name; say which one, as "
+                               "my first name is. Phone could be Home phone or Mobile phone; say which one, as my home "
+                               "phone is. Say approve to fill. I will not submit.")
+        self.assertEqual(actor.accept("approve"), "Filled City. I did not submit.")
+        self.assertEqual([item.writes for item in snapshot.fields], [[], [], [], [], ["London"]])
+        # Said with the field's own label, it fits one field and is filled.
+        said = actor.accept("fill the form my mobile phone is 555 010 0199")
+        self.assertIn("Mobile phone 555 010 0199.", said)
+        self.assertEqual(actor.accept("approve"), "Filled Mobile phone. I did not submit.")
+        self.assertEqual(snapshot.fields[3].writes, ["555 010 0199"])
+        self.assertEqual(presses, [])
+
+    def test_my_and_is_inside_a_value_do_not_start_a_new_field(self):
+        snapshot, _presses = _labelled_form("Summary", "City")
+        actor = _actor(snapshot)
+        said = actor.accept("fill the form my summary is my work is compilers my city is paris")
+        self.assertEqual(said, "Summary My work is compilers. City Paris. Say approve to fill. I will not submit.")
+
+    def test_an_exact_label_wins_over_a_longer_one(self):
+        snapshot, _presses = _labelled_form("Phone", "Mobile phone")
+        said = _actor(snapshot).accept("fill the form my phone is 555 010 0199")
+        self.assertEqual(said, "Phone 555 010 0199. Mobile phone stays blank. Say approve to fill. I will not submit.")
+
+
 if __name__ == "__main__":
     unittest.main()

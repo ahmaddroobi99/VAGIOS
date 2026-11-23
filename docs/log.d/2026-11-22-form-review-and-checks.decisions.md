@@ -84,3 +84,22 @@ Branch `feat/form-review-and-checks` from `integrate/finish-2026-11-22` 250b2449
   a tree is counted, not previewed and never written), SPEC-2.4.2 (password by role or label, STATE_REQUIRED,
   `description == "required"`, a prefilled value, a non-editable entry skipped) passed at once against 250b2449;
   they are new tests, not changes. "review all fields" was in `forms._REVIEW` but not in the grammar: added.
+
+## D7. Spoken values meet the form's own labels; two fits are asked about (SPEC-2.4.3, stretch)
+
+- **Decision:** a spoken fill is read after the form is (it was read before, against `_ALIASES` alone).
+  "my <one to four words> is" names a field when the words, as plain letters and digits, are a label of this form
+  (an exact label wins), are in that label's synonym group (`_SYNONYMS`: first/given name and forename;
+  last name, surname, family name; email, e mail, email address; phone, phone number, telephone; mobile, mobile
+  phone, mobile number, cell, cell phone; zip, zip code, postcode, postal code), or are held in the label as whole
+  words ("phone" in "Mobile phone"). When two or more labels fit, none is filled and the preview asks: "Phone could
+  be Home phone or Mobile phone; say which one, as my home phone is." The fill stays tier 2 behind its preview.
+- **Kept as before:** the `_ALIASES` names are still found with or without "my", so "I have no Phone field" and the
+  Email check are unchanged; `parse_facts` (and "change X to Y", which uses it) and "from my profile" are untouched.
+  A value is presented by the name it was said as ("surname" capitalizes like Last name); an email said for a label
+  other than Email ("Email address") is checked the same way.
+- **Why the lookahead:** "my ... is" is tried at every "my", and words that name no field are not a boundary, so
+  "my summary is my work is compilers" keeps "My work is compilers" whole and "my favourite my city is" still finds
+  the city.
+- **Alternatives:** fuzzy matching (edit distance) on labels: guesses on near misses, which a fill must not; filling
+  the first of two fits: guesses; profile keys through the same matching: not asked by the item, left as it was.
