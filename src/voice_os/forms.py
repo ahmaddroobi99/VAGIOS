@@ -14,6 +14,7 @@ button again.
 
 from __future__ import annotations
 
+import datetime
 import hashlib
 import json
 import re
@@ -23,7 +24,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
-from voice_os import authz
+from voice_os import authz, resume
 from voice_os.a11y import press_action, set_text_contents
 from voice_os.approvals import EXPIRED, Request
 from voice_os.authgate import PART_WAY, UNRECORDED, Gateway, Refused, Stopped, Unrecorded
@@ -81,6 +82,35 @@ _MISSING = {
     "which fields are blank",
 }
 _SUBMIT = {"submit", "submit the form", "submit this form", "send the form"}
+# The record of each submitted form, read back (SPEC-2.5.6); read only.
+_APPLICATIONS = {
+    "show my applications",
+    "list my applications",
+    "what did i apply to",
+    "what have i applied to",
+    "show my submitted forms",
+}
+_APPLICATIONS_SAID = 5
+# What a press's record says it did, from its verdict (_Verdict): seen sent, seen refused, or neither.
+_REFUSED_EVIDENCE = "field marked invalid after submit"
+# Fields whose value is checked before submit is asked (SPEC-2.4.7), told by the words of their label.
+_PHONE_WORDS = frozenset({"phone", "telephone", "mobile", "cell", "tel"})
+_DATE_WORDS = frozenset({"date", "birthday", "dob"})
+_NUMBER_WORDS = frozenset({"age", "quantity"})
+_NUMBER_STARTS = (("number", "of"), ("how", "many"), ("years",))
+_PHONE_EXTENSION = re.compile(r"\s*(?:ext\.?|extension|x)\s*\d{1,6}\s*$", re.IGNORECASE)
+_PHONE = re.compile(r"\+?[\d\s().\-/]+")
+_NUMBER = re.compile(r"[+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
+# Dates as people and pages write them: ISO, numeric either way round, with the month's name, or a year
+# alone (a graduation or start year is a date answer; a false alarm blocks a submit).
+_DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%d/%m/%Y", "%m-%d-%Y", "%d-%m-%Y", "%d.%m.%Y", "%m/%d/%y",
+                 "%d/%m/%y", "%B %d %Y", "%b %d %Y", "%d %B %Y", "%d %b %Y", "%B %Y", "%b %Y", "%m/%Y", "%Y-%m",
+                 "%Y")
+_LOOKS_LIKE = {"phone": "a phone number", "date": "a date", "number": "a number"}
+# Firefox's address bar, read with the page in the window in front ("Search with Google or enter address").
+_ADDRESS_LABEL = "enter address"
+_HOST = re.compile(r"^(?:[a-z][a-z0-9+.\-]*://)?(?:[^@/\s]*@)?([a-z0-9\-]+(?:\.[a-z0-9\-]+)+)(?::\d+)?(?:[/?#]\S*)?$",
+                   re.IGNORECASE)
 
 
 @dataclass
@@ -255,9 +285,13 @@ class FormSession:
         cancel: CancelToken | None = None,
         sleep: Callable[[float], None] = time.sleep,
         gateway: Gateway,
+        resumes: Path | None = None,
+        wall: Callable[[], float] = time.time,
     ) -> None:
         self.audit = audit
         self.clock = clock
+        # The time of day a submit is kept with (SPEC-2.5.6); clock above only measures waits.
+        self.wall = wall
         # The actor's token (voice_os.ptt.Actor.use_cancel): Stop before a submit's press keeps it from happening,
         # and Stop after it ends the wait for what it did.
         self.cancel = cancel
@@ -276,10 +310,16 @@ class FormSession:
         self.inspect = inspect or (lambda: inspect_active(self.command_line, self.desktop))
         self.drafts = drafts
         self.profile = profile
+        # Where the resume drafts are kept (voice_os.resume.ResumeDraft.save): beside the form drafts by default.
+        self.resumes = resumes if resumes is not None else (None if drafts is None else drafts.parent / resume.FOLDER)
         self.pending: Proposal | None = None
         self.submit_pid = 0
         self.submit_until = 0.0
         self.submit_target: _FormTarget | None = None
+        # What the armed submit's records say of it: where it goes and which versions (_submit_record); no value.
+        self.submit_record: dict[str, str] = {}
+        # The window (pid, title) of the last fill, with the draft version it was saved as.
+        self._last_fill: tuple[int, str, int] | None = None
         self._version = 0
         if self.drafts is not None and self.drafts.exists():
             # Metadata only: recover monotonic version numbers, never field values.
@@ -306,6 +346,7 @@ class FormSession:
         self.submit_pid = 0
         self.submit_until = 0.0
         self.submit_target = None
+        self.submit_record = {}
         self.fill_ticket = None
         self.submit_ticket = None
 
@@ -395,6 +436,8 @@ class FormSession:
         evidence = "values matched" if verified else "value differed"
         self._log("fill_form", 2, f"Filled {len(filled)} fields.", verified, evidence, len(filled), ",".join(filled), "spoken")
         self._save("fill", proposal.title, proposal.changes, [])
+        if self.drafts is not None:
+            self._last_fill = (proposal.target.pid, proposal.target.window, self._version)
         if failed:
             names = ", ".join(failed)
             return f"{names} did not keep the value. I did not submit."
@@ -408,10 +451,12 @@ class FormSession:
             self.submit_pid = 0
             self.submit_until = 0.0
             self.submit_target = None
+            self.submit_record = {}
             self.submit_ticket = None
             return "There is nothing to submit."
         pid = self.submit_pid
         target, self.submit_target = self.submit_target, None
+        record, self.submit_record = self.submit_record, {}
         self.submit_pid = 0
         self.submit_until = 0.0
         ticket, self.submit_ticket = self.submit_ticket, None
@@ -419,14 +464,14 @@ class FormSession:
                                        authz.owner_tier("forms", "submit_form"), "submit_form")
         problem, grant = _granted(granted)
         if problem == "stopped":
-            self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
+            self._log_submit(record, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
             return "Stopped. I have not submitted the form."
         if problem:
-            self._log("submit_form", 3, "The form was not submitted.", False, f"approval {problem}", 0, "", "rejected")
+            self._log_submit(record, "The form was not submitted.", False, f"approval {problem}", 0, "", "rejected")
             return "That approval is no longer valid. I have not submitted the form."
         if self.dry_run or self.read_only:
             self.gateway.release(grant)
-            self._log("submit_form", 3, "The form was not submitted.", False, "not clicked", 0, "", "rejected")
+            self._log_submit(record, "The form was not submitted.", False, "not clicked", 0, "", "rejected")
             return "Read only mode will not submit the form." if self.read_only else "The form would not be submitted."
         try:
             current = self.inspect()
@@ -435,23 +480,23 @@ class FormSession:
             return exc.message
         if current.pid != pid or not pid_allowed(current.pid, self.command_line):
             self.gateway.release(grant, "changed")
-            self._log("submit_form", 3, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
+            self._log_submit(record, "The form is not in focus.", False, "focus refused", 0, "", "rejected")
             return "The form is not in focus."
         if self._form_target(current) != target:
             self.gateway.release(grant, "changed")
-            self._log("submit_form", 3, "The form changed. I have not submitted it.", False,
-                      "form target changed", 0, "", "rejected")
+            self._log_submit(record, "The form changed. I have not submitted it.", False,
+                             "form target changed", 0, "", "rejected")
             return "The form changed. Ask to submit again so I can check the new form. I have not submitted it."
         button = _submit_button(current)
         if button is None or not callable(button.press):
             self.gateway.release(grant, "changed")
-            self._log("submit_form", 3, "There is no submit button.", False, "not clicked", 0, "", "rejected")
+            self._log_submit(record, "There is no submit button.", False, "not clicked", 0, "", "rejected")
             return "There is no submit button."
         before = _Seen.of(current)
         if self._stopped():
             # Stop came while the form was read for the press: nothing is pressed, as dictation's Enter is not.
             self.gateway.release(grant, "stopped")
-            self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
+            self._log_submit(record, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
             return "Stopped. I have not submitted the form."
         # Pressed once, holding its grant; whatever is seen afterwards, never again for this approval. Stop is looked
         # at once more after the attempt is recorded, the last moment before the press (RFC-01 §4.5).
@@ -459,25 +504,26 @@ class FormSession:
             with self.gateway.executing(grant, _SUBMIT_EFFECTS, stopped=self._stopped):
                 pressed = button.press()
         except Stopped:
-            self._log("submit_form", 3, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
+            self._log_submit(record, "Stopped. I have not submitted the form.", False, "cancelled", 0, "", "spoken")
             return "Stopped. I have not submitted the form."
         except Refused as refused:
             if refused.part_way:
-                self._log("submit_form", 3, PART_WAY, False, _PART_WAY_EVIDENCE, 0, "", "spoken")
+                self._log_submit(record, PART_WAY, False, _PART_WAY_EVIDENCE, 0, "", "spoken")
                 return PART_WAY
-            self._log("submit_form", 3, "The form was not submitted.", False, refused.evidence, 0, "", "rejected")
+            self._log_submit(record, "The form was not submitted.", False, refused.evidence, 0, "", "rejected")
             return UNRECORDED if isinstance(refused, Unrecorded) else (
                 "That approval is no longer valid. I have not submitted the form.")
         if pressed is not None and not pressed:
             said = "The submit button did not run."
             self.gateway.verified(grant, ok=False, level="effect")
-            self._log("submit_form", 3, said, False, "not clicked", 0, "", "spoken")
+            self._log_submit(record, said, False, "not clicked", 0, "", "spoken")
             return said
         # Taken, or asked with no answer (None): either may have sent the form, so what it did is looked at.
         verdict = self._after_press(before)
         self.gateway.verified(grant, ok=verdict.verified, level="effect")
-        self._log("submit_form", 3, verdict.said, verdict.verified, verdict.evidence, len(verdict.labels),
-                  ",".join(verdict.labels), "spoken")
+        self._log_submit(record, verdict.said, verdict.verified, verdict.evidence, len(verdict.labels),
+                         ",".join(verdict.labels), "spoken")
+        self._keep_submit(record, verdict)
         return verdict.said
 
     def _after_press(self, before: _Seen) -> _Verdict:
@@ -526,6 +572,8 @@ class FormSession:
             return self._review(only_missing=False)
         if text in _MISSING:
             return self._review(only_missing=True)
+        if text in _APPLICATIONS:
+            return self._applications()
         if text in _SUBMIT:
             return self._arm_submit()
         changed = _CHANGE.match(text)
@@ -643,6 +691,12 @@ class FormSession:
         button = _submit_button(current)
         if button is None:
             return "There is no submit button."
+        problems = _format_problems(current)
+        if problems:
+            # A value the page would likely refuse is said before anything is asked (SPEC-2.4.7): by its field's
+            # name, never its value. Nothing waits, so no approve can press the button.
+            fix = "Correct it" if len(problems) == 1 else "Correct them"
+            return f"{' '.join(problems)} {fix} and say submit again. I have not submitted it."
         # The gateway decides (RFC-01 A4; recorded, BC-4); the words stay the mode's first, then the owner table's.
         target = self._form_target(current)
         decision = self.gateway.authorise(AuthorisationRequest(
@@ -660,8 +714,62 @@ class FormSession:
         self.submit_pid = current.pid
         self.submit_target = target
         self.submit_until = self.clock() + _APPROVAL_SECONDS
-        self._log("submit_form", 3, "Waiting for approve submit.", False, "not clicked", 0, "", "pending")
+        self.submit_record = self._submit_record(current)
+        self._log_submit(self.submit_record, "Waiting for approve submit.", False, "not clicked", 0, "", "pending")
         return "Say approve submit to submit the form. I have not submitted it."
+
+    def _submit_record(self, current: Snapshot) -> dict[str, str]:
+        """What the records of this submit keep of it (SPEC-2.5.6): where the form goes (the site's host when the
+        address bar was read with the page, else the page's name), the page's name, the form draft version this
+        session filled it with, and the newest saved resume draft. Names and numbers only, never a value of the
+        form: the approval it arms is bound to the form read now (_FormTarget), address bar included, so the press
+        goes where this says."""
+        page = page_name(current.window or current.title)
+        host = next((found for item in current.fields
+                     if _ADDRESS_LABEL in normalize(item.label) and (found := _host(item.value))), "")
+        last = self._last_fill
+        draft = str(last[2]) if last is not None and last[:2] == (current.pid, current.window) else ""
+        return {"destination": host or page, "page": page, "draft_version": draft,
+                "resume_version": resume.latest_version(self.resumes)}
+
+    def _keep_submit(self, record: dict[str, str], verdict: _Verdict) -> None:
+        """A press kept beside the drafts, with when it was and what it was seen to do, for "show my applications";
+        the audit record holds it too, so a file that cannot be written loses only this readout."""
+        if self.drafts is None:
+            return
+        result = ("submitted" if verdict.verified
+                  else "not submitted" if verdict.evidence == _REFUSED_EVIDENCE else "not confirmed")
+        when = datetime.datetime.fromtimestamp(self.wall()).astimezone().isoformat(timespec="seconds")
+        entry = {"action": "submit", "time": when, **record, "result": result, "submitted": verdict.verified}
+        try:
+            append_private(self.drafts, json.dumps(entry, ensure_ascii=True) + "\n")
+        except OSError:
+            return
+
+    def _applications(self) -> str:
+        """The forms submitted, newest first, as their records keep them (_keep_submit); read only."""
+        entries: list[dict[str, Any]] = []
+        try:
+            lines = [] if self.drafts is None or not self.drafts.is_file() else (
+                self.drafts.read_text(encoding="utf-8").splitlines())
+        except OSError:
+            lines = []
+        for line in lines:
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(entry, dict) and entry.get("action") == "submit":
+                entries.append(entry)
+        if not entries:
+            return "No application is on record."
+        if len(entries) == 1:
+            head = "1 application on record."
+        elif len(entries) <= _APPLICATIONS_SAID:
+            head = f"{len(entries)} applications on record, newest first."
+        else:
+            head = f"{len(entries)} applications on record; the newest {_APPLICATIONS_SAID}."
+        return " ".join([head, *(_application(entry) for entry in reversed(entries[-_APPLICATIONS_SAID:]))])
 
     def _form_target(self, current: Snapshot) -> _FormTarget:
         """The identity a fill or submit approval is bound to: exact labels/values and process lifetime; SHA-256
@@ -745,6 +853,7 @@ class FormSession:
             self.submit_pid = 0
             self.submit_until = 0.0
             self.submit_target = None
+            self.submit_record = {}
             self.submit_ticket = None
 
     def _save(self, action: str, title: str, changes: dict[str, str], blank: list[str]) -> None:
@@ -771,6 +880,7 @@ class FormSession:
         count: int,
         labels: str,
         approval: str,
+        extra: dict[str, str] | None = None,
     ) -> None:
         if self.audit is None:
             return
@@ -780,7 +890,7 @@ class FormSession:
                 "goal": "Fill the form." if capability != "inspect_form" else "Review the form.",
                 "step_id": f"{capability}-1",
                 "capability": capability,
-                "arguments": {"target": "form", "count": str(count), "labels": labels},
+                "arguments": {"target": "form", "count": str(count), "labels": labels, **(extra or {})},
                 "tier": tier,
                 "approval": approval,
                 "outcome": outcome,
@@ -790,6 +900,11 @@ class FormSession:
                 "read_only": self.read_only,
             }
         )
+
+    def _log_submit(self, record: dict[str, str], outcome: str, verified: bool, evidence: str, count: int,
+                    labels: str, approval: str) -> None:
+        """A submit's record (tier 3), with where it goes and which versions (_submit_record)."""
+        self._log("submit_form", 3, outcome, verified, evidence, count, labels, approval, record)
 
 
 class FormNote(Exception):
@@ -840,7 +955,9 @@ def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
         _collect(node, pyatspi, fields, buttons, unlabeled_box)
         if _hidden_page(node, pyatspi):
             continue
-        for index in range(min(count, 40)):
+        # Pushed last child first, so the first is taken first: fields are read, reviewed and previewed in the
+        # page's order (pushed first child first, a form was read from its last field up).
+        for index in reversed(range(min(count, 40))):
             try:
                 stack.append(node.getChildAtIndex(index))
             except Exception:
@@ -1045,6 +1162,68 @@ def _find(current: Snapshot, label: str) -> Field | None:
     return None
 
 
+def _format_problems(current: Snapshot) -> list[str]:
+    """What is said of each filled phone, date or number field (told by its label) whose value does not look like
+    one, in the form's order (SPEC-2.4.7). Blank and password fields are not checked. The value is never said."""
+    problems = []
+    for item in current.fields:
+        value = item.value.strip()
+        kind = _field_format(item.label)
+        if not kind or not value or item.kind == "password" or _value_ok(kind, value):
+            continue
+        problems.append(f"{item.label} does not look like {_LOOKS_LIKE[kind]}.")
+    return problems
+
+
+def _field_format(label: str) -> str:
+    """"phone", "date" or "number" when the label names such a field, else ""."""
+    words = tuple(re.findall(r"[a-z]+", label.lower()))
+    if _PHONE_WORDS.intersection(words):
+        return "phone"
+    if _DATE_WORDS.intersection(words):
+        return "date"
+    if _NUMBER_WORDS.intersection(words) or any(words[:len(start)] == start for start in _NUMBER_STARTS):
+        return "number"
+    return ""
+
+
+def _value_ok(kind: str, value: str) -> bool:
+    if kind == "phone":
+        # Digits with the usual separators, an optional + and extension: 7 to 15 digits (ITU-T E.164 allows 15).
+        text = _PHONE_EXTENSION.sub("", value)
+        return bool(_PHONE.fullmatch(text)) and 7 <= sum(char.isdigit() for char in text) <= 15
+    if kind == "number":
+        return bool(_NUMBER.fullmatch(value))
+    text = " ".join(re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", value.replace(",", " "), flags=re.IGNORECASE).split())
+    for shape in _DATE_FORMATS:
+        try:
+            datetime.datetime.strptime(text, shape)
+        except ValueError:
+            continue
+        return True
+    return False
+
+
+def _host(address: str) -> str:
+    """The host of what an address bar shows (with or without its scheme); "" for anything else, a search typed in
+    it included."""
+    found = _HOST.match(address.strip())
+    return found.group(1).lower() if found else ""
+
+
+def _application(entry: dict[str, Any]) -> str:
+    """One kept submit, as "show my applications" says it."""
+    when = str(entry.get("time", ""))[:16].replace("T", " ")
+    page = str(entry.get("page", "")) or "A form"
+    where = str(entry.get("destination", ""))
+    parts = [f"{page} at {where}" if where and where != page else page, str(entry.get("result", "not confirmed"))]
+    if entry.get("draft_version"):
+        parts.append(f"form draft {entry['draft_version']}")
+    if entry.get("resume_version"):
+        parts.append(f"resume {entry['resume_version']}")
+    return f"{when}: {', '.join(parts)}."
+
+
 def _decided(before: _Seen, after: _Seen) -> _Verdict | None:
     """What one read after the press shows the press did; None while it shows neither outcome.
 
@@ -1061,7 +1240,7 @@ def _decided(before: _Seen, after: _Seen) -> _Verdict | None:
     if not refused:
         return None
     return _Verdict(f"The form was not submitted: the page marks {_join(list(refused))} as invalid.", False,
-                    "field marked invalid after submit", refused)
+                    _REFUSED_EVIDENCE, refused)
 
 
 def _unconfirmed(before: _Seen, after: _Seen | None, stopped: bool) -> _Verdict:
