@@ -45,3 +45,33 @@ Written before the code (the rule of 2026-11-16: what the person meets changes).
 - **Unverified live:** that Firefox's real tree gives the page the document-web role with the address bar outside it
   is from the AT-SPI role's definition and the fixtures, not from a browser read here (none may be started). The
   label rule covers an English Firefox when the page is not found.
+
+## D2. R4: the page has a read of its own, before the browser's bars
+
+- **Decision:** `inspect_active` first looks for the pages showing in the window in front (`_pages`: AT-SPI's
+  document-web and document-frame roles), then reads them (`_walk`, 500 objects, the page's order), then reads the
+  window outside any page in a second read of 500 objects of its own. The page's fields come first in the snapshot
+  (`chrome` False), the browser's own after them (`chrome` True). A window with no page is read exactly as before,
+  in one read, and tells no field apart (`chrome` None).
+- **Why:** one read of 500 objects started at the window, and a browser's bars come before its page in the tree.
+  With 40 tabs and 40 bookmark folders (480 objects) the read took the address bar and 9 of a form's 20 fields and
+  never reached its submit button: "submit" said "There is no submit button." (`red-R3-R4.txt`). Since
+  form-review-and-checks D5 the fields are read first to last, so what a crowded window lost was the form's end.
+- **How the page is found:** from the window's end (the last child first), reading only each object's role and
+  children, 500 objects at most, never entering a page. In Firefox the toolbox (tabs, navigation bar, bookmarks)
+  precedes the browser box in the window, so the page is met within a few objects however many tabs there are; a
+  search in the tree's order would have spent itself on the same crowd.
+- **The submit record's site** (`_submit_record`) is taken from an address bar that is not a field of the page
+  (`chrome` is not False). With the page read first, a page's own field labelled "Search or enter address" would
+  otherwise come before the real address bar and name the destination.
+- **Cost, stated:** one more pass over the window's bars that reads two properties of each object, and at most
+  1,000 fully read objects (500 of the page, 500 outside it) where it was 500. The bars' read still ends at 500:
+  past that many objects before the address bar (more than about 80 tabs), the record names the page instead of
+  the site, as it does in any window whose address bar is not read.
+- **Alternatives:** one read that takes the window's children last first (the review's first suggestion): a window
+  with no page would then lose its start instead of its end past 500 objects, undoing D5's order for dialogs, and
+  the address bar would share the page's budget (a long page would lose the site); a larger single budget: the
+  crowd grows with the tabs, a fixed number only moves the cliff.
+- **Unverified live:** the order of Firefox's real accessibility tree (toolbox before the page) is from Firefox's
+  window document, not from a read here; no browser may be started by this batch. If a browser put its page first,
+  the search still finds it (it walks the bars before it, within 500 objects). MANUAL-PENDING in the test log.

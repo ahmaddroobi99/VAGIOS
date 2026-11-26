@@ -9,7 +9,8 @@
 - Checklist (finding → tests):
   - [x] R3, the browser's own fields are never a fill target → `tests/test_form_review.py::AddressBarTests` (7 tests;
     decisions D1).
-  - [ ] R4, the page is read before the browser's bars.
+  - [x] R4, the page is read before the browser's bars, each in a read of its own →
+    `tests/test_form_review.py::CrowdedWindowTests` (4 tests; decisions D2).
   - [ ] R5, `untested_files` bounded, Stop checked, no whole-file read.
   - [ ] R6, the files/devtools import cycle.
   - [ ] R11, `arecord -l` with a time limit.

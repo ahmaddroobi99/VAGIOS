@@ -123,6 +123,9 @@ _LOOKS_LIKE = {"phone": "a phone number", "date": "a date", "number": "a number"
 _ADDRESS_LABEL = "enter address"
 # Its whole label, as plain words (_words), whichever search engine it names; the browser's own field (_browsers_own).
 _ADDRESS_BAR = re.compile(r"search (?:with .+ )?or enter address")
+# The most objects one read of a window takes (_walk), and the most children of one object.
+_NODES = 500
+_CHILDREN = 40
 _HOST = re.compile(r"^(?:[a-z][a-z0-9+.\-]*://)?(?:[^@/\s]*@)?([a-z0-9\-]+(?:\.[a-z0-9\-]+)+)(?::\d+)?(?:[/?#]\S*)?$",
                    re.IGNORECASE)
 
@@ -832,8 +835,10 @@ class FormSession:
         form: the approval it arms is bound to the form read now (_FormTarget), address bar included, so the press
         goes where this says."""
         page = page_name(current.window or current.title)
-        host = next((found for item in current.fields
-                     if _ADDRESS_LABEL in normalize(item.label) and (found := _host(item.value))), "")
+        # Never from a field of the page (Field.chrome False): the page's fields are read before the browser's own,
+        # and one labelled as the address bar would name the destination in its place.
+        host = next((found for item in current.fields if item.chrome is not False
+                     and _ADDRESS_LABEL in normalize(item.label) and (found := _host(item.value))), "")
         last = self._last_fill
         draft = str(last[2]) if last is not None and last[:2] == (current.pid, current.window) else ""
         return {"destination": host or page, "page": page, "draft_version": draft,
@@ -1050,39 +1055,85 @@ def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
     fields: list[Field] = []
     buttons: list[Button] = []
     unlabeled_box = [0]
-    # Each object with whether it is inside a page (a showing web document): a field outside one is the browser's
-    # own (Field.chrome), when the window has a page at all.
-    stack = [(_front_window(app, window, title, pyatspi), False)]
-    paged = False
+    front = _front_window(app, window, title, pyatspi)
+    pages = _pages(front, pyatspi)
+    if pages:
+        # The page first, in a read of its own: a browser's bars (tabs, toolbars, bookmarks) come before its page
+        # in the tree and can hold more objects than a read takes, which cost a long form its last fields and its
+        # submit button. Then the window outside any page, in a second read: its fields are the browser's own
+        # (Field.chrome), kept because the address bar says where a submit goes (_submit_record).
+        _walk(pages, pyatspi, fields, buttons, unlabeled_box)
+        for item in fields:
+            item.chrome = False
+        own: list[Field] = []
+        _walk([front], pyatspi, own, buttons, unlabeled_box, pages=False)
+        for item in own:
+            item.chrome = True
+        fields.extend(own)
+    else:
+        # A window with no page (a dialog, a program that is no browser): one read, and no field is told apart.
+        _walk([front], pyatspi, fields, buttons, unlabeled_box)
+    return Snapshot(title=title, pid=pid, fields=fields, buttons=buttons, unlabeled=unlabeled_box[0],
+                    window=window, window_id=window_id)
+
+
+def _walk(roots: list[Any], pyatspi: Any, fields: list[Field], buttons: list[Button], unlabeled_box: list[int],
+          *, pages: bool = True) -> None:
+    """One read: the fields and buttons under ``roots``, in the tree's order, _NODES objects at most and _CHILDREN
+    children of each. A page not showing is never entered (_hidden_page); with ``pages`` False no page is, showing
+    or not (the read of a browser's own bars)."""
+    stack = list(reversed(roots))
     seen = 0
-    while stack and seen < 500:
-        node, inside = stack.pop()
+    while stack and seen < _NODES:
+        node = stack.pop()
         seen += 1
         try:
             count = node.childCount
         except Exception:
             continue
-        known = len(fields)
+        if not pages and _is_page(node, pyatspi):
+            continue
         _collect(node, pyatspi, fields, buttons, unlabeled_box)
-        for item in fields[known:]:
-            item.chrome = not inside
         if _hidden_page(node, pyatspi):
             continue
-        inside = inside or _is_page(node, pyatspi)
-        paged = paged or inside
         # Pushed last child first, so the first is taken first: fields are read, reviewed and previewed in the
         # page's order (pushed first child first, a form was read from its last field up).
-        for index in reversed(range(min(count, 40))):
+        for index in reversed(range(min(count, _CHILDREN))):
             try:
-                stack.append((node.getChildAtIndex(index), inside))
+                stack.append(node.getChildAtIndex(index))
             except Exception:
                 continue
-    if not paged:
-        # A window with no page (a dialog, a program that is no browser): no field is told apart.
-        for item in fields:
-            item.chrome = None
-    return Snapshot(title=title, pid=pid, fields=fields, buttons=buttons, unlabeled=unlabeled_box[0],
-                    window=window, window_id=window_id)
+
+
+def _pages(window: Any, pyatspi: Any) -> list[Any]:
+    """The pages showing in ``window`` (web documents), in the tree's order; none for a window that has none.
+
+    Looked for last child first: a browser's own bars come before its page (in Firefox the toolbox with the tabs,
+    the navigation bar and the bookmarks precedes the browser box), so the page is met before a crowd of tabs can
+    use the search up. Only an object's role and children are read, _NODES objects at most, and no page is entered
+    (a frame inside a page is part of that page's read)."""
+    roles = _page_roles(pyatspi)
+    found: list[Any] = []
+    stack = [window] if roles else []
+    seen = 0
+    while stack and seen < _NODES:
+        node = stack.pop()
+        seen += 1
+        try:
+            if node.getRole() in roles:
+                if node.getState().contains(pyatspi.STATE_SHOWING):
+                    found.append(node)
+                continue
+            count = node.childCount
+        except Exception:
+            continue
+        for index in range(min(count, _CHILDREN)):
+            try:
+                stack.append(node.getChildAtIndex(index))
+            except Exception:
+                continue
+    found.reverse()
+    return found
 
 
 def _front_window(app: Any, title: str, program: str, pyatspi: Any) -> Any:
@@ -1140,7 +1191,7 @@ def _page_roles(pyatspi: Any) -> set[Any]:
 
 
 def _is_page(node: Any, pyatspi: Any) -> bool:
-    """``node`` is a page (one showing: a hidden one is never entered, _hidden_page)."""
+    """``node`` is a page, showing or not."""
     try:
         return node.getRole() in _page_roles(pyatspi)
     except Exception:

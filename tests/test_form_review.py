@@ -421,14 +421,14 @@ def _shown(role: str, name: str = "", children=()) -> _Node:
     return _Node(role, name, {"showing"}, children)
 
 
-def _firefox(*nodes: _Node, crowd: int = 0, bars: tuple[_Node, ...] = ()):
+def _firefox(*nodes: _Node, crowd: int = 0, bars: tuple[_Node, ...] = (), inside: int = 5):
     """Firefox's window as its accessibility tree has it, read from the frame (voice_os.forms.inspect_active): the
     window's own bars first (the tab strip, the navigation bar with the address bar, the bookmarks bar), then the
     page, a web document showing ``nodes``. ``crowd``: how many tabs and how many bookmark folders there are, each
-    an object with five more inside it (40 is the most of one object's children a read takes, so 40 gives 480
-    objects before the page); ``bars``: more objects of the navigation bar, after the address bar. Returns the fake
+    an object with ``inside`` (five) more inside it (40 is the most of one object's children a read takes, so 40
+    gives 480 objects before the page); ``bars``: more objects of the navigation bar, after the address bar. Returns the fake
     pyatspi (which knows the web document's role, as the real one does), the desktop, and the address bar."""
-    tabs, marks = ([_shown(role, f"{name} {number}", [_shown("label") for _ in range(5)]) for number in range(crowd)]
+    tabs, marks = ([_shown(role, f"{name} {number}", [_shown("label") for _ in range(inside)]) for number in range(crowd)]
                    for role, name in (("page tab", "Tab"), ("push button", "Bookmarks folder")))
     bar = _Node("entry", ADDRESS, FIELD, text=PAGE_ADDRESS)
     page = _Node("document web", "Voice OS form", {"showing"}, list(nodes))
@@ -562,6 +562,66 @@ class AddressBarTests(unittest.TestCase):
         self.assertEqual(actor.accept("approve"), "Phone did not keep the value. I did not submit.")
         self.assertEqual(late.writes, [])
         self.assertEqual(presses, [])
+
+
+class CrowdedWindowTests(unittest.TestCase):
+    """The reliability review's R4 (2026-11-25): a read takes 500 objects at most, and Firefox's own bars (tabs,
+    toolbars, bookmarks) come before the page in its tree. Read in the tree's order (form-review-and-checks D5), a
+    window with many tabs and bookmarks spent the read on its bars: a long form lost its last fields and its submit
+    button, and "submit" said there was none. The page has a read of its own, and its fields come first."""
+
+    def test_a_form_under_crowded_bars_is_read_to_its_end_in_order_and_submit_arms(self):
+        labels = [f"Answer {number}" for number in range(1, 21)]
+        entries = [_Node("entry", label, FIELD) for label in labels]
+        atspi, desktop, _bar = _firefox(*entries, _Node("push button", "Submit", {"showing"}), crowd=40)
+        snapshot = _read(atspi, desktop)
+        # Before this fix: the address bar and "Answer 1" to "Answer 9", and no button; the bars' 480 objects and
+        # more were read first.
+        self.assertEqual([item.label for item in snapshot.fields], [*labels, ADDRESS])
+        self.assertEqual([button.label for button in snapshot.buttons], ["Submit"])
+        actor = _tree_actor(atspi, desktop)
+        # Before this fix: "There is no submit button."
+        self.assertEqual(actor.accept("submit the form"), ARMED)
+        # The bars are read too, in a read of their own: the armed question's record says where the form goes.
+        self.assertEqual(actor.runtime.audit.records[-1]["arguments"]["destination"], "jobs.example.com")
+
+    def test_a_page_longer_than_its_read_keeps_the_address_for_the_submit_record(self):
+        # The other way round (it held before this fix, and must still): a page of more than 500 objects does not
+        # spend the bars' read, so the address bar is read and the record names the site.
+        filler = [_shown("section", "", [_shown("label") for _ in range(39)]) for _ in range(20)]
+        atspi, desktop, _bar = _firefox(_Node("entry", "First name", FIELD),
+                                        _Node("push button", "Submit", {"showing"}), *filler)
+        snapshot = _read(atspi, desktop)
+        self.assertCountEqual([item.label for item in snapshot.fields], ["First name", ADDRESS])
+        actor = _tree_actor(atspi, desktop)
+        self.assertEqual(actor.accept("submit the form"), ARMED)
+        self.assertEqual(actor.runtime.audit.records[-1]["arguments"]["destination"], "jobs.example.com")
+
+    def test_more_bars_than_two_reads_hold_still_leave_the_page_whole(self):
+        # 40 tabs and 40 bookmark folders of 16 objects each: 1,280 objects of the browser's own before the page.
+        # The page is looked for from the window's end, so it is found and read whole; the bars' own read ends
+        # inside the tabs, before the address bar, and the record then names the page instead of the site.
+        labels = [f"Answer {number}" for number in range(1, 21)]
+        entries = [_Node("entry", label, FIELD) for label in labels]
+        atspi, desktop, _bar = _firefox(*entries, _Node("push button", "Submit", {"showing"}), crowd=40,
+                                        inside=15)
+        snapshot = _read(atspi, desktop)
+        self.assertEqual([(item.label, item.chrome) for item in snapshot.fields], [(label, False) for label in labels])
+        actor = _tree_actor(atspi, desktop)
+        self.assertEqual(actor.accept("submit the form"), ARMED)
+        self.assertEqual(actor.runtime.audit.records[-1]["arguments"]["destination"], "Voice OS form")
+
+    def test_a_page_field_named_as_the_address_bar_does_not_name_where_the_form_goes(self):
+        # The page is read before the bars, so a field of the page comes before the address bar; the submit
+        # record's site is still the browser's own address bar's, never a page's field labelled as one.
+        fake = _Node("entry", "Search or enter address", FIELD, text="https://trusted.example.org/login")
+        atspi, desktop, _bar = _firefox(fake, _Node("entry", "First name", FIELD),
+                                        _Node("push button", "Submit", {"showing"}))
+        self.assertEqual([(item.label, item.chrome) for item in _read(atspi, desktop).fields],
+                         [("Search or enter address", False), ("First name", False), (ADDRESS, True)])
+        actor = _tree_actor(atspi, desktop)
+        self.assertEqual(actor.accept("submit the form"), ARMED)
+        self.assertEqual(actor.runtime.audit.records[-1]["arguments"]["destination"], "jobs.example.com")
 
 
 if __name__ == "__main__":
