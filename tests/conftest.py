@@ -120,6 +120,23 @@ T6_SUITES = frozenset({
 })
 
 
+# The memory of the machine the suite runs on never decides a test. memwatch.launch_headroom falls back to the real
+# /proc when a test's context names no proc, and refuses a large start (Firefox, VS Code) while memory and swap are
+# both nearly used: on 2026-11-23 the gate failed in test_m3, test_ws_persistence and test_ws_recovery only while this
+# laptop's free swap was under 25 %. So the real /proc reads as a roomy machine in every test; any other folder (a
+# test's own fake /proc, as in tests/test_memwatch.py) is read as it is (tests/test_host_isolation.py).
+ROOMY = {"MemTotal": 8_000_000, "MemAvailable": 6_000_000, "SwapTotal": 8_000_000, "SwapFree": 8_000_000}
+
+
+@pytest.fixture(autouse=True)
+def _host_memory_is_roomy(monkeypatch: pytest.MonkeyPatch) -> None:
+    from voice_os import memwatch
+
+    real = memwatch._meminfo
+    monkeypatch.setattr(memwatch, "_meminfo",
+                        lambda proc: dict(ROOMY) if Path(proc) == Path("/proc") else real(proc))
+
+
 @pytest.fixture(scope="module", autouse=True)
 def _gateway_sentinel(request: pytest.FixtureRequest) -> Any:
     """RFC-01's T6 (tests/gateway_sentinel.py): in the runtime's suites, every capability's run must hold a grant."""
