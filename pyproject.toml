@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "voice-os"
-version = "0.1.0"
+version = "1.0.0"
 description = "Local voice control and reviewed dictation for the Linux desktop"
 requires-python = ">=3.14"
 dependencies = ["vosk==0.3.45", "anthropic==1.15.0"]

@@ -140,6 +140,17 @@ default, so right-click the orb once to answer, or use `./voice-os install`.
 **Quitting.** Settings → **Quit Voice OS**. A Voice OS started in a terminal also quits on Ctrl+C there. Started
 from the menu, each start and stop is written with its reason to `state/logs/panel.log`.
 
+### Supported desktop
+
+Added 2026-11-22 (code at `250b2449`). Voice OS needs an **X11** session: it is developed and run on Ubuntu 26.04
+with the Xfce desktop (Xubuntu) under X11. **Wayland is not supported**: Voice OS reads and drives windows with `xdotool` (keys, typing, clicks,
+the window in front), `wmctrl` (listing and activating windows) and `xprop` (window properties), which work only with
+an X server, so under Wayland it cannot see or act on other programs' windows. To check your session, run
+`echo $XDG_SESSION_TYPE` (it should print `x11`); if it prints `wayland`, log out and choose an X11 (Xfce) session at
+the login screen. `./voice-os check` lists the tools, the speech models and the microphone Voice OS needs (README
+"Prerequisites"); it does not yet read the session type. When it reports a failure, the fix is in
+[runbooks/](runbooks/README.md).
+
 ## 2. Speak
 
 ### Hands-free, the default

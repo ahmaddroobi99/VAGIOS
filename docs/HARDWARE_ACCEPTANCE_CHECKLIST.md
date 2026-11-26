@@ -496,6 +496,44 @@ MIC-06 is in sitting 4 (HW-4.2), with the Stop button.
 |---|---|---|---|
 | pending (not run) | | | |
 
+### HW-2.12 Next field, a named sheet, and resume after a restart
+
+- **From:** base REQ-DONE-2 ("next field" continues in the next field; "resume" returns to the right field or sheet),
+  with REQ-RS-2b, REQ-RS-4, REQ-RS-6b and REQ-RS-8 (`docs/aios/requirements/base.md`). Added 2026-11-22 for the code
+  at `250b2449`; no live check covered sheets or resume before (HW-2.4 covers a focus change only). Status:
+  MANUAL-PENDING.
+- **Prerequisites:** the microphone. A spreadsheet with two sheets, `Sheet1` and `Budget`, open in LibreOffice Calc
+  (or in Google Sheets in Firefox), with cells you may type into. Field and sheet resume exist only in the
+  open-microphone mode `./voice-os listen` (`src/voice_os/dictate.py`; the writing target is kept in
+  `state/session.json`, so it survives a restart). Quit the Voice OS window first (Settings → **Quit Voice OS**), so
+  only one program listens.
+- **Steps:**
+  1. In a terminal: `cd /home/ahmad/Desktop/OS && ./voice-os listen`. Wait for "Layla is listening. Say Layla, then
+     what you want."
+  2. Click cell A1 of `Sheet1`. Say "Layla, start writing", then "one two three".
+  3. Say "Layla, next field", then "four five six". Expect the reply "Field 2." and the words in the next cell (B1,
+     reached by Tab, or by accessibility focus when the cell is exposed).
+  4. Say "Layla, sheet budget". Expect "Sheet budget." with the `Budget` tab in front, or "Sheet budget. I could not
+     see that tab, the name is saved." Then say "seven eight nine".
+  5. Say "Layla, stop writing". Press Ctrl+C in the terminal, then start `./voice-os listen` again.
+  6. Click a cell of `Sheet1`, so `Budget` is not in front. Say "Layla, resume sheet budget". Expect "Resumed budget."
+     with the `Budget` tab in front (or "Resumed. I could not see the budget tab."). Then say "ten".
+  7. Say "Layla, stop writing", click a cell of `Sheet1` again, then say "Layla, resume". Expect "Resumed budget." (the
+     last target) and the next words, "eleven", in `Budget`.
+- **Should happen:** each move is said, and the next words land where it said: B1 after "next field", the `Budget`
+  sheet after "sheet budget" and after the restart's "resume sheet budget". Nothing is typed into the terminal.
+- **Evidence:** the terminal's `heard:` lines and the spoken replies; the cells' contents; `state/session.json`
+  before and after the restart (mode 600).
+- **Pass:** every reply matches the step and every phrase lands in the cell or sheet it named, after the restart too.
+  **Fail:** words land in another cell or sheet, a move is said but not made, or resume after the restart goes
+  elsewhere.
+- **Undo:** close the spreadsheet without saving; say "Layla, stop writing" and Ctrl+C in the terminal; start the
+  Voice OS window again from the menu.
+
+| Status | Run on | Result | In TESTLOG |
+|---|---|---|---|
+| pending (not run) | | | |
+
 ---
 
 ## Sitting 3. One live coding-agent job
@@ -1010,6 +1048,7 @@ All pending (not run). No live, hardware, microphone, Bridge-pairing, agent-job 
 | HW-2.9 | Research goal by Autopilot | 2 | pending (not run) |
 | HW-2.10 | Phase 6 goals by voice (I-A to I-D, I-F) | 2 | pending (not run) |
 | HW-2.11 | Restart and history | 2 | pending (not run) |
+| HW-2.12 | Next field, a named sheet, resume after a restart | 2 | pending (not run) |
 | HW-3.1 | Read-only Codex job | 3 | pending (not run) |
 | HW-3.2 | Same with Claude Code | 3 | pending (not run) |
 | HW-3.3 | Cancel a running job | 3 | pending (not run) |
