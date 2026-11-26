@@ -121,6 +121,8 @@ _DATE_FORMATS = ("%Y-%m-%d", "%Y/%m/%d", "%m/%d/%Y", "%d/%m/%Y", "%m-%d-%Y", "%d
 _LOOKS_LIKE = {"phone": "a phone number", "date": "a date", "number": "a number"}
 # Firefox's address bar, read with the page in the window in front ("Search with Google or enter address").
 _ADDRESS_LABEL = "enter address"
+# Its whole label, as plain words (_words), whichever search engine it names; the browser's own field (_browsers_own).
+_ADDRESS_BAR = re.compile(r"search (?:with .+ )?or enter address")
 _HOST = re.compile(r"^(?:[a-z][a-z0-9+.\-]*://)?(?:[^@/\s]*@)?([a-z0-9\-]+(?:\.[a-z0-9\-]+)+)(?::\d+)?(?:[/?#]\S*)?$",
                    re.IGNORECASE)
 
@@ -134,6 +136,9 @@ class Field:
     set_text: object = None
     # The page marks it invalid (AT-SPI's invalid-entry state).
     invalid: bool = False
+    # Whose field it is, when the window read has a page (inspect_active): True for one outside the page, the
+    # browser's own (its address bar, its search bar); False for one of the page. None: not told (_browsers_own).
+    chrome: bool | None = None
 
 
 @dataclass
@@ -272,7 +277,8 @@ def _spoken_facts(spoken: str, current: Snapshot) -> tuple[dict[str, str], list[
     filled. The words are parse_facts' names or any that fit a label of this form (_fits); other "my ... is" words
     stay inside the value before them. Words that fit two labels fill neither: which one is asked, never guessed.
     The fill stays behind its preview and approve (tier 2)."""
-    labels = [item.label for item in current.fields if item.label]
+    # Never a field of the browser's own: "my address is" and "my search is" fit its address bar's label.
+    labels = [item.label for item in current.fields if item.label and not _browsers_own(item)]
     text = normalize(spoken)
     starts: list[tuple[int, int, str]] = []
     for match in _SAID.finditer(text):
@@ -324,6 +330,18 @@ def _fits(said: str, labels: list[str]) -> list[str]:
         return same
     held = re.compile(r"\b(?:" + "|".join(re.escape(name) for name in sorted(names)) + r")\b")
     return [label for label in labels if held.search(_words(label))]
+
+
+def _browsers_own(item: Field) -> bool:
+    """``item`` is not a field of the form: it is the browser's own, read with the page because the window in front
+    is read whole (its address bar gives a submit's record the site, _submit_record). Never a fill target: a value
+    said for the form would be typed into the browser's search box, and the fill would read as done.
+
+    Told by where it was read (Field.chrome) when the window has a page; else by Firefox's label for its address
+    bar ("Search with Google or enter address", "Search or enter address"), the whole label."""
+    if item.chrome is not None:
+        return item.chrome
+    return bool(_ADDRESS_BAR.fullmatch(_words(item.label)))
 
 
 def _alias(said: str) -> str:
@@ -1032,25 +1050,37 @@ def inspect_active(command_line: Any, desktop: Any = None) -> Snapshot:
     fields: list[Field] = []
     buttons: list[Button] = []
     unlabeled_box = [0]
-    stack = [_front_window(app, window, title, pyatspi)]
+    # Each object with whether it is inside a page (a showing web document): a field outside one is the browser's
+    # own (Field.chrome), when the window has a page at all.
+    stack = [(_front_window(app, window, title, pyatspi), False)]
+    paged = False
     seen = 0
     while stack and seen < 500:
-        node = stack.pop()
+        node, inside = stack.pop()
         seen += 1
         try:
             count = node.childCount
         except Exception:
             continue
+        known = len(fields)
         _collect(node, pyatspi, fields, buttons, unlabeled_box)
+        for item in fields[known:]:
+            item.chrome = not inside
         if _hidden_page(node, pyatspi):
             continue
+        inside = inside or _is_page(node, pyatspi)
+        paged = paged or inside
         # Pushed last child first, so the first is taken first: fields are read, reviewed and previewed in the
         # page's order (pushed first child first, a form was read from its last field up).
         for index in reversed(range(min(count, 40))):
             try:
-                stack.append(node.getChildAtIndex(index))
+                stack.append((node.getChildAtIndex(index), inside))
             except Exception:
                 continue
+    if not paged:
+        # A window with no page (a dialog, a program that is no browser): no field is told apart.
+        for item in fields:
+            item.chrome = None
     return Snapshot(title=title, pid=pid, fields=fields, buttons=buttons, unlabeled=unlabeled_box[0],
                     window=window, window_id=window_id)
 
@@ -1098,11 +1128,23 @@ def _front_window(app: Any, title: str, program: str, pyatspi: Any) -> Any:
 def _hidden_page(node: Any, pyatspi: Any) -> bool:
     """``node`` is a page not showing, a browser's tab behind the one in front: nothing in it is read, filled or
     pressed, whatever its own fields and buttons say of themselves. A page that cannot be read counts as hidden."""
-    pages = {getattr(pyatspi, name) for name in ("ROLE_DOCUMENT_WEB", "ROLE_DOCUMENT_FRAME") if hasattr(pyatspi, name)}
     try:
-        return node.getRole() in pages and not node.getState().contains(pyatspi.STATE_SHOWING)
+        return node.getRole() in _page_roles(pyatspi) and not node.getState().contains(pyatspi.STATE_SHOWING)
     except Exception:
         return True
+
+
+def _page_roles(pyatspi: Any) -> set[Any]:
+    """AT-SPI's roles of a page: a web document, or a document in a frame."""
+    return {getattr(pyatspi, name) for name in ("ROLE_DOCUMENT_WEB", "ROLE_DOCUMENT_FRAME") if hasattr(pyatspi, name)}
+
+
+def _is_page(node: Any, pyatspi: Any) -> bool:
+    """``node`` is a page (one showing: a hidden one is never entered, _hidden_page)."""
+    try:
+        return node.getRole() in _page_roles(pyatspi)
+    except Exception:
+        return False
 
 
 def _focused(desktop: Any) -> tuple[int, str, str] | None:
@@ -1205,7 +1247,7 @@ def _plan(current: Snapshot, facts: dict[str, str],
           asked: list[str] | None = None) -> tuple[str, dict[str, str]]:
     changes: dict[str, str] = {}
     notes: list[str] = []
-    known = {normalize(item.label): item for item in current.fields}
+    known = {normalize(item.label): item for item in current.fields if not _browsers_own(item)}
     for label, value in facts.items():
         match = known.get(normalize(label))
         if match is None:
@@ -1232,7 +1274,7 @@ def _plan_changes(current: Snapshot, changes: dict[str, str], notes: list[str] |
         if item.kind == "password":
             lines.append("Password stays blank.")
             continue
-        if item.label in clean:
+        if item.label in clean and not _browsers_own(item):
             lines.append(f"{item.label} {clean[item.label]}.")
             continue
         lines.append(f"{item.label} stays blank." if not item.value.strip() else f"{item.label} stays {item.value}.")
@@ -1245,9 +1287,11 @@ def _plan_changes(current: Snapshot, changes: dict[str, str], notes: list[str] |
 
 
 def _find(current: Snapshot, label: str) -> Field | None:
+    """The form's field labelled ``label``: what a preview's change, "change X to Y" and an approved fill look a
+    field up by, so none of them reaches a field of the browser's own (_browsers_own)."""
     wanted = normalize(label)
     for item in current.fields:
-        if normalize(item.label) == wanted:
+        if normalize(item.label) == wanted and not _browsers_own(item):
             return item
     return None
 

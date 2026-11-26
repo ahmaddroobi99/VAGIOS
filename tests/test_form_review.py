@@ -405,5 +405,164 @@ class FreeLabelTests(unittest.TestCase):
         self.assertEqual(said, "Phone 555 010 0199. Mobile phone stays blank. Say approve to fill. I will not submit.")
 
 
+PAGE_ADDRESS = "https://jobs.example.com/apply/42"
+BAR_STAYS = f"{ADDRESS} stays {PAGE_ADDRESS}."
+
+
+def _with_address_bar(*labels: str):
+    """_labelled_form with Firefox's address bar read along with it, as the submit record's fixture has it."""
+    snapshot, presses = _labelled_form(*labels)
+    bar = _field(ADDRESS, value=PAGE_ADDRESS)
+    snapshot.fields.append(bar)
+    return snapshot, bar, presses
+
+
+def _shown(role: str, name: str = "", children=()) -> _Node:
+    return _Node(role, name, {"showing"}, children)
+
+
+def _firefox(*nodes: _Node, crowd: int = 0, bars: tuple[_Node, ...] = ()):
+    """Firefox's window as its accessibility tree has it, read from the frame (voice_os.forms.inspect_active): the
+    window's own bars first (the tab strip, the navigation bar with the address bar, the bookmarks bar), then the
+    page, a web document showing ``nodes``. ``crowd``: how many tabs and how many bookmark folders there are, each
+    an object with five more inside it (40 is the most of one object's children a read takes, so 40 gives 480
+    objects before the page); ``bars``: more objects of the navigation bar, after the address bar. Returns the fake
+    pyatspi (which knows the web document's role, as the real one does), the desktop, and the address bar."""
+    tabs, marks = ([_shown(role, f"{name} {number}", [_shown("label") for _ in range(5)]) for number in range(crowd)]
+                   for role, name in (("page tab", "Tab"), ("push button", "Bookmarks folder")))
+    bar = _Node("entry", ADDRESS, FIELD, text=PAGE_ADDRESS)
+    page = _Node("document web", "Voice OS form", {"showing"}, list(nodes))
+    window = _Node("frame", TITLE, {"showing", "active"}, [
+        _shown("tool bar", "Browser tabs", [_shown("page tab list", "", tabs)]),
+        _shown("tool bar", "Navigation", [_shown("push button", "Back"), _shown("push button", "Reload"), bar,
+                                         *bars]),
+        _shown("tool bar", "Bookmarks", marks),
+        _shown("panel", "", [_shown("internal frame", "", [page])]),
+    ])
+    registry = types.SimpleNamespace(getDesktop=lambda _index: [_Node("application", "Firefox", (), [window], pid=50)])
+    atspi = types.SimpleNamespace(**vars(ATSPI), ROLE_DOCUMENT_WEB="document web", Registry=registry)
+    desktop = types.SimpleNamespace(active_window=lambda: types.SimpleNamespace(id=7, title=TITLE),
+                                    pid=lambda _wid: 50)
+    return atspi, desktop, bar
+
+
+class AddressBarTests(unittest.TestCase):
+    """The reliability review's R3 (2026-11-25): Firefox's address bar is read with the page, and the submit record
+    takes the site's host from it (SubmitRecordTests), but it is the browser's, not a field of the form. Words said
+    for a fill ("my address is", "my search is") fit its label "Search with Google or enter address"; a value
+    written there is a personal fact in the browser's search box, and the fill read as done."""
+
+    def test_a_spoken_address_or_search_proposes_nothing_for_the_browsers_address_bar(self):
+        for spoken, value in (("my address is 12 main street", "12 main street"),
+                              ("my search is python jobs", "Python jobs")):
+            with self.subTest(spoken=spoken):
+                snapshot, bar, presses = _with_address_bar("Full name", "Email")
+                actor = _actor(snapshot)
+                said = actor.accept(f"fill the form {spoken}")
+                # Before this fix: "... Search with Google or enter address 12 main street. Say approve to fill."
+                self.assertEqual(said, f"Full name stays blank. Email stays blank. {BAR_STAYS} Say approve to fill. "
+                                       "I will not submit.")
+                self.assertNotIn(value, said)
+                self.assertEqual(actor.forms.pending.changes, {})
+                self.assertEqual(actor.accept("approve"), "Filled nothing. I did not submit.")
+                # Before this fix: ["12 main street"], typed into the address bar.
+                self.assertEqual(bar.writes, [])
+                self.assertEqual(bar.value, PAGE_ADDRESS)
+                self.assertEqual([item.writes for item in snapshot.fields], [[], [], []])
+                self.assertEqual(presses, [])
+
+    def test_a_spoken_address_fills_the_forms_own_address_field_without_asking(self):
+        snapshot, bar, presses = _with_address_bar("Full name", "Street address")
+        actor = _actor(snapshot)
+        said = actor.accept("fill the form my address is 12 main street")
+        # Before this fix: "Address could be Street address or Search with Google or enter address; say which one".
+        self.assertEqual(said, f"Full name stays blank. Street address 12 main street. {BAR_STAYS} Say approve to "
+                               "fill. I will not submit.")
+        self.assertEqual(actor.accept("approve"), "Filled Street address. I did not submit.")
+        self.assertEqual(snapshot.fields[1].writes, ["12 main street"])
+        self.assertEqual(bar.writes, [])
+        self.assertEqual(presses, [])
+
+    def test_the_address_bar_is_left_alone_whichever_search_engine_names_it(self):
+        # Firefox names the bar by the default search engine: "Search with DuckDuckGo or enter address".
+        for label in ("Search with DuckDuckGo or enter address", "Search or enter address"):
+            with self.subTest(label=label):
+                snapshot, _presses = _labelled_form("Full name", "Email")
+                bar = _field(label, value=PAGE_ADDRESS)
+                snapshot.fields.append(bar)
+                actor = _actor(snapshot)
+                actor.accept("fill the form my search is python jobs my address is 12 main street")
+                self.assertEqual(actor.forms.pending.changes, {})
+                actor.accept("approve")
+                self.assertEqual(bar.writes, [])
+
+    def test_the_address_bar_read_from_firefoxs_own_tree_is_never_written(self):
+        name, email = _Node("entry", "Full name", FIELD), _Node("entry", "Email", FIELD)
+        atspi, desktop, bar = _firefox(name, email, _Node("push button", "Submit", {"showing"}))
+        self.assertIn(ADDRESS, [item.label for item in _read(atspi, desktop).fields])
+        actor = _tree_actor(atspi, desktop)
+        said = actor.accept("fill the form my address is 12 main street")
+        self.assertNotIn("12 main street", said)
+        self.assertEqual(actor.forms.pending.changes, {})
+        self.assertEqual(actor.accept("approve"), "Filled nothing. I did not submit.")
+        # Before this fix: ["12 main street"], typed into the address bar.
+        self.assertEqual((bar.writes, name.writes, email.writes), ([], [], []))
+        self.assertEqual(bar.text, PAGE_ADDRESS)
+
+    def test_any_field_of_the_browsers_own_bars_is_left_alone_and_the_pages_own_is_filled(self):
+        # Firefox's separate search bar is named as a site's search box may be. Read from the tree, a field is told
+        # by where it is, not by its label: outside the page it is the browser's, inside it the page's, whatever
+        # either is called ("Enter address" is the page's own here).
+        name, search = _Node("entry", "Full name", FIELD), _Node("entry", "Search", FIELD)
+        street = _Node("entry", "Enter address", FIELD)
+        own_search = _Node("entry", "Search", FIELD)
+        atspi, desktop, bar = _firefox(name, search, street, _Node("push button", "Submit", {"showing"}),
+                                       bars=(own_search,))
+        told = {(item.label, item.chrome) for item in _read(atspi, desktop).fields}
+        self.assertEqual(told, {("Full name", False), ("Search", False), ("Enter address", False), ("Search", True),
+                                (ADDRESS, True)})
+        actor = _tree_actor(atspi, desktop)
+        actor.accept("fill the form my search is python jobs my address is 12 main street")
+        self.assertEqual(actor.forms.pending.changes, {"Search": "Python jobs", "Enter address": "12 main street"})
+        self.assertEqual(actor.accept("approve"), "Filled Search and Enter address. I did not submit.")
+        self.assertEqual((search.writes, street.writes), (["Python jobs"], ["12 main street"]))
+        # Before this fix: the first field labelled Search is the browser's (its bars are read first), and it was
+        # the one written.
+        self.assertEqual((own_search.writes, bar.writes, name.writes), ([], [], []))
+
+    def test_a_window_with_no_page_tells_no_field_apart(self):
+        # A dialog or a program that is no browser: every field is the form's, as before.
+        atspi, desktop = _tree(_Node("entry", "Full name", FIELD), _Node("entry", "Address", FIELD))
+        self.assertEqual([(item.label, item.chrome) for item in _read(atspi, desktop).fields],
+                         [("Full name", None), ("Address", None)])
+        actor = _tree_actor(atspi, desktop)
+        actor.accept("fill the form my address is 12 main street")
+        self.assertEqual(actor.forms.pending.changes, {"Address": "12 main street"})
+
+    def test_a_change_or_an_approved_value_never_reaches_a_field_of_the_browsers_own(self):
+        snapshot, presses = _labelled_form("First name", "Email")
+        own = _field("Phone")
+        own.chrome = True
+        snapshot.fields.append(own)
+        actor = _actor(snapshot)
+        # Named by one of the fixed names ("my phone is", with or without the form's labels): not a field of the form.
+        said = actor.accept("fill the form my first name is ada my phone is 555 010 0199")
+        self.assertIn("I have no Phone field.", said)
+        self.assertEqual(actor.forms.pending.changes, {"First name": "Ada"})
+        self.assertIn("I have no Phone field.", actor.accept("change phone to 555 010 0199"))
+        self.assertEqual(actor.forms.pending.changes, {"First name": "Ada"})
+        self.assertEqual(actor.accept("approve"), "Filled First name. I did not submit.")
+        self.assertEqual(own.writes, [])
+        # Told to be the browser's only by the read made at approve: previewed as the form's, never written.
+        late = _field("Phone")
+        snapshot.fields[-1] = late
+        actor.accept("fill the form my phone is 555 010 0199")
+        self.assertEqual(actor.forms.pending.changes, {"Phone": "555 010 0199"})
+        late.chrome = True
+        self.assertEqual(actor.accept("approve"), "Phone did not keep the value. I did not submit.")
+        self.assertEqual(late.writes, [])
+        self.assertEqual(presses, [])
+
+
 if __name__ == "__main__":
     unittest.main()
