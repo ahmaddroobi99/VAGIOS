@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -13,10 +14,11 @@ from voice_os.audit import AuditLog
 from voice_os.autopilot import Autopilot
 from voice_os.console import cli as console_cli
 from voice_os.engine import Engine
-from voice_os.listen import capture_devices, run_voice
+from voice_os.listen import NO_SPEAKER, capture_devices, playback_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
 from voice_os.speech import speak, voice_label
 from voice_os.stt import Transcriber, ensure_model
+from voice_os.sysinfo import desktop_session_line, host_lines, inspect_host
 from voice_os.theater import cli as theater_cli
 
 # "continue the plan" on the command line while the window keeps a plan.
@@ -381,6 +383,20 @@ def _check() -> int:
             print(f"Microphone: {label} ({device_id})")
     else:
         print("Microphone: none listed")
+        ok = False
+    # Replies still show in the window without a speaker, so none does not fail the check (base SPEC-4.3.1).
+    speakers = playback_devices()
+    for name in speakers:
+        print(f"Speaker: {name}")
+    if not speakers:
+        print(f"Speaker: {NO_SPEAKER}")
+    # A warning only: on Wayland the desktop tools cannot act, which the person needs to know (next-steps I-5).
+    print(desktop_session_line(os.environ))
+    # CPU, RAM, graphics and one tier (aios-spec CAP-0001); a CPU or memory that cannot be read assigns none.
+    host = inspect_host()
+    for line in host_lines(host):
+        print(line)
+    if host.tier is None:
         ok = False
     try:
         import pyatspi  # noqa: F401
