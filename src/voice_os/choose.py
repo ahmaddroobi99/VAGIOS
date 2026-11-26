@@ -165,6 +165,16 @@ def _number(found: re.Match[str]) -> str:
     return str(_NUMBERS.get(raw) or int(raw))
 
 
+_PLACE = re.compile(rf"^(?:(?:i mean|install|choose|pick|take) )?(?:{_NTH}|{_NUMBER})(?: please)?$")
+
+
+def ordinal(phrase: str) -> int | None:
+    """The place in a list that ``phrase`` names as this pack reads options ("the second one", "number two", "install
+    the first one"), else None. Also how a choice between tied add-on listings is answered (voice_os.installcap)."""
+    found = _PLACE.match(phrase)
+    return int(_number(found)) if found else None
+
+
 def _unbound(option: str) -> dict[str, str]:
     return {"option": option, **dict.fromkeys(BOUND, UNBOUND)}
 
