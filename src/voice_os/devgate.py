@@ -44,6 +44,9 @@ CHECKS = ("base", "mypy", "ruff", "catalog", "contracts", "size", "append_only",
 DEFAULT_CHECKS = tuple(name for name in CHECKS if name != "targeted")
 APPEND_ONLY = devlogs.APPEND_ONLY
 TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+# The line names the Claude model that made the commit, so a branch made under two models holds two lines. Unless
+# --trailer names the one line to take, the commits check takes this shape with any model name and version.
+CLAUDE_TRAILER = re.compile(r"Co-Authored-By: Claude [A-Z][A-Za-z]*(?: [A-Za-z0-9][A-Za-z0-9.]*)* <noreply@anthropic\.com>")
 REVIEWS = Path("state/backups/program/s2-2026-11-11")
 LOCK_WAIT = "1800"
 SIZE_TEST = "tests/test_size_budget.py"
@@ -87,7 +90,7 @@ class Options:
     fix: bool
     python: str
     lock: Path
-    trailer: str
+    trailer: str | None  # None: any Claude model's line (CLAUDE_TRAILER); a line: that line alone (--trailer)
     message_file: Path | None
     integrator: bool = False
     strict_logs: bool = True  # the logs check fails (AGENTS.md §2, approved 2026-11-11); --advisory-logs: advise
@@ -504,16 +507,20 @@ def check_mic(scanned: Scan, check: Check) -> None:
                                 "scripts/acceptance_guide.py is what settles the step", added.path, added.line))
 
 
-def _message_ends_with(message: str, trailer: str) -> bool:
+def _message_ends_with(message: str, trailer: str | None) -> bool:
     lines = [line.strip() for line in message.strip().splitlines() if line.strip()]
-    return bool(lines) and lines[-1] == trailer
+    if not lines:
+        return False
+    return CLAUDE_TRAILER.fullmatch(lines[-1]) is not None if trailer is None else lines[-1] == trailer
 
 
 def check_commits(options: Options, check: Check) -> None:
-    """Every commit of the branch (merges are git's and are listed, not judged) ends with the trailer."""
+    """Every commit of the branch (merges are git's and are listed, not judged) ends with the trailer: the
+    Co-Authored-By line of a Claude model, whichever model made the commit, or the one line --trailer names."""
     commits = out(options.repo, "rev-list", "--reverse", f"{options.base}..HEAD").split()
     merges = set(out(options.repo, "rev-list", "--merges", f"{options.base}..HEAD").split())
     head = out(options.repo, "rev-parse", "HEAD")
+    wanted = options.trailer or f"the line that names the Claude model that made it, such as: {TRAILER}"
     for commit in commits:
         if commit in merges:
             continue
@@ -523,12 +530,12 @@ def check_commits(options: Options, check: Check) -> None:
             how = ("git commit --amend" if commit == head else
                    "reword it (a history rewrite: only before the branch is shared or reviewed)")
             check.add(Violation("commits", f"{commit[:7]} {subject!r} does not end with the trailer",
-                                f"{how} so its message ends with: {options.trailer}"))
+                                f"{how} so its message ends with: {wanted}"))
     if options.message_file is not None:
         message = options.message_file.read_text(encoding="utf-8")
         if not _message_ends_with(message, options.trailer):
             check.add(Violation("commits", f"the message in {options.message_file} does not end with the trailer",
-                                f"end it with: {options.trailer}", str(options.message_file)))
+                                f"end it with: {wanted}", str(options.message_file)))
     check.detail["commits"] = len(commits)
     check.detail["merges_not_judged"] = len(merges)
 
@@ -989,7 +996,8 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--lock", type=Path, default=None, help="the shared test lock (default: <main "
                         "checkout>/state/pytest.lock)")
     parser.add_argument("--python", default=sys.executable, help="the interpreter for mypy, ruff and pytest")
-    parser.add_argument("--trailer", default=TRAILER, help="the line every commit message ends with")
+    parser.add_argument("--trailer", default=None, help="the one line every commit message must end with (default: "
+                        "the Co-Authored-By line of any Claude model; --collect writes this line, or the built-in one)")
     parser.add_argument("--message-file", type=Path, default=None, help="also judge this pending commit message")
     parser.add_argument("--committed", action="store_true", help="judge HEAD alone and fail on its violations "
                         "(review, integration): the index, the working tree and untracked files are not judged, and "
@@ -1044,7 +1052,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.collect:
             if not args.integrator:
                 raise GateError("--collect is the integrator's: pass --integrator on the integration branch")
-            _emit(devlogs.collect(repo, args.trailer), args.json, devlogs.print_collected)
+            _emit(devlogs.collect(repo, args.trailer or TRAILER), args.json, devlogs.print_collected)
             return 0
         checks = _selected(args.checks, args.targeted)
         if args.committed and (args.message_file is not None or args.fix):

@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 GATE = ROOT / "scripts" / "gate.py"
 TRAILER = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+OTHER_MODEL = "Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>"
 GIT_CHECKS = "append_only,categories,commits,revert,secrets,mic,size,logs"
 
 REPORT = '''CATEGORIES = {
@@ -261,6 +262,49 @@ class CommitMessageTests(unittest.TestCase):
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "commits", "--message-file", str(message))[0], 1)
         message.write_text(f"feat: thing\n\n{TRAILER}\n", encoding="utf-8")
         self.assertEqual(_gate(repo, "--base", "base", "--checks", "commits", "--message-file", str(message))[0], 0)
+
+    def _commit_ending(self, repo: Path, name: str, last_line: str) -> str:
+        _write(repo, name, "text\n")
+        _git(repo, "add", "-A")
+        _git(repo, "commit", "-q", "-m", f"docs: {name}\n\n{last_line}\n")
+        return _git(repo, "rev-parse", "HEAD")
+
+    def test_a_commit_made_under_another_claude_model_passes_beside_an_older_one(self):
+        # The line names the model that made the commit, so a branch made under two models holds two lines.
+        repo = _repo(self)
+        self._commit_ending(repo, "one.txt", TRAILER)
+        self._commit_ending(repo, "two.txt", OTHER_MODEL)
+        code, report, out = _gate(repo, "--base", "base", "--checks", "commits")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(_violations(report, "commits"), [])
+        message = repo.parent / "message.txt"
+        message.write_text(f"feat: thing\n\n{OTHER_MODEL}\n", encoding="utf-8")
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "commits", "--message-file", str(message))[0], 0)
+
+    def test_a_last_line_that_names_no_claude_model_is_still_named(self):
+        repo = _repo(self)
+        for number, last_line in enumerate((
+                "Co-Authored-By: Someone Else <someone@example.invalid>",
+                "Co-Authored-By: Claude <noreply@anthropic.com>",
+                "Co-Authored-By: Claude Opus 5.5 <claude@example.invalid>",
+                "co-authored-by: claude opus 5.5 <noreply@anthropic.com>",
+                f"{OTHER_MODEL} and more")):
+            with self.subTest(last_line=last_line):
+                made = self._commit_ending(repo, f"note{number}.txt", last_line)
+                code, report, out = _gate(repo, "--base", "base", "--checks", "commits")
+                self.assertEqual(code, 1, out)
+                self.assertIn(made[:7], " ".join(str(found["message"]) for found in _violations(report, "commits")))
+                _git(repo, "reset", "-q", "--hard", "HEAD~1")
+
+    def test_a_trailer_that_is_passed_is_the_only_line_taken(self):
+        repo = _repo(self)
+        other = self._commit_ending(repo, "two.txt", OTHER_MODEL)
+        code, report, out = _gate(repo, "--base", "base", "--checks", "commits", "--trailer", TRAILER)
+        self.assertEqual(code, 1, out)
+        [found] = _violations(report, "commits")
+        self.assertIn(other[:7], str(found["message"]))
+        self.assertIn(TRAILER, str(found["fix"]))
+        self.assertEqual(_gate(repo, "--base", "base", "--checks", "commits", "--trailer", OTHER_MODEL)[0], 0)
 
 
 class RevertTests(unittest.TestCase):
