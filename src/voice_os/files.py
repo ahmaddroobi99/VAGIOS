@@ -304,12 +304,25 @@ def explain_report(library: FileLibrary, root_name: str) -> tuple[str, str]:
     deps, dep_file = _dependencies(base)
     if dep_file:
         evidence.append(dep_file)
+    from voice_os.devtools import declared_in, declared_tests, frameworks
+
+    # The test command the project declares (as "run the tests" would run it, said as typed) and its framework
+    # markers; each sentence only when there is something to say, with the files it came from as evidence.
+    command = declared_tests(base)
+    declared = declared_in(base, command) if command is not None else ""
+    test_line = f"The test command is {command.said()}. " if command is not None and declared else ""
+    named, sources = frameworks(base)
+    framework_line = f"Frameworks: {', '.join(named)}. " if named else ""
+    for name in ([declared] if test_line else []) + sources:
+        if name not in evidence:
+            evidence.append(name)
     kind = "a Python" if _looks_python(base) else "an unspecified"
     shown = ", ".join(evidence) if evidence else "no project files I could read"
     speech = (
         f"{title} is {kind} project. "
         f"Entry point {entry}. "
         f"Tests are in {tests}. "
+        f"{test_line}{framework_line}"
         f"Dependencies: {_format_deps(deps)}. "
         f"Evidence: {shown}."
     )
