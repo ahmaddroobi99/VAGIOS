@@ -21,6 +21,11 @@ shown file by file, and apply is all or none: every file must still be as
 proposed before the first is written, and a failure part way puts back the
 files already written. Undo restores every file or, if one was edited since,
 none. Each step goes to state/patches/history.jsonl (names and counts only).
+
+A proposal names its project and folder ("The file is in the demo project,
+at ~/Projects/demo."). After apply, the reply and the history say the
+remaining risks: tests that fail, by name; changed code files no test imports
+(voice_os.devtools.untested_files); and a change no test checked.
 """
 
 from __future__ import annotations
@@ -38,9 +43,9 @@ from typing import Any
 
 from voice_os import patchfiles
 from voice_os.cancel import CancelToken, Cancelled
-from voice_os.devtools import is_runner_file
+from voice_os.devtools import TestRun, is_runner_file, untested_files
 from voice_os.dictation import plain_title, window_in_use
-from voice_os.files import SKIP_DIRS, _withhold, is_secret
+from voice_os.files import SKIP_DIRS, ApprovedRoot, _withhold, is_secret
 from voice_os.paths import STATE, private_dir
 from voice_os.projects import resolve
 from voice_os.authgate import require
@@ -158,6 +163,24 @@ def spoken_files(text: str) -> list[str]:
     if " " not in name:
         return [name]
     return [name, name.replace(" ", "_"), name.replace(" ", "-"), name.replace(" ", "")]
+
+
+def folder_said(path: Path) -> str:
+    """A project folder as said: from the home folder ("~/Projects/ClassroomOS") when it is inside it, else whole."""
+    try:
+        relative = path.relative_to(Path.home())
+    except ValueError:
+        return str(path)
+    return "~" if relative == Path(".") else f"~/{relative}"
+
+
+def _where(entry: Proposal | ChangeSet, ctx: Any) -> str:
+    """Which project the proposal changes and its folder (SR-10): "The file is in the demo project, at ~/demo. "."""
+    root = ctx.files.named(entry.project)
+    if root is None:
+        return ""
+    files = "files are" if isinstance(entry, ChangeSet) else "file is"
+    return f"The {files} in the {entry.project} project, at {folder_said(root.path)}. "
 
 
 def _inside(root: Path, path: Path) -> bool:
@@ -285,7 +308,7 @@ def save_new_file(project: str, path: Path, relative: str, instruction: str, pro
     ctx.notes["patch_new"] = True
     _history(proposal, "proposed")
     return (
-        f"Proposed {proposal.summary()}. Nothing is written yet; the diff is in {diff_file}. "
+        f"Proposed {proposal.summary()}. Nothing is written yet; the diff is in {diff_file}. {_where(proposal, ctx)}"
         "Say show the change, apply the change, or discard the change."
     )
 
@@ -323,7 +346,7 @@ def _check_and_save(project: str, path: Path, relative: str, instruction: str, o
     _history(proposal, "proposed")
     return (
         f"Proposed change to {proposal.summary()}. Nothing is changed yet; the diff is in {diff_file}. "
-        "Say show the change, apply the change, or discard the change."
+        f"{_where(proposal, ctx)}Say show the change, apply the change, or discard the change."
     )
 
 
@@ -413,7 +436,7 @@ def save_changeset(project: str, instruction: str, edits: list[Edit], ctx: Any) 
     _history(entry, "proposed")
     return (
         f"Proposed change to {entry.summary()}. Nothing is changed yet; the diff is in {diff_file}. "
-        "Say show the change, apply the change, or discard the change."
+        f"{_where(entry, ctx)}Say show the change, apply the change, or discard the change."
     )
 
 
@@ -497,7 +520,7 @@ def _approved(proposal: Proposal, ctx: Any) -> None:
 
 
 def run_apply_change(_arguments: dict[str, str], ctx: Any) -> str:
-    from voice_os.devtools import TestRun, declared_tests, execute_tests
+    from voice_os.devtools import declared_tests, execute_tests
 
     entry = ctx.notes.get("patch")
     if not isinstance(entry, (Proposal, ChangeSet)):
@@ -543,11 +566,51 @@ def run_apply_change(_arguments: dict[str, str], ctx: Any) -> str:
     undo = "Say undo the change to put the file back." if isinstance(entry, Proposal) else \
         "Say undo the change to put the files back."
     if command is None:
-        return f"{said} The project declares no tests I know. {undo}"
+        risks, kept = _risks(entry, None, root)
+        _history(entry, "risks", **kept)
+        return f"{said} The project declares no tests I know. {risks} {undo}"
     run = execute_tests(root, command, ctx)
+    risks, kept = _risks(entry, run, root)
+    # The risks ride on the "tested" line when the tests ran, and are a line of their own when no test did.
     if isinstance(run, TestRun):
-        _history(entry, "tested", exit_code=run.exit_code)
-    return f"{said} {run.summary() if isinstance(run, TestRun) else run} {undo}"
+        _history(entry, "tested", exit_code=run.exit_code, **kept)
+    else:
+        _history(entry, "risks", **kept)
+    return f"{said} {run.summary() if isinstance(run, TestRun) else run} {risks} {undo}"
+
+
+def _risks(entry: Proposal | ChangeSet, run: TestRun | str | None,
+           root: ApprovedRoot | None) -> tuple[str, dict[str, Any]]:
+    """The remaining risks of an applied change (SPEC-10.9): tests that fail by name, changed code files no test
+    imports (voice_os.devtools.untested_files), and what was not checked; the sentence said, and the fields the patch
+    history keeps (names only). ``run`` is None when the project declares no tests, a sentence when they could not
+    run."""
+    failed: list[str] = []
+    untested: list[str] = []
+    parts: list[str] = []
+    if not isinstance(run, TestRun):
+        parts.append("no test checked the change" if run is None else
+                     "the tests did not run, so nothing checked the change")
+    elif run.timed_out or run.exit_code is None:
+        parts.append("the tests did not finish, so the change is not checked")
+    elif run.exit_code != 0:
+        failed = list(run.failed)
+        if failed:
+            shown = ", ".join(failed[:5]) + (f", and {len(failed) - 5} more" if len(failed) > 5 else "")
+            count = "1 test fails" if len(failed) == 1 else f"{len(failed)} tests fail"
+            parts.append(f"{count}: {shown}")
+        else:
+            parts.append(f"the tests ended with exit code {run.exit_code}, and I could not tell which failed")
+    if isinstance(run, TestRun) and root is not None:
+        untested = untested_files(root.path, [member.relative for member in _members(entry)])
+        if untested:
+            parts.append(f"no test imports {', '.join(untested)}, so the tests did not check "
+                         + ("it" if len(untested) == 1 else "them"))
+    if parts:
+        sentence = "Remaining risks: " + "; ".join(parts) + "."
+    else:
+        sentence = "Remaining risks: none the tests show; they passed and import every changed code file."
+    return sentence, {"failed_tests": failed, "untested_files": untested, "risks": sentence}
 
 
 def _put_back(written: list[Proposal]) -> list[Proposal]:

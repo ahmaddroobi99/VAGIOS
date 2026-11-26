@@ -3,23 +3,34 @@
 - "what changed in the project" also says what the branch's porcelain header holds: commits not pushed, commits behind
   its upstream (as the local remote-tracking ref says: git fetch never runs) or that it has no upstream, and whether
   the branch is merged into the default branch (detailed-a DEV-012, detailed-b AT-N).
+- "explain this project" names the project's declared test command and its framework markers (base SPEC-10.4).
+- "apply the change" says its remaining risks, and the patch history keeps them (base SPEC-10.9).
+- A proposed change names its project and folder (next-steps SR-10, naming part; the apply question's words are made
+  in voice_os/controls.py, outside this batch, and are left as they are).
 
 git runs for real on scratch repositories made in a temp folder; their "remote" is configuration and a local ref only,
-so nothing can reach the network.
+so nothing can reach the network. The model is a stand-in; the project's one test runs with this repository's Python.
 """
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from tests.gateways import memory_gateway
+from tests.test_assistant import FakeAssistant
 from tests.test_controls import _actor
 from tests.test_dictation import Desk
-from voice_os.files import load_library
+from voice_os.assistant import Answer
+from voice_os.cancel import CancelToken
+from voice_os.files import ApprovedRoot, FileLibrary, load_library
+from voice_os.runtime import Runtime
 
 CODE = "code com.microsoft.vscode"
 # git subcommands that only read; anything else (fetch, pull, push, commit, ...) must never run for these answers.
@@ -204,6 +215,207 @@ class GitStatusTests(unittest.TestCase):
         _git(self.root, "checkout", "-q", "-b", "feat")
         said, _seen = _ask_changes(self.base, self.root)
         self.assertTrue(said.endswith("feat is merged into main."), said)
+
+
+def _library(root: Path) -> FileLibrary:
+    return FileLibrary((ApprovedRoot(root.name, root.resolve()),))
+
+
+class ExplainProjectTests(unittest.TestCase):
+    def test_the_test_command_and_framework_are_named(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name) / "shop"
+            (root / "src" / "shop").mkdir(parents=True)
+            (root / "tests").mkdir()
+            (root / "README.md").write_text("# Shop\n\nbody-canary\n", encoding="utf-8")
+            (root / "requirements.txt").write_text("Django>=4.2\nrequests\n", encoding="utf-8")
+            (root / "pyproject.toml").write_text('[project]\nname = "shop"\n\n[tool.pytest.ini_options]\naddopts = "-q"\n',
+                                                 encoding="utf-8")
+            (root / "src" / "shop" / "__main__.py").write_text('"""Shop entry."""\n', encoding="utf-8")
+            (root / "tests" / "test_shop.py").write_text("def test_it():\n    assert True\n", encoding="utf-8")
+            (root / ".venv" / "bin").mkdir(parents=True)
+            (root / ".venv" / "bin" / "python").write_text("", encoding="utf-8")
+            runtime = Runtime(object(), CancelToken(), files=_library(root), gateway=memory_gateway())
+            said = runtime.command("explain this project")
+            self.assertEqual(
+                said,
+                "Shop is a Python project. "
+                "Entry point src/shop/__main__.py. "
+                "Tests are in tests. "
+                "The test command is python -m pytest. "
+                "Frameworks: Django, pytest. "
+                "Dependencies: Django, requests. "
+                "Evidence: README.md, src/shop/__main__.py, tests, requirements.txt, pyproject.toml.",
+            )
+            # The command is said as typed, never with the project's own interpreter path.
+            self.assertNotIn(name, said)
+            self.assertNotIn("body-canary", said)
+            record = runtime.audit.records[-1]
+            self.assertEqual((record["capability"], record["tier"], record["verified"]), ("explain_project", 0, True))
+
+    def test_a_javascript_project_names_npm_test_and_its_frameworks(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name) / "web"
+            root.mkdir()
+            (root / "README.md").write_text("# Web\n", encoding="utf-8")
+            (root / "package.json").write_text(json.dumps({
+                "scripts": {"test": "jest"}, "dependencies": {"react": "^18.0.0", "left-pad": "1"},
+                "devDependencies": {"jest": "^29.0.0"}}), encoding="utf-8")
+            runtime = Runtime(object(), CancelToken(), files=_library(root), gateway=memory_gateway())
+            said = runtime.command("explain this project")
+            self.assertIn(" The test command is npm test. Frameworks: React, Jest. ", said)
+            self.assertTrue(said.endswith("Evidence: README.md, package.json."), said)
+            self.assertNotIn("left-pad", said)
+
+    def test_a_manifest_that_is_not_readable_names_nothing(self):
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name) / "odd"
+            root.mkdir()
+            (root / "package.json").write_text("{not json", encoding="utf-8")
+            runtime = Runtime(object(), CancelToken(), files=_library(root), gateway=memory_gateway())
+            said = runtime.command("explain this project")
+            self.assertNotIn("Frameworks", said)
+            self.assertNotIn("test command", said)
+
+
+ORIGINAL = "def total(values):\n    return sum(values)\n"
+NEW = 'def total(values):\n    """Add the values."""\n    return sum(values)\n'
+BROKEN = "def total(values):\n    return 0\n"
+OTHER = "def name():\n    return 'demo'\n"
+OTHER_NEW = 'def name():\n    """The name."""\n    return \'demo\'\n'
+
+
+def _fenced(text: str) -> str:
+    return f"Here it is:\n```python\n{text}```\n"
+
+
+class _PatchProject(unittest.TestCase):
+    """A scratch project as tests/test_patches.py makes it, with a second module no test imports."""
+
+    def setUp(self):
+        base = Path(tempfile.mkdtemp())
+        self.root = base / "demo"
+        (self.root / "tests").mkdir(parents=True)
+        (self.root / "pyproject.toml").write_text("[project]\nname='demo'\n", encoding="utf-8")
+        (self.root / "app.py").write_text(ORIGINAL, encoding="utf-8")
+        (self.root / "other.py").write_text(OTHER, encoding="utf-8")
+        (self.root / "tests" / "test_app.py").write_text(
+            "import sys, pathlib\nsys.path.insert(0, str(pathlib.Path(__file__).parents[1]))\n"
+            "from app import total\n\ndef test_total():\n    assert total([1, 2]) == 3\n", encoding="utf-8")
+        (self.root / ".venv" / "bin").mkdir(parents=True)
+        (self.root / ".venv" / "bin" / "python").symlink_to(sys.executable)
+        roots = base / "roots.txt"
+        roots.write_text(f"demo\t{self.root}\n", encoding="utf-8")
+        self.desk = Desk()
+        self.desk.add("voice-os voice-os", "Voice OS")
+        self.wid = self.desk.add(CODE, "app.py - demo - Visual Studio Code")
+        self.desk.order = [self.wid, self.desk.order[0]]
+        self.model = FakeAssistant(answer=Answer(text=_fenced(NEW), model="stub", stop_reason="end_turn"))
+        self.patches = Path(tempfile.mkdtemp())
+        self.runs = Path(tempfile.mkdtemp())
+        for target, folder in (("voice_os.patches.PATCHES", self.patches), ("voice_os.devtools.RUNS", self.runs)):
+            patcher = mock.patch(target, folder)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.actor = _actor(self.desk, files=load_library(roots), local_model=self.model)
+
+    def history(self) -> list[dict]:
+        lines = (self.patches / "history.jsonl").read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines]
+
+
+class ApplyRiskTests(_PatchProject):
+    def test_the_apply_reply_names_failed_tests_and_untested_files(self):
+        # A change that breaks the one test: the failing test is named as a remaining risk.
+        self.model.answer = Answer(text=_fenced(BROKEN), model="stub", stop_reason="end_turn")
+        self.assertTrue(self.actor.accept("propose a change to make total return zero").startswith("Proposed change"))
+        self.assertTrue(self.actor.accept("apply the change").startswith("Say approve"))
+        said = self.actor.accept("approve")
+        self.assertTrue(said.startswith("Applied the change to app.py"), said)
+        self.assertIn("Remaining risks: 1 test fails: tests/test_app.py::test_total.", said)
+        self.assertTrue(said.endswith("Say undo the change to put the file back."), said)
+        # The history keeps its steps; the risks ride on the "tested" line.
+        self.assertEqual([line["event"] for line in self.history()], ["proposed", "applied", "tested"])
+        tested = [line for line in self.history() if line["event"] == "tested"]
+        self.assertEqual(tested[0]["failed_tests"], ["tests/test_app.py::test_total"])
+        self.assertEqual(tested[0]["untested_files"], [])
+        self.assertEqual(tested[0]["risks"], "Remaining risks: 1 test fails: tests/test_app.py::test_total.")
+        self.assertEqual(self.actor.accept("undo the change"), "Say approve to put the changed file back as it was before the change.")
+        self.actor.accept("approve")
+        # A change to a module no test imports: the tests pass, and that file is named as untested.
+        self.desk.windows[self.wid]["title"] = "other.py - demo - Visual Studio Code"
+        self.model.answer = Answer(text=_fenced(OTHER_NEW), model="stub", stop_reason="end_turn")
+        self.assertTrue(self.actor.accept("propose a change to add a docstring to name").startswith("Proposed change to other.py"))
+        self.actor.accept("apply the change")
+        said = self.actor.accept("approve")
+        self.assertIn("1 passed", said)
+        self.assertIn("Remaining risks: no test imports other.py, so the tests did not check it.", said)
+        tested = [line for line in self.history() if line["event"] == "tested"]
+        self.assertEqual(tested[-1]["untested_files"], ["other.py"])
+        self.assertEqual(tested[-1]["failed_tests"], [])
+
+    def test_a_change_the_tests_cover_and_pass_says_no_risk_was_seen(self):
+        self.actor.accept("propose a change to add a docstring to total")
+        self.actor.accept("apply the change")
+        said = self.actor.accept("approve")
+        self.assertIn("1 passed", said)
+        self.assertIn("Remaining risks: none the tests show; they passed and import every changed code file.", said)
+
+    def test_a_project_without_tests_says_the_change_is_unchecked(self):
+        (self.root / "pyproject.toml").unlink()
+        self.actor.accept("propose a change to add a docstring to total")
+        self.actor.accept("apply the change")
+        said = self.actor.accept("approve")
+        self.assertIn("The project declares no tests I know. Remaining risks: no test checked the change.", said)
+        risks = [line for line in self.history() if line["event"] == "risks"]
+        self.assertEqual(risks[-1]["risks"], "Remaining risks: no test checked the change.")
+
+
+class UntestedFilesTests(unittest.TestCase):
+    def test_each_language_counts_what_its_tests_reach(self):
+        from voice_os.devtools import untested_files
+
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            files = {
+                "src/calc/ops.py": "def add(a, b):\n    return a + b\n",
+                "src/calc/fmt.py": "def show(x):\n    return str(x)\n",
+                "tests/test_ops.py": "from calc.ops import add\n",
+                "web/app.js": "export const a = 1;\n",
+                "web/lonely.js": "export const b = 2;\n",
+                "web/app.test.js": "import { a } from './app.js';\n",
+                "svc/handler.go": "package svc\n",
+                "svc/handler_test.go": "package svc\n",
+                "cmd/main.go": "package main\n",
+                "lib/parse.rs": "pub fn parse() {}\n#[cfg(test)]\nmod tests {}\n",
+                "lib/plain.rs": "pub fn plain() {}\n",
+                "README.md": "# Demo\n",
+                "node_modules/x/test_hidden.py": "import calc.fmt\n",
+            }
+            for relative, text in files.items():
+                (root / relative).parent.mkdir(parents=True, exist_ok=True)
+                (root / relative).write_text(text, encoding="utf-8")
+            changed = sorted(files)
+            # Tests in node_modules do not count; a README is not code; a changed test file is not listed.
+            self.assertEqual(untested_files(root, changed),
+                             ["cmd/main.go", "lib/plain.rs", "src/calc/fmt.py", "web/lonely.js"])
+
+
+class ProposalNamingTests(_PatchProject):
+    def test_the_proposal_and_the_apply_question_name_the_project_and_its_folder(self):
+        from voice_os.patches import folder_said
+
+        said = self.actor.accept("propose a change to add a docstring to total")
+        # The proposal's first words stay as they were; the project and its folder follow the diff's place.
+        self.assertTrue(said.startswith("Proposed change to app.py: 1 line added, 0 removed. Nothing is changed yet"), said)
+        self.assertIn(f". The file is in the demo project, at {folder_said(self.root.resolve())}. "
+                      "Say show the change, apply the change, or discard the change.", said)
+
+    def test_a_folder_under_home_is_said_from_the_home_folder(self):
+        from voice_os.patches import folder_said
+
+        self.assertEqual(folder_said(Path.home() / "Projects" / "ClassroomOS"), "~/Projects/ClassroomOS")
+        self.assertEqual(folder_said(Path("/srv/code/app")), "/srv/code/app")
 
 
 if __name__ == "__main__":
