@@ -15,5 +15,6 @@
   - [x] A last line that names no Claude model is still named
     (`::test_a_last_line_that_names_no_claude_model_is_still_named`, five shapes).
   - [x] `--trailer <line>` takes that line alone (`::test_a_trailer_that_is_passed_is_the_only_line_taken`).
+- Commits: 918741f0 (the change, its tests and the rule's wording), then the test log's gate row.
 - Blockers: none. Next: merged into the integration branch by the coordinator.
 - Resources: the three tests run in about 6 s; nothing else measured.
