@@ -1,0 +1,27 @@
+# Test log — review-fixes-security — 2026-11-26
+
+Branch `fix/phase9-security` from `integrate/finish-2026-11-22` = 6a0f4532, worktree
+`.claude/worktrees/m-review-fixes-security`. Python: /home/ahmad/Desktop/OS/.venv/bin/python, pytest run from the
+worktree root with `-q -p no:cacheprovider` under the shared lock (`flock -w 3600 state/pytest.lock`). Times are MST.
+Raw outputs: `state/verification/mission-2026-11-25/review-fixes-security/` (local, ignored state). Fakes only: the
+store's search is patched, the installer is a fake; nothing left the machine and nothing was installed.
+
+| When | Command | Result |
+|---|---|---|
+| 11-25 23:17 | spike, the base's `amo.verdict` with the reviewer's Bitwarden and uBlock listings (`sec1-base-spike.txt`) | SEC-1 confirmed at the base: "The official one is Bitwarden by bw-team: … Not it: Bitwarden Password Manager by Bitwarden Inc. (its name only starts the same)."; the uBlock case likewise |
+| 11-26 08:09 | `pytest tests/test_addon_store.py -k OfficialTests` (SEC-1 tests, before the change) | FAIL as intended: 18 failed (4 tests, 14 subtests), 3 passed, 5 subtests passed in 0.81 s. The four: `test_a_name_match_alone_is_never_called_official_…` (through its subtests), `test_the_store_s_own_mark_is_said_in_the_store_s_terms`, `test_the_other_listings_are_said_most_used_first_and_the_rest_counted`, `test_a_listing_matched_by_its_store_address_is_not_said_to_be_named_so`, and the changed pin `test_which_is_the_official_one_names_the_exact_listing_…` (`sec1-fail-all.txt`) |
+| 11-26 08:10 | `pytest tests/test_addon_store.py tests/test_m3.py tests/test_addon_prompt.py tests/test_addon_lookup_gateway.py tests/test_dormant_paths.py`, after the change to `src/voice_os/amo.py` | PASS: 101 passed, 86 subtests passed in 6.09 s (`sec1-pass.txt`) |
+| 11-26 08:10 | `mypy --strict src/voice_os/amo.py src/voice_os/installcap.py` | PASS: no issues found in 2 source files (`sec1-mypy.txt`) |
+
+## MANUAL-PENDING
+
+1. The store's own mark, read from the live store (SEC-1; no network call was made in this batch). Steps, for a
+   person with a network connection:
+   1. Run `curl -s 'https://addons.mozilla.org/api/v5/addons/search/?q=ublock+origin&type=extension&page_size=3&lang=en-US'`
+      and look at the first result's `promoted` value.
+   2. Expected: an object with `"category": "recommended"` and `"apps"` naming `firefox`, or a list holding such an
+      object. Either is read (`amo._marked`). Any other shape reads as no mark: the answer then ends "The store alone
+      does not tell which one is official.", which is true but says less than the store does; report the shape seen.
+   3. In Voice OS, ask "which add-on is the official one for ublock origin". Expected: "The only listing named exactly
+      uBlock Origin is uBlock Origin by Raymond Hill, with … users, which the store recommends. …", the other listings
+      with their publishers and users, and "I opened nothing."; no browser window opens.

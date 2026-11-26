@@ -25,8 +25,13 @@ _FIXES = (
 
 # The most of a listing's own summary said (SPEC-1.5): its first words, on one line.
 SUMMARY_MOST = 160
-# The most listings said in one answer (a tie offered as a choice, the others named by "which is the official one").
+# The most listings said in one answer (a tie offered as a choice, the listings tied in "which is the official one").
 SAID_MOST = 5
+# The other listings said by "which is the official one" (the rest are counted), and the closest when none matches.
+OTHERS_MOST = 3
+# The store's own marks that are said, each in the store's terms: the search result's ``promoted`` category "line" (its
+# "By Firefox" badge) and "recommended" (its Recommended Extensions programme). No other category is a badge on a listing.
+_MARKS = {"line": "lists as by Firefox", "recommended": "recommends"}
 
 
 @dataclass
@@ -43,6 +48,9 @@ class Addon:
     summary: str = ""
     rating: float = 0.0
     users: int = 0
+    # The store's own mark for the listing (a key of _MARKS), "" when its search result carries none. The one thing said
+    # for the store about which listing to trust: a name, a publisher and a number of users are the listing's own.
+    marked: str = ""
 
 
 class AddonLookupError(RuntimeError):
@@ -110,9 +118,8 @@ def choose(query: str) -> Addon:
 
 
 def official(query: str) -> str:
-    """Which listing is the official one for ``query`` (SPEC-2.2.2), from one search of the store: the one named
-    exactly so (amo.choose's rule: its name or its slug), with its publisher, and why each other listing found is not it.
-    Several named exactly so are said, not guessed. Nothing is opened; what is said is ``verdict``'s."""
+    """The answer to "which add-on is the official one for ``query``" (SPEC-2.2.2), from one search of the store: what
+    the store says and no more (``verdict``). Nothing is opened."""
     listings: list[Addon] = []
     for variant in _variants(query):
         for addon in search(variant):
@@ -122,32 +129,54 @@ def official(query: str) -> str:
 
 
 def verdict(query: str, listings: list[Addon]) -> str:
-    """The answer to "which add-on is the official one for ``query``" from the listings the store found."""
+    """The answer to "which add-on is the official one for ``query``" from the listings the store found.
+
+    A listing is never called official because of its name (SPEC §1: "never install from an untrusted source merely
+    because the name matches"; SEC-1 of the security review of 2026-11-25): a look-alike can take the short name while
+    the real add-on carries a longer one. The answer says which listing is named exactly so (amo.choose's rule: its name
+    or its slug), its publisher and its users, and the other listings with theirs, those the store marks first, then the
+    most used. Only the store's own mark (``Addon.marked``) is said for the store; with none, that the store does not
+    tell which one is official. Several named exactly so are said in the store's order, not guessed."""
     wanted = " ".join(query.split())
-    exact = [addon for addon in listings if any(_score(variant, addon) == 100 for variant in _variants(query))]
     if not listings:
         return f"The add-on store found nothing for {wanted}. I opened nothing."
+    variants = _variants(query)
+    exact = [addon for addon in listings if any(_score(variant, addon) == 100 for variant in variants)]
     if not exact:
-        closest = sorted(listings, key=lambda addon: -max(_score(variant, addon) for variant in _variants(query)))
-        named = "; ".join(spoken(addon) for addon in closest[:3])
-        return f"No listing in the add-on store is named exactly {wanted}. The closest: {named}. I opened nothing."
+        closest = sorted(listings, key=lambda addon: -max(_score(variant, addon) for variant in variants))[:OTHERS_MOST]
+        return _answer(f"No listing in the add-on store is named exactly {wanted}. The closest: {_listed(closest)}.",
+                       closest)
     if len(exact) > 1:
-        named = "; ".join(spoken(addon, users=True) for addon in exact[:SAID_MOST])
-        return (f"More than one listing is named exactly {wanted}: {named}. The store alone does not tell which one is "
-                f"official. I opened nothing.")
+        tied = exact[:SAID_MOST]
+        return _answer(f"More than one listing is named exactly {wanted}: {_listed(tied)}.", tied)
     chosen = exact[0]
-    if not chosen.publisher.strip():
-        head = (f"The only listing named exactly {chosen.name} names no publisher, so I cannot say it is the official "
-                "one.")
-    else:
-        users = f", with {chosen.users:,} users" if chosen.users > 0 else ""
-        head = f"The official one is {spoken(chosen)}: the only listing named exactly {chosen.name}{users}."
-    others = [addon for addon in listings if addon is not chosen]
-    reasons = [f"{spoken(addon)} ({_why_not(chosen, addon)})" for addon in others[:3]]
-    if len(others) > 3:
-        reasons.append(f"{len(others) - 3} more whose names are different")
-    rest = f" Not it: {'; '.join(reasons)}." if reasons else ""
-    return f"{head}{rest} I opened nothing."
+    by_name = any(normalize(chosen.name) == variant for variant in variants)
+    how = f"named exactly {chosen.name}" if by_name else f"whose store address is exactly {wanted}"
+    others = sorted((addon for addon in listings if addon is not chosen),
+                    key=lambda addon: (addon.marked not in _MARKS, -addon.users))
+    said = others[:OTHERS_MOST]
+    rest = ""
+    if said:
+        more = f"; {len(others) - len(said)} more" if len(others) > len(said) else ""
+        rest = f" The other listings: {_listed(said)}{more}."
+    return _answer(f"The only listing {how} is {_known(chosen)}.{rest}", [chosen, *said])
+
+
+def _answer(body: str, said: list[Addon]) -> str:
+    """``body`` closed: that the store does not tell which listing is official, unless a listing said carries the
+    store's own mark (the store did say something, and it was said in the store's terms)."""
+    told = any(addon.marked in _MARKS for addon in said)
+    return f"{body}{'' if told else ' The store alone does not tell which one is official.'} I opened nothing."
+
+
+def _known(addon: Addon) -> str:
+    """What the store says of a listing: "<name> by <publisher>", its users when known, and the store's own mark."""
+    mark = f", which the store {_MARKS[addon.marked]}" if addon.marked in _MARKS else ""
+    return f"{spoken(addon, users=True)}{mark}"
+
+
+def _listed(listings: list[Addon]) -> str:
+    return "; ".join(_known(addon) for addon in listings)
 
 
 def spoken(addon: Addon, *, users: bool = False) -> str:
@@ -169,13 +198,6 @@ def details(addon: Addon) -> str:
     if addon.summary:
         line = f'{line} Its listing says: "{addon.summary}"'.strip()
     return line
-
-
-def _why_not(chosen: Addon, other: Addon) -> str:
-    mine, theirs = normalize(chosen.name), normalize(other.name)
-    if theirs.startswith(mine + " "):
-        return "its name only starts the same"
-    return "its name is different"
 
 
 def _variants(query: str) -> list[str]:
@@ -224,6 +246,7 @@ def _addon(item: dict[str, Any]) -> Addon | None:
         summary=_summary(item.get("summary")),
         rating=_rating(item.get("ratings")),
         users=_count(item.get("average_daily_users")),
+        marked=_marked(item.get("promoted")),
     )
 
 
@@ -252,6 +275,24 @@ def _count(value: Any) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         return 0
     return int(value)
+
+
+def _marked(value: Any) -> str:
+    """The store's own mark for a listing, from its search result's ``promoted``: a key of _MARKS, else "".
+
+    The add-ons server's API gives one object with ``category`` and ``apps``, or a list of them (unverified against the
+    live store: no network in tests). Anything else, a category that is no badge, or a mark whose apps do not name
+    firefox reads as no mark, which only brings back the sentence that the store does not tell."""
+    found: set[str] = set()
+    for entry in value if isinstance(value, list) else [value]:
+        if not isinstance(entry, dict):
+            continue
+        category, apps = entry.get("category"), entry.get("apps")
+        if not isinstance(category, str) or category not in _MARKS:
+            continue
+        if apps is None or (isinstance(apps, list) and "firefox" in apps):
+            found.add(category)
+    return next((category for category in _MARKS if category in found), "")
 
 
 def _publisher(item: dict[str, Any]) -> str:

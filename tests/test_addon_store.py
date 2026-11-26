@@ -5,9 +5,11 @@
 - SPEC-1.6, S17.1-8: listings tied for the name are a choice, said with their publishers. "The second one", a name or a
   publisher picks one, and the pick gets the same tier-3 "approve submit" question; nothing is installed before it.
   The choice is answered by the next words only, and not after CHOICE_SECONDS.
-- SPEC-2.2.2: "which add-on is the official one for <name>" says the listing named exactly so, its publisher, and why
-  the others are not it. It looks the store up as an install does (the gateway's tier-1 lookup, network only) and
-  opens nothing.
+- SPEC-2.2.2: "which add-on is the official one for <name>" says the listing named exactly so, its publisher and its
+  users, and the other listings with theirs. It never calls a listing official because of its name (SPEC §7; SEC-1 of
+  the security review of 2026-11-25): only the store's own mark is said for the store, and otherwise that the store
+  does not tell. It looks the store up as an install does (the gateway's tier-1 lookup, network only) and opens
+  nothing.
 - SPEC-7.7: a stage of the installer that stops (a page that did not show, a button not found) hands the step over:
   "You can press Add to Firefox yourself in the throwaway window.", which stays open. A page that left the store, or a
   profile that is not a throwaway one, is not handed over and its window is closed as before.
@@ -214,16 +216,108 @@ class OfficialTests(unittest.TestCase):
         with _store(official, lite, other) as search, \
                 mock.patch("voice_os.extension.subprocess.Popen", side_effect=AssertionError("opened")):
             said = actor.accept("which add-on is the official one for ublock origin")
-        self.assertTrue(said.startswith("The official one is uBlock Origin by Raymond Hill"), said)
-        self.assertIn("the only listing named exactly uBlock Origin", said)
-        self.assertIn("9,876,543 users", said)
-        self.assertIn("uBlock Origin Lite by Raymond Hill (its name only starts the same)", said)
-        self.assertIn("AdBlocker for uBlock by Some Dev (its name is different)", said)
-        self.assertTrue(said.endswith("I opened nothing."), said)
+        # What the store says, and no more (SEC-1): the name match is said as a name match, never as "official".
+        self.assertEqual(said, "The only listing named exactly uBlock Origin is uBlock Origin by Raymond Hill, with "
+                               "9,876,543 users. The other listings: uBlock Origin Lite by Raymond Hill; AdBlocker for "
+                               "uBlock by Some Dev. The store alone does not tell which one is official. I opened "
+                               "nothing.")
         self.assertEqual(search.call_args_list[0].args[0], "ublock origin")
         self.assertIsNone(actor.runtime.pending)
         self.assertEqual(installed, [])
         self.assertNotIn("addon", actor.runtime.addon_stash)
+
+    def test_a_name_match_alone_is_never_called_official_and_the_most_used_listing_is_not_ruled_out(self):
+        # SEC-1, the reviewer's two cases: the real add-on has the longer name, a look-alike took the short one.
+        cases = (
+            ("bitwarden",
+             Addon("Bitwarden Password Manager", "bitwarden-password-manager", "{446900e4-71c2}",
+                   STORE + "bitwarden-password-manager/", "", "Bitwarden Inc.", users=1_000_000),
+             Addon("Bitwarden", "bitwarden", "x@bw.example", STORE + "bitwarden/", "", "bw-team", users=40)),
+            ("ublock",
+             Addon("uBlock Origin", "ublock-origin", GUID, PAGE, "", "Raymond Hill", users=9_000_000),
+             Addon("uBlock", "ublock", "x@legit.example", STORE + "ublock/", "", "Totally Legit Dev", users=12)),
+        )
+        for query, real, lookalike in cases:
+            for asked in ("verdict", "actor"):
+                with self.subTest(query=query, asked=asked):
+                    if asked == "verdict":
+                        said = amo.verdict(query, [real, lookalike])
+                    else:
+                        actor, installed = _actor()
+                        with _store(real, lookalike):
+                            said = actor.accept(f"which add-on is the official one for {query}")
+                        self.assertIsNone(actor.runtime.pending)
+                        self.assertEqual(installed, [])
+                    # The look-alike is not named official, and the real listing is not ruled out.
+                    self.assertNotIn("official one is", said.lower())
+                    self.assertNotIn("Not it", said)
+                    self.assertNotIn("starts the same", said)
+                    self.assertEqual(said, f"The only listing named exactly {lookalike.name} is {lookalike.name} by "
+                                           f"{lookalike.publisher}, with {lookalike.users:,} users. The other listings: "
+                                           f"{real.name} by {real.publisher}, with {real.users:,} users. The store "
+                                           "alone does not tell which one is official. I opened nothing.")
+
+    def test_the_store_s_own_mark_is_said_in_the_store_s_terms(self):
+        lookalike = Addon("Bitwarden", "bitwarden", "x@bw.example", STORE + "bitwarden/", "", "bw-team", users=40)
+        item = {"name": {"en-US": "Bitwarden Password Manager"}, "slug": "bitwarden-password-manager",
+                "guid": "{446900e4-71c2}", "url": STORE + "bitwarden-password-manager/",
+                "authors": [{"name": "Bitwarden Inc."}], "average_daily_users": 1_000_000}
+        # The store's "promoted" value, as one object and as a list of them; "line" is the store's "by Firefox".
+        for promoted, mark in (({"category": "recommended", "apps": ["firefox", "android"]}, "recommends"),
+                               ([{"category": "recommended", "apps": ["firefox"]}], "recommends"),
+                               ([{"category": "spotlight"}, {"category": "line"}], "lists as by Firefox")):
+            with self.subTest(promoted=promoted):
+                real = amo._addon({**item, "promoted": promoted})
+                assert real is not None
+                said = amo.verdict("bitwarden", [lookalike, real])
+                self.assertEqual(said, "The only listing named exactly Bitwarden is Bitwarden by bw-team, with 40 "
+                                       "users. The other listings: Bitwarden Password Manager by Bitwarden Inc., with "
+                                       f"1,000,000 users, which the store {mark}. I opened nothing.")
+                self.assertNotIn("official", said)  # the store's word is said, never "official" for it
+        # No mark, a category with no badge, a mark for another app, or a value that is no mark: nothing is said for
+        # the store, and the answer says the store does not tell.
+        for promoted in (None, {"category": "spotlight"}, {"category": "recommended", "apps": ["android"]},
+                         "recommended", [], {"category": ["recommended"]}, [None, 7]):
+            with self.subTest(unmarked=promoted):
+                real = amo._addon({**item, "promoted": promoted})
+                assert real is not None
+                self.assertEqual(real.marked, "")
+                said = amo.verdict("bitwarden", [lookalike, real])
+                self.assertNotIn("which the store", said)
+                self.assertIn("The store alone does not tell which one is official.", said)
+        # Said for the exact listing too, and for listings tied for the name.
+        marked = amo._addon({**ITEM, "promoted": {"category": "recommended", "apps": ["firefox"]}})
+        assert marked is not None
+        self.assertEqual(amo.verdict("ublock origin", [marked]),
+                         "The only listing named exactly uBlock Origin is uBlock Origin by Raymond Hill, with "
+                         "9,876,543 users, which the store recommends. I opened nothing.")
+        self.assertEqual(amo.verdict("ublock origin", [copy(), marked]),
+                         "More than one listing is named exactly ublock origin: uBlock Origin by Copy Cat; uBlock "
+                         "Origin by Raymond Hill, with 9,876,543 users, which the store recommends. I opened nothing.")
+
+    def test_the_other_listings_are_said_most_used_first_and_the_rest_counted(self):
+        exact = Addon("Example", "example", "a@alpha.example", STORE + "example/", "", "Alpha Labs", users=5)
+        others = [Addon(f"Example {name}", f"example-{name.lower()}", f"{name.lower()}@x.example",
+                        STORE + f"example-{name.lower()}/", "", f"{name} Works", users=users)
+                  for name, users in (("Tiny", 3), ("Huge", 700_000), ("None", 0), ("Mid", 9_000), ("Small", 40))]
+        said = amo.verdict("example", [exact, *others])
+        self.assertEqual(said, "The only listing named exactly Example is Example by Alpha Labs, with 5 users. The other "
+                               "listings: Example Huge by Huge Works, with 700,000 users; Example Mid by Mid Works, "
+                               "with 9,000 users; Example Small by Small Works, with 40 users; 2 more. The store alone "
+                               "does not tell which one is official. I opened nothing.")
+        # None named exactly so: the closest, each with what the store says of it, and the same closing sentence.
+        self.assertEqual(amo.verdict("example pro", others[:2]),
+                         "No listing in the add-on store is named exactly example pro. The closest: Example Tiny by "
+                         "Tiny Works, with 3 users; Example Huge by Huge Works, with 700,000 users. The store alone does "
+                         "not tell which one is official. I opened nothing.")
+        self.assertEqual(amo.verdict("example", []), "The add-on store found nothing for example. I opened nothing.")
+
+    def test_a_listing_matched_by_its_store_address_is_not_said_to_be_named_so(self):
+        # amo.choose's rule takes a listing's name or its store address (its slug): the answer says which it was.
+        said = amo.verdict("example", [example_plus()])
+        self.assertEqual(said, "The only listing whose store address is exactly example is Example Plus by Beta Works. "
+                               "The store alone does not tell which one is official. I opened nothing.")
+        self.assertNotIn("named exactly", said)
 
     def test_other_ways_of_asking_reach_it_and_a_tie_is_not_guessed(self):
         for asked in ("which extension is the official ublock origin", "which ublock origin add on is the official one",
