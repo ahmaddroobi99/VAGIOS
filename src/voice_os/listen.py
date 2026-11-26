@@ -40,6 +40,36 @@ def devices_from_listing(listing: str) -> list[tuple[str, str]]:
     return [(device_id, label) for _score, device_id, label in found]
 
 
+# What `voice-os check` says when nothing can play a reply (base SPEC-4.3.1): the window still shows every reply.
+NO_SPEAKER = "No speaker is available; replies are shown only."
+# The sink PipeWire and PulseAudio show when there is no real output.
+_DUMMY_SINKS = frozenset({"auto_null"})
+
+
+def playback_devices() -> list[str]:
+    """The speakers replies can play on: the sound server's sinks (`pactl list short sinks`), or, when there is no
+    pactl or no server answers, ALSA's playback devices (`aplay -l`). Both only list: nothing is opened or played."""
+    try:
+        sinks = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True, timeout=5,
+                               check=False)
+    except (OSError, subprocess.SubprocessError):
+        sinks = None
+    if sinks is not None and sinks.returncode == 0:
+        names = [line.split("\t")[1].strip() for line in sinks.stdout.splitlines() if line.count("\t") >= 1]
+        return [name for name in names if name and name not in _DUMMY_SINKS]
+    try:
+        listing = subprocess.run(["aplay", "-l"], capture_output=True, text=True, timeout=5, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found: list[str] = []
+    for line in listing.splitlines():
+        match = _LISTING.search(line)
+        if match is not None:
+            _card, card_name, _device, rest = match.groups()
+            found.append(f"{card_name} {_device_name(rest)}".strip())
+    return found
+
+
 def select_device(
     devices: list[tuple[str, str]], energy: dict[str, float]
 ) -> tuple[str, str] | None:
