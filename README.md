@@ -10,14 +10,19 @@ More to read:
 
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md): start, speak, dictate, stop, approve, resume, and what to do when something goes wrong.
 - [docs/CAPABILITIES.md](docs/CAPABILITIES.md): every capability, its tier, and phrases that reach it. `scripts/capability_catalog.py` writes it from the code; do not edit it by hand.
-- [docs/TRACEABILITY.md](docs/TRACEABILITY.md): each requirement, the code that meets it, and its test.
+- [docs/TRACEABILITY.md](docs/TRACEABILITY.md): each requirement, the code that meets it, and its test, as of 2026-11-03.
+  It is superseded by `docs/aios/FINAL_REQUIREMENTS_TRACEABILITY.md` and its tables under `docs/aios/requirements/`
+  (from branch `docs/requirements-final`, merged into `integrate/finish-2026-11-22` after `250b2449`).
 - [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md): what is missing, what is limited, and what was never tried live.
+- [CHANGELOG.md](CHANGELOG.md): version 1.0.0, what each merge brought, and what an upgrade changes in `state/`.
+- [docs/runbooks/](docs/runbooks/README.md): what to do when `./voice-os check` reports a failure.
 
-**Where this work stands (2026-11-08).** M8.1 part 2 passed automated verification on `feat/p8-contract` in the existing
-`p8-contract` worktree. It unifies capability contracts and binds approvals to observed targets and prepared
-steps. Results, remaining work and live acceptance are recorded in [docs/STATUS.md](docs/STATUS.md) and
-[docs/TESTLOG.md](docs/TESTLOG.md). This branch has not replaced the running application. Live browser,
-microphone and desktop acceptance remains MANUAL-PENDING.
+**Where this work stands (2026-11-22).** Version 1.0.0 ([CHANGELOG.md](CHANGELOG.md)). The code this README
+describes is the integration branch `integrate/finish-2026-11-22` at `250b2449`, a local branch: merging it into
+`main` and pushing wait for Ahmad's word. Automated tests run on fakes; results are in [docs/TESTLOG.md](docs/TESTLOG.md)
+and the entries not yet collected into it, `docs/log.d/*.testlog.md`. Live browser, microphone and desktop acceptance
+remains MANUAL-PENDING ([docs/HARDWARE_ACCEPTANCE_CHECKLIST.md](docs/HARDWARE_ACCEPTANCE_CHECKLIST.md)); what is
+missing or limited is in [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md).
 
 An approval now covers the prepared command, its target and its preview. If the window, tab, process, file,
 repository or proposed summary content changes, ask for the command again to review a fresh approval.
@@ -26,6 +31,46 @@ Installer and archive result links require `approve submit`. Multi-step plans re
 commands. Older stored action-spec formats are refused and require a fresh plan.
 
 ## Run
+
+### Prerequisites
+
+What Voice OS needs. `./voice-os check` (`src/voice_os/__main__.py`, `_check`) checks the speech models, the tools,
+the microphone and GTK of this list:
+
+- An X11 desktop session (see [Supported desktop](#supported-desktop)).
+- Python 3.14 (`pyproject.toml`: `requires-python = ">=3.14"`) in this repository's `.venv`, made with
+  `--system-site-packages` so it sees GTK and accessibility from the system, holding `vosk==0.3.45` and
+  `anthropic==1.15.0` (`requirements.txt`). Run Voice OS with `./voice-os`, which uses that `.venv`.
+- The programs `check` looks up on `PATH`: `arecord` (package `alsa-utils`), `xdotool`, `tesseract`
+  (`tesseract-ocr`), `xclip`, `espeak`, `firefox` and `import` (`imagemagick`). Window reads also use `wmctrl`
+  (package `wmctrl`) and `xprop` (`x11-utils`), which `check` does not look up.
+- GTK 3 for Python (`python3-gi`, `gir1.2-gtk-3.0`): `check` exits 1 without it. Accessibility (`pyatspi`, package
+  `python3-pyatspi`) is optional: without it, field resume uses the keyboard.
+- The offline speech models in `models/`, which are not in git: `models/vosk-model-small-en-us-0.15` for commands
+  (required) and `models/vosk-model-en-us-0.22-lgraph` for dictation (optional; the small one is used without it).
+- A microphone that `arecord -l` lists.
+- Optional: the Piper voice Amy (espeak speaks when Piper or the voice file is missing), a model for open requests (an
+  Ollama server on this computer, or provider keys in `~/.config/voice-os/.env`, mode 600; see `config/agent.txt`),
+  and the Firefox Bridge add-on (`browser-extension/voice-os-bridge`).
+
+`./voice-os check` prints a line for each speech model, each tool it looks up, the voice, the microphone,
+accessibility and GTK, and exits 1 when a speech model, a tool, the microphone or GTK is missing. Its other lines (the
+approved projects, the model chain, what may go to a cloud model, the Claude key, hands-free listening and start at
+login) never change the exit code. [docs/runbooks/](docs/runbooks/README.md) has the fix for each failure. Installing
+a package or downloading a model is Ahmad's decision: Voice OS does neither (AGENTS.md section 3).
+
+### Supported desktop
+
+Voice OS supports an **X11** session; it is developed and run on Ubuntu 26.04 with the **Xfce** desktop (Xubuntu)
+under X11 (`docs/ENV.md`: `XDG_SESSION_TYPE=x11`, `XDG_CURRENT_DESKTOP=XFCE`). **Wayland is not supported.** Voice OS
+reads windows and acts on them with `xdotool` (keys, typing, clicks, the window in front), `wmctrl` (listing and
+activating windows) and `xprop` (window properties), and its orb is an X11 override-redirect window. These talk to the
+X server: under Wayland they cannot see or drive other applications' windows, so window reads, typing, clicks and
+their checks fail. There is no Wayland layer (`docs/ARCHITECTURE.md` section 14; detailed-a DES-010). At `250b2449`,
+`./voice-os check` does not read the session type; on a Wayland login, choose an X11 (Xfce) session at the login
+screen instead.
+
+### Start
 
 ```bash
 ./voice-os
@@ -714,11 +759,10 @@ job-specific tailoring and browser resume upload are not implemented.
 
 ## Configure, disable, update, and uninstall
 
-- M8.1 setup: no new packages, models, services or settings are required. Run from this checkout with
-  `./voice-os` after integration, only after the existing instance has been closed by its owner. The isolated
-  worktree uses the main checkout's single environment: `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os`.
-  Use the existing controls below
-  to configure, stop or uninstall; this change adds no separate installation.
+- Setup: what Voice OS needs is under [Prerequisites](#prerequisites); 1.0.0 adds no package, model, service or
+  setting ([CHANGELOG.md](CHANGELOG.md), "Upgrading"). Run from this checkout with `./voice-os`, only after the
+  existing instance has been closed by its owner. A worktree has no `.venv` of its own and uses the main checkout's:
+  `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os`, with `models/` linked from the main checkout.
 - Configuration: approved file roots are in `config/approved-roots.txt`; speech
   model paths are in `src/voice_os/paths.py`. Use `./voice-os --read-only` to
   prohibit writes and launches. The model providers, their order and the routes
@@ -781,12 +825,11 @@ Engineering checks:
 ```
 
 Run them with the project's `.venv`, as written. mypy reads its strict settings
-and the `src` folder from `pyproject.toml`. On `main`
-at 1ed2498 (2026-11-02 19:36): pytest 756 passed, 228 subtests; mypy clean (85
-files); Ruff clean. On `integrate/voice-to-action` at 663e4fa: pytest 1216
-passed, 7 failed, 3282 subtests; mypy clean (98 files); Ruff clean. The 7
-failures are phrase meanings that two slices set differently, being reconciled.
-See `docs/STATUS.md` and `docs/TESTLOG.md` for the evidence and the remaining
-manual acceptance. Passing unit tests does not certify live dictation, browser
-insertion, the orb on the screen or anything said by voice. Full-spec readiness
-is not claimed.
+and the `src` folder from `pyproject.toml`. `scripts/test_all.sh` runs every
+automated check in one go, and `scripts/gate.py` is the development gate run
+before each commit. This README keeps no test counts, because they go stale: the
+results of each run, with its command and commit, are in `docs/TESTLOG.md` and,
+until the integrator collects them there, in `docs/log.d/*.testlog.md` (the
+newest file is the latest run). Passing unit tests does not certify live
+dictation, browser insertion, the orb on the screen or anything said by voice.
+Full-spec readiness is not claimed.
