@@ -23,7 +23,18 @@
     `tests/test_dev_answers.py::MachineIndependenceTests`; no wall clock →
     `tests/test_listen_dictation_controls.py::BridgeLossTests` (decisions D7). `tests/test_effect_guard.py`'s bounds
     are W2-0a's.
-  - [ ] R8, CHANGELOG "Upgrading" (no CHANGELOG.md at this base: for the integrator).
+  - [x] R8, CHANGELOG "Upgrading": `CHANGELOG.md` does not exist at this base (6a0f4532), so it is not edited here.
+    For the integrator, three sentences for its "Upgrading" section, checked against this branch's code (they
+    replace the claim that `state/approvals.jsonl` is "only appended to"):
+    1. `state/approvals.jsonl` is appended to until it passes 256,000 bytes (`approvals.TRAIL_LIMIT`); it is then
+       moved to `state/approvals.old.jsonl`, replacing the one old copy, and a new file starts
+       (`approvals.py:398`); its lock is `state/approvals.jsonl.lock`.
+    2. `state/effect_guard.jsonl` is new: the effect guard's `unauthorised_effect` lines, written only when the guard
+       is on, kept the same way (`effect_guard.old.jsonl`, `effect_guard.jsonl.lock`, mode 600;
+       `approvals.GuardFile`, `authgate.OBSERVED`).
+    3. `state/form-drafts.jsonl` now also holds a `"action": "submit"` line for each submit of a form (time, destination,
+       page, draft and resume versions, result, submitted), read by "show my applications" (`forms._keep_submit`).
 - Tiers, consent and wording: unchanged. A fill is tier 2 behind its preview, a submit tier 3 with "approve submit".
-- MANUAL-PENDING: see the test log (a live Firefox read is needed to confirm the tree's shape).
-- Blockers: none. Not pushed, not merged.
+- MANUAL-PENDING: see the test log (a live Firefox read for R3 and R4; a host whose `arecord -l` hangs for R11).
+- Left for another batch: R5's caller, `patches._risks`, does not pass `ctx.cancel` to `untested_files` yet
+  (decisions D4). Blockers: none. Not pushed, not merged.
