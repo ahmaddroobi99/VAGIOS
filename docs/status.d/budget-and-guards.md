@@ -1,0 +1,25 @@
+# Batch budget-and-guards (feat/budget-and-test-guards)
+
+- Milestone: the completion run of 2026-11-25, section "W2-F budget-and-guards" of the run's plan
+  (`state/verification/mission-2026-11-25/plan/WAVES.md`). Base `integrate/finish-2026-11-22` = 1dccb53b.
+- Why: credits are logged but never capped, and nothing stops a test from reaching the network, writing the live
+  `state/` folder or depending on the machine's free memory.
+- Checklist (requirement or finding → test):
+  - [x] Host-memory isolation: already met at the base (`tests/conftest.py::_host_memory_is_roomy`,
+    `tests/test_host_isolation.py`, batch test-host-memory); kept as it is.
+  - [x] Review finding R2 (architecture and reliability, 2026-11-25): a reply cut short, or a status line that is no
+    HTTP, is a model that could not be reached, and the next one is asked
+    (`tests/test_routes.py::CutAnswerTests::test_a_cut_reply_is_unreachable_in_the_usage_log_and_the_next_provider_answers`,
+    `::test_alone_it_is_a_problem_whose_request_may_have_reached_the_provider`,
+    `::test_the_local_model_alone_answers_with_the_problem_and_the_chain_moves_on`; each failed first).
+  - [ ] next-steps C-6, detailed-b NFR-012 (guard part): no test reaches the network.
+  - [ ] p7-p8 NFR-006.2: no test module changes the repository's `state/`.
+  - [ ] detailed-b LLM-004, NFR-012 (cap part), aios-spec AIOS-G3: a per-day spend cap per provider.
+  - [ ] detailed-b NFR-006: every registered capability is run on a fake by some test (a ratchet).
+  - [ ] detailed-b LLM-001 (stretch): `route_by cost|latency|fixed`.
+- Also on this branch, not one of the batch's items: `tests/test_ws_models.py::UnreadableAnswerSentTests` holds a
+  `cloud_send` grant (the integrator's fix of a failure at the base, made here with the coordinator's written yes; D2
+  of the decisions file).
+- Blockers: none.
+- Next: the network guard (`tests/conftest.py`, tests in `tests/test_suite_guards.py`), then the state guard.
+- Resource use: R2 adds one exception class to three `except` clauses; nothing measurable.

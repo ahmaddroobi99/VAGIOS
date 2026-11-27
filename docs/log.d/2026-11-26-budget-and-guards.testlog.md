@@ -1,0 +1,14 @@
+# Test log — budget-and-guards — 2026-11-26
+
+Branch `feat/budget-and-test-guards` from `integrate/finish-2026-11-22` = 1dccb53b, worktree
+`.claude/worktrees/m-budget-and-guards`. Python: /home/ahmad/Desktop/OS/.venv/bin/python, run from the worktree root,
+every run under `flock /home/ahmad/Desktop/OS/state/pytest.lock`. Times are MST. Raw outputs:
+`state/verification/mission-2026-11-25/budget-and-guards/` (local, ignored state).
+
+| When | Command | Result |
+|---|---|---|
+| 08:09 | `pytest -q -p no:cacheprovider tests/test_routes.py` (R2's cloud tests, before the fix in llm.py) | FAIL as intended: 13 failed, 12 passed; IncompleteRead, BadStatusLine and LineTooLong raised out of `ModelChain.ask` (`r2-red.txt`) |
+| 08:14 | `pytest -q -p no:cacheprovider tests/test_routes.py tests/test_ws_models.py ...` (after the llm.py fix, before the ws-models grant) | 106 passed, 18 failed: every failure is the base's own `tests/test_ws_models.py::UnreadableAnswerSentTests` (no grant; also red in the whole-suite run of 1dccb53b) (`r2-green.txt`) |
+| 17:24 | `scripts/gate.py --targeted --base 1dccb53b --message-file msg-a-ws-models.txt` (the ws-models grant alone) | PASS: exit 0, every check PASS, one advisory (the base has no recorded green whole-suite run) (`gate1.txt`); committed as 7bfd6481 |
+| 17:36 | `pytest -q -p no:cacheprovider "tests/test_routes.py::CutAnswerTests"` (the local model's test, before the assistant.py clause) | FAIL as intended: 2 failed (subtests "a bad status line", "a body cut short": `http.client.IncompleteRead` / `BadStatusLine` raised out of `LocalModel.ask`), 3 passed, 12 subtests passed (`r2-red-local.txt`) |
+| 17:37 | `pytest -q -p no:cacheprovider tests/test_routes.py tests/test_ws_models.py tests/test_assistant.py tests/test_models.py` (after the assistant.py clause, the chain-level catch dropped) | PASS: 53 passed, 67 subtests passed in 9.63 s (`r2-green3.txt`) |

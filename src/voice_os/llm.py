@@ -40,6 +40,7 @@ of credit is skipped on every route at once.
 
 from __future__ import annotations
 
+import http.client
 import json
 import os
 import re
@@ -277,10 +278,17 @@ def _open(request: urllib.request.Request, timeout: float) -> Any:
     return urllib.request.urlopen(request, timeout=timeout)
 
 
+# CUT (the architecture and reliability review's R2, 2026-11-25): a connection lost part way through an answer, or a
+# reply that is no HTTP (a captive portal), raises http.client.HTTPException (IncompleteRead from read(), BadStatusLine
+# and LineTooLong from the opener), which is no OSError and which urllib does not wrap. It is a provider that could not
+# be reached, whose request may have left: logged "unreachable", said as the network, and the chain moves on. The local
+# model contains it the same way (assistant.LocalModel.ask), so every member of a ModelChain answers with a problem.
+
+
 def may_have_left(error: BaseException) -> bool:
     """Whether a request that raised ``error`` may have reached its model (the C2 re-check 2's N5): only a refused
     connection or a name that did not resolve proves it never left; anything else (a reset, a TLS error after
-    connecting, a reply that could not be read) may have."""
+    connecting, a reply that could not be read or that ended early: CUT) may have."""
     import socket
 
     reason = getattr(error, "reason", error)
@@ -479,7 +487,7 @@ class CloudModel:
         except TimeoutError:
             self._record(name, began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.provider.label} did not answer in time."), 0
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:  # CUT: a reply that ended early
             self._record(name, began, False, "unreachable", purpose=purpose)
             return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
                           sent=may_have_left(error)), 0
@@ -557,7 +565,7 @@ class CloudModel:
         except TimeoutError:
             self._record(name or "default", began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.provider.label} did not answer in time."), 0
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:  # CUT
             self._record(name or "default", began, False, "unreachable", purpose=purpose)
             return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
                           sent=may_have_left(error)), 0
