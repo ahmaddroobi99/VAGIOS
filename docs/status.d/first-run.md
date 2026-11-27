@@ -4,7 +4,7 @@ Branch `fix/first-run`, base `820742e3`. Panel findings D1, D2, D8 (lens D) and 
 
 - [x] D1 (a) `install` / `autostart on` refuse without `.venv/bin/python` →
   `tests/test_first_run.py::InstallTests` (5 tests)
-- [ ] D1 (b) the launcher leaves a line in `state/logs/panel.log` on a start without a terminal →
+- [x] D1 (b) the launcher leaves a line in `state/logs/panel.log` on a start without a terminal →
   `tests/test_first_run.py::LauncherTests`
 - [ ] D2 `check` fails without vosk → `tests/test_cli_check.py::RecognizerTests`
 - [ ] D8 `panel` help and `scripts/install.sh` comment

@@ -9,11 +9,15 @@ from __future__ import annotations
 import contextlib
 import io
 import os
+import pty
+import re
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 from voice_os import __main__ as cli
@@ -104,6 +108,62 @@ class InstallTests(_Tree):
         code, lines = self._cli("autostart", "on")
         self.assertEqual(code, 1, lines)
         self.assertFalse(self.autostart.exists())
+
+
+class LauncherTests(_Tree):
+    """D1 (b): a start from the menu or at login (no terminal) leaves the launcher's reason in state/logs/panel.log."""
+
+    def _start(self, stdout: Any, stderr: Any) -> int:
+        return subprocess.run(["sh", str(self.tree / "voice-os")], stdin=subprocess.DEVNULL, stdout=stdout,
+                              stderr=stderr, timeout=30,
+                              env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **self.env}).returncode
+
+    def _menu_start(self) -> tuple[int, str]:
+        err = self.base / "stderr.txt"
+        with (self.base / "stdout.txt").open("w") as out, err.open("w") as errors:
+            code = self._start(out, errors)
+        return code, err.read_text(encoding="utf-8")
+
+    def test_a_menu_start_without_the_venv_leaves_a_line_in_the_panel_log(self) -> None:
+        code, err = self._menu_start()
+        self.assertEqual(code, 1)
+        # The message itself is unchanged.
+        self.assertEqual(err.splitlines(), [_missing_line(self.tree)])
+        log = self.tree / "state" / "logs" / "panel.log"
+        dated = r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} " + re.escape(_missing_line(self.tree)) + "$"
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 1, lines)
+        self.assertRegex(lines[0], dated)
+        self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
+        self.assertEqual(stat.S_IMODE(log.parent.stat().st_mode), 0o700)
+        # Each start adds one line; the window's own lines stay.
+        self.assertEqual(self._menu_start()[0], 1)
+        lines = log.read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 2, lines)
+        self.assertRegex(lines[1], dated)
+
+    def test_a_log_that_cannot_be_written_changes_nothing_else(self) -> None:
+        # state is a file here, so state/logs cannot be made.
+        (self.tree / "state").write_text("not a folder\n", encoding="utf-8")
+        code, err = self._menu_start()
+        self.assertEqual(code, 1)
+        self.assertEqual(err.splitlines(), [_missing_line(self.tree)])
+        self.assertEqual((self.tree / "state").read_text(encoding="utf-8"), "not a folder\n")
+
+    def test_a_start_from_a_terminal_writes_no_log(self) -> None:
+        master, slave = pty.openpty()
+        try:
+            code = self._start(slave, slave)
+            os.close(slave)
+            slave = -1
+            seen = os.read(master, 65536).decode("utf-8", "replace")
+        finally:
+            if slave >= 0:
+                os.close(slave)
+            os.close(master)
+        self.assertEqual(code, 1)
+        self.assertEqual(seen.splitlines(), [_missing_line(self.tree)])
+        self.assertFalse((self.tree / "state").exists())
 
 
 if __name__ == "__main__":
