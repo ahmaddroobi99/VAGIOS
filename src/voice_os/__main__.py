@@ -369,6 +369,15 @@ def _run(phrase: str, *, dry_run: bool, read_only: bool, profile: str | None) ->
 
 
 def _check() -> int:
+    import importlib.util
+
+    def importable(package: str) -> bool:
+        """Whether this interpreter can import ``package``, found without importing it."""
+        try:
+            return importlib.util.find_spec(package) is not None
+        except (ImportError, ValueError):
+            return False
+
     ok = True
     print(f"Session file: {SESSION}")
     if (COMMAND_MODEL / "conf").is_dir():
@@ -424,6 +433,18 @@ def _check() -> int:
     except Exception:
         print("GTK: MISSING")
         ok = False
+    # Found by its import spec: nothing is imported and no model loaded. The window cannot hear without vosk (D2).
+    if importable("vosk"):
+        print("Speech recognizer (vosk): available")
+    else:
+        print("Speech recognizer (vosk): MISSING. Run: .venv/bin/pip install -r requirements.txt")
+        ok = False
+    # Only "ask claude" answers need it, so it never changes the exit code.
+    if importable("anthropic"):
+        print("Claude library (anthropic): available")
+    else:
+        print("Claude library (anthropic): MISSING; “ask claude” answers need it. Run: .venv/bin/pip install -r "
+              "requirements.txt")
     _check_optional()
     return 0 if ok else 1
 

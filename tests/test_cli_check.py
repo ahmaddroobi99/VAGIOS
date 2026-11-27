@@ -6,7 +6,9 @@ config/ or home folder is read. The check only reads; these tests pin what it pr
 
 from __future__ import annotations
 
+import builtins
 import contextlib
+import importlib.machinery
 import io
 import os
 import subprocess
@@ -44,6 +46,13 @@ def _this_laptop() -> Any:
                         nvidia_smi=lambda: "", vram=lambda _slot: None)
 
 
+def _found(name: str) -> types.ModuleType:
+    """A stand-in package that importlib.util.find_spec reports as found."""
+    module = types.ModuleType(name)
+    module.__spec__ = importlib.machinery.ModuleSpec(name, None)
+    return module
+
+
 def _gi(available: bool) -> dict[str, Any]:
     """Stand-ins for gi and gi.repository, so the test never loads GTK or connects to a display."""
     if not available:
@@ -70,6 +79,9 @@ class Rig:
         self.environ = {"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0.0"}
         self.accessibility = True
         self.gtk = True
+        # The speech recognizer and the Claude library, found by their import spec (stand-ins, never imported).
+        self.recognizer = True
+        self.claude_library = True
 
     def _model(self, name: str, present: bool) -> Path:
         path = self.folder / name
@@ -80,7 +92,9 @@ class Rig:
     @contextlib.contextmanager
     def patched(self) -> Iterator[None]:
         which = {tool: f"/usr/bin/{tool}" for tool in TOOLS if tool not in self.missing}
-        modules = {"pyatspi": types.ModuleType("pyatspi") if self.accessibility else None, **_gi(self.gtk)}
+        modules = {"pyatspi": types.ModuleType("pyatspi") if self.accessibility else None, **_gi(self.gtk),
+                   "vosk": _found("vosk") if self.recognizer else None,
+                   "anthropic": _found("anthropic") if self.claude_library else None}
         library = types.SimpleNamespace(roots=[types.SimpleNamespace(name="classroomos", path="/projects/classroomos")])
         with contextlib.ExitStack() as stack:
             enter = stack.enter_context
@@ -145,6 +159,8 @@ class CheckTests(unittest.TestCase):
             "Tier: C (no discrete GPU with at least 8 GB of VRAM)",
             "Accessibility: available",
             "GTK: available",
+            "Speech recognizer (vosk): available",
+            "Claude library (anthropic): available",
             "Approved projects: classroomos (/projects/classroomos)",
         ]
         self.assertEqual(lines[:len(expected)], expected)
@@ -230,6 +246,51 @@ class CheckTests(unittest.TestCase):
         self.assertIn("RAM: unreadable", lines)
         self.assertIn("Tier: none (the memory total could not be read)", lines)
         self.assertEqual(code, 1, lines)
+
+
+class RecognizerTests(unittest.TestCase):
+    """D2 (panel lens D): the speech recognizer (vosk) is required; the Claude library (anthropic) is only reported.
+
+    Both are found by their import spec, as ``Assistant.ready`` finds anthropic: no model is loaded and neither package
+    is imported. In the rig, ``sys.modules[name] = None`` is a package that cannot be imported.
+    """
+
+    FIX = "Run: .venv/bin/pip install -r requirements.txt"
+
+    def _run(self, *, vosk: bool, anthropic: bool) -> tuple[int, list[str]]:
+        rig = Rig(Path(tempfile.mkdtemp()))
+        rig.recognizer, rig.claude_library = vosk, anthropic
+        code, lines, _err = rig.run()
+        return code, lines
+
+    def test_a_missing_vosk_fails_the_check_and_names_the_fix(self) -> None:
+        code, lines = self._run(vosk=False, anthropic=True)
+        self.assertEqual(code, 1, lines)
+        self.assertIn(f"Speech recognizer (vosk): MISSING. {self.FIX}", lines)
+        self.assertNotIn("Speech recognizer (vosk): available", lines)
+        code, lines = self._run(vosk=True, anthropic=True)
+        self.assertEqual(code, 0, lines)
+        self.assertIn("Speech recognizer (vosk): available", lines)
+
+    def test_a_missing_anthropic_is_said_and_never_fails_the_check(self) -> None:
+        code, lines = self._run(vosk=True, anthropic=False)
+        self.assertEqual(code, 0, lines)
+        self.assertIn(f"Claude library (anthropic): MISSING; “ask claude” answers need it. {self.FIX}", lines)
+        _code, lines = self._run(vosk=True, anthropic=True)
+        self.assertIn("Claude library (anthropic): available", lines)
+
+    def test_the_check_imports_neither_package(self) -> None:
+        real = builtins.__import__
+
+        def refuse(name: str, *args: Any, **kwargs: Any) -> Any:
+            if name.split(".")[0] in {"vosk", "anthropic"}:
+                raise AssertionError(f"check imported {name}")
+            return real(name, *args, **kwargs)
+
+        with mock.patch("builtins.__import__", side_effect=refuse):
+            code, lines = self._run(vosk=True, anthropic=True)
+        self.assertEqual(code, 0, lines)
+        self.assertIn("Speech recognizer (vosk): available", lines)
 
 
 class SpeakerTests(unittest.TestCase):
