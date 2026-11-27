@@ -703,7 +703,7 @@ COMPUTED_GETATTRS = {
     ("agentpipes", "Pipeline.load"): 1, ("bridge", "BridgedScreen.__getattr__"): 1, ("consent", "decide"): 1,
     ("consent", "_allowed"): 1, ("consent", "Gated.__getattr__"): 1, ("console/catalog", "entry"): 2,
     ("console/server", "ConsoleHandler._info"): 1, ("contracts", "ActionSpec.__post_init__"): 1,
-    ("forms", "_hidden_page"): 1, ("theater/scenes", "Director.editor"): 1,
+    ("forms", "_page_roles"): 1, ("theater/scenes", "Director.editor"): 1,
 }
 # The receivers whose ``ask`` is a question, never a model: the broker, the hooks, the questions module, the gateway.
 QUESTION_ASKS = frozenset({"self.broker", "self.hooks", "questions", "self.gateway"})

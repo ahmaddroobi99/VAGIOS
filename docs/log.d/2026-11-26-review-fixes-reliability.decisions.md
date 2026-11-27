@@ -75,3 +75,20 @@ Written before the code (the rule of 2026-11-16: what the person meets changes).
 - **Unverified live:** the order of Firefox's real accessibility tree (toolbox before the page) is from Firefox's
   window document, not from a read here; no browser may be started by this batch. If a browser put its page first,
   the search still finds it (it walks the bars before it, within 500 objects). MANUAL-PENDING in the test log.
+
+## D3. R4 left the computed-getattr pin red: its key moves to the helper that now holds the getattr
+
+- **What happened:** the R4 commit (589fc176) moved forms.py's one computed getattr, the page roles
+  (`getattr(pyatspi, name)` for `name` in the constant tuple `("ROLE_DOCUMENT_WEB", "ROLE_DOCUMENT_FRAME")`), out of
+  `_hidden_page` into a helper of its own, `_page_roles`, which `_hidden_page`, `_pages` and `_is_page` share. The pin
+  `COMPUTED_GETATTRS` in `tests/test_consent_fixes.py` lists computed getattrs by call site, so
+  `ForgedConsentTests::test_consent_stays_with_the_policy_and_the_gateway` failed ("('forms', '_hidden_page'): 0
+  computed getattrs, listed 1"). The gate of the R4 commit did not select that file: it reads forms.py as text and
+  does not import it. The gate of R5 did.
+- **Decision:** the key `("forms", "_hidden_page"): 1` becomes `("forms", "_page_roles"): 1`; the count stays 1, no
+  other entry changes. What the getattr can reach is unchanged: the names are the same two constant strings written in
+  the helper, never from a page, a model, a setting or an argument, and the object is the pyatspi module.
+- **Alternative:** the getattr back in `_hidden_page` and the role set written again in `_pages` and `_is_page`:
+  two copies of one table to keep in step. Approved by the coordinator (coordinator-answer-1.md of this batch's
+  notes, 2026-11-26 17:45): this one key, in a commit of its own, after R4 and before R5. The file is outside this
+  batch's list; this is the only line of it changed.
