@@ -10,7 +10,7 @@
     `::test_the_lamp_does_not_say_the_microphone_is_on_while_it_is_lost`, `::test_sound_coming_back_resumes_listening`
   - [x] C1/A1 push-to-talk: "No microphone is available.", the device forgotten and chosen again →
     `PushToTalkTests::test_a_hold_with_a_lost_microphone_says_so_and_chooses_again`
-  - [ ] A6: an error in a hands-free turn is said and shown (Failed lamp); the held button says it too →
+  - [x] A6: an error in a hands-free turn is said and shown (Failed lamp); the held button says it too →
     `ErrorTests::test_an_error_in_a_hands_free_turn_is_said_and_shown`
   - [ ] Runbook `docs/runbooks/no-microphone.md`
   - [x] MANUAL-PENDING steps (unplug and re-plug while hands-free listens) in the testlog (not run)

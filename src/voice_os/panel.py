@@ -158,6 +158,8 @@ SCREEN_SECONDS = 3
 PAUSED_LINE = "Paused: listening only for “Layla, resume”. Nothing else is heard or kept. The microphone is on."
 # After Voice OS speaks, hands-free waits this long so it does not hear its own last word.
 ECHO_SECONDS = 0.6
+# Said and shown when a command raised inside the actor, held or hands-free (panel finding A6).
+DID_NOT_FINISH = "That did not finish."
 # The microphone stopped delivering sound while hands-free listens (panel findings C1, A1): the lamp says it is off,
 # it is said once after a few tries (handsfree.LOST_SAY_AFTER), and listening goes on by itself once sound is back.
 MIC_LOST_LINE = "The microphone stopped delivering sound. Plug it in again: listening goes on by itself."
@@ -983,7 +985,8 @@ class Panel:
                 self._speak(said, token)
         except Exception as exc:
             print(str(exc), file=sys.stderr)
-            said = "That did not finish."
+            said = DID_NOT_FINISH
+            self._say_failure(token)
         finally:
             self.holding = False
             self._worker_alive = False
@@ -1279,6 +1282,7 @@ class Panel:
         self.cancel = token
         self.actor.use_cancel(token)
         said = ""
+        failed = False
         before = self.actor.runtime.audit.mark()
         try:
             print(f"heard: {text}", flush=True)
@@ -1293,9 +1297,11 @@ class Panel:
                 self._speak(said, token)
         except Exception as exc:
             print(str(exc), file=sys.stderr)
+            said, failed = DID_NOT_FINISH, True
+            self._say_failure(token)
         finally:
             self._worker_alive = False
-        lamp = outcome_lamp(self.actor.runtime.audit.since(before), said)
+        lamp = "Failed" if failed else outcome_lamp(self.actor.runtime.audit.since(before), said)
         state, detail = self._resting()
         if lamp and state == "Hands-free":
             # Done, Failed, Stopped… for a few seconds; the line still says the microphone is on.
@@ -1303,6 +1309,14 @@ class Panel:
             threading.Timer(OUTCOME_SECONDS, self._back_to_rest).start()
         else:
             self._idle_show(state, detail)
+
+    def _say_failure(self, token: CancelToken) -> None:
+        """Say DID_NOT_FINISH after a command raised: the person hears that it failed, not silence. A voice that fails
+        too is only written to the log."""
+        try:
+            self._speak(DID_NOT_FINISH, token)
+        except Exception as exc:
+            print(str(exc), file=sys.stderr)
 
     def _back_to_rest(self) -> None:
         if not self._worker_alive and not self._closed:

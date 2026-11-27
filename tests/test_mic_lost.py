@@ -112,6 +112,7 @@ def _window(actor: Any = None, device: tuple[str, str] | None = ("plughw:1,0", "
     )
     fake._resting = lambda: panel.Panel._resting(fake)
     fake._hint = lambda: panel.Panel._hint(fake)
+    fake._say_failure = lambda token: panel.Panel._say_failure(fake, token)
     return fake
 
 
@@ -278,6 +279,35 @@ class PushToTalkTests(unittest.TestCase):
         with mock.patch.object(panel, "pick_device", pick):
             self.assertEqual(panel.Panel._listen_and_act(fake, CancelToken()), "")
         self.assertEqual((chosen, fake.device), ([1], ("plughw:2,0", "HD Pro Webcam C920 USB Audio")))
+
+
+class ErrorTests(unittest.TestCase):
+    def test_an_error_in_a_hands_free_turn_is_said_and_shown(self) -> None:
+        audit = types.SimpleNamespace(mark=lambda: 0, since=lambda _mark: [])
+
+        def boom(_text: str) -> str:
+            raise RuntimeError("planner crashed")
+
+        actor = types.SimpleNamespace(paused=False, use_cancel=lambda _token: None, accept=boom,
+                                      runtime=types.SimpleNamespace(audit=audit))
+        fake = _window(actor)
+        fake._resting = lambda: ("Hands-free", "Listening. The microphone is on.")
+        with mock.patch.object(panel.threading, "Timer"):
+            panel.Panel._hands_free_act(fake, "open firefox")
+        self.assertEqual(fake.spoken, ["That did not finish."])
+        self.assertEqual(fake.shown[-1], ("Failed", "That did not finish. Listening. The microphone is on."))
+        # The held button's path says it too, not only shows it.
+        fake = _window(actor)
+        fake._resting = lambda: ("Idle", "")
+
+        def fails(_token: CancelToken) -> str:
+            raise RuntimeError("planner crashed")
+
+        fake._listen_and_act = fails
+        with mock.patch("gi.repository.GLib.idle_add", return_value=1):
+            panel.Panel._worker(fake, CancelToken())
+        self.assertEqual(fake.spoken, ["That did not finish."])
+        self.assertEqual(fake.shown[-1], ("Idle", "That did not finish. The microphone is off."))
 
 
 if __name__ == "__main__":
