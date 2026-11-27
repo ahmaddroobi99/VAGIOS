@@ -9,11 +9,14 @@ path stays inside one configured root.
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from voice_os.paths import ROOT
 from voice_os.controls import control_command
@@ -288,7 +291,7 @@ def explain_report(library: FileLibrary, root_name: str) -> tuple[str, str]:
     base = root.path
     evidence: list[str] = []
     title = root.name
-    readme = _safe_text(base, "README.md")
+    readme = safe_text(base, "README.md")
     if readme is not None:
         evidence.append("README.md")
         heading = _heading(readme)
@@ -304,8 +307,6 @@ def explain_report(library: FileLibrary, root_name: str) -> tuple[str, str]:
     deps, dep_file = _dependencies(base)
     if dep_file:
         evidence.append(dep_file)
-    from voice_os.devtools import declared_in, declared_tests, frameworks
-
     # The test command the project declares (as "run the tests" would run it, said as typed) and its framework
     # markers; each sentence only when there is something to say, with the files it came from as evidence.
     command = declared_tests(base)
@@ -606,7 +607,7 @@ def project_bundle(
         dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIRS and not name.startswith("."))
         for filename in sorted(filenames):
             path = Path(dirpath) / filename
-            if filename.startswith(".") or is_secret(path) or _confined_file(base, path) is None:
+            if filename.startswith(".") or is_secret(path) or confined_file(base, path) is None:
                 continue
             tree.append(path.relative_to(base).as_posix())
             if len(tree) >= tree_limit:
@@ -618,7 +619,7 @@ def project_bundle(
     skipped = left_out = 0
     used = sum(len(name) + 1 for name in tree)
     for relative in guides:
-        raw = _safe_text(base, relative)
+        raw = safe_text(base, relative)
         if raw is None:
             continue
         text, withheld = _withhold(raw)
@@ -636,7 +637,7 @@ def project_bundle(
     for relative in tree:
         if Path(relative).suffix not in _SOURCE or relative in guides:
             continue
-        source = _safe_text(base, relative)
+        source = safe_text(base, relative)
         if source is None:
             continue
         head, withheld = _withhold("\n".join(source.splitlines()[:head_lines]))
@@ -783,6 +784,135 @@ def _dependencies(base: Path) -> tuple[list[str], str]:
     return names, "requirements.txt"
 
 
+# What a project declares, read from its own manifests: its test command and its frameworks. Said by "explain
+# this project"; voice_os.devtools runs the command (and only this one: never a command from a model, a page or a
+# README).
+# Each test command as a person types it (never the project's own interpreter path), and the files that can declare it.
+_SAID = {"pytest": "python -m pytest", "npm": "npm test", "cargo": "cargo test", "go": "go test"}
+_DECLARED_IN = {"pytest": ("pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini", "setup.py"), "npm": ("package.json",),
+                "cargo": ("Cargo.toml",), "go": ("go.mod",)}
+# Framework markers: a dependency a manifest declares (Python names lower case with "_" and "." read as "-"), said as
+# named. Only names from these tables are ever said, so nothing a manifest holds is read aloud as it is written.
+PYTHON_FRAMEWORKS = {"django": "Django", "flask": "Flask", "fastapi": "FastAPI", "pytest": "pytest",
+                     "streamlit": "Streamlit", "torch": "PyTorch", "tensorflow": "TensorFlow", "pygobject": "GTK"}
+JS_FRAMEWORKS = {"react": "React", "next": "Next.js", "vue": "Vue", "@angular/core": "Angular", "svelte": "Svelte",
+                 "express": "Express", "electron": "Electron", "jest": "Jest", "vitest": "Vitest", "mocha": "Mocha",
+                 "@playwright/test": "Playwright"}
+
+
+@dataclass
+class TestCommand:
+    argv: list[str]
+    kind: str
+
+    def shown(self) -> str:
+        return " ".join(self.argv)
+
+    def said(self) -> str:
+        """The command as a person types it: "python -m pytest", "npm test", "cargo test" or "go test"."""
+        return _SAID.get(self.kind, self.kind)
+
+
+def declared_in(root: Path, command: TestCommand) -> str:
+    """The project file that declares ``command`` (inside the project, not a secret file); "" when none is."""
+    return next((name for name in _DECLARED_IN.get(command.kind, ()) if _inside_file(root, name) is not None), "")
+
+
+def _python_name(requirement: str) -> str:
+    found = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", requirement)
+    return re.sub(r"[-_.]+", "-", found.group(1)).lower() if found else ""
+
+
+def _pyproject_names(data: dict[str, Any]) -> set[str]:
+    """Dependency names a pyproject.toml declares: PEP 621 (and its optional groups), PEP 735 groups and Poetry."""
+    def table(parent: Any, key: str) -> dict[str, Any]:
+        value = parent.get(key) if isinstance(parent, dict) else None
+        return value if isinstance(value, dict) else {}
+
+    project = table(data, "project")
+    dependencies = project.get("dependencies")
+    listed: list[Any] = list(dependencies) if isinstance(dependencies, list) else []
+    for groups in (table(project, "optional-dependencies"), table(data, "dependency-groups")):
+        for group in groups.values():
+            listed.extend(group if isinstance(group, list) else [])
+    names = {_python_name(item) for item in listed if isinstance(item, str)}
+    poetry = table(table(data, "tool"), "poetry")
+    tables = [table(poetry, "dependencies"), table(poetry, "dev-dependencies"),
+              *(table(group, "dependencies") for group in table(poetry, "group").values())]
+    names.update(_python_name(str(name)) for named in tables for name in named)
+    if "ini_options" in table(table(data, "tool"), "pytest"):
+        names.add("pytest")
+    return names
+
+
+def frameworks(root: Path) -> tuple[list[str], list[str]]:
+    """The framework markers a Python or JavaScript project declares, as said, and the files they were read from
+    (both in a fixed order).
+
+    Read only, inside the project and never a secret file (safe_text): requirements.txt and
+    pyproject.toml (dependencies, and pytest's [tool.pytest.ini_options]), package.json (dependencies,
+    devDependencies, peerDependencies); manage.py marks Django, pytest.ini or conftest.py pytest. A manifest that
+    does not parse adds nothing."""
+    found: dict[str, set[str]] = {}
+    requirements, source = _dependencies(root)
+    if source == "requirements.txt":
+        found["requirements.txt"] = {_python_name(name) for name in requirements}
+    for name in ("pyproject.toml", "package.json"):
+        text = safe_text(root, name)
+        if text is None:
+            continue
+        try:
+            data = tomllib.loads(text) if name == "pyproject.toml" else json.loads(text)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(data, dict):
+            continue
+        if name == "pyproject.toml":
+            found[name] = _pyproject_names(data)
+        else:
+            found[name] = {str(key) for table in ("dependencies", "devDependencies", "peerDependencies")
+                           if isinstance(data.get(table), dict) for key in data[table]}
+    for marker, framework in (("manage.py", "django"), ("pytest.ini", "pytest"), ("conftest.py", "pytest")):
+        if _inside_file(root, marker) is not None:
+            found[marker] = {framework}
+    said: list[str] = []
+    sources: list[str] = []
+    # Each table is read against its own language's files only.
+    for table, places in ((PYTHON_FRAMEWORKS, ("requirements.txt", "pyproject.toml", "manage.py", "pytest.ini",
+                                               "conftest.py")),
+                          (JS_FRAMEWORKS, ("package.json",))):
+        for key, label in table.items():
+            files = [name for name in places if key in found.get(name, set())]
+            if files and label not in said:
+                said.append(label)
+                sources.extend(name for name in files if name not in sources)
+    return said, sources
+
+
+def declared_tests(root: Path) -> TestCommand | None:
+    """The project's own test command, when it declares one Voice OS knows; None otherwise."""
+    if (root / "pyproject.toml").is_file() or (root / "pytest.ini").is_file() or (root / "setup.cfg").is_file() \
+            or (root / "setup.py").is_file() or (root / "tox.ini").is_file():
+        if (root / "tests").is_dir() or (root / "test").is_dir() or (root / "pytest.ini").is_file():
+            python = next((str(path) for path in (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python")
+                           if path.is_file()), "python3")
+            return TestCommand([python, "-m", "pytest", "-q"], "pytest")
+    package = root / "package.json"
+    if package.is_file():
+        try:
+            scripts = json.loads(package.read_text(encoding="utf-8")).get("scripts") or {}
+        except (OSError, ValueError, AttributeError):
+            scripts = {}
+        test = str(scripts.get("test") or "") if isinstance(scripts, dict) else ""
+        if test and "no test specified" not in test:
+            return TestCommand(["npm", "test", "--silent"], "npm")
+    if (root / "Cargo.toml").is_file():
+        return TestCommand(["cargo", "test", "--quiet"], "cargo")
+    if (root / "go.mod").is_file():
+        return TestCommand(["go", "test", "./..."], "go")
+    return None
+
+
 def _format_deps(names: list[str]) -> str:
     if not names:
         return "none listed"
@@ -814,7 +944,7 @@ def _scan(root: Path, tokens: list[str]) -> list[str]:
             if seen > _SCAN_LIMIT:
                 return hits
             path = Path(dirpath) / filename
-            resolved = _confined_file(root_real, path)
+            resolved = confined_file(root_real, path)
             if resolved is None or is_secret(resolved):
                 continue
             relative = resolved.relative_to(root_real).as_posix()
@@ -829,7 +959,7 @@ def _rank(path: Path, relative: str, tokens: list[str]) -> tuple[int, str]:
     Only the first five are spoken, so a plain alphabetical list put docs and
     scripts ahead of the file that defines the word.
     """
-    text = (_safe_text_from_file(path) or "").lower() if path.stat().st_size <= 256 * 1024 else ""
+    text = (safe_text_from_file(path) or "").lower() if path.stat().st_size <= 256 * 1024 else ""
     if any(f"class {token}" in text or f"def {token}" in text for token in tokens):
         return 0, relative
     if relative.startswith("src/"):
@@ -849,7 +979,7 @@ def _matches(path: Path, relative: str, tokens: list[str]) -> bool:
         return False
     if size > 256 * 1024:
         return False
-    text = _safe_text_from_file(path)
+    text = safe_text_from_file(path)
     if text is None:
         return False
     if not all(token in hay + "\n" + text.lower() for token in tokens):
@@ -879,7 +1009,7 @@ def _locate(root: Path, relative: str) -> Path | str | None:
             if seen > _SCAN_LIMIT:
                 break
             path = Path(dirpath) / filename
-            resolved = _confined_file(root_real, path)
+            resolved = confined_file(root_real, path)
             if resolved is None:
                 continue
             if resolved.relative_to(root_real).as_posix().lower() == target:
@@ -928,7 +1058,7 @@ def _inside_dir(base: Path, relative: str) -> Path | None:
     return path
 
 
-def _confined_file(root_real: Path, path: Path) -> Path | None:
+def confined_file(root_real: Path, path: Path) -> Path | None:
     try:
         if not path.is_file():
             return None
@@ -940,16 +1070,19 @@ def _confined_file(root_real: Path, path: Path) -> Path | None:
     return resolved
 
 
-def _safe_text(base: Path, relative: str) -> str | None:
+def safe_text(base: Path, relative: str) -> str | None:
     path = _inside_file(base, relative)
     if path is None:
         return None
-    return _safe_text_from_file(path)
+    return safe_text_from_file(path)
 
 
-def _safe_text_from_file(path: Path) -> str | None:
+def safe_text_from_file(path: Path) -> str | None:
+    """The start of a text file, _TEXT_LIMIT bytes at most; None for one that cannot be read or is not text. Only
+    that much is read, however large the file is."""
     try:
-        data = path.read_bytes()[:_TEXT_LIMIT]
+        with path.open("rb") as handle:
+            data = handle.read(_TEXT_LIMIT)
     except OSError:
         return None
     if b"\0" in data:

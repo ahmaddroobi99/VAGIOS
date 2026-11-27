@@ -28,7 +28,7 @@ from tests.test_assistant import FakeAssistant
 from tests.test_controls import _actor
 from tests.test_dictation import Desk
 from voice_os.assistant import Answer
-from voice_os.cancel import CancelToken
+from voice_os.cancel import Cancelled, CancelToken
 from voice_os.files import ApprovedRoot, FileLibrary, load_library
 from voice_os.runtime import Runtime
 
@@ -37,17 +37,22 @@ CODE = "code com.microsoft.vscode"
 READ_ONLY_GIT = {"config", "status", "diff", "remote", "for-each-ref", "branch", "rev-parse"}
 
 
+# The scratch repositories are set up without the person's or the system's git configuration: a commit.gpgsign or
+# a hook there broke or changed the setup (the review of 2026-11-25, R10).
+_GIT_ALONE = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def _git(root: Path, *arguments: str) -> str:
     """Set up a scratch repository (the test's own writes, never the code under test's)."""
     done = subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                           *arguments], check=True, capture_output=True, text=True)
+                           *arguments], check=True, capture_output=True, text=True, env={**os.environ, **_GIT_ALONE})
     return done.stdout.strip()
 
 
 def _repository(base: Path) -> Path:
     root = base / "demo"
     root.mkdir()
-    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True, env={**os.environ, **_GIT_ALONE})
     (root / "app.py").write_text("x = 1\n", encoding="utf-8")
     _git(root, "add", "app.py")
     _git(root, "commit", "-q", "-m", "first")
@@ -399,6 +404,108 @@ class UntestedFilesTests(unittest.TestCase):
             # Tests in node_modules do not count; a README is not code; a changed test file is not listed.
             self.assertEqual(untested_files(root, changed),
                              ["cmd/main.go", "lib/plain.rs", "src/calc/fmt.py", "web/lonely.js"])
+
+    def _project(self, root: Path, plain: int) -> None:
+        """app.py, ``plain`` files that are no tests in a folder read first, and the one test, which imports app."""
+        (root / "app.py").write_text("def total(items):\n    return sum(items)\n", encoding="utf-8")
+        (root / "assets").mkdir()
+        for number in range(plain):
+            (root / "assets" / f"note-{number:04}.txt").write_text("x\n", encoding="utf-8")
+        (root / "tests").mkdir()
+        (root / "tests" / "test_app.py").write_text("from app import total\n", encoding="utf-8")
+
+    def test_the_search_for_tests_ends_after_a_bounded_number_of_files(self):
+        from voice_os import devtools
+
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            self._project(root, plain=60)
+            # Everything fits: the test is found, and app.py is imported by it.
+            self.assertEqual(devtools.untested_files(root, ["app.py"]), [])
+            looked: list[str] = []
+            real = devtools._is_test_file
+
+            def looking(relative: Path) -> bool:
+                looked.append(str(relative))
+                return real(relative)
+
+            # Before this fix: only test files were counted, so the whole project was walked (63 files looked at).
+            with mock.patch.object(devtools, "MAX_FILES_SEEN", 50, create=True), \
+                    mock.patch.object(devtools, "_is_test_file", side_effect=looking):
+                left = devtools.untested_files(root, ["app.py"])
+            # The search ended before tests/: nothing past the bound is looked at, and what the tests reach is
+            # under-counted (app.py is named), never invented.
+            self.assertEqual(left, ["app.py"])
+            self.assertLessEqual(len([name for name in looked if name != "app.py"]), 50)
+            self.assertNotIn("tests/test_app.py", looked)
+
+    def test_stop_ends_the_search_for_tests(self):
+        from voice_os import devtools
+
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name)
+            self._project(root, plain=30)
+            stopped = CancelToken()
+            stopped.cancel()
+            # Before this fix: untested_files took no token (TypeError here), and the walk ran to its end after Stop.
+            with self.assertRaises(Cancelled):
+                devtools.untested_files(root, ["app.py"], stopped)
+
+            class StopsLater:
+                """A token that is cancelled when it is looked at the third time."""
+                checks = 0
+
+                def check(self) -> None:
+                    self.checks += 1
+                    if self.checks >= 3:
+                        raise Cancelled()
+
+            looked: list[str] = []
+            real = devtools._is_test_file
+
+            def looking(relative: Path) -> bool:
+                looked.append(str(relative))
+                return real(relative)
+
+            token = StopsLater()
+            with mock.patch.object(devtools, "_CHECK_EVERY", 10, create=True), \
+                    mock.patch.object(devtools, "_is_test_file", side_effect=looking):
+                with self.assertRaises(Cancelled):
+                    devtools.untested_files(root, ["app.py"], token)
+            # Looked at once before the walk and then every 10 files: the third look ends it after 20 files, of 33.
+            self.assertLessEqual(len([name for name in looked if name != "app.py"]), 20)
+
+    def test_a_large_test_file_is_read_to_the_limit_not_whole(self):
+        from voice_os import files
+
+        with tempfile.TemporaryDirectory() as name:
+            big = Path(name) / "test_big.py"
+            big.write_text("import app\n" + "# filler line of a very long generated test file\n" * 40_000,
+                           encoding="utf-8")
+            self.assertGreater(big.stat().st_size, 1_000_000)
+            # Before this fix: path.read_bytes()[:64 KiB], the whole file in memory to keep its start.
+            with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("the whole file was read")):
+                text = files.safe_text_from_file(big)
+            self.assertEqual(len(text), 64 * 1024)
+            self.assertTrue(text.startswith("import app\n"))
+
+
+class MachineIndependenceTests(unittest.TestCase):
+    """R10 of the review of 2026-11-25: these tests set up real git repositories, and git read the person's own
+    configuration for it (~/.gitconfig, /etc/gitconfig): a commit.gpgsign there broke the setup commits."""
+
+    def test_the_scratch_repositories_ignore_the_person_s_git_configuration(self):
+        with tempfile.TemporaryDirectory() as name:
+            base = Path(name)
+            hostile = base / "gitconfig"
+            # Every commit signed by a program that always fails, and another first branch.
+            hostile.write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[init]\n"
+                               "\tdefaultBranch = trunk\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(hostile)}):
+                # Before this fix: CalledProcessError, the first commit could not be signed.
+                root = _repository(base)
+                self.assertEqual(_git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main")
+                self.assertEqual(_git(root, "log", "--format=%s"), "first")
 
 
 class ProposalNamingTests(_PatchProject):

@@ -19,6 +19,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tests.gateways import memory_log
 from tests.test_bridge import TOKEN, AddOn, NoTree
@@ -325,10 +326,11 @@ class BridgeLossTests(unittest.TestCase):
                                       "own button."), said)
         self.assertIsNone(actor.runtime.pending)
         # The bridge now counts the add-on gone until it polls again (bridge/dead-poll-and-stale-connection): the same
-        # refusal comes at once, without waiting for it again.
-        started = time.monotonic()
-        self.assertEqual(actor.accept("send it"), said)
-        self.assertLess(time.monotonic() - started, 1.5)
+        # refusal comes at once, without waiting for it again. Shown without a clock (a wall-clock bound fails on a
+        # loaded machine; the review of 2026-11-25, R10): the add-on is not asked again, so nothing waits on it.
+        with mock.patch.object(self.bridge, "snapshot", wraps=self.bridge.snapshot) as asked:
+            self.assertEqual(actor.accept("send it"), said)
+        asked.assert_not_called()
         self.assertFalse(self.bridge.connected)
         self.assertEqual(actor.accept("approve submit"), "There is nothing to approve.")
         self.assertEqual((box.text, box.enters), ("Hello there", 0))

@@ -4,7 +4,7 @@ Only projects in config/approved-roots.txt, and only commands the project
 itself declares and that Voice OS knows: pytest (pyproject.toml, pytest.ini,
 setup.cfg, setup.py or tox.ini with a tests folder), `npm test` (a "test"
 script in package.json), `cargo test` (Cargo.toml) and `go test ./...`
-(go.mod). Never a command from a model, a web page or a README. Tests run
+(go.mod), as voice_os.files.declared_tests reads them. Never a command from a model, a web page or a README. Tests run
 the project's code on this computer, so the step is tier 2 and waits for
 “approve”. No shell: an argument list in the project folder, its own
 process group (Stop ends it), a time limit, and secret-looking environment
@@ -18,19 +18,18 @@ change, since applying a change runs the tests at once.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
 import time
-import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from voice_os.cancel import end_group
-from voice_os.files import (SKIP_DIRS, ApprovedRoot, _confined_file, _dependencies, _inside_file, _safe_text,
-                            _safe_text_from_file)
+from voice_os.cancel import CancelToken, end_group
+from voice_os.files import SKIP_DIRS, ApprovedRoot, confined_file, safe_text, safe_text_from_file
+# What a project declares is read in voice_os.files; these two are asked of this module too (voice_os.patches).
+from voice_os.files import TestCommand as TestCommand, declared_tests as declared_tests
 from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
 from voice_os.authgate import require
@@ -72,108 +71,6 @@ def is_runner_file(relative: str | Path) -> bool:
     return len(parts) > 1 and parts[-2] == ".cargo" and name in {"config", "config.toml"}
 
 
-# Each test command as a person types it (never the project's own interpreter path), and the files that can declare it.
-_SAID = {"pytest": "python -m pytest", "npm": "npm test", "cargo": "cargo test", "go": "go test"}
-_DECLARED_IN = {"pytest": ("pytest.ini", "pyproject.toml", "setup.cfg", "tox.ini", "setup.py"), "npm": ("package.json",),
-                "cargo": ("Cargo.toml",), "go": ("go.mod",)}
-# Framework markers: a dependency a manifest declares (Python names lower case with "_" and "." read as "-"), said as
-# named. Only names from these tables are ever said, so nothing a manifest holds is read aloud as it is written.
-PYTHON_FRAMEWORKS = {"django": "Django", "flask": "Flask", "fastapi": "FastAPI", "pytest": "pytest",
-                     "streamlit": "Streamlit", "torch": "PyTorch", "tensorflow": "TensorFlow", "pygobject": "GTK"}
-JS_FRAMEWORKS = {"react": "React", "next": "Next.js", "vue": "Vue", "@angular/core": "Angular", "svelte": "Svelte",
-                 "express": "Express", "electron": "Electron", "jest": "Jest", "vitest": "Vitest", "mocha": "Mocha",
-                 "@playwright/test": "Playwright"}
-
-
-@dataclass
-class TestCommand:
-    argv: list[str]
-    kind: str
-
-    def shown(self) -> str:
-        return " ".join(self.argv)
-
-    def said(self) -> str:
-        """The command as a person types it: "python -m pytest", "npm test", "cargo test" or "go test"."""
-        return _SAID.get(self.kind, self.kind)
-
-
-def declared_in(root: Path, command: TestCommand) -> str:
-    """The project file that declares ``command`` (inside the project, not a secret file); "" when none is."""
-    return next((name for name in _DECLARED_IN.get(command.kind, ()) if _inside_file(root, name) is not None), "")
-
-
-def _python_name(requirement: str) -> str:
-    found = re.match(r"\s*([A-Za-z0-9][A-Za-z0-9._-]*)", requirement)
-    return re.sub(r"[-_.]+", "-", found.group(1)).lower() if found else ""
-
-
-def _pyproject_names(data: dict[str, Any]) -> set[str]:
-    """Dependency names a pyproject.toml declares: PEP 621 (and its optional groups), PEP 735 groups and Poetry."""
-    def table(parent: Any, key: str) -> dict[str, Any]:
-        value = parent.get(key) if isinstance(parent, dict) else None
-        return value if isinstance(value, dict) else {}
-
-    project = table(data, "project")
-    dependencies = project.get("dependencies")
-    listed: list[Any] = list(dependencies) if isinstance(dependencies, list) else []
-    for groups in (table(project, "optional-dependencies"), table(data, "dependency-groups")):
-        for group in groups.values():
-            listed.extend(group if isinstance(group, list) else [])
-    names = {_python_name(item) for item in listed if isinstance(item, str)}
-    poetry = table(table(data, "tool"), "poetry")
-    tables = [table(poetry, "dependencies"), table(poetry, "dev-dependencies"),
-              *(table(group, "dependencies") for group in table(poetry, "group").values())]
-    names.update(_python_name(str(name)) for named in tables for name in named)
-    if "ini_options" in table(table(data, "tool"), "pytest"):
-        names.add("pytest")
-    return names
-
-
-def frameworks(root: Path) -> tuple[list[str], list[str]]:
-    """The framework markers a Python or JavaScript project declares, as said, and the files they were read from
-    (both in a fixed order).
-
-    Read only, inside the project and never a secret file (voice_os.files._safe_text): requirements.txt and
-    pyproject.toml (dependencies, and pytest's [tool.pytest.ini_options]), package.json (dependencies,
-    devDependencies, peerDependencies); manage.py marks Django, pytest.ini or conftest.py pytest. A manifest that
-    does not parse adds nothing."""
-    found: dict[str, set[str]] = {}
-    requirements, source = _dependencies(root)
-    if source == "requirements.txt":
-        found["requirements.txt"] = {_python_name(name) for name in requirements}
-    for name in ("pyproject.toml", "package.json"):
-        text = _safe_text(root, name)
-        if text is None:
-            continue
-        try:
-            data = tomllib.loads(text) if name == "pyproject.toml" else json.loads(text)
-        except (ValueError, RecursionError):
-            continue
-        if not isinstance(data, dict):
-            continue
-        if name == "pyproject.toml":
-            found[name] = _pyproject_names(data)
-        else:
-            found[name] = {str(key) for table in ("dependencies", "devDependencies", "peerDependencies")
-                           if isinstance(data.get(table), dict) for key in data[table]}
-    for marker, framework in (("manage.py", "django"), ("pytest.ini", "pytest"), ("conftest.py", "pytest")):
-        if _inside_file(root, marker) is not None:
-            found[marker] = {framework}
-    said: list[str] = []
-    sources: list[str] = []
-    # Each table is read against its own language's files only.
-    for table, places in ((PYTHON_FRAMEWORKS, ("requirements.txt", "pyproject.toml", "manage.py", "pytest.ini",
-                                               "conftest.py")),
-                          (JS_FRAMEWORKS, ("package.json",))):
-        for key, label in table.items():
-            files = [name for name in places if key in found.get(name, set())]
-            if files and label not in said:
-                said.append(label)
-                sources.extend(name for name in files if name not in sources)
-    return said, sources
-
-
 @dataclass
 class TestRun:
     project: str
@@ -199,35 +96,15 @@ class TestRun:
         return head
 
 
-def declared_tests(root: Path) -> TestCommand | None:
-    """The project's own test command, when it declares one Voice OS knows; None otherwise."""
-    if (root / "pyproject.toml").is_file() or (root / "pytest.ini").is_file() or (root / "setup.cfg").is_file() \
-            or (root / "setup.py").is_file() or (root / "tox.ini").is_file():
-        if (root / "tests").is_dir() or (root / "test").is_dir() or (root / "pytest.ini").is_file():
-            python = next((str(path) for path in (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python")
-                           if path.is_file()), "python3")
-            return TestCommand([python, "-m", "pytest", "-q"], "pytest")
-    package = root / "package.json"
-    if package.is_file():
-        try:
-            scripts = json.loads(package.read_text(encoding="utf-8")).get("scripts") or {}
-        except (OSError, ValueError, AttributeError):
-            scripts = {}
-        test = str(scripts.get("test") or "") if isinstance(scripts, dict) else ""
-        if test and "no test specified" not in test:
-            return TestCommand(["npm", "test", "--silent"], "npm")
-    if (root / "Cargo.toml").is_file():
-        return TestCommand(["cargo", "test", "--quiet"], "cargo")
-    if (root / "go.mod").is_file():
-        return TestCommand(["go", "test", "./..."], "go")
-    return None
-
-
 # What counts as a test file when asking which changed files the tests import, and how many are read at most.
 _TEST_FILE = re.compile(r"^(?:test_.+\.py|.+_test\.py|conftest\.py|.+_test\.go|.+\.(?:test|spec)\.[cm]?[jt]sx?)$")
 _TEST_DIRS = frozenset({"tests", "test", "__tests__"})
 _IMPORTABLE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".go", ".rs")
 MAX_TEST_FILES = 400
+# The search for test files looks at this many files and folders at most, tests or not, and looks at Stop every
+# _CHECK_EVERY of them: an approved folder can be a whole home project tree, and the search runs inside a reply.
+MAX_FILES_SEEN = 20_000
+_CHECK_EVERY = 200
 _PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#;]+)|import[ \t]+([^\n#;]+))",
                         re.MULTILINE)
 _JS_IMPORT = re.compile(r"""(?:\bfrom\s+|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']""")
@@ -268,48 +145,61 @@ def _module_names(relative: Path) -> set[str]:
     return {".".join(parts[start:]) for start in range(len(parts))}
 
 
-def untested_files(root: Path, changed: list[str]) -> list[str]:
+def untested_files(root: Path, changed: list[str], cancel: CancelToken | None = None) -> list[str]:
     """Changed code files no test file of the project imports (``changed`` are paths inside ``root``).
 
     Read only: test files are found by name (test_*.py, *_test.py, conftest.py, *_test.go, *.test.js, *.spec.ts,
     ... or any code file in a tests, test or __tests__ folder), outside SKIP_DIRS and hidden folders, links not
-    followed, at most MAX_TEST_FILES, each read through voice_os.files (inside the project, 64 KiB). A Python or
-    JavaScript file counts as imported when a test imports one of its module names; a Go file when its folder has a
-    _test.go file; a Rust file when it holds its own #[test] or #[cfg(test)], or a test names it. Changed test files
-    themselves and files that are not code are never listed. A heuristic: it under-counts what the tests reach,
-    never invents a test."""
+    followed, at most MAX_TEST_FILES, each read through voice_os.files (inside the project, its first 64 KiB). A
+    Python or JavaScript file counts as imported when a test imports one of its module names; a Go file when its
+    folder has a _test.go file; a Rust file when it holds its own #[test] or #[cfg(test)], or a test names it.
+    Changed test files themselves and files that are not code are never listed. A heuristic: it under-counts what
+    the tests reach, never invents a test.
+
+    Bounded: the search ends after MAX_FILES_SEEN files and folders, whatever they are (tests past that are not
+    found, so more is listed, never less). ``cancel`` is the step's token: Stop ends the search (Cancelled), looked
+    at before it starts and every _CHECK_EVERY files."""
     targets = [Path(name) for name in changed if name.endswith(_IMPORTABLE) and not _is_test_file(Path(name))]
     if not targets:
         return []
+    if cancel is not None:
+        cancel.check()
     real = root.resolve()
     imported: set[str] = set()
     texts: list[str] = []
     go_folders: set[Path] = set()
     seen = 0
+    looked = 0
     for folder, folders, names in os.walk(real, followlinks=False):
         folders[:] = sorted(name for name in folders if name not in SKIP_DIRS and not name.startswith("."))
+        looked += 1
         for name in sorted(names):
+            looked += 1
+            if looked > MAX_FILES_SEEN:
+                break
+            if cancel is not None and looked % _CHECK_EVERY == 0:
+                cancel.check()
             relative = Path(folder, name).relative_to(real)
             if not _is_test_file(relative):
                 continue
             seen += 1
             if name.endswith("_test.go"):
                 go_folders.add(relative.parent)
-            path = _confined_file(real, Path(folder, name))
-            text = _safe_text_from_file(path) if path is not None else None
+            path = confined_file(real, Path(folder, name))
+            text = safe_text_from_file(path) if path is not None else None
             if text is not None:
                 imported |= _imported_names(text)
                 texts.append(text)
             if seen >= MAX_TEST_FILES:
                 break
-        if seen >= MAX_TEST_FILES:
+        if seen >= MAX_TEST_FILES or looked > MAX_FILES_SEEN:
             break
     left: list[str] = []
     for target in targets:
         if target.suffix == ".go":
             covered = target.parent in go_folders
         elif target.suffix == ".rs":
-            own = _safe_text(real, str(target)) or ""
+            own = safe_text(real, str(target)) or ""
             covered = "#[test]" in own or "#[cfg(test)]" in own or any(
                 re.search(rf"\b{re.escape(target.stem)}\b", text) for text in texts)
         else:
