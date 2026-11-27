@@ -75,3 +75,56 @@ of the completion run's plan (`state/verification/mission-2026-11-25/plan/WAVES.
 - Limits: the listing cannot tell a test's change from another process's: Voice OS running from the same tree changes
   it too, so the suite runs from a worktree or a clean export (`scripts/test_all.sh` exports one with its own empty
   state/). A change that keeps the size and the time to the nanosecond is not seen.
+
+## D5. A per-day spend cap per provider (detailed-b LLM-004, NFR-012 cap part; aios-spec AIOS-G3)
+
+Written before the code (the project's rule of 2026-11-16): the cap changes which model answers and adds a sentence
+the person hears.
+
+- Old behaviour: config/agent.txt has no spend setting. Every provider with a key is asked in the chain's order
+  whatever it cost today; the usage log (state/logs/model-usage.jsonl) records each request's reported cost
+  (`cost_usd`) or credits (Developers Digest), and "model status" says today's total, but nothing ever acts on it.
+- New behaviour: a line `spend_cap <provider> <amount>` (dollars of the provider's own reported cost; credits for
+  the credit-priced provider, devdigest) caps that provider for the day. No line, no cap: every reply is what it is
+  today. The cap is checked in `CloudModel.ready()`, so every reader of "who answers now" (`label`, `cloud`,
+  `status`, `route_label`, the consent question) names the model that will really be asked: once the day's spend in
+  the usage log (this provider's lines of today, including the turned-over older file) has reached the amount, the
+  provider is not ready and the chain asks the next one, as for a provider out of credit. That moment writes one
+  usage-log line per provider per day (`"problem": "spend cap"`, cost 0, not counted as a request) and keeps one
+  sentence, "<provider> reached today's spend cap of <amount>, so the next model answers until tomorrow.", which
+  `llm.cap_notices` hands over once ("" after); a restart on the same day finds the line and says nothing again. The
+  next day (a new date) the provider is asked again. "model status" says the cap is reached, and so does the chain's
+  problem when no model answers. `ready()` is called several times a turn: the log is read once, then only the bytes
+  added since (`llm.DaySpend`).
+- What the cap does not do: it is checked before a request, so one request may go past it (the cost is known only
+  from the reply); free tiers report cost 0, so a cap above 0 never stops them; `spend_cap <provider> 0` means the
+  provider is not asked at all. With telemetry off (`restricted.quiet`, `usage` is None) there is no log to read: no
+  cap and no notice. A line that is not exactly `spend_cap <provider> <non-negative finite number>`, with a provider
+  of voice_os.llm.PROVIDERS, makes the file read CLOSED and `settings_problem` names it (fail closed: a cap the person
+  wrote and that cannot be read must not let spending run unbounded; with the file CLOSED no cloud model is asked). A
+  mistyped provider is refused, not dropped, since it would leave the provider meant without its cap. `spend_cap` is
+  one of `report.KNOWN_SETTINGS` and the strict reader (`_unreadable`) refuses a bad cap line, as every unreadable
+  line; `_read` keeps the caps apart from the other settings (one per provider, a later line for the same provider
+  replaces an earlier one). `report._spend_cap` imports `llm.PROVIDERS` inside the function, because `voice_os.llm`
+  imports `voice_os.report` at module level. No amount is set in config/agent.txt (the amounts are Ahmad's); only
+  its comment lines document the setting.
+- What a cap counts: the cost the provider reports in its reply (`cost_usd`; OpenRouter reports one, the free tiers
+  report none, logged as 0.0), so a provider that reports no cost never reaches a cap above 0. Developers Digest
+  reports credits, not dollars (`creditsSpent`, `balance`): its cap counts credits (`spend_cap devdigest 20`).
+- Outside the section's files: `tests/test_consent_fixes.py`, one assertion only (its pin of `KNOWN_SETTINGS` minus
+  the sharing settings gains `"spend_cap"`), by the coordinator's written yes of 2026-11-26 19:20
+  (`state/verification/mission-2026-11-25/budget-and-guards/coordinator-answer-4.md`); the other half of that test
+  (the other spellings read the same) is pinned in `tests/test_spend_cap.py`. `docs/AUTONOMY.md`, which describes
+  the settings of config/agent.txt, is not in the section's files: the sentence for `spend_cap` is left to the
+  integrator.
+- Alternatives: a cap per OpenRouter account rather than per provider name (openrouter, openrouter-free and
+  openrouter-pro share one key): the requirement says per provider, and the usage log keeps the provider name; a
+  monthly cap (the requirement row asks per day); the notice as an `Answer.notice` field (every caller of `ask`
+  would have to honour it; the coordinator's answer 3); reading the whole log on every `ready()` (too slow, several
+  calls a turn).
+- Regression tests: `tests/test_spend_cap.py::CapTests::test_a_reached_cap_is_said_once_and_the_chain_moves_on`,
+  `::test_no_cap_line_changes_nothing`, and the other tests of that file (settings, credits, telemetry off, status,
+  the chain's problem, the next day, a restart, reading only what is new).
+- Authority: the section W2-F of the run's plan; the coordinator's answer 3
+  (`state/verification/mission-2026-11-25/budget-and-guards/coordinator-answer-3.md`) for how "say so once" reaches
+  the person (the spoken part is D6, a commit of its own).

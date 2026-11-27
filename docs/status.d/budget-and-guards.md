@@ -20,14 +20,20 @@
     `_state_is_left_alone`; `tests/test_suite_guards.py::StateGuardTests::test_a_write_under_state_fails_the_module`,
     `::test_what_counts_as_a_change`, `tests/test_suite_guards.py::test_this_session_watches_the_repository_state`;
     each failed first).
-  - [ ] detailed-b LLM-004, NFR-012 (cap part), aios-spec AIOS-G3: a per-day spend cap per provider.
+  - [x] detailed-b LLM-004, NFR-012 (cap part), aios-spec AIOS-G3: a per-day spend cap per provider, checked in
+    `CloudModel.ready()` (`tests/test_spend_cap.py::CapTests::test_a_reached_cap_is_said_once_and_the_chain_moves_on`,
+    `::test_no_cap_line_changes_nothing`, and the rest of that file; failed first). The spoken notice in the actor:
+    see the next line.
+  - [ ] The cap said once by the actor (`ptt.Actor.accept`, coordinator's answer 3): the next commit.
   - [ ] detailed-b NFR-006: every registered capability is run on a fake by some test (a ratchet).
   - [ ] detailed-b LLM-001 (stretch): `route_by cost|latency|fixed`.
 - Also on this branch, not one of the batch's items: `tests/test_ws_models.py::UnreadableAnswerSentTests` holds a
   `cloud_send` grant (the integrator's fix of a failure at the base, made here with the coordinator's written yes; D2
   of the decisions file).
 - Blockers: none.
-- Next: the spend cap (`src/voice_os/llm.py`, `src/voice_os/report.py`, new `tests/test_spend_cap.py`).
+- Next: the actor says the cap once (`src/voice_os/ptt.py`, line-neutral), then NFR-006's coverage ratchet.
 - Resource use: R2 adds one exception class to three `except` clauses; nothing measurable. The network guard is one
   audit hook that returns at its first test for every event that is no socket event; the inner pytest run of its
   test takes under a second. The state guard lists state/ twice per test module (a worktree's is usually absent).
+  The spend cap reads the usage log (at most 512 kB, plus its older file) once a day per capped provider, then a
+  stat per `ready()` and only the bytes added since; with no `spend_cap` line it reads nothing.

@@ -1350,7 +1350,8 @@ class ClosedFileTests(unittest.TestCase):
         from voice_os import motion, report, webresults
 
         self.assertEqual(report.KNOWN_SETTINGS - {*report.SWITCHES, "providers", "route", "autonomy"},
-                         {"animate", "glide_ms", "typing_delay_ms", "scroll_delay_ms", "page_fetch", "effect_guard"})
+                         {"animate", "glide_ms", "typing_delay_ms", "scroll_delay_ms", "page_fetch", "effect_guard",
+                          "spend_cap"})
         path = Path(tempfile.mkdtemp()) / "agent.txt"
         path.write_text("glide-ms: 100\nanimate=no\npage-fetch no\neffect-guard: observe\n")
         self.assertEqual((motion.load_motion(path).glide_ms, motion.load_motion(path).animate), (100, False))
