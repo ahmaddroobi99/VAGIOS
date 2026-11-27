@@ -597,17 +597,84 @@ class LastUseTests(Base):
         self.assertNotIn(b"Old summary", self.raw())
 
     def test_open_again_renews_only_what_it_opened(self):
-        gone = str(self.base / "Documents" / "gone.txt")
-        notes: dict[str, object] = {OPENED_FILE: gone, OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        # The file is there and opens (the editor is the stand-in's: no window, no program): the file is renewed,
+        # the page it did not open is not.
+        kept = self.base / "Documents" / "kept.txt"
+        kept.parent.mkdir(parents=True)
+        kept.write_text("notes\n")
+        notes: dict[str, object] = {OPENED_FILE: str(kept),
+                                    OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
         store = self.store()
         store.sync(notes)
         self.clock.now += 6 * self.DAY
-        said = run_open_again({"what": "file"}, SimpleNamespace(notes=notes, memory=store))
-        self.assertEqual(said, "gone.txt is gone, so I did not open it.")
+        with mock.patch("voice_os.remember._open_file", return_value="kept.txt is open again.") as opened:
+            said = run_open_again({"what": "file"}, SimpleNamespace(notes=notes, memory=store))
+        self.assertEqual(said, "kept.txt is open again.")
+        self.assertEqual(opened.call_count, 1)
         self.assertEqual(store.entries["file"].expires, self.clock.now + RETENTION_SECONDS)
         self.clock.now += 1 * self.DAY
         self.assertEqual(store.expire(notes), ["page"])
         self.assertIn(OPENED_FILE, notes)
+
+    def test_open_again_does_not_renew_a_file_that_is_gone(self):
+        # Review r1 C5: a file that is gone was not opened, so it is not a use: it keeps its own time.
+        gone = str(self.base / "Documents" / "gone.txt")
+        notes: dict[str, object] = {OPENED_FILE: gone}
+        store = self.store()
+        store.sync(notes)
+        expires = store.entries["file"].expires
+        self.clock.now += 6 * self.DAY
+        said = run_open_again({"what": "file"}, SimpleNamespace(notes=notes, memory=store))
+        self.assertEqual(said, "gone.txt is gone, so I did not open it.")
+        self.assertEqual(store.entries["file"].expires, expires)
+        self.clock.now += 1 * self.DAY
+        self.assertEqual(store.expire(notes), ["file"])
+        self.assertNotIn(OPENED_FILE, notes)
+
+    def test_a_read_after_the_item_expired_does_not_bring_it_back(self):
+        # Review r1 C1: no step at all from day 0 to day 8 (the window left open); the item's time was up at day 7.
+        # A step that reads it at day 8 does not renew it: its retention ran out before the use.
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += 8 * self.DAY
+        self.step(store, "open_file_here", notes)
+        self.assertNotIn("place", store.entries)
+        self.assertNotIn("place", notes)
+        self.assertNotIn(b"project", self.raw())
+
+    def test_summaries_past_their_time_are_not_renewed_by_a_read(self):
+        # Review r1 C1, the page summaries: the report's item and its one summary are past their time at day 8.
+        notes: dict[str, object] = {}
+        store = self.store()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 8 * self.DAY
+        self.step(store, "read_report", notes)
+        self.assertNotIn("reports", notes)
+        self.assertNotIn(b"Old summary", self.raw())
+
+    def test_a_read_renews_only_the_summaries_whose_own_time_is_not_up(self):
+        # Review r1 C1: the report item is renewed by a newer summary (day 6), but the old summary's own time was
+        # up at day 7; a read at day 8 renews the newer one and lets the old one go.
+        notes: dict[str, object] = {}
+        store = self.store()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 6 * self.DAY
+        add_to_report(notes, "Newer page", "Newer summary text.", "https://en.wikipedia.org/wiki/New")
+        store.sync(notes)
+        self.clock.now += 2 * self.DAY
+        self.step(store, "read_report", notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Newer page"])
+        self.assertNotIn(b"Old summary", self.raw())
+        # The newer one counts from this read: kept 7 days from day 8, past its own day 13.
+        self.clock.now += 6 * self.DAY
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Newer page"])
+        self.clock.now += 1 * self.DAY
+        store.sync(notes)
+        self.assertNotIn("reports", notes)
 
     def test_every_capability_in_the_table_is_registered(self):
         from voice_os.contextstore import ITEMS, READS

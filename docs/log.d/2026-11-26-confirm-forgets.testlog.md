@@ -32,6 +32,9 @@ desktop, microphone or speaker result.
 | 2026-11-26 20:33 | D5 focused: `pytest -q tests/test_contextstore.py tests/test_remember.py tests/test_confirm_forgets.py tests/test_makefiles.py tests/test_fileagent.py tests/test_autonomy.py tests/test_ws_persistence.py tests/test_perception.py`; `mypy --strict src/voice_os/contextstore.py src/voice_os/remember.py`; ruff on the three files (`p88-after1.txt`) | 261 passed, 290 subtests; mypy no issues; ruff clean: PASS |
 | 2026-11-26 20:43 | `scripts/gate.py --targeted --base 6a0f4532` with D5's message, D5 staged (`gate5.txt`) | exit 0, every check PASS (1 advisory: uncertified base): PASS; committed ffee45b7 |
 | 2026-11-26 20:45 | D6 (stretch): `pytest -q tests/test_contextstore.py tests/test_remember.py` with the ported `LockTests` (`lock-after1.txt`) | 125 passed, 85 subtests: PASS (no product change, so no failing run first: the tests pin behaviour the store has) |
+| 2026-11-27 11:11 | `scripts/gate.py --targeted --base 6a0f4532` with D6's message, D6 staged (`gate6.txt`) | exit 0, every check PASS (1 advisory: uncertified base): PASS; committed 34df80a8 |
+| 2026-11-27 16:13 | Review r1 tests first: `pytest -q tests/test_contextstore.py -k "LastUseTests or hidden_file"`, before the code (`r1-before.txt`) | 5 failed, 8 passed: FAIL as intended (C1: an expired place and two summaries renewed by a read; C5: a gone file renewed; C2: ".env" said in the preview) |
+| 2026-11-27 16:15 | D7 and D8 focused: `pytest -q tests/test_contextstore.py tests/test_remember.py tests/test_confirm_forgets.py tests/test_e2e_scenarios.py tests/test_fileagent.py tests/test_voice_regression.py tests/test_makefiles.py tests/test_autonomy.py`; `mypy --strict` and ruff on contextstore.py, remember.py (`r1-after1.txt`) | 269 passed, 415 subtests; mypy no issues; ruff clean: PASS |
 
 ## MANUAL-PENDING (Ahmad, by voice; nothing here was heard or spoken by a test)
 

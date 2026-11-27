@@ -512,7 +512,9 @@ def run_open_again(arguments: dict[str, str], ctx: Any) -> str:
         file = _file(ctx.notes)
         if file is None:
             return "I remember no file that I opened."
-        _used(ctx, "file")
+        if file.is_file():
+            # A file that is gone is not opened, so it is not a use (review r1 C5).
+            _used(ctx, "file")
         return _open_file(ctx, file)
     page = _page(ctx.notes)
     if page is None or not page["url"]:

@@ -334,14 +334,19 @@ def _fresh(values: dict[str, Any], since: float) -> dict[str, Any] | None:
     return kept if _without_times(kept) else None
 
 
-def _renewed(values: dict[str, Any], now: float) -> dict[str, Any]:
+def _renewed(values: dict[str, Any], now: float, since: float | None) -> dict[str, Any]:
     """The summaries item's values with each page summary's time made ``now`` (none later is moved back): all of them
-    were read (ContextStore.use), so each counts its retention again from now."""
+    were read (ContextStore.use), so each counts its retention again from now. A summary whose own time was up by
+    then (its time not after ``since``, as _fresh counts it) keeps its time, so expiry takes it (review r1 C1);
+    ``since`` None renews every one (the running task read them before: _spared)."""
+    def renew(stamp: Any) -> Any:
+        return max(float(stamp), now) if since is None or float(stamp) > since else stamp
+
     renewed = dict(values)
     if isinstance(renewed.get("report_times"), list):
-        renewed["report_times"] = [max(float(stamp), now) for stamp in renewed["report_times"]]
+        renewed["report_times"] = [renew(stamp) for stamp in renewed["report_times"]]
     if "summary_time" in renewed:
-        renewed["summary_time"] = max(float(renewed["summary_time"]), now)
+        renewed["summary_time"] = renew(renewed["summary_time"])
     return renewed
 
 
@@ -1242,22 +1247,26 @@ class ContextStore:
         its retention again from now (the page summaries each by its own time, _renewed), and while a task of several
         steps or a plan runs none of them expires (_spared). The renewal waits for the step's own write-through (after,
         sync), so a step still changes the file in one transaction. What the file does not keep (refused) is renewed in
-        the session only."""
+        the session only. An item whose time was up before this use, and that no step of the running task read before,
+        is not renewed: expiry takes it (review r1 C1; no step had expired it yet, as on a window left open for days)."""
         now = self.clock()
         task = self.current_task(active_only=True)
         if task != self._reads_task:
             self._reads_task, self._reads = task, set()
+        spared = {name for scope, name in self._reads if scope == self._active_scope} if task else set()
         renewed: list[Entry] = []
         for name in dict.fromkeys(names):
             entry = self.entries.get(name)
             if entry is None or not _raw(BY_NAME[name], notes):
+                continue
+            if entry.expires <= now and name not in spared:
                 continue
             if task:
                 self._reads.add((self._active_scope, name))
             entry.expires = max(entry.expires, now + self.retention)
             if entry.values is not None:
                 if name == "summaries":
-                    entry.values = _renewed(entry.values, now)
+                    entry.values = _renewed(entry.values, now, None if name in spared else now - self.retention)
                 renewed.append(entry)
         if renewed:
             self._merge([(self._active_scope, renewed, [])])

@@ -231,3 +231,42 @@ store has it: refused changes wait, merged, in `_pending` / `_clear_all` and are
 `WriteFailureTests` does not check: a changed value (A then B) reaches the file, and a forget-all leaves no byte of
 what it forgot. No product code changes, so there is no failing run first: the tests pin existing behaviour.
 Alternative: record "already covered" and port nothing (rejected: the two extra checks are cheap and were asked).
+
+## D7. Review r1 C1 and C5: a use renews only what is still kept, and only what was used (2026-11-27)
+
+**Finding C1 (blocking).** `ContextStore.after` renews what the step reads (`use`) before its write-through runs
+`expire`, and `use` renewed without looking at the time: on a window left open for days, the first step that read an
+item whose seven days had already run out (no step had expired it yet) gave it seven more, and `_renewed` lifted
+every page summary's time to now, an old one whose own time was up included. At the base the step's sync removed
+it. **Decision.** In `use`, an item whose `expires` is at or before now is not renewed (and not counted as read by
+the running task), unless a step of the running task read it before (`_spared`: then it is still kept, as D5
+promised, and the new read renews it). `_renewed` takes `since` (now minus the retention) and leaves a summary whose
+own time is not after it alone, so `_expire_reports` takes it in the same step; for a spared summaries item `since`
+is None (every one renewed, as before). **Alternatives.** Call `expire` at the top of `use` (rejected: `expire`
+writes the file itself, so a step would no longer change the file in one transaction, D5); move `use` after `sync`
+(rejected: the renewal would then be a second write after the step's own). **Tests (first, failing:
+`r1-before.txt`).** `LastUseTests::test_a_read_after_the_item_expired_does_not_bring_it_back`,
+`test_summaries_past_their_time_are_not_renewed_by_a_read` (the reviewer's two probes),
+`test_a_read_renews_only_the_summaries_whose_own_time_is_not_up`.
+
+**Finding C5 (low, taken: cheap).** "open the file again" renewed the remembered file before it looked for it, so a
+file that is gone ("gone.txt is gone, so I did not open it.") was kept seven more days, and
+`test_open_again_renews_only_what_it_opened` pinned that. **Decision.** `run_open_again` renews the file only when it
+is there (`file.is_file()`), before it opens it. **Pin moved.** Old: that test used a gone file and asserted the
+file was renewed. New: it opens a file that is there (the open itself is the stand-in, `mock.patch` of
+`remember._open_file`: no editor, no window) and asserts the file is renewed and the page is not (the "only what it
+opened" it is named for, unchanged); the new `test_open_again_does_not_renew_a_file_that_is_gone` asserts the gone
+file keeps its own time and expires at day 7. Nothing is loosened: the renewal of an opened file is still checked,
+and the gone case now has the stricter expectation. Nothing the person hears changes.
+
+**Not taken in this round (non-blocking, recorded for the coordinator).** C3 ("asks again" is "say it again"):
+re-asking needs `Runtime.approve`, which this batch does not own (D1 records the reading). C4 (an age on results and
+summaries seen in a long session): the row's recorded gap (the restored label) is closed (D4); widening it is a
+reading the coordinator may accept or schedule. S1 (a forget's question and binding cover only the project in use
+while `_unname_elsewhere` also un-names the same file in other projects; BASE did the same at tier 0 with no
+question): binding every scope and saying "also in N other projects" changes the preview's words, the fingerprint
+and their pins; a follow-up item. S2 ("forget the context" deletes the set-aside damaged copies its question does not
+count; BASE deleted them with no question): the same kind of change to `preview_forget_all` and `bind_forget_all`; a
+follow-up item. C6: the gate6 row is added to the test log with this commit; the stale `session_only` set in
+`tests/test_readonly_confirm_gap.py:152` is left (that file is open to this batch only for the pins of I-8,
+coordinator-answer-1 limit 2).

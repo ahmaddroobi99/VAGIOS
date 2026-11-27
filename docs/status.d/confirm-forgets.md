@@ -22,6 +22,16 @@
     item depends on their arguments outside this batch's files (`move_files`, `rename_files`, `create_file`,
     `create_folder`) do not renew yet: one `ContextStore.use` line each (D5).
   - [x] Stretch: PR #34's `LockTests` → `tests/test_contextstore.py::LockTests` (three, ported to `_locked`; decisions D6).
+- Review round 1 (34df80a8; correctness and security lenses), fixed test first:
+  - [x] C1 (blocking), a read after an item's time was up no longer renews it →
+    `tests/test_contextstore.py::LastUseTests` (`test_a_read_after_the_item_expired_does_not_bring_it_back`,
+    `test_summaries_past_their_time_are_not_renewed_by_a_read`,
+    `test_a_read_renews_only_the_summaries_whose_own_time_is_not_up`; decisions D7).
+  - [x] C5, "open the file again" does not renew a file that is gone →
+    `LastUseTests::test_open_again_does_not_renew_a_file_that_is_gone` (D7).
+  - [x] C6, the gate6 row is in the test log.
+  - Waiting, non-blocking (D7): C3 (re-ask needs `Runtime.approve`), C4 (age on seen lines), S1 (other projects'
+    items in a forget's question), S2 (set-aside copies in "forget the context"'s question).
 - What the person meets: "forget that", "that is wrong", "clear this task context", "forget this project" and
   "forget the context" say what they will forget and wait for "approve" (tier 2; they were tier 0); "discard the
   change" names the proposed change and waits too, and read-only mode now blocks it. Read-only,
