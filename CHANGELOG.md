@@ -72,9 +72,20 @@ at the numbers the code has at 1.0.0:
   `tests/test_engine.py::RestartTests::test_a_stale_file_of_an_ended_or_older_plan_is_removed_not_continued`.
 - `state/schedules.json`, format 1 (`schedules.FORMAT`): unchanged since schedules were added (#19).
 
-The logs need no migration: `state/audit.jsonl` (`audit.AuditLog.append`) and `state/approvals.jsonl` (opened with
-`O_APPEND`, `approvals.py`) are only appended to, and `state/effects.jsonl` (new with #65) is renamed to
-`effects.jsonl.1` when a write would take it past 2,000,000 bytes (`authgate.EFFECTS_LIMIT`).
+The logs need no migration:
+
+- `state/audit.jsonl` is only appended to (`audit.AuditLog.append`).
+- `state/approvals.jsonl` is appended to until it is larger than 256,000 bytes (`approvals.TRAIL_LIMIT`). The next
+  write then moves it to `state/approvals.old.jsonl`, replacing the one old copy, and starts a new file. Its lock file
+  is `state/approvals.jsonl.lock`.
+- `state/effect_guard.jsonl` is new: the effect guard's `unauthorised_effect` lines, written only while the guard is
+  set to `observe` or `enforce` (`effect_guard` in `config/agent.txt`). It is kept the same way as the approvals file
+  (`effect_guard.old.jsonl`, `effect_guard.jsonl.lock`, mode 600; `approvals.GuardFile`, `authgate.OBSERVED`).
+- `state/effects.jsonl` (new with #65) is renamed to `effects.jsonl.1` when a write would take it past 2,000,000 bytes
+  (`authgate.EFFECTS_LIMIT`).
+- `state/form-drafts.jsonl` now also holds one `"action": "submit"` line for each press of a form's submit button: the
+  time, the destination, the page, the draft and resume versions, the result, and whether the form was seen to be
+  submitted. "Show my applications" reads these lines (`forms._keep_submit`).
 
 ## 2026-11-20 — Consolidation into main
 
