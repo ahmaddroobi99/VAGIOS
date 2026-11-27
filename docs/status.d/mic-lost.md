@@ -12,7 +12,8 @@
     `PushToTalkTests::test_a_hold_with_a_lost_microphone_says_so_and_chooses_again`
   - [x] A6: an error in a hands-free turn is said and shown (Failed lamp); the held button says it too →
     `ErrorTests::test_an_error_in_a_hands_free_turn_is_said_and_shown`
-  - [ ] Runbook `docs/runbooks/no-microphone.md`
+  - [x] Runbook `docs/runbooks/no-microphone.md`: what is seen, and that plugging in again is enough →
+    `RunbookTests::test_the_runbook_says_what_is_seen_and_that_plugging_in_again_is_enough`
   - [x] MANUAL-PENDING steps (unplug and re-plug while hands-free listens) in the testlog (not run)
 - Resources: no new thread or process; a lost microphone costs about 3 short `arecord` starts every 8 s instead of
   about 1800 a second (decisions D2).

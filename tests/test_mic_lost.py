@@ -310,5 +310,20 @@ class ErrorTests(unittest.TestCase):
         self.assertEqual(fake.shown[-1], ("Idle", "That did not finish. The microphone is off."))
 
 
+class RunbookTests(unittest.TestCase):
+    def test_the_runbook_says_what_is_seen_and_that_plugging_in_again_is_enough(self) -> None:
+        from pathlib import Path
+
+        page = (Path(__file__).resolve().parents[1] / "docs" / "runbooks" / "no-microphone.md").read_text()
+        words = " ".join(page.split())
+        # What the person sees and hears, in the code's own words (pinned above by HandsFreeTests and PushToTalkTests).
+        for said in (panel.MIC_LOST_LINE, panel.MIC_LOST_SAID, panel.MIC_BACK_LINE, "No microphone is available."):
+            with self.subTest(said):
+                self.assertIn(said, words)
+        # Plugging it in again is enough: no restart (test_sound_coming_back_resumes_listening pins that).
+        self.assertIn("no restart is needed", words)
+        self.assertIn(f"every {handsfree.LOST_MAX_PAUSE:g} s", words)
+
+
 if __name__ == "__main__":
     unittest.main()
