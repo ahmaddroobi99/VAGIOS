@@ -60,3 +60,18 @@ of the completion run's plan (`state/verification/mission-2026-11-25/plan/WAVES.
   `tests/test_session_temp.py` does) whose probe holds its own backstop hook, so nothing leaves this computer even
   where the guard is missing (the red run shows the backstop catching all three). No test of this branch's targeted
   run reached the network; the whole suite with the guard is the integrator's run.
+
+## D4. No test module changes the repository's state/ (p7-p8 NFR-006.2)
+
+- Decision: an autouse module fixture in `tests/conftest.py` lists `voice_os.paths.STATE` (as the session starts) with
+  each entry's size and modification time, before and after each test module, and fails the module that left a
+  difference: an entry that came, went, or changed size or time. `state/pytest.lock`, which every pytest run on this
+  machine is started under, is left out (and the folder's own time with it when only the lock file came or went).
+  `VOICE_OS_TEST_STATE_GUARD` names another folder, for the guard's own inner run only.
+- Alternatives: an audit hook on writes (as the e2e sandbox does): it would also see a write that put a file back as
+  it was, but it costs a check on every `open` of the run and misses another process's writes, which the listing sees;
+  per test instead of per module (the requirement row asks for a module guard; a listing per test costs more and a
+  worktree's state/ is usually absent, so the listing is cheap at any scope).
+- Limits: the listing cannot tell a test's change from another process's: Voice OS running from the same tree changes
+  it too, so the suite runs from a worktree or a clean export (`scripts/test_all.sh` exports one with its own empty
+  state/). A change that keeps the size and the time to the nanosecond is not seen.

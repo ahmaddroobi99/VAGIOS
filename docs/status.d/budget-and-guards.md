@@ -16,7 +16,10 @@
     `tests/test_suite_guards.py::NetworkGuardTests::test_a_non_loopback_connect_fails_the_test`,
     `::test_what_is_this_computer_and_what_is_not`, `::test_a_guard_that_is_not_on_refuses_and_records_nothing`,
     `tests/test_suite_guards.py::test_this_session_is_guarded`; each failed first).
-  - [ ] p7-p8 NFR-006.2: no test module changes the repository's `state/`.
+  - [x] p7-p8 NFR-006.2: no test module changes the repository's `state/` (`tests/conftest.py`
+    `_state_is_left_alone`; `tests/test_suite_guards.py::StateGuardTests::test_a_write_under_state_fails_the_module`,
+    `::test_what_counts_as_a_change`, `tests/test_suite_guards.py::test_this_session_watches_the_repository_state`;
+    each failed first).
   - [ ] detailed-b LLM-004, NFR-012 (cap part), aios-spec AIOS-G3: a per-day spend cap per provider.
   - [ ] detailed-b NFR-006: every registered capability is run on a fake by some test (a ratchet).
   - [ ] detailed-b LLM-001 (stretch): `route_by cost|latency|fixed`.
@@ -24,7 +27,7 @@
   `cloud_send` grant (the integrator's fix of a failure at the base, made here with the coordinator's written yes; D2
   of the decisions file).
 - Blockers: none.
-- Next: the state guard (`tests/conftest.py`, `tests/test_suite_guards.py::StateGuardTests`), then the spend cap.
+- Next: the spend cap (`src/voice_os/llm.py`, `src/voice_os/report.py`, new `tests/test_spend_cap.py`).
 - Resource use: R2 adds one exception class to three `except` clauses; nothing measurable. The network guard is one
   audit hook that returns at its first test for every event that is no socket event; the inner pytest run of its
-  test takes under a second.
+  test takes under a second. The state guard lists state/ twice per test module (a worktree's is usually absent).

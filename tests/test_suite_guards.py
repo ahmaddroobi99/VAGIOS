@@ -1,4 +1,4 @@
-"""The suite-wide guards of tests/conftest.py: no test reaches the network.
+"""The suite-wide guards of tests/conftest.py: no test reaches the network, and none changes the repository's state/.
 
 next-steps C-6 and detailed-b NFR-012 and LLM-004 (the guard part): every model, store and page a test meets is a
 stand-in, but nothing checked it. A CloudModel built without an opener would have asked its provider, and the test
@@ -7,6 +7,10 @@ an address that is not this computer and every lookup of a name that is not its 
 
 The refusals are proved in an inner pytest run over a copy of tests/conftest.py (as tests/test_session_temp.py does);
 its probe carries a backstop of its own, so nothing leaves this computer even where the guard is missing.
+
+p7-p8 NFR-006.2: the repository's state/ is where the running Voice OS keeps the person's records. A test module that
+changed anything there (a name, a size, a time) fails; the shared lock file is left out. The inner run watches a
+temporary folder of its own (the conftest's WATCH_ENV), never the real one.
 """
 
 from __future__ import annotations
@@ -220,11 +224,79 @@ class NetworkGuardTests(unittest.TestCase):
         self.assertEqual(guard.found, [])
 
 
+STATE_PROBE = '''
+import os
+from pathlib import Path
+
+FOLDER = Path(os.environ["{env}"])
+
+
+def test_a_write_under_state():
+    (FOLDER / "logs").mkdir(exist_ok=True)
+    (FOLDER / "logs" / "model-usage.jsonl").write_text("{{}}\\n", encoding="utf-8")
+
+
+def test_the_lock_file_is_left_out():
+    (FOLDER / "pytest.lock").touch()
+'''
+
+QUIET_PROBE = '''
+import os
+from pathlib import Path
+
+FOLDER = Path(os.environ["{env}"])
+
+
+def test_a_read_changes_nothing():
+    assert sorted(path.name for path in FOLDER.iterdir()) == ["audit.jsonl"]
+    (FOLDER / "pytest.lock").touch()
+'''
+
+
+class StateGuardTests(unittest.TestCase):
+    def test_a_write_under_state_fails_the_module(self):
+        """A module that wrote under state/ fails, naming what changed; a module that only read it passes, and the
+        shared lock file is left out of both."""
+        hooks = _hooks()
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / "state"
+            state.mkdir()
+            (state / "audit.jsonl").write_text("{}\n", encoding="utf-8")
+            done = _inner_run({"test_writes.py": STATE_PROBE.format(env=hooks.WATCH_ENV),
+                               "test_reads.py": QUIET_PROBE.format(env=hooks.WATCH_ENV)},
+                              **{hooks.WATCH_ENV: str(state)})
+        said = done.stdout + done.stderr
+        self.assertEqual(done.returncode, 1, said)
+        self.assertIn("3 passed, 1 error", done.stdout, said)
+        errors = _errors(done.stdout)
+        self.assertEqual(list(errors), ["test_the_lock_file_is_left_out"], said)  # the module's last test
+        self.assertIn("NFR-006.2: test_writes changed", errors["test_the_lock_file_is_left_out"])
+        self.assertIn("logs/model-usage.jsonl", said)
+        self.assertNotIn("pytest.lock,", said)
+
+    def test_what_counts_as_a_change(self):
+        hooks = _hooks()
+        before = {".": (0, 1), "a": (3, 5), "pytest.lock": (0, 7)}
+        self.assertEqual(hooks.state_changes(before, dict(before)), [])
+        self.assertEqual(hooks.state_changes(before, {**before, "pytest.lock": (0, 9)}), [])
+        self.assertEqual(hooks.state_changes(before, {**before, "a": (4, 5)}), ["a"])
+        self.assertEqual(hooks.state_changes(before, {**before, "a": (3, 6)}), ["a"])
+        self.assertEqual(hooks.state_changes(before, {**before, ".": (0, 2), "b": (0, 2)}), [".", "b"])
+        self.assertEqual(hooks.state_changes({".": (0, 1)}, {".": (0, 2), "pytest.lock": (0, 2)}), [])
+        self.assertEqual(hooks.state_changes({}, {}), [])
+
+
 def test_this_session_is_guarded(_network_guard: Any) -> None:
     """The fixture every test of this run holds: the hook is in place and on."""
     assert _network_guard.on and _network_guard.hooked
     assert socket.gethostname().casefold() in _network_guard.names
 
+
+def test_this_session_watches_the_repository_state(_state_is_left_alone: str) -> None:
+    """The fixture every module of this run holds watches this tree's own state/ (voice_os.paths.STATE)."""
+    from voice_os import paths
+
+    assert _state_is_left_alone == str(paths.STATE)
 
 if __name__ == "__main__":
     unittest.main()

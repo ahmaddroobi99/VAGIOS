@@ -50,6 +50,9 @@ def pytest_configure(config: pytest.Config) -> None:
     report.guard_setting = lambda path=None: "enforce"  # type: ignore[assignment]
     authgate.limit("enforce")
     NETWORK.start()  # before any test module is imported (next-steps C-6, below)
+    from voice_os import paths
+
+    config.stash[_STATE] = os.environ.get(WATCH_ENV) or str(paths.STATE)  # p7-p8 NFR-006.2, below
     wanted = os.environ.pop(RECORD, "")
     if wanted:
         from tests.guard_recorder import start
@@ -259,3 +262,57 @@ def _no_network(_network_guard: NetworkGuard) -> Any:
         _network_guard.found.clear()
         pytest.fail("next-steps C-6: this test (or what was set up for it) reached for the network, which the suite "
                     f"refuses: {found}. Give the code under test a stand-in (an opener, a fetch, a server on 127.0.0.1).")
+
+
+# No test changes the repository's state/ folder (p7-p8 NFR-006.2): it is where the running Voice OS keeps what was
+# said, seen and planned, and a test that wrote there would change the person's own records. Around each test module
+# the folder's entries are listed with their sizes and the times they last changed, and a module that left a
+# difference fails (tests/test_suite_guards.py). The shared lock file, which every pytest run of this machine is started
+# under, is left out. The folder is voice_os.paths.STATE as the session starts (WATCH_ENV names another one, for the
+# guard's own test only), so a test that points STATE elsewhere for itself is still judged against the real one. What
+# the listing cannot tell apart: a change by another process (Voice OS running from this tree: run the tests from a
+# worktree or a clean export).
+WATCH_ENV = "VOICE_OS_TEST_STATE_GUARD"
+LOCK_NAME = "pytest.lock"
+_STATE = pytest.StashKey[str]()
+
+
+def state_snapshot(folder: str) -> dict[str, tuple[int, int]]:
+    """Every entry under ``folder`` by its path from there, and the folder itself as ".", each with its size and the
+    time it last changed; nothing for a folder that is not there. No symlink below it is followed."""
+    found: dict[str, tuple[int, int]] = {}
+    try:
+        found["."] = (0, os.stat(folder).st_mtime_ns)
+    except OSError:
+        return found
+    cut = len(folder.rstrip(os.sep)) + 1
+    for root, folders, files in os.walk(folder):
+        for name in (*folders, *files):
+            path = os.path.join(root, name)
+            with contextlib.suppress(OSError):
+                status = os.lstat(path)
+                found[path[cut:]] = (status.st_size, status.st_mtime_ns)
+    return found
+
+
+def state_changes(before: dict[str, tuple[int, int]], after: dict[str, tuple[int, int]]) -> list[str]:
+    """The entries that came, went, or changed in size or time between two listings, the lock file left out (and the
+    folder's own time with it, when the lock file itself came or went)."""
+    changed = {name for name in before.keys() | after.keys() if before.get(name) != after.get(name)}
+    if LOCK_NAME in changed and (LOCK_NAME in before) != (LOCK_NAME in after):
+        changed.discard(".")
+    changed.discard(LOCK_NAME)
+    return sorted(changed)
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _state_is_left_alone(request: pytest.FixtureRequest) -> Any:
+    folder = request.config.stash.get(_STATE, "")
+    before = state_snapshot(folder) if folder else {}
+    yield folder
+    changed = state_changes(before, state_snapshot(folder)) if folder else []
+    if changed:
+        pytest.fail(f"p7-p8 NFR-006.2: {request.module.__name__} changed {len(changed)} of the entries of {folder} "
+                    f"({', '.join(changed[:8])}{', ...' if len(changed) > 8 else ''}). A test writes only under a "
+                    "temporary folder of its own. (Voice OS running from this tree changes them too: run the tests "
+                    "from a worktree or a clean export.)")
