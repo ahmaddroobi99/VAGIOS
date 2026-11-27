@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import json
+import re
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -37,6 +38,13 @@ OTHERS_MOST = 3
 # The store's own marks that are said, each in the store's terms: the search result's ``promoted`` category "line" (its
 # "By Firefox" badge) and "recommended" (its Recommended Extensions programme). No other category is a badge on a listing.
 _MARKS = {"line": "lists as by Firefox", "recommended": "recommends"}
+# The words the answers about listings put around a listing's name and publisher themselves ("…, with N users, which
+# the store recommends", "the second is …"), and their separators. A listing's name or publisher (the store's free text)
+# that holds one is not read out, so it cannot say the store's mark or a count of users for itself (S1 of the review of
+# 2026-11-27).
+_OWN_WORDS = frozenset({"with", "which", "user", "users", "store", "recommend", "recommends", "recommended", "official",
+                        "listing", "listings", "first", "second", "third", "fourth", "fifth"})
+_OWN_MARKS = (";", ":")
 
 
 @dataclass
@@ -152,19 +160,28 @@ def verdict(query: str, listings: list[Addon]) -> str:
         return _answer(f"No listing in the add-on store is named exactly {wanted}. The closest: {_listed(closest)}.",
                        closest)
     if len(exact) > 1:
+        # The other listings are said here too (C3 of the review of 2026-11-27): two look-alikes that both take the
+        # short name never hide the one most used.
         tied = exact[:SAID_MOST]
-        return _answer(f"More than one listing is named exactly {wanted}: {_listed(tied)}.", tied)
+        rest, said = _others(listings, exact)
+        return _answer(f"More than one listing is named exactly {wanted}: {_listed(tied)}.{rest}", [*tied, *said])
     chosen = exact[0]
     by_name = any(normalize(chosen.name) == variant for variant in variants)
     how = f"named exactly {chosen.name}" if by_name else f"whose store address is exactly {wanted}"
-    others = sorted((addon for addon in listings if addon is not chosen),
+    rest, said = _others(listings, [chosen])
+    return _answer(f"The only listing {how} is {_known(chosen)}.{rest}", [chosen, *said])
+
+
+def _others(listings: list[Addon], named: list[Addon]) -> tuple[str, list[Addon]]:
+    """" The other listings: …; N more." for the listings not in ``named``, those the store marks first, then the most
+    used (at most OTHERS_MOST said, the rest counted), and the listings said; "" and none when there are none."""
+    others = sorted((addon for addon in listings if all(addon is not item for item in named)),
                     key=lambda addon: (addon.marked not in _MARKS, -addon.users))
     said = others[:OTHERS_MOST]
-    rest = ""
-    if said:
-        more = f"; {len(others) - len(said)} more" if len(others) > len(said) else ""
-        rest = f" The other listings: {_listed(said)}{more}."
-    return _answer(f"The only listing {how} is {_known(chosen)}.{rest}", [chosen, *said])
+    if not said:
+        return "", []
+    more = f"; {len(others) - len(said)} more" if len(others) > len(said) else ""
+    return f" The other listings: {_listed(said)}{more}.", said
 
 
 def _answer(body: str, said: list[Addon]) -> str:
@@ -185,10 +202,19 @@ def _listed(listings: list[Addon]) -> str:
 
 
 def spoken(addon: Addon, *, users: bool = False) -> str:
-    """"<name> by <publisher>", as a listing is named aloud; with its users when asked and known."""
-    who = addon.publisher.strip() or "a publisher it does not name"
+    """"<name> by <publisher>", as a listing is named aloud; with its users when asked and known. A name or publisher
+    that holds the answers' own words or separators (_OWN_WORDS, _OWN_MARKS) is said not to be read out."""
+    name = addon.name if _plain(addon.name) else "a listing whose name I will not read out"
+    who = addon.publisher.strip()
+    who = (who if _plain(who) else "a publisher whose name I will not read out") if who else "a publisher it does not name"
     count = f", with {addon.users:,} users" if users and addon.users > 0 else ""
-    return f"{addon.name} by {who}{count}"
+    return f"{name} by {who}{count}"
+
+
+def _plain(text: str) -> bool:
+    """``text`` (a listing's name or publisher) holds none of the words or separators the answers about listings use
+    themselves, so saying it cannot make it sound like the store's mark or a count of users."""
+    return not any(mark in text for mark in _OWN_MARKS) and not set(re.findall(r"[a-z]+", text.lower())) & _OWN_WORDS
 
 
 def details(addon: Addon) -> str:

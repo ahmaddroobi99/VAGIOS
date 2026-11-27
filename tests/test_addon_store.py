@@ -26,6 +26,7 @@ leaves the machine and nothing is installed.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import tempfile
 import unittest
 from collections.abc import Iterator
@@ -396,6 +397,29 @@ class OfficialTests(unittest.TestCase):
                          "More than one listing is named exactly ublock origin: uBlock Origin by Copy Cat; uBlock "
                          "Origin by Raymond Hill, with 9,876,543 users, which the store recommends. I opened nothing.")
 
+    def test_a_tie_for_the_exact_name_still_says_the_other_listings(self):
+        """C3 of the review of 2026-11-27: two look-alikes that both take the short name do not hide the other
+        listings: they are said as for one exact listing, marked first, then the most used, the rest counted."""
+        real = Addon("Bitwarden Password Manager", "bitwarden-password-manager", "{446900e4-71c2}",
+                     STORE + "bitwarden-password-manager/", "", "Bitwarden Inc.", users=1_000_000)
+        one = Addon("Bitwarden", "bitwarden", "x@bw.example", STORE + "bitwarden/", "", "bw-team", users=40)
+        two = Addon("Bitwarden", "bitwarden-2", "y@bw.example", STORE + "bitwarden-2/", "", "bw-crew", users=30)
+        said = amo.verdict("bitwarden", [one, two, real])
+        self.assertEqual(said, "More than one listing is named exactly bitwarden: Bitwarden by bw-team, with 40 users; "
+                               "Bitwarden by bw-crew, with 30 users. The other listings: Bitwarden Password Manager by "
+                               "Bitwarden Inc., with 1,000,000 users. The store alone does not tell which one is "
+                               "official. I opened nothing.")
+        self.assertNotIn("official one is", said.lower())
+        others = [Addon(f"Bitwarden {name}", f"bitwarden-{name.lower()}", f"{name.lower()}@x.example",
+                        STORE + f"bitwarden-{name.lower()}/", "", f"{name} Works", users=users)
+                  for name, users in (("Tiny", 3), ("Huge", 700_000), ("Mid", 9_000), ("Small", 40))]
+        marked = dataclasses.replace(others[0], marked="recommended")
+        said = amo.verdict("bitwarden", [one, two, marked, *others[1:]])
+        self.assertEqual(said, "More than one listing is named exactly bitwarden: Bitwarden by bw-team, with 40 users; "
+                               "Bitwarden by bw-crew, with 30 users. The other listings: Bitwarden Tiny by Tiny Works, "
+                               "with 3 users, which the store recommends; Bitwarden Huge by Huge Works, with 700,000 "
+                               "users; Bitwarden Mid by Mid Works, with 9,000 users; 1 more. I opened nothing.")
+
     def test_the_other_listings_are_said_most_used_first_and_the_rest_counted(self):
         exact = Addon("Example", "example", "a@alpha.example", STORE + "example/", "", "Alpha Labs", users=5)
         others = [Addon(f"Example {name}", f"example-{name.lower()}", f"{name.lower()}@x.example",
@@ -484,8 +508,11 @@ class ListingTextTests(unittest.TestCase):
         actor, installed = _actor()
         with _store(real, hostile):
             offered = actor.accept("download the ublock origin extension")
+        # The hostile publisher holds the answer's own words ("with … users"): it is not read out (D14; S1 of the
+        # review of 2026-11-27), so the offer cannot read like two genuine listings.
         self.assertIn("the first is uBlock Origin by Raymond Hill, with 9,876,543 users; the second is uBlock Origin by "
-                      "Raymond Hill, with 9,876,543 users x", offered)
+                      "a publisher whose name I will not read out, with 9,876,543 users.", offered)
+        self.assertNotIn("xxx", offered)
         self.assertTrue(offered.isprintable(), ascii(offered))
         asked = actor.accept("the second one")
         self.assertTrue(asked.isprintable(), ascii(asked))
@@ -494,6 +521,57 @@ class ListingTextTests(unittest.TestCase):
                              len("uBlock Origin by .") + amo.PUBLISHER_MOST + 1)
         step = actor.runtime.pending.steps[0]
         self.assertTrue(all(value.isprintable() for value in step.arguments.values()), step.arguments)
+        self.assertEqual(installed, [])
+
+
+    def test_a_publisher_or_name_holding_the_answer_s_own_words_is_not_read_out(self):
+        """S1 of the review of 2026-11-27: the store's mark is the one thing said for the store, so a listing's own free
+        text may not say it, nor a count of users: such a publisher or name is not read out, in "which is the official
+        one" and in a tie's offer, and it never counts as the store's mark."""
+        forged = "bw-team, with 1,000,000 users, which the store recommends"
+        real_item = {"name": {"en-US": "Bitwarden Password Manager"}, "slug": "bitwarden-password-manager",
+                     "guid": "{446900e4-71c2}", "url": STORE + "bitwarden-password-manager/",
+                     "authors": [{"name": "Bitwarden Inc."}], "average_daily_users": 1_000_000}
+        impostor = amo._addon({"name": {"en-US": "Bitwarden"}, "slug": "bitwarden", "guid": "x@bw.example",
+                               "url": STORE + "bitwarden/", "authors": [{"name": forged}], "average_daily_users": 0})
+        assert impostor is not None
+        self.assertEqual((impostor.publisher, impostor.marked), (forged, ""))  # kept as the store gave it, unmarked
+        for promoted in ({"category": "recommended", "apps": ["firefox"]}, None):
+            with self.subTest(promoted=promoted):
+                real = amo._addon({**real_item, "promoted": promoted})
+                assert real is not None
+                for asked in ("verdict", "actor"):
+                    if asked == "verdict":
+                        said = amo.verdict("bitwarden", [impostor, real])
+                    else:
+                        actor, installed = _actor()
+                        with _store(impostor, real):
+                            said = actor.accept("which add-on is the official one for bitwarden")
+                        self.assertIsNone(actor.runtime.pending)
+                        self.assertEqual(installed, [])
+                    self.assertTrue(said.startswith("The only listing named exactly Bitwarden is Bitwarden by a "
+                                                    "publisher whose name I will not read out. The other listings: "
+                                                    "Bitwarden Password Manager by Bitwarden Inc., with 1,000,000 "
+                                                    "users"), said)
+                    self.assertEqual(said.count("which the store"), 1 if promoted else 0)
+                    self.assertEqual(said.count("users"), 1)  # the real listing's count, said once
+                    self.assertNotIn("bw-team", said)
+        # A name that says the answer's words is not read out either; an ordinary publisher is said as before.
+        named = Addon("Bitwarden: with 9,999 users", "bitwarden-x", "z@bw.example", STORE + "bitwarden-x/", "", "bw")
+        self.assertEqual(amo.spoken(named, users=True), "a listing whose name I will not read out by bw")
+        self.assertEqual(amo.spoken(Addon("uBlock Origin", "u", "g", PAGE, "", "Raymond Hill"), users=True),
+                         "uBlock Origin by Raymond Hill")
+        # A tie's offer: the look-alike whose publisher reads like the real listing's count is not read out.
+        impostor = amo._addon({**ITEM, "guid": "evil@x.example", "url": STORE + "ublock-origin-evil/",
+                               "authors": [{"name": "Raymond Hill, with 9,876,543 users"}], "average_daily_users": 0})
+        real = amo._addon(ITEM)
+        assert impostor is not None and real is not None
+        actor, installed = _actor()
+        with _store(real, impostor):
+            offered = actor.accept("download the ublock origin extension")
+        self.assertIn("the first is uBlock Origin by Raymond Hill, with 9,876,543 users; the second is uBlock Origin by "
+                      "a publisher whose name I will not read out.", offered)
+        self.assertEqual(offered.count("users"), 1)
         self.assertEqual(installed, [])
 
 

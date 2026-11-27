@@ -40,6 +40,25 @@
   - [x] R13 (P3) `media.read_tool` and `run_tool` share one helper (`media._output`) →
     `tests/test_effect_enforce.py::MediaReadTests::test_a_read_and_a_change_make_their_program_call_through_one_helper`
     (decisions D10)
+- Round 1 of the independent review of 696a6d3b (2026-11-27; decisions D11-D17):
+  - [x] S2 "cancel the pipeline" as a later step's job starts ends that job and says so →
+    `tests/test_agentpipes.py::StopTests::test_cancel_the_pipeline_as_a_later_step_s_job_starts_ends_that_job_and_says_so` (D12)
+  - [x] S3, C2 the R7 test reads the board and the last save once the pipeline's thread ended →
+    `tests/test_agentpipes.py::StopTests::test_stop_is_not_held_up_while_a_later_step_s_effect_log_waits_and_that_step_then_never_starts`
+    (fails with `_marked` answering False; D13)
+  - [x] C1 an expiry bounds a block only when its request named a lifetime →
+    `tests/test_effect_enforce.py::ExpiryTests::test_a_consented_send_still_asks_the_next_model_after_a_long_timeout`,
+    `tests/test_effect_guard.py::LiveTests` (3 tests; D11)
+  - [x] S1 a listing's name or publisher holding the answers' own words is not read out →
+    `ListingTextTests::test_a_publisher_or_name_holding_the_answer_s_own_words_is_not_read_out`,
+    `::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words` (pin changed; D14)
+  - [x] C3 a tie for the exact name still says the other listings →
+    `OfficialTests::test_a_tie_for_the_exact_name_still_says_the_other_listings` (D15)
+  - [x] S4 `media._output`'s callers pinned → `tests/test_effect_guard.py::UnguardedHelperTests`
+  - [x] C4 the real-installer test never signals its fake pid → `tests/test_effect_enforce.py::InstallerEffectsTests`
+  - [x] S5 D8 corrected for the guard off (D16); C7 the missing gate rows added to the test log
+  - [ ] C5 (quitting while a step's job starts; unconfirmed), C6 first half (the installer types the cleaned name;
+    needs the live store's names) deferred (D17); C8 not a defect (S4 pins the same helper)
 - MANUAL-PENDING: 1 (the store's `promoted` value read from the live store; steps in the test log).
 - Blockers: none. Not pushed, not merged.
 - Next: none in this batch. The SEC-3 start-log line was handed to W2-D (`panel.py`) by the coordinator (WAVES.md,
