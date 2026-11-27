@@ -8,7 +8,10 @@ over HTTP on 127.0.0.1 only, and only after pairing with a token that Voice
 OS keeps in state/browser-bridge.token (mode 600). The add-on asks for work
 (long poll); Voice OS never reaches into the browser. Requests must name the
 loopback host (no DNS rebinding), carry the token, and come from no web page
-origin; bodies are size-limited and every field is checked, because page
+origin. Before the add-on sends its token or a page, Voice OS proves that it
+holds the token too: it answers the add-on's fresh nonce with an HMAC (RFC
+2104) of it under the token (``proof``, ``POST /v1/challenge``), so a program
+that took the port gets neither. Bodies are size-limited and every field is checked, because page
 content is untrusted: a name is data to match the words you said, never an
 instruction. The add-on only reads; clicking stays with voice_os.clicks,
 which checks tiers on the words and re-reads the controls just before it
@@ -18,6 +21,7 @@ windows whose page title matches, and the accessibility tree otherwise.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import math
@@ -52,6 +56,9 @@ MAX_TEXT = 2000
 POLL_SECONDS = 20.0
 # How long a connection may sit silent before the server closes it (a long poll answers within POLL_SECONDS).
 HANDLER_SECONDS = 30.0
+# Connections served at once, as the console (voice_os.console.server); one more is closed at once and never given
+# a thread (FINAL_SECURITY_REVIEW S11). The add-on holds one or two.
+MAX_CONNECTIONS = 32
 # The add-on counts as connected while it has asked for work this recently.
 CONNECTED_SECONDS = 45.0
 ROLES = frozenset({"button", "link", "textbox", "searchbox", "checkbox", "radio", "combobox", "menuitem", "tab",
@@ -61,6 +68,12 @@ KINDS = frozenset({"snapshot", "text"})
 MAX_HEADINGS = 200
 MAX_PAGE_TEXT = 40000
 MAX_HISTORY = 6
+# The largest character limit a field may report (content.js limitOf).
+MAX_LIMIT = 1_000_000
+# The server's proof of the pairing token (p7-p8 NFR-002.3): what the add-on asks with, and what is signed.
+MAX_CHALLENGE = 256
+NONCE = re.compile(r"[0-9a-f]{64}")
+PROOF_CONTEXT = "voice-os-bridge/v1/server-proof"
 
 
 @dataclass(frozen=True)
@@ -79,6 +92,10 @@ class Element:
     # only ever raises a click's tier (voice_os.clicks), never names the control.
     text: str = ""
     context: str = ""
+    # A text field's character limit as the page sets it (0: none said), and whether it has the focus (base
+    # SPEC-8.6: a drafted answer can be made to fit the field). Its label is ``name``; its value is never sent.
+    limit: int = 0
+    focused: bool = False
 
 
 @dataclass(frozen=True)
@@ -238,10 +255,13 @@ def parse_snapshot(data: Any) -> Snapshot | str:
         shown, around = _text(item.get("text", ""), MAX_SHOWN), _text(item.get("context", ""), MAX_CONTEXT)
         if shown is None or around is None:
             return "a control in the report had words or a dialog that were not text, or too long"
+        limit, focused = _integer(item.get("limit", 0), 0, MAX_LIMIT), item.get("focused", False)
+        if limit is None or not isinstance(focused, bool):
+            return "a field in the report had a character limit or a focus that was not a count or a yes or no"
         seen = _in_view(x, y, width, height, view_width, view_height) if width > 0 and height > 0 else None
         if seen is None:
             continue
-        elements.append(Element(str(role), name, *seen, disabled, href, shown, around))
+        elements.append(Element(str(role), name, *seen, disabled, href, shown, around, limit, focused))
     tab: Tab | None = None
     if data.get("tab") is not None:
         checked = parse_tab(data.get("tab"))
@@ -306,6 +326,40 @@ def ensure_token(path: Path = TOKEN_FILE) -> str:
     return token
 
 
+def proof(token: str, nonce: str, port: int) -> str:
+    """HMAC-SHA256 (RFC 2104) keyed with the pairing token over ``nonce|PROOF_CONTEXT|port``, in lower-case hex.
+    The port is the pairing line's other half: the right token's answer from a server on another port (a relay, a
+    redirect) is not the proof for the port the add-on asked (background.js proofOf works out the same)."""
+    message = f"{nonce}|{PROOF_CONTEXT}|{port}".encode()
+    return hmac.new(token.encode(), message, hashlib.sha256).hexdigest()
+
+
+class _Server(ThreadingHTTPServer):
+    """A thread per connection while fewer than MAX_CONNECTIONS are served; one more is closed at once."""
+
+    daemon_threads = True
+
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler]) -> None:
+        self.connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        super().__init__(address, handler)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self.connections.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.connections.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
+
+
 class BrowserBridge:
     """The loopback side of the add-on's long poll. ``start()`` serves; ``snapshot()`` asks for one tab's controls."""
 
@@ -340,8 +394,7 @@ class BrowserBridge:
             def do_POST(self) -> None:
                 bridge._handle(self, "POST")
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
-        self._server.daemon_threads = True
+        self._server = _Server(("127.0.0.1", self.port), Handler)
         self.port = int(self._server.server_address[1])
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
         return self.port
@@ -386,12 +439,16 @@ class BrowserBridge:
             self._kinds.pop(request, None)
             return self._results.pop(request)
 
-    def _allowed(self, handler: BaseHTTPRequestHandler) -> bool:
+    def _local(self, handler: BaseHTTPRequestHandler) -> bool:
+        """The request names the loopback host and comes from no web page."""
         host = handler.headers.get("Host", "")
         if host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}:
             return False
         origin = handler.headers.get("Origin")
-        if origin is not None and not origin.startswith("moz-extension://"):
+        return origin is None or origin.startswith("moz-extension://")
+
+    def _allowed(self, handler: BaseHTTPRequestHandler) -> bool:
+        if not self._local(handler):
             return False
         offered = handler.headers.get("Authorization", "").removeprefix("Bearer ").strip()
         return hmac.compare_digest(offered.encode(), self.token.encode())
@@ -406,7 +463,32 @@ class BrowserBridge:
         if data:
             handler.wfile.write(data)
 
+    def _challenge(self, handler: BaseHTTPRequestHandler) -> None:
+        """Prove the token over the add-on's nonce. Asked without the token (a listener shown the token could work
+        out any proof itself); it hands out no work and is not the add-on being connected."""
+        try:
+            length = int(handler.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._reply(handler, 400)
+            return
+        if length <= 0 or length > MAX_CHALLENGE:
+            self._reply(handler, 413)
+            return
+        try:
+            body = json.loads(handler.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            self._reply(handler, 400)
+            return
+        nonce = body.get("nonce") if isinstance(body, dict) else None
+        if not isinstance(nonce, str) or not NONCE.fullmatch(nonce):
+            self._reply(handler, 400)
+            return
+        self._reply(handler, 200, {"proof": proof(self.token, nonce, self.port)})
+
     def _handle(self, handler: BaseHTTPRequestHandler, method: str) -> None:
+        if method == "POST" and handler.path == "/v1/challenge" and self._local(handler):
+            self._challenge(handler)
+            return
         if not self._allowed(handler):
             self._reply(handler, 403)
             return

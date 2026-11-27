@@ -49,6 +49,32 @@ class KindAddOn:
                 time.sleep(0.05)
 
 
+class FieldFactsTests(unittest.TestCase):
+    """base SPEC-8.6, the snapshot part: the typed result carries a field's character limit and whether it has the
+    focus (0 and False when the add-on did not say: an add-on from before 0.3.0)."""
+
+    FIELD = {"role": "textbox", "name": "Why do you want this job?", "x": 40, "y": 200, "width": 400, "height": 90,
+             "disabled": False}
+
+    def _one(self, **extra: Any) -> Any:
+        return parse_snapshot({**PAGE, "elements": [{**self.FIELD, **extra}]})
+
+    def test_a_fields_limit_and_focus_reach_the_typed_result(self):
+        found = self._one(limit=500, focused=True)
+        assert not isinstance(found, str), found
+        field = found.elements[0]
+        self.assertEqual((field.name, field.limit, field.focused), ("Why do you want this job?", 500, True))
+        older = parse_snapshot(PAGE)
+        assert not isinstance(older, str), older
+        self.assertEqual({(element.limit, element.focused) for element in older.elements}, {(0, False)})
+
+    def test_a_limit_or_focus_of_the_wrong_kind_refuses_the_report_whole(self):
+        for extra in ({"limit": -1}, {"limit": 1_000_001}, {"limit": "500"}, {"limit": 5.5}, {"limit": True},
+                      {"focused": "yes"}, {"focused": 1}, {"focused": None}):
+            with self.subTest(**{key: str(value) for key, value in extra.items()}):
+                self.assertIsInstance(self._one(**extra), str)
+
+
 class ParseTests(unittest.TestCase):
     def test_tab_facts_are_checked_field_by_field(self):
         tab = parse_tab(TAB)

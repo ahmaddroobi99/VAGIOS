@@ -46,8 +46,20 @@ a separate decision. `./voice-os bridge off` stops the listener at the next star
   owner's name, and the path the form or the button's formaction sends to). aria-labelledby never names a field by
   text inside a field. Voice OS treats both as page text that
   can only make a click need `approve submit`, never pick a control or lower a tier.
+- A text field (an input or a textarea) may carry `limit`, the character limit its page sets (`maxlength`, 1 to
+  1,000,000), and the control that has the focus carries `focused: true` (add-on 0.3.0), so an answer drafted for
+  the field can be made to fit it. The field's label is its `name`; what is written in it is never sent.
 - Link destinations (`href`) and history entries never carry a query or fragment; they only help Voice OS check
   where a click led. Voice OS never navigates to them: a click goes to the page's own link.
-- Every request needs `Authorization: Bearer <token>` and a loopback `Host`; any
-  web-page `Origin` is refused. Reports over 512 kB, 400 controls, unknown roles
+- `POST /v1/challenge` `{"nonce"}` → `{"proof"}` (add-on 0.3.0): before each poll and again just before each
+  result, the add-on sends a fresh nonce (32 random bytes, 64 lower-case hex characters) and Voice OS answers
+  HMAC-SHA256 keyed with the pairing token over `<nonce>|voice-os-bridge/v1/server-proof|<port>`
+  (`voice_os.bridge.proof`). The add-on works out the same value and compares every character; while the proof is
+  missing or wrong it sends nothing else (no token, no poll, no page), asks again every 5 s, and its options page
+  says why after the pairing line. This route is the only one asked without the token (a listener shown the token
+  could work out any proof); it hands out no work. No request follows a redirect. An add-on from before 0.3.0 never
+  asks and is served as before; a 0.3.0 add-on with a Voice OS from before the check refuses it (it answers 403).
+  After reloading the add-on, save the pairing line again only if Voice OS made a new one.
+- Every other request needs the pairing token in its `Authorization` header and a loopback `Host`; any
+  web-page `Origin` is refused (the challenge too). Reports over 512 kB, 400 controls, unknown roles
   or out-of-range numbers are refused whole (`voice_os.bridge.parse_snapshot`).

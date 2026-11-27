@@ -95,7 +95,9 @@ function elementFromPoint(x, y) {
   if (covered === "child") return {__id: `child:${index}`};
   return covered ? overlay : els[index];
 }
-global.document = {title: "t", querySelectorAll: () => els, getElementById: target, elementFromPoint};
+// The focused element, when the spec names one by index ("focused").
+global.document = {title: "t", querySelectorAll: () => els, getElementById: target, elementFromPoint,
+  activeElement: spec.focused === undefined ? null : els[spec.focused]};
 global.location = {href: "https://shop.test/basket"};
 global.browser = {runtime: {onMessage: {addListener: (f) => { listener = f; }}}};
 eval(fs.readFileSync(process.argv[1], "utf8"));
@@ -310,41 +312,118 @@ class TextReportTests(unittest.TestCase):
 BACKGROUND = CONTENT.parent / "background.js"
 MANIFEST = CONTENT.parent / "manifest.json"
 
-# background.js under node with a stand-in ``browser``: the tab's addresses arrive (tabs.onUpdated), Voice OS asks
-# for a snapshot once, and what the add-on posts back is printed.
+# background.js under node with a stand-in ``browser`` and a program on the paired port (argv[2] says which). The
+# program is Voice OS unless ``listener`` names another: it answers the add-on's challenge as that kind would, hands
+# out ``jobs`` at the poll and takes the result. What the add-on asked for, in order, what it kept in its storage and
+# what it logged are printed as one JSON object when the work runs out, when the add-on has waited ``sleeps`` times,
+# or after ``unit`` (JavaScript to run beside the add-on's own functions) gave its value.
 BACKGROUND_HARNESS = r"""
-const fs = require("fs"), vm = require("vm");
+const fs = require("fs"), vm = require("vm"), nodeCrypto = require("crypto");
 const spec = JSON.parse(process.argv[2]);
 const tab = {id: 5, windowId: 1, index: 0, status: "complete", ...spec.tab};
-const page = {url: tab.url, title: tab.title, screen_x: 0, screen_y: 0, ratio: 1, elements: []};
-let polled = false, updated;
+const page = {url: tab.url, title: tab.title, screen_x: 0, screen_y: 0, ratio: 1, elements: [], ...spec.page};
+const TOKEN = spec.token || "t".repeat(48), PORT = spec.port || 47863, kind = spec.listener || "voice-os";
+const mac = (token, nonce, port) =>
+  nodeCrypto.createHmac("sha256", token).update(`${nonce}|voice-os-bridge/v1/server-proof|${port}`).digest("hex");
+const report = {requests: [], proofs: [], writes: [], logs: [], sleeps: 0};
+const store = spec.unit === undefined ? {port: PORT, token: TOKEN, ...spec.stored} : {};
+const jobs = [...(spec.jobs || [{id: "j1", kind: "snapshot"}])];
+let updated, challenges = 0;
+function finish(why) {
+  report.ended = why;
+  process.stdout.write(JSON.stringify(report) + "\n", () => process.exit(0));
+  return new Promise(() => {});
+}
+// What the program on the port answers to "prove that you hold the token", by its kind.
+function proved(nonce) {
+  challenges += 1;
+  const right = mac(TOKEN, nonce, PORT), other = mac("x".repeat(48), nonce, PORT);
+  const flipped = (text, at) => text.slice(0, at) + (text[at] === "0" ? "1" : "0") + text.slice(at + 1);
+  const answers = {
+    "voice-os": {proof: right},
+    "turns": {proof: challenges === 1 ? right : other},      // Voice OS at first, then another program on the port
+    "other-token": {proof: other},
+    "other-port": {proof: mac(TOKEN, nonce, PORT + 1)},      // the real Voice OS's answer, passed on from elsewhere
+    "replays": {proof: mac(TOKEN, "0".repeat(64), PORT)},    // an answer recorded earlier, for another nonce
+    "first-digit": {proof: flipped(right, 0)}, "last-digit": {proof: flipped(right, 63)},
+    "upper": {proof: right.toUpperCase()}, "short": {proof: right.slice(0, -1)}, "long": {proof: right + "0"},
+    "number": {proof: 5}, "no-proof": {}, "null": null,
+  };
+  if (kind === "old") return {status: 403};                  // a Voice OS from before the check: no token, no answer
+  if (kind === "missing") return {status: 404};
+  if (kind === "not-json") return {status: 200, json: async () => { throw new SyntaxError("not JSON"); }};
+  if (!(kind in answers)) throw new Error(`unknown listener ${kind}`);
+  if (answers[kind] && typeof answers[kind].proof === "string") report.proofs.push(answers[kind].proof);
+  return {status: 200, json: async () => answers[kind]};
+}
+const pretend = async (url, opts) => {
+  if (kind === "silent") throw new TypeError("NetworkError when attempting to fetch resource.");
+  if (url.endsWith("/challenge")) return proved(JSON.parse(opts.body).nonce);
+  if (url.endsWith("/poll")) return jobs.length ? {status: 200, json: async () => jobs.shift()} : finish("no more work");
+  if (url.endsWith("/result")) return {status: 200, json: async () => ({ok: true})};
+  return {status: 404, json: async () => ({})};
+};
+// "real": the requests go over HTTP to the Voice OS the test started, and the run ends when the page was answered.
+const real = async (url, opts) => {
+  const reply = await fetch(url, opts);
+  if (url.endsWith("/result")) {
+    report.result = reply.status;
+    return finish("answered");
+  }
+  return reply;
+};
+const asked = async (url, opts = {}) => {
+  report.requests.push({url, method: opts.method || "GET", auth: (opts.headers || {}).Authorization || "",
+    body: opts.body === undefined ? null : opts.body, redirect: opts.redirect || "", cache: opts.cache || ""});
+  return (kind === "real" ? real : pretend)(url, opts);
+};
+// The add-on's five-second waits pass at once and are counted; a unit run never wakes its loop.
+const wait = (callback, ms) => {
+  if (ms < 1000) return setTimeout(callback, ms);
+  if (spec.unit !== undefined) return 0;
+  report.sleeps += 1;
+  if (report.sleeps >= (spec.sleeps || 1)) return finish("waited");
+  return setTimeout(callback, 0);
+};
+const said = (...words) => { report.logs.push(words.map(String).join(" ")); };
 const browser = {
   tabs: {onUpdated: {addListener(f) { updated = f; }}, onRemoved: {addListener() {}},
     query: async () => [tab], sendMessage: async () => page},
   windows: {get: async () => ({left: 0, top: 0})},
-  storage: {local: {get: async () => ({port: 1, token: "t"})}},
+  storage: {local: {
+    get: async (keys) => Object.fromEntries(keys.filter((key) => key in store).map((key) => [key, store[key]])),
+    set: async (values) => { Object.assign(store, values); report.writes.push(values); },
+  }},
 };
-const fetch = async (url, opts) => {
-  if (url.endsWith("/poll")) {
-    if (polled) return new Promise(() => {});
-    polled = true;
-    return {status: 200, json: async () => ({id: "j1", kind: "snapshot"})};
-  }
-  console.log(opts.body);
-  process.exit(0);
-};
-vm.runInNewContext(fs.readFileSync(process.argv[1], "utf8"),
-  {browser, fetch, setTimeout, console, URL, window: {devicePixelRatio: 1}, Promise});
+const context = vm.createContext({browser, fetch: asked, setTimeout: wait, URL, Promise, TextEncoder,
+  console: {log: said, info: said, warn: said, error: said, debug: said}, crypto: nodeCrypto.webcrypto,
+  window: {devicePixelRatio: 1}});
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8"), context);
 for (const address of spec.visited || []) updated(tab.id, {url: address});
+if (spec.unit !== undefined) {
+  Promise.resolve(vm.runInContext(spec.unit, context)).then((value) => { report.value = value; finish("unit"); });
+}
+setTimeout(() => { report.ended = "timeout"; console.log(JSON.stringify(report)); process.exit(1); }, 20000);
 """
 
 
-def _answered(tab: dict[str, Any], visited: list[str] | None = None) -> Any:
-    """What background.js posts to Voice OS for one snapshot request about ``tab``."""
-    spec = {"tab": tab, "visited": visited or []}
+def _served(spec: dict[str, Any]) -> dict[str, Any]:
+    """What background.js did with the program on its port that ``spec`` describes (BACKGROUND_HARNESS)."""
     out = subprocess.run(["node", "-e", BACKGROUND_HARNESS, str(BACKGROUND), json.dumps(spec)], capture_output=True,
-                         text=True, check=True, timeout=30).stdout
-    return json.loads(out)["snapshot"]
+                         text=True, check=True, timeout=60).stdout
+    done: dict[str, Any] = json.loads(out)
+    return done
+
+
+def _route(request: dict[str, Any]) -> str:
+    return str(request["url"]).rsplit("/", 1)[-1]
+
+
+def _answered(tab: dict[str, Any], visited: list[str] | None = None, page: dict[str, Any] | None = None) -> Any:
+    """What background.js posts to Voice OS for one snapshot request about ``tab``."""
+    done = _served({"tab": tab, "visited": visited or [], "page": page or {}})
+    posted = [request for request in done["requests"] if _route(request) == "result"]
+    return json.loads(posted[0]["body"])["snapshot"]
 
 
 @unittest.skipUnless(shutil.which("node"), "node is not installed")
@@ -372,6 +451,226 @@ class BackgroundTests(unittest.TestCase):
         self.assertNotIsInstance(report, str, report)
         assert not isinstance(report, str)
         self.assertIsInstance(report.tab, Tab)
+
+
+TAB = {"url": "https://bank.example/statement", "title": "Your statement"}
+# What the options page shows after "Paired with Voice OS on port N." (background.js writes it to its storage).
+PROVED = "Voice OS proved it has the pairing token, so the add-on answers it."
+SILENT = "Nothing answers on that port: Voice OS is not running, or its bridge is off."
+UNPROVED = ("The program on that port did not prove it has the pairing token (it answered {status}), so nothing was "
+            "sent to it. A Voice OS from before this check cannot prove it: update Voice OS.")
+WRONG = ("The program on that port gave a wrong proof of the pairing token, so nothing was sent to it. If Voice OS "
+         "made a new pairing line, save it here again; otherwise another program is using the port.")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class ChallengeTests(unittest.TestCase):
+    """p7-p8 NFR-002.3 (audit finding addon-trusts-any-listener): the add-on's token and the pages it reads go only
+    to a program that just proved it holds the pairing token. background.js itself runs, under node."""
+
+    def _steps(self, done: dict[str, Any]) -> list[tuple[str, bool]]:
+        return [(_route(request), bool(request["auth"])) for request in done["requests"]]
+
+    def _only_asked(self, done: dict[str, Any]) -> None:
+        """Nothing but the question left the add-on: no token, no poll, no page."""
+        self.assertEqual({_route(request) for request in done["requests"]}, {"challenge"}, done["requests"])
+        sent = json.dumps(done["requests"])
+        for kept in ("t" * 48, "Bearer", TAB["url"], TAB["title"], "snapshot"):
+            self.assertNotIn(kept, sent)
+
+    def test_no_page_data_leaves_before_the_server_proved_the_token(self):
+        done = _served({"tab": TAB})
+        # Asked first and without the token; asked again just before the page's report; and before the next poll.
+        self.assertEqual(self._steps(done), [("challenge", False), ("poll", True), ("challenge", False),
+                                             ("result", True), ("challenge", False), ("poll", True)])
+        questions = [json.loads(request["body"]) for request in done["requests"] if _route(request) == "challenge"]
+        for question in questions:
+            self.assertEqual(list(question), ["nonce"])
+            self.assertRegex(question["nonce"], r"\A[0-9a-f]{64}\Z")
+        self.assertEqual(len({question["nonce"] for question in questions}), 3, "a nonce was used twice")
+        report = json.loads(done["requests"][3]["body"])
+        self.assertEqual((report["id"], report["snapshot"]["url"]), ("j1", TAB["url"]))
+        self.assertEqual(done["writes"], [{"status": PROVED}])
+        self.assertEqual(done["ended"], "no more work")
+
+    def test_an_old_server_is_refused_with_a_reason(self):
+        # A Voice OS from before the check answers 403 to a request without the token, and would hand out work to one
+        # with it. The add-on keeps asking (it connects by itself after an update) and says why once.
+        done = _served({"tab": TAB, "listener": "old", "sleeps": 3})
+        self._only_asked(done)
+        self.assertEqual(len(done["requests"]), 3)
+        self.assertEqual(done["writes"], [{"status": UNPROVED.format(status=403)}])
+        other = _served({"tab": TAB, "listener": "missing"})
+        self._only_asked(other)
+        self.assertEqual(other["writes"], [{"status": UNPROVED.format(status=404)}])
+
+    def test_a_wrong_or_replayed_proof_is_not_accepted(self):
+        for listener in ("other-token", "other-port", "replays", "first-digit", "last-digit", "upper", "short",
+                         "long", "number", "no-proof", "null", "not-json"):
+            with self.subTest(listener=listener):
+                done = _served({"tab": TAB, "listener": listener})
+                self._only_asked(done)
+                self.assertEqual(done["writes"], [{"status": WRONG}])
+
+    def test_nothing_on_the_port_is_said_and_nothing_is_sent(self):
+        done = _served({"tab": TAB, "listener": "silent", "sleeps": 2})
+        self._only_asked(done)
+        self.assertEqual(done["writes"], [{"status": SILENT}])
+
+    def test_the_proof_is_asked_again_just_before_the_page_leaves(self):
+        # Voice OS proved itself and handed out work; by the time the page is read another program has the port.
+        done = _served({"tab": TAB, "listener": "turns"})
+        self.assertEqual(self._steps(done), [("challenge", False), ("poll", True), ("challenge", False),
+                                             ("challenge", False)])
+        self.assertNotIn(TAB["url"], json.dumps(done["requests"]))
+        self.assertEqual(done["writes"], [{"status": PROVED}, {"status": WRONG}])
+
+    def test_the_state_is_written_only_when_it_changes(self):
+        # Still proved from the last time: nothing is written again.
+        done = _served({"tab": TAB, "stored": {"status": PROVED}})
+        self.assertEqual(done["writes"], [])
+        back = _served({"tab": TAB, "stored": {"status": WRONG}})
+        self.assertEqual(back["writes"], [{"status": PROVED}])
+
+    def test_no_token_nonce_or_proof_is_written_or_logged(self):
+        for listener in ("voice-os", "other-token", "replays", "old", "silent"):
+            with self.subTest(listener=listener):
+                done = _served({"tab": TAB, "listener": listener})
+                nonces = [json.loads(request["body"])["nonce"] for request in done["requests"]
+                          if _route(request) == "challenge"]
+                kept = json.dumps([done["writes"], done["logs"]])
+                for secret in ["t" * 48, *nonces, *done["proofs"]]:
+                    self.assertNotIn(secret, kept)
+                self.assertEqual(done["logs"], [])
+
+    def test_every_request_goes_to_the_paired_port_and_follows_no_redirect(self):
+        done = _served({"tab": TAB, "port": 50123})
+        self.assertEqual(len(done["requests"]), 6)
+        for request in done["requests"]:
+            self.assertTrue(request["url"].startswith("http://127.0.0.1:50123/v1/"), request["url"])
+            self.assertEqual((request["redirect"], request["cache"]), ("error", "no-store"), request["url"])
+
+    def test_the_add_on_and_voice_os_work_out_the_same_proof(self):
+        from voice_os import bridge
+
+        done = _served({"unit": '(async () => [await proofOf("a".repeat(48), "0".repeat(64), 47863), CONTEXT])()'})
+        proof, context = done["value"]
+        # The known answer tests/test_bridge.py has too.
+        self.assertEqual(proof, "c9b77e943ab1f81e7042407c31dbae0895ba78c4633403f2a2c6eceba97c2221")
+        self.assertEqual(proof, bridge.proof("a" * 48, "0" * 64, 47863))
+        self.assertEqual(context, bridge.PROOF_CONTEXT)
+
+    def test_the_comparison_reads_every_character_whatever_differs(self):
+        # Counted through String.prototype.charCodeAt, which same() reads the two texts with.
+        right = "0123456789abcdef" * 4
+        unit = """(() => {
+          const real = String.prototype.charCodeAt;
+          let reads = 0;
+          String.prototype.charCodeAt = function (index) { reads += 1; return real.call(this, index); };
+          const run = (a, b) => { reads = 0; return [same(a, b), reads]; };
+          const right = %s;
+          const out = [run(right, right), run("f" + right.slice(1), right), run(right.slice(0, -1) + "0", right),
+                       run(right, right.slice(1)), run(right, 5), run(undefined, right)];
+          String.prototype.charCodeAt = real;
+          return out;
+        })()""" % json.dumps(right)
+        same, first, last, shorter, number, missing = _served({"unit": unit})["value"]
+        self.assertEqual(same, [True, 128])
+        self.assertEqual(first, [False, 128])
+        self.assertEqual(last, [False, 128])
+        self.assertEqual((shorter[0], number[0], missing[0]), (False, False, False))
+
+    def test_the_reloaded_add_on_and_voice_os_work_together_over_http(self):
+        # The add-on's own code against the real server on 127.0.0.1: the proof, the poll and the page's report.
+        import time
+
+        from voice_os.bridge import BrowserBridge
+
+        token = "c" * 48
+        bridge = BrowserBridge(token, port=0)
+        port = bridge.start()
+        self.addCleanup(bridge.stop)
+        spec = {"tab": TAB, "listener": "real", "token": token, "port": port, "sleeps": 40}
+        addon = subprocess.Popen(["node", "-e", BACKGROUND_HARNESS, str(BACKGROUND), json.dumps(spec)],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+
+        def end() -> None:
+            if addon.poll() is None:
+                addon.kill()
+            addon.communicate()
+
+        self.addCleanup(end)
+        deadline = time.monotonic() + 30
+        while not bridge.connected and addon.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(bridge.connected, "the add-on never polled")
+        found = bridge.snapshot(timeout=15)
+        assert not isinstance(found, str), found
+        self.assertEqual((found.url, found.title, found.tab.id if found.tab else None),
+                         (TAB["url"], TAB["title"], 5))
+        out, problems = addon.communicate(timeout=30)
+        done = json.loads(out)
+        self.assertEqual((done["ended"], done["result"], problems), ("answered", 200, ""))
+        self.assertEqual(self._steps(done), [("challenge", False), ("poll", True), ("challenge", False),
+                                             ("result", True)])
+        self.assertEqual(done["writes"], [{"status": PROVED}])
+
+    def test_the_check_needs_no_new_permission(self):
+        manifest = json.loads(MANIFEST.read_text())
+        self.assertEqual(manifest["permissions"], ["tabs", "storage", "http://127.0.0.1/*"])
+        self.assertEqual(manifest["incognito"], "not_allowed")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TargetTests(unittest.TestCase):
+    """The pairing and target-identity audit (the owner's directive, P0 item 6), the add-on's side: it answers only
+    the two kinds of question, each result names the job it answers, and it reads the active tab when it answers."""
+
+    def test_a_job_of_another_kind_or_without_an_id_is_never_answered(self):
+        jobs = [{"id": "j1", "kind": "click"}, {"id": "j2", "kind": "type"}, {"id": 5, "kind": "snapshot"},
+                {"kind": "snapshot"}, {"id": "j3"}]
+        done = _served({"tab": TAB, "jobs": jobs})
+        self.assertNotIn("result", [_route(request) for request in done["requests"]])
+        self.assertNotIn(TAB["url"], json.dumps(done["requests"]))
+        self.assertEqual(done["ended"], "no more work")
+
+    def test_each_result_names_the_job_it_answers_and_the_tab_it_read(self):
+        done = _served({"tab": TAB, "jobs": [{"id": "j1", "kind": "text"}, {"id": "j2", "kind": "snapshot"}]})
+        posted = [json.loads(request["body"]) for request in done["requests"] if _route(request) == "result"]
+        self.assertEqual([(report["id"], report["snapshot"]["url"], report["snapshot"]["tab"]["id"])
+                          for report in posted], [("j1", TAB["url"], 5), ("j2", TAB["url"], 5)])
+        self.assertEqual(set(posted[0]), {"id", "snapshot"})
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class FieldFactsTests(unittest.TestCase):
+    """base SPEC-8.6, the snapshot part: a field is reported with its label (its name), the character limit the page
+    sets on it and whether it has the focus, so a drafted answer can be made to fit it. Never what is in it."""
+
+    def test_a_field_reports_its_character_limit_and_whether_it_is_focused(self):
+        sent = _report({"focused": 1, "elements": [
+            {"tag": "input", "attrs": {"aria-label": "Title", "maxlength": "80"}, "value": "my draft title"},
+            {"tag": "textarea", "attrs": {"aria-label": "Why do you want this job?", "maxlength": "500"},
+             "text": "a private draft"},
+            {"tag": "textarea", "attrs": {"aria-label": "Notes"}},
+            {"tag": "input", "attrs": {"type": "search", "placeholder": "Search", "maxlength": "2048"}},
+        ]})
+        self.assertEqual([(item["name"], item.get("limit"), item.get("focused")) for item in sent],
+                         [("Title", 80, None), ("Why do you want this job?", 500, True), ("Notes", None, None),
+                          ("Search", 2048, None)])
+        self.assertNotIn("draft", json.dumps(sent))
+
+    def test_a_limit_that_is_not_a_plain_count_or_not_on_a_text_field_is_left_out(self):
+        sent = _report({"elements": [
+            {"tag": "input", "attrs": {"aria-label": "A", "maxlength": "-1"}},
+            {"tag": "input", "attrs": {"aria-label": "B", "maxlength": "0"}},
+            {"tag": "input", "attrs": {"aria-label": "C", "maxlength": "ten"}},
+            {"tag": "input", "attrs": {"aria-label": "D", "maxlength": "99999999"}},
+            {"tag": "button", "text": "Send", "attrs": {"maxlength": "5"}},
+            {"tag": "div", "attrs": {"role": "textbox", "aria-label": "E", "maxlength": "40"}, "editable": True},
+        ]})
+        self.assertEqual(len(sent), 6)
+        self.assertEqual([item.get("limit") for item in sent], [None] * 6)
 
 
 if __name__ == "__main__":
