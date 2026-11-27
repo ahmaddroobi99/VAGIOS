@@ -19,6 +19,9 @@ store's search is patched, the installer is a fake; nothing left the machine and
 | 11-26 | `scripts/gate.py --targeted` on the staged SEC-2 change (`gate2.txt`) | PASS, exit 0 (advisories only, as for SEC-1). Committed as badf3e7e |
 | 11-26 | `pytest tests/test_addon_store.py -k outlive_stop` (R12 test, before the change) | FAIL as intended: 1 failed: after "stop", "the second one" was answered `'Say approve submit to install uBlock Origin by Copy Cat.'` (`r12-fail.txt`) |
 | 11-26 | `pytest tests/test_addon_store.py tests/test_addon_prompt.py tests/test_addon_lookup_gateway.py tests/test_m3.py tests/test_effect_guard.py tests/test_effect_enforce.py tests/test_size_budget.py`; `mypy --strict src/voice_os/authgate.py src/voice_os/installcap.py`, after the R12 change | PASS: 137 passed, 307 subtests passed in 8.59 s; mypy: no issues found in 2 source files (`r12-pass.txt`) |
+| 11-26 | `scripts/gate.py --targeted` on the staged R12 change (`gate3.txt`) | PASS, exit 0 (advisories only). Committed as bc4e634e |
+| 11-26 | `pytest tests/test_addon_store.py -k ListingTextTests` (SEC-5 tests, before the change) | FAIL as intended: 2 failed: `amo.NAME_MOST` missing; the tie's offer said the publisher with its newline, U+202E, U+200B and 200 "x" (`sec5-fail.txt`) |
+| 11-26 | `pytest tests/test_addon_store.py tests/test_addon_prompt.py tests/test_addon_lookup_gateway.py tests/test_m3.py tests/test_dormant_paths.py`; `mypy --strict src/voice_os/amo.py`, after the SEC-5 change | PASS: 107 passed, 116 subtests passed in 4.36 s; mypy: no issues found (`sec5-pass.txt`) |
 
 ## MANUAL-PENDING
 

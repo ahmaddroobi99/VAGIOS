@@ -25,6 +25,11 @@ _FIXES = (
 
 # The most of a listing's own summary said (SPEC-1.5): its first words, on one line.
 SUMMARY_MOST = 160
+# The most of a listing's name, and of one author's name, kept (SEC-5 of the security review of 2026-11-25): they are the
+# store's free text and go into what is said, the tier-3 question, the step's arguments and the audit record. The
+# publisher made of several authors is bounded as a whole.
+NAME_MOST = 60
+PUBLISHER_MOST = 120
 # The most listings said in one answer (a tie offered as a choice, the listings tied in "which is the official one").
 SAID_MOST = 5
 # The other listings said by "which is the official one" (the rest are counted), and the closest when none matches.
@@ -234,10 +239,11 @@ def _addon(item: dict[str, Any]) -> Addon | None:
     guid = item.get("guid") or ""
     page = item.get("url") or (f"https://addons.mozilla.org/en-US/firefox/addon/{slug}/" if slug else "")
     download = ((item.get("current_version") or {}).get("file") or {}).get("url") or ""
+    name = _line(str(name), NAME_MOST) if name else ""
     if not name or not page:
         return None
     return Addon(
-        name=str(name),
+        name=name,
         slug=str(slug),
         guid=str(guid),
         page_url=str(page),
@@ -257,11 +263,23 @@ def _summary(value: Any) -> str:
         value = value.get("en-US") or next(iter(value.values()), "")
     if not isinstance(value, str):
         return ""
-    text = " ".join("".join(ch if ch.isprintable() else " " for ch in value).split()).replace('"', "'")
+    text = _printable(value).replace('"', "'")
     if len(text) <= SUMMARY_MOST:
         return text
     cut = text[:SUMMARY_MOST].rsplit(" ", 1)[0].rstrip(" ,;:.")
     return cut + "…"
+
+
+def _printable(value: str) -> str:
+    """``value`` on one line, printable characters only: a line break, a control character, a bidi override or a
+    zero-width character becomes a space, and runs of spaces become one."""
+    return " ".join("".join(ch if ch.isprintable() else " " for ch in value).split())
+
+
+def _line(value: str, most: int) -> str:
+    """A listing's name or a publisher as it is kept: ``_printable``, and at most ``most`` characters (then "…")."""
+    text = _printable(value)
+    return text if len(text) <= most else text[:most].rstrip() + "…"
 
 
 def _rating(value: Any) -> float:
@@ -303,13 +321,11 @@ def _publisher(item: dict[str, Any]) -> str:
         author_name = author.get("name")
         if not isinstance(author_name, str):
             continue
-        author_name = author_name.strip()
+        author_name = _line(author_name, NAME_MOST)
         if author_name and author_name not in names:
             names.append(author_name)
-    if len(names) == 1:
-        return names[0]
     if len(names) == 2:
-        return f"{names[0]} and {names[1]}"
+        return _line(f"{names[0]} and {names[1]}", PUBLISHER_MOST)
     if len(names) > 2:
-        return ", ".join(names[:-1]) + ", and " + names[-1]
-    return ""
+        return _line(", ".join(names[:-1]) + ", and " + names[-1], PUBLISHER_MOST)
+    return names[0] if names else ""

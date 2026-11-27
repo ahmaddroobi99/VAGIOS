@@ -121,3 +121,29 @@ Written before the code: the person meets a different answer.
   how a tie is asked); a `drop()` on the planner called from `halt` (needs `ptt.py`).
 - **Regression test:** `tests/test_addon_store.py::TieTests::test_a_choice_offered_does_not_outlive_stop` (through the
   actor, and with the planner alone and another gateway's Stop).
+
+## D4. SEC-5: a listing's name and publisher are cleaned like its summary
+
+- **Confirmed at the base** (the failing test, `sec5-fail.txt` in the notes folder): `amo._addon` cleaned only the
+  summary. A name or an author name with a newline, a right-to-left override (U+202E) or 200 characters went as
+  written into the tie's offer, the official answer, the tier-3 question ("install X by Y"), the step's arguments and
+  the audit record.
+- **Decision:** the listing's name and each author's name are read on one line, printable characters only (what is not
+  printable becomes a space, as in the summary, through one shared helper `amo._printable`), and cut to
+  `amo.NAME_MOST` (60) characters with "…"; the joined publisher ("A, B, and C") is cut to `amo.PUBLISHER_MOST`
+  (120). Quotes are left as they are (only the summary is said inside quotes). A listing whose name is nothing once
+  cleaned is not a listing. Done where the store's reply is read (`amo._addon`, `amo._publisher`), so every later use
+  has the cleaned words: what is said, what is shown, the step's arguments, what the installer types into the store's
+  search box.
+- **Consequences, each on the safe side:** a name that hid a character inside "uBlock Origin" reads as the plain
+  words, so it now ties with the real listing and the person is asked which one, with both publishers and their users,
+  where the hidden character used to keep it from matching at all. A name longer than 60 characters (the store's own
+  limit is 50) is installed by hand: the installer's checks of the page title and of the prompt's heading look for the
+  whole name, so a cut name stops at a stage and is handed over (SPEC-7.7); nothing is pressed for it. No tier or
+  question changes.
+- **Alternatives:** clean only what is said and keep the raw name for matching (the raw name would still reach the
+  arguments, the audit record and the search box); drop a listing with a hidden character (a name with an emoji
+  sequence holds one too).
+- **Regression tests:** `tests/test_addon_store.py::ListingTextTests::test_a_listing_s_name_and_publisher_are_one_printable_bounded_line`
+  (a newline, U+202E, a zero-width space and 200 characters in each; several authors; an ordinary listing unchanged),
+  `::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words`.

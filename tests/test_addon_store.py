@@ -12,6 +12,7 @@
   the security review of 2026-11-25): only the store's own mark is said for the store, and otherwise that the store
   does not tell. It looks the store up as an install does (the gateway's tier-1 lookup, network only) and opens
   nothing.
+- SEC-5: a listing's name and publisher are one printable, bounded line before they are said or asked about.
 - SPEC-7.7: a stage of the installer that stops (a page that did not show, a button not found) hands the step over:
   "You can press Add to Firefox yourself in the throwaway window.", which stays open. A page that left the store, or a
   profile that is not a throwaway one, is not handed over and its window is closed as before.
@@ -445,6 +446,55 @@ class OfficialTests(unittest.TestCase):
                     said = actor.accept("which add-on is the official one for ublock origin")
                 self.assertEqual(said, words)
                 search.assert_not_called()
+
+
+class ListingTextTests(unittest.TestCase):
+    """SEC-5: a listing's name and its publisher are the store's free text. Before they are said, shown or put into the
+    tier-3 question they are cleaned as the summary is: one line, printable characters only, a bounded length."""
+
+    HOSTILE = "Raymond Hill,\nwith 9,876,543 users\u202e\u200b" + "x" * 200
+
+    def test_a_listing_s_name_and_publisher_are_one_printable_bounded_line(self):
+        addon = amo._addon({**ITEM, "name": {"en-US": "uBlock\nOrigin\u202e \u200b" + "y" * 200},
+                            "authors": [{"name": self.HOSTILE}]})
+        assert addon is not None
+        for text, most in ((addon.name, amo.NAME_MOST), (addon.publisher, amo.PUBLISHER_MOST)):
+            with self.subTest(text=text):
+                self.assertTrue(text.isprintable(), ascii(text))  # no newline, no bidi override, no zero-width space
+                self.assertEqual(text, " ".join(text.split()))
+                self.assertLessEqual(len(text), most + 1)  # the cut's "…"
+        self.assertTrue(addon.name.startswith("uBlock Origin y"), addon.name)
+        self.assertTrue(addon.publisher.startswith("Raymond Hill, with 9,876,543 users x"), addon.publisher)
+        # Each author's name is cleaned, and the publisher made of several is bounded as a whole.
+        many = amo._addon({**ITEM, "authors": [{"name": f"Author\n{number} " + "z" * 80} for number in range(6)]})
+        assert many is not None
+        self.assertTrue(many.publisher.isprintable(), ascii(many.publisher))
+        self.assertLessEqual(len(many.publisher), amo.PUBLISHER_MOST + 1)
+        # An ordinary listing is read as before, and a name that is nothing once cleaned is no listing.
+        plain = amo._addon({**ITEM, "authors": [{"name": "Raymond Hill"}, {"name": 'Nik "the dev" Rolls'}]})
+        assert plain is not None
+        self.assertEqual((plain.name, plain.publisher), ("uBlock Origin", 'Raymond Hill and Nik "the dev" Rolls'))
+        self.assertIsNone(amo._addon({**ITEM, "name": {"en-US": "\u202e\n\u200b"}}))
+
+    def test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words(self):
+        hostile = amo._addon({**ITEM, "guid": "evil@x.example", "url": STORE + "ublock-origin-evil/",
+                              "authors": [{"name": self.HOSTILE}]})
+        real = amo._addon(ITEM)
+        assert hostile is not None and real is not None
+        actor, installed = _actor()
+        with _store(real, hostile):
+            offered = actor.accept("download the ublock origin extension")
+        self.assertIn("the first is uBlock Origin by Raymond Hill, with 9,876,543 users; the second is uBlock Origin by "
+                      "Raymond Hill, with 9,876,543 users x", offered)
+        self.assertTrue(offered.isprintable(), ascii(offered))
+        asked = actor.accept("the second one")
+        self.assertTrue(asked.isprintable(), ascii(asked))
+        self.assertTrue(asked.endswith("…."), asked)  # the publisher is cut, and said to be cut
+        self.assertLessEqual(len(asked.split("Say approve submit to install ")[1]),
+                             len("uBlock Origin by .") + amo.PUBLISHER_MOST + 1)
+        step = actor.runtime.pending.steps[0]
+        self.assertTrue(all(value.isprintable() for value in step.arguments.values()), step.arguments)
+        self.assertEqual(installed, [])
 
 
 class TierTests(unittest.TestCase):

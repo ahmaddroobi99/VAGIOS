@@ -18,7 +18,9 @@
     `::test_a_publisher_s_name_alone_picks_nothing_and_by_or_from_does`,
     `::test_words_that_do_not_choose_ask_again_or_drop_the_choice` (pin of the offer's last sentence changed)
   - [x] R12 (P3) a tie's offer does not outlive Stop → `TieTests::test_a_choice_offered_does_not_outlive_stop`
-  - [ ] SEC-5 (P3) listing name and publisher cleaned like the summary
+  - [x] SEC-5 (P3) listing name and publisher cleaned like the summary →
+    `ListingTextTests::test_a_listing_s_name_and_publisher_are_one_printable_bounded_line`,
+    `::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words`
   - [ ] SEC-3 (P2) the guard switch does not fail open silently; `voice-os check` and the start log say the mode
   - [ ] SEC-4 (P3) the rollback comment in `authgate.py` names the real switch
   - [ ] R7 (P3) a later pipeline step's effect-log writes are not made under `Pipelines._lock`
