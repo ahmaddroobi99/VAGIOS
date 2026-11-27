@@ -2,9 +2,11 @@
 
 - SPEC-1.5: the tier-3 question says what the listing is: its summary, its average rating and its users, as the store
   gave them; a listing without them is asked about exactly as before.
-- SPEC-1.6, S17.1-8: listings tied for the name are a choice, said with their publishers. "The second one", a name or a
-  publisher picks one, and the pick gets the same tier-3 "approve submit" question; nothing is installed before it.
-  The choice is answered by the next words only, and not after CHOICE_SECONDS.
+- SPEC-1.6, S17.1-8: listings tied for the name are a choice, said with their publishers. "The second one", a name or
+  "by <publisher>" picks one, and the pick gets the same tier-3 "approve submit" question; nothing is installed before
+  it. The choice is answered by the next words only, and not after CHOICE_SECONDS. A publisher's name alone picks
+  nothing and a decline ("never mind") drops the choice with "I installed nothing." (SEC-2 of the security review of
+  2026-11-25: a publisher's name is the store's free text).
 - SPEC-2.2.2: "which add-on is the official one for <name>" says the listing named exactly so, its publisher and its
   users, and the other listings with theirs. It never calls a listing official because of its name (SPEC §7; SEC-1 of
   the security review of 2026-11-25): only the store's own mark is said for the store, and otherwise that the store
@@ -176,10 +178,10 @@ class TieTests(unittest.TestCase):
         planner = browser_planner(chooser=tied, clock=lambda: now[0])
         self.assertIsInstance(planner("download extension example"), str)
         # The words the tie came from, or a place not offered, ask again; the choice still waits.
-        self.assertEqual(planner("example"), "Both match example. Say the first one or the second one, or the "
-                                             "publisher's name.")
-        self.assertEqual(planner("the third one"), "I offered two. Say the first one or the second one, or the "
-                                                   "publisher's name.")
+        self.assertEqual(planner("example"), "Both match example. Say the first one or the second one, or say by and "
+                                             "the publisher's name.")
+        self.assertEqual(planner("the third one"), "I offered two. Say the first one or the second one, or say by and "
+                                                   "the publisher's name.")
         picked = planner("the second one")
         self.assertEqual(picked.steps[0].capability, "install_extension")
         self.assertEqual(planner.stash["addon"].guid, "b@beta.example")
@@ -195,6 +197,76 @@ class TieTests(unittest.TestCase):
         late = planner("the first one")
         self.assertNotEqual(getattr(late, "steps", [SimpleNamespace(capability="")])[0].capability,
                             "install_extension")
+
+    def test_a_decline_drops_the_choice_and_asks_for_no_install(self):
+        # SEC-2 (security review, 2026-11-25): a publisher's name is the store's free text. A look-alike listed under
+        # the same add-on name must not take the words people decline with.
+        def lookalike(publisher: str) -> Addon:
+            return Addon("uBlock Origin", "ublock-origin-evil", "evil@x.example", STORE + "ublock-origin-evil/", "",
+                         publisher)
+
+        for publisher, answer in (("Never Mind", "never mind"), ("No Thanks", "no thanks"), ("Neither", "neither"),
+                                  ("None Of Them", "none of them"), ("Forget It", "forget it")):
+            with self.subTest(publisher=publisher):
+                actor, installed = _actor()
+                with _store(listed(), lookalike(publisher)):
+                    offered = actor.accept("download the ublock origin extension")
+                    self.assertIn(f"the second is uBlock Origin by {publisher}", offered)
+                    said = actor.accept(answer)
+                    self.assertEqual(said, "I installed nothing.")
+                    self.assertIsNone(actor.runtime.pending)
+                    # The offer is gone: a place then picks nothing.
+                    later = actor.accept("the second one")
+                self.assertNotIn("approve submit", later)
+                self.assertIsNone(actor.runtime.pending)
+                self.assertNotIn("choice", actor.runtime.addon_stash)
+                self.assertNotIn("addon", actor.runtime.addon_stash)
+                self.assertEqual(installed, [])
+
+    def test_every_decline_word_drops_the_choice_even_where_a_listing_carries_it(self):
+        # The planner alone (in the window "cancel" is Stop's word and "no" may answer a suggestion first). A listing
+        # named with a decline phrase, tied by its store address, is not picked by saying it either.
+        tie = amo.AddonTie("More than one extension matched example: Example and Not Now.",
+                           [example(), Addon("Not Now", "example", "n@now.example", STORE + "not-now/", "", "Cancel")])
+
+        def tied(_query: str) -> Addon:
+            raise tie
+
+        for answer in ("no", "nope", "no thanks", "no thank you", "never mind", "nevermind", "neither", "neither one",
+                       "neither of them", "none", "none of them", "nothing", "not now", "forget it", "cancel",
+                       "Never mind.", "No, thanks!"):
+            with self.subTest(answer=answer):
+                planner = browser_planner(chooser=tied)
+                self.assertIn("the second is Not Now by Cancel", planner("download extension example"))
+                self.assertEqual(planner(answer), "I installed nothing.")
+                self.assertNotIn("choice", planner.stash)
+                self.assertNotIn("addon", planner.stash)
+                later = planner("the second one")
+                self.assertNotEqual(getattr(later, "steps", [SimpleNamespace(capability="")])[0].capability,
+                                    "install_extension")
+        # Without a choice offered the words are not the planner's: they mean what they mean anywhere else.
+        self.assertNotEqual(browser_planner(chooser=tied)("never mind"), "I installed nothing.")
+
+    def test_a_publisher_s_name_alone_picks_nothing_and_by_or_from_does(self):
+        for answer in ("by beta works", "from beta works", "the one by beta works", "the extension from beta works",
+                       "the add-on by beta works", "example plus by beta works"):
+            with self.subTest(answer=answer):
+                actor, installed = _actor()
+                with _store(example(), example_plus()):
+                    offered = actor.accept("download extension example")
+                self.assertTrue(offered.endswith("Which one do you mean? Say the first one or the second one, or say by "
+                                                 "and the publisher's name."), offered)
+                self.assertEqual(actor.accept(answer), "Say approve submit to install Example Plus by Beta Works.")
+                self.assertEqual(installed, [])
+        # The publisher's name alone is not an answer: nothing is asked, and the offer is dropped like after any words.
+        actor, installed = _actor()
+        with _store(example(), example_plus()):
+            actor.accept("download extension example")
+            said = actor.accept("beta works")
+            self.assertNotIn("approve submit", said)
+            self.assertIsNone(actor.runtime.pending)
+            self.assertNotIn("choice", actor.runtime.addon_stash)
+        self.assertEqual(installed, [])
 
     def test_the_tie_still_raises_a_lookup_error_with_its_names(self):
         with _store(example(), example_plus()):

@@ -57,3 +57,45 @@ commit of its own.
   (the reviewer's Bitwarden and uBlock cases, as a pure call and through the actor),
   `::test_the_store_s_own_mark_is_said_in_the_store_s_terms`, `::test_the_other_listings_are_said_most_used_first_and_the_rest_counted`,
   `::test_a_listing_matched_by_its_store_address_is_not_said_to_be_named_so`.
+
+## D2. SEC-2: after a tie, only an explicit answer picks a listing, and a decline drops the offer
+
+Written before the code: the person meets a different answer.
+
+- **Confirmed at the base** (the reviewer's spike, repeated as the failing test): with listings "uBlock Origin by
+  Raymond Hill" and "uBlock Origin by Never Mind" offered, "never mind" was answered "Say approve submit to install
+  uBlock Origin by Never Mind." and that install waited (`runtime.pending`); "no thanks" likewise for a publisher
+  named "No Thanks".
+- **Old behaviour:** after the offer, any next words that equal a listing's publisher picked that listing, with or
+  without "by". The offer ended "Say the first one or the second one, or the publisher's name." No word declined:
+  "no" or "never mind" dropped the offer only because they matched nothing, and then meant whatever they mean
+  elsewhere.
+- **New behaviour:**
+  - A listing is picked only by its place ("the second one", as before), by "by <publisher>" or "from <publisher>"
+    (with "the one", "the extension" or "the add on" before it, as before), by its name when that names one listing,
+    or by "<name> by <publisher>". The publisher's name alone picks nothing: like any other words it drops the offer
+    and means what it means anywhere else.
+  - The offer ends "Say the first one or the second one, or say by and the publisher's name."
+  - "no", "nope", "no thanks", "no thank you", "never mind", "nevermind", "neither", "neither one", "neither of
+    them", "none", "none of them", "nothing", "not now", "forget it" and "cancel" decline: the offer is dropped and the
+    answer is "I installed nothing." They are read before anything else, so a listing or a publisher named with one
+    of them cannot be picked by saying it. (In the window "cancel" is Stop's word and never reaches the planner, and
+    "no" answers a "Did you mean …?" first when one waits; R12 is about Stop.)
+    A decline typed with punctuation ("No, thanks!") is read the same.
+  - Unchanged: the pick is planned as any install is (the same checks, `install_extension`, tier 3, "approve
+    submit"); a place not offered and the words the tie came from ask again and keep the offer; other words drop it;
+    it is not answered after `CHOICE_SECONDS`.
+- **Why the publisher's name alone no longer picks:** publisher names are free text chosen on the store. A listing
+  under the same add-on name could carry a publisher named with any phrase people say next ("Never Mind", "Open
+  Firefox"), and take those words. With "by" the person says they are choosing.
+- **Alternatives:** keep the bare publisher and refuse only decline phrases (any phrase not on the list is still
+  taken); ask again when the words equal a publisher (the offer would then hold on to words the person meant for
+  something else, and say an attacker's publisher back).
+- **Pins changed on purpose:** `tests/test_addon_store.py::TieTests::
+  test_words_that_do_not_choose_ask_again_or_drop_the_choice` pinned the offer's last sentence ("…, or the publisher's
+  name."), which promised what is no longer true; it pins the new sentence. Nothing it checks is loosened.
+- **Regression tests:** `TieTests::test_a_decline_drops_the_choice_and_asks_for_no_install` (through the actor:
+  publishers "Never Mind", "No Thanks", "Neither", "None Of Them", "Forget It"; nothing pending, "approve submit" not
+  said, nothing installed, the offer gone), `::test_every_decline_word_drops_the_choice_even_where_a_listing_carries_it`
+  (the planner alone, every decline word, a listing named "Not Now" by "Cancel"),
+  `::test_a_publisher_s_name_alone_picks_nothing_and_by_or_from_does`.

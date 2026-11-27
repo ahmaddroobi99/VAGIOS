@@ -12,7 +12,11 @@
     `::test_the_other_listings_are_said_most_used_first_and_the_rest_counted`,
     `::test_a_listing_matched_by_its_store_address_is_not_said_to_be_named_so`,
     `::test_which_is_the_official_one_names_the_exact_listing_and_its_publisher_and_opens_nothing` (pin changed)
-  - [ ] SEC-2 (P2) a bare publisher name picks nothing after a tie; decline words drop the offer
+  - [x] SEC-2 (P2) a bare publisher name picks nothing after a tie; decline words drop the offer →
+    `TieTests::test_a_decline_drops_the_choice_and_asks_for_no_install`,
+    `::test_every_decline_word_drops_the_choice_even_where_a_listing_carries_it`,
+    `::test_a_publisher_s_name_alone_picks_nothing_and_by_or_from_does`,
+    `::test_words_that_do_not_choose_ask_again_or_drop_the_choice` (pin of the offer's last sentence changed)
   - [ ] R12 (P3) a tie's offer does not outlive Stop
   - [ ] SEC-5 (P3) listing name and publisher cleaned like the summary
   - [ ] SEC-3 (P2) the guard switch does not fail open silently; `voice-os check` and the start log say the mode
