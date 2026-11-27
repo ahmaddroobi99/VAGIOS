@@ -182,3 +182,17 @@ closes sharing like any other line the strict reader cannot read.
   gains the guard line.
 - **Regression tests:** `GuardSettingTests::test_a_guard_value_it_cannot_read_is_a_settings_problem_that_names_the_line`,
   the changed pin above, `tests/test_cli_check.py::CheckTests::test_the_guard_s_mode_is_printed`.
+
+## D6. SEC-4: the rollback comment in authgate names the switch that really turns the guard off
+
+- **Confirmed at the base:** `authgate.py:699` said "in the code, MODE = "off"". `require` reads
+  `MODES.get(kind, MODE)`, and `MODES` names all eleven kinds "enforce", so `MODE` is never consulted: that rollback
+  would change nothing.
+- **Change (comment only):** the code rollback is every `MODES` entry "off". The comment also says why neither `MODE`
+  nor `LIMIT`'s default is one: `MODE` covers only a kind `MODES` does not name, and `LIMIT` is set by `limit` from the
+  person's `effect_guard` line at start (`engine.py:84`, `panel.py:330`, `__main__.py:293`), so its default "off" holds
+  only until then.
+- **Alternatives:** the reviewer's "LIMIT = "off"" (the brief's wording): rejected because `limit()` overwrites it at
+  every composition root, so with `effect_guard enforce` in the file it would still enforce.
+- **Test:** none (a comment); the existing pins of `MODE`, `MODES` and `LIMIT` in `tests/test_effect_guard.py` and
+  `tests/test_effect_enforce.py` hold the code it describes.

@@ -696,7 +696,9 @@ def writer_alive(pid: object, run: object) -> bool:
 # Gateway.executing that set it has not ended (a context copied into a thread keeps nothing after it), no Stop came
 # since it began, and its scope was not revoked (RFC-01 §4.5: a worker "keeps running only until its next effect").
 # What a process lets it do is capped by LIMIT, the person's setting, "off" unless config/agent.txt says otherwise.
-# Rollback: the line `effect_guard off` in config/agent.txt (or none), then a restart; in the code, MODE = "off".
+# Rollback: the line `effect_guard off` in config/agent.txt (or none), then a restart. In the code: every MODES entry
+# "off" (MODE alone does nothing: it covers only a kind MODES does not name); LIMIT's "off" below is only its value
+# until ``limit`` sets it from that line at start, so editing it is no rollback either.
 
 GuardMode = Literal["off", "observe", "enforce"]
 # What ``require`` does for a kind the table below does not name (none today).

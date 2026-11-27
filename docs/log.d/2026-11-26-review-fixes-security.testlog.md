@@ -25,6 +25,8 @@ store's search is patched, the installer is a fake; nothing left the machine and
 | 11-26 | `scripts/gate.py --targeted` on the staged SEC-5 change (`gate4.txt`) | PASS, exit 0 (advisories only). Committed as 21c69b50 |
 | 11-26 | `pytest tests/test_effect_guard.py tests/test_cli_check.py -k "GuardSettingTests or CheckTests"` (SEC-3 tests, before the change) | FAIL as intended: 10 failed (the 5 unreadable guard values had no settings problem; the pin "this is no setting" + "effect_guard enforce" read "off"; `check` printed no guard line, for each of the 3 modes and in the full listing), 11 passed (`sec3-fail.txt`) |
 | 11-26 | `pytest tests/test_effect_guard.py tests/test_cli_check.py tests/test_consent_fixes.py tests/test_effect_enforce.py tests/test_recheck_consent_findings.py tests/test_recheck2_consent_findings.py tests/test_recheck3_consent_findings.py tests/test_review_consent_findings.py tests/test_cloud_consent.py tests/test_routes.py`; `mypy --strict src/voice_os/report.py src/voice_os/__main__.py`, after the SEC-3 change | PASS: 125 passed, 528 subtests passed in 52.85 s; mypy: no issues found in 2 source files (`sec3-pass.txt`) |
+| 11-26 | `scripts/gate.py --targeted` on the staged SEC-3 change (`gate5.txt`) | PASS, exit 0 (advisories only). Committed as a1e45b50 |
+| 11-26 | SEC-4 (a comment in `src/voice_os/authgate.py`, no test): `scripts/gate.py --targeted` on the staged change, which runs the tests that reach authgate (`gate6.txt`) | see the next row |
 
 ## MANUAL-PENDING
 

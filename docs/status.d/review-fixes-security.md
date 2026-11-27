@@ -26,7 +26,7 @@
     `::test_the_setting_reads_off_unless_it_says_observe_or_enforce` (pin changed),
     `tests/test_cli_check.py::CheckTests::test_the_guard_s_mode_is_printed`; the window's start-log line is
     deferred (`panel.py`, batch W2-D's file; decisions D5)
-  - [ ] SEC-4 (P3) the rollback comment in `authgate.py` names the real switch
+  - [x] SEC-4 (P3) the rollback comment in `authgate.py` names the real switch → a comment, no test (decisions D6)
   - [ ] R7 (P3) a later pipeline step's effect-log writes are not made under `Pipelines._lock`
   - [ ] Guard readiness for enforce: (a) `live()` and expiry, (b) the real installer's effect kinds, (c) S7
   - [ ] R13 (P3) `media.read_tool` and `run_tool` share one helper
