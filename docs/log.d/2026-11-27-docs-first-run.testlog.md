@@ -1,0 +1,22 @@
+# Test log, batch docs-first-run (2026-11-27)
+
+Documents only. Commands run from the worktree root with `/home/ahmad/Desktop/OS/.venv/bin/python`, under the shared
+pytest lock. Raw outputs are in `state/verification/mission-2026-11-25/docs-first-run/` of the main checkout.
+
+## D4 — first-run procedure (README, USER_GUIDE)
+
+- At the base 820742e3: `python -m pytest -q tests/test_release_docs.py tests/test_traceability_refs.py` → 21 passed,
+  54 subtests passed. PASS (the pins hold before the change).
+- After the change: the same command → 21 passed, 54 subtests passed. PASS.
+- `dpkg-query -W -f='${Status} ${Version}' <package>` for each of the 13 packages in step 1 → `install ok installed`
+  for all (python3-venv 3.14.3, python3-gi 3.56.2, gir1.2-gtk-3.0 3.24.52, python3-pyatspi 2.58.1, alsa-utils,
+  xdotool, wmctrl, x11-utils, tesseract-ocr 5.5.0, xclip, espeak 1.48.15, imagemagick 7.1.2, firefox snap shim). Reads
+  only.
+- MANUAL-PENDING (not run; needs a clean Ubuntu 26.04 Xfce machine and Ahmad's word for every install):
+  1. On a fresh X11 Xfce login, clone the repository and `cd` into it.
+  2. Run steps 1 to 4 of README "From a clean checkout to a running Layla" as written.
+  3. `./voice-os check` → exit 0, `Desktop session: X11`.
+  4. `./voice-os install` → `Layla is in the applications menu.`; the menu shows Layla.
+  5. `./voice-os` → the orb appears, its lamp red; say "what can I say" → the list is spoken.
+  6. Right-click the orb, Settings → Quit Layla → the orb and the details window close.
+  Record each result; any step that fails is a correction to the README.

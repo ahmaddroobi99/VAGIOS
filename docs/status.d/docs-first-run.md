@@ -1,0 +1,12 @@
+# Batch docs-first-run (docs/first-run)
+
+- Milestone: W5-E of the 2026-11-25 completion run (panel findings D4, D5, D6, D7 of lens D and A2 of lens A), from
+  `integrate/finish-2026-11-22` at 820742e3. Documents only: no file under `src/` changes. Not pushed, not merged.
+- D4 (medium) done: README "Run" → "From a clean checkout to a running Layla" (nine ordered steps, each naming the
+  file it runs), pointer in USER_GUIDE "1. Start"; README's `check` exit-code and session-type sentences corrected.
+  Checked by `tests/test_release_docs.py` and `tests/test_traceability_refs.py` (testlog). Never tried on a clean
+  machine: MANUAL-PENDING.
+- Open: D5, D6, D7, A2 (in the order of WAVES.md W5-E). C1: `docs/runbooks/no-microphone.md` is W5-B's file and is
+  not edited here.
+- Resources: none (documents only).
+- Next: D5 (USER_GUIDE "Status" and "Layla" describe the code at the base).

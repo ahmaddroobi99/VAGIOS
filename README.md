@@ -53,10 +53,12 @@ the microphone and GTK of this list:
   Ollama server on this computer, or provider keys in `~/.config/voice-os/.env`, mode 600; see `config/agent.txt`),
   and the Firefox Bridge add-on (`browser-extension/voice-os-bridge`).
 
-`./voice-os check` prints a line for each speech model, each tool it looks up, the voice, the microphone,
-accessibility and GTK, and exits 1 when a speech model, a tool, the microphone or GTK is missing. Its other lines (the
-approved projects, the model chain, what may go to a cloud model, the Claude key, hands-free listening and start at
-login) never change the exit code. [docs/runbooks/](docs/runbooks/README.md) has the fix for each failure. Installing
+`./voice-os check` prints a line for each speech model, each tool it looks up, the voice, the microphone, the
+speaker, the desktop session, the host (CPU, memory, graphics and a tier), accessibility and GTK, and exits 1 when a
+speech model, a tool, the microphone or GTK is missing, or when the CPU model or the memory total cannot be read
+(`Tier: none (…)`). Its other lines (no speaker, the desktop session, accessibility, the approved projects, the model
+chain, what may go to a cloud model, the Claude key, hands-free listening and start at login) never change the exit
+code. [docs/runbooks/](docs/runbooks/README.md) has the fix for each failure. Installing
 a package or downloading a model is Ahmad's decision: Voice OS does neither (AGENTS.md section 3).
 
 ### Supported desktop
@@ -66,9 +68,85 @@ under X11 (`docs/ENV.md`: `XDG_SESSION_TYPE=x11`, `XDG_CURRENT_DESKTOP=XFCE`). *
 reads windows and acts on them with `xdotool` (keys, typing, clicks, the window in front), `wmctrl` (listing and
 activating windows) and `xprop` (window properties), and its orb is an X11 override-redirect window. These talk to the
 X server: under Wayland they cannot see or drive other applications' windows, so window reads, typing, clicks and
-their checks fail. There is no Wayland layer (`docs/ARCHITECTURE.md` section 14; detailed-a DES-010). At `250b2449`,
-`./voice-os check` does not read the session type; on a Wayland login, choose an X11 (Xfce) session at the login
-screen instead.
+their checks fail. There is no Wayland layer (`docs/ARCHITECTURE.md` section 14; detailed-a DES-010).
+`./voice-os check` prints a `Desktop session:` line from `XDG_SESSION_TYPE` (`sysinfo.desktop_session_line`), which
+warns on Wayland or when the type is not set; it is a warning and does not change the exit code. On a Wayland login,
+choose an X11 (Xfce) session at the login screen instead.
+
+### From a clean checkout to a running Layla
+
+One procedure, in order. It was written on 2026-11-27 from the code at `820742e3` (each step names the file that
+runs it) and from this laptop, where everything was already installed. **It has never been tried on a clean machine
+(MANUAL-PENDING).** Steps 1 to 4 install or download things: each is Ahmad's decision (AGENTS.md section 3), and
+Voice OS never does any of them itself.
+
+1. **System packages** (Ubuntu 26.04 names; each is installed on this laptop, `dpkg-query -W`, 2026-11-27). Needs
+   Ahmad's word:
+
+   ```bash
+   sudo apt install python3-venv python3-gi gir1.2-gtk-3.0 python3-pyatspi \
+     alsa-utils xdotool wmctrl x11-utils tesseract-ocr xclip espeak imagemagick firefox
+   ```
+
+   Python itself is the system `python3` (3.14 on Ubuntu 26.04, `docs/ENV.md`). What each package is for is under
+   [Prerequisites](#prerequisites) and in [docs/runbooks/tool-missing.md](docs/runbooks/tool-missing.md).
+2. **The `.venv`**, with the command the launcher itself prints when it is missing (`voice-os`, the shell script at
+   the top of the checkout). Run in the checkout; `pip` downloads `vosk` and `anthropic`, so it needs Ahmad's word:
+
+   ```bash
+   python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt
+   ```
+
+   Without `.venv/bin/python`, every `./voice-os` command prints `Missing <checkout>/.venv. Create it with: …` and
+   exits 1. Without `--system-site-packages` the venv cannot see GTK, and `check` prints `GTK: MISSING`.
+3. **The speech models** go in `models/` in the checkout (not in git: `.gitignore` lists `/models`), one folder per
+   model, unpacked so that its `conf` folder is directly inside (`src/voice_os/paths.py`):
+   - `models/vosk-model-small-en-us-0.15/` — required: every command is heard with it.
+   - `models/vosk-model-en-us-0.22-lgraph/` — optional: dictation uses it when it is there, the small one otherwise.
+
+   Downloading them is Ahmad's step; Voice OS never downloads a model (`stt.ensure_model`). Where they come from and
+   the commands are in [docs/runbooks/speech-model-missing.md](docs/runbooks/speech-model-missing.md). In a worktree,
+   link the main checkout's `models/` instead.
+4. **Optional:** a model for open requests (an Ollama server on this computer, or your provider keys in
+   `~/.config/voice-os/.env`, mode 600; `config/agent.txt` says which); without one, the fixed commands still work.
+   The Firefox Bridge add-on (`browser-extension/voice-os-bridge`, see its README). The Piper voice: its paths are
+   fixed in `src/voice_os/speech.py` to a folder of this laptop (`/home/ahmad/Projects/ClassroomOS/…`), so on any
+   other machine espeak speaks.
+5. **Check:**
+
+   ```bash
+   ./voice-os check
+   ```
+
+   It must exit 0. A failing line (`MISSING`, `missing at`, `Microphone: none listed`, `Tier: none (…)`) has its fix
+   in [docs/runbooks/](docs/runbooks/README.md); the `Desktop session:` line must say `X11`. To hear what the
+   microphone gives, `./voice-os hear` records about 4 seconds after Enter and prints what it heard; nothing is saved.
+6. **Menu entry (optional):**
+
+   ```bash
+   ./voice-os install               # or: ./voice-os install --autostart
+   ```
+
+   It writes `~/.local/share/applications/voice-os.desktop`, shown in the applications menu as **Layla**, which starts
+   this checkout's `./voice-os`; `--autostart` also writes `~/.config/autostart/voice-os.desktop`
+   (`src/voice_os/lifecycle.py`). It prints `Layla is in the applications menu.`, and leaves alone (exit 1) an entry
+   there that Voice OS did not write. `./voice-os uninstall` removes both.
+7. **First start**, from a terminal in an X11 session (or from the menu entry **Layla**):
+
+   ```bash
+   ./voice-os
+   ```
+
+   The orb appears at the bottom of the window in front; the details window stays hidden (right-click the orb to show
+   it). Listening is on from the first start (`lifecycle.hands_free_wanted`), so the orb's lamp is red: the microphone
+   is on. Without a display it prints `The status window needs a graphical session.`; when one Voice OS already runs it
+   prints `Voice OS is already running.` and shows that one's details window. The first time the details window
+   shows, it asks **Start Layla when you log in?** (**Yes** or **Not now**).
+8. **First spoken command:** say `what can I say`. It is a simple command, so it needs no name: Layla speaks the list
+   of phrases, and the details window shows it. Then try one with her name: `Layla, search the web for cats`. When
+   nothing happens, see [docs/USER_GUIDE.md](docs/USER_GUIDE.md) section 7, "Nothing happens".
+9. **Quit:** right-click the orb, then Settings → **Quit Layla** in the details window. Started from a terminal,
+   Ctrl+C there quits too (`panel.py` handles SIGINT, SIGTERM and SIGHUP). Closing the details window only hides it.
 
 ### Start
 

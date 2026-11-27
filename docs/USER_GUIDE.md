@@ -93,6 +93,11 @@ cd /home/ahmad/Desktop/OS && ./voice-os install --autostart
 
 ## 1. Start
 
+**First time on this computer?** Follow README.md
+["From a clean checkout to a running Layla"](../README.md#from-a-clean-checkout-to-a-running-layla): the system
+packages, the `.venv`, the speech models, `./voice-os check`, `./voice-os install`, the first start, the first spoken
+command and quitting, in order. It has not been tried on a clean machine (MANUAL-PENDING).
+
 The orb and the hidden details window are new at `663e4fa`. This section says what the code does; none of it was
 tried live yet (MANUAL-PENDING).
 
