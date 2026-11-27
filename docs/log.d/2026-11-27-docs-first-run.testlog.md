@@ -20,3 +20,9 @@ pytest lock. Raw outputs are in `state/verification/mission-2026-11-25/docs-firs
   5. `./voice-os` → the orb appears, its lamp red; say "what can I say" → the list is spoken.
   6. Right-click the orb, Settings → Quit Layla → the orb and the details window close.
   Record each result; any step that fails is a correction to the README.
+
+## D5 — USER_GUIDE "Status" and "Layla"
+
+- `grep -c "^| HW" docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` → 38; with "pending (not run)" → 38. Reads only.
+- `python -m pytest -q tests/test_release_docs.py tests/test_traceability_refs.py` → 21 passed, 54 subtests passed.
+  PASS.

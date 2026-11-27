@@ -19,3 +19,22 @@
   250b2449, check does not read the session type"), and `check` exits 1 also when the host tier is none.
 - Not verified: the procedure on a clean machine (MANUAL-PENDING); the Vosk download address (unchanged, in the
   runbook, marked there as not checked).
+
+## D5 — USER_GUIDE "Status" and "Layla" describe the base, history points at the logs
+
+- Decision: "Status" now names version 1.0.0 and the code it was checked against (`integrate/finish-2026-11-22` at
+  820742e3), keeps no test counts (README's rule, pinned by `ReadmeTests`), and points at TESTLOG, `docs/log.d/`, the
+  hardware checklist and KNOWN_LIMITS. The 2026-11-02 branch, its counts, its 7 failures and the pending live build of
+  663e4fa are removed; the old live-results table becomes one "History" line pointing at TESTLOG and STATUS (MIC-01 to
+  MIC-05 confirmed 2026-10-31: TESTLOG lines 792-794; typed live tests: TESTLOG "2026-11-01 14:58").
+- "Layla": the heading loses "branch feat/layla"; the "one sentence for the morning", which quoted a settings file read
+  on 2026-11-10, becomes what the code does (`lifecycle.hands_free_wanted`: a missing `hands_free` is on); the "Pending
+  gate" about entries named Voice OS becomes how to rename them (`./voice-os install`, which rewrites only entries
+  carrying Voice OS's mark: `lifecycle.write_entry`, `is_ours`; nothing rewrites them at start: the only callers of
+  `set_launcher`/`set_autostart` are the CLI and the panel's buttons).
+- Also: section 1's "new at 663e4fa" line and "Supported desktop"'s "does not yet read the session type" (false at
+  the base: `_check` prints `sysinfo.desktop_session_line`) are corrected.
+- Every row of HARDWARE_ACCEPTANCE_CHECKLIST.md is "pending (not run)" at the base (38 of 38, grep), so the guide says so.
+- Left as is (finding, not this item): sections 5 and 8 say their tiers come from the read-only planning probe "on
+  663e4fa". That is a true statement of where the evidence came from; re-probing every phrase at the base is a larger
+  job than D5 (next step: run the planning probe at the base and update the two sentences).

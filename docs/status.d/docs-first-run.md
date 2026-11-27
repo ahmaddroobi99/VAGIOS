@@ -6,7 +6,10 @@
   file it runs), pointer in USER_GUIDE "1. Start"; README's `check` exit-code and session-type sentences corrected.
   Checked by `tests/test_release_docs.py` and `tests/test_traceability_refs.py` (testlog). Never tried on a clean
   machine: MANUAL-PENDING.
-- Open: D5, D6, D7, A2 (in the order of WAVES.md W5-E). C1: `docs/runbooks/no-microphone.md` is W5-B's file and is
+- D5 (medium) done: USER_GUIDE "Status" names version 1.0.0 and the base, keeps no counts and points at TESTLOG,
+  log.d, the hardware checklist and KNOWN_LIMITS; "Layla" describes the code, not a 2026-11-10 morning; two stale
+  sentences of section 1 corrected. Same two test files (testlog).
+- Open: D6, D7, A2 (in the order of WAVES.md W5-E). C1: `docs/runbooks/no-microphone.md` is W5-B's file and is
   not edited here.
 - Resources: none (documents only).
-- Next: D5 (USER_GUIDE "Status" and "Layla" describe the code at the base).
+- Next: D6 (control names as the screen shows them).
