@@ -191,8 +191,12 @@ CHECK_FAILURES = {
     "Microphone: none listed": "no-microphone.md",
     "GTK: MISSING": "tool-missing.md",
 }
-# What else check and the Bridge report that leaves a feature unusable, with the code that says it.
+# What else check and the Bridge report that leaves a feature unusable, with the code that says it. The two host lines
+# are the sixth failure of check (exit code 1): its words come from sysinfo.host_lines ("Tier: none (<reason>)"), not
+# from _check's own source.
 OTHER_FAILURES = {
+    "the CPU model could not be read": ("src/voice_os/sysinfo.py", "host-not-read.md"),
+    "the memory total could not be read": ("src/voice_os/sysinfo.py", "host-not-read.md"),
     "not paired yet": ("src/voice_os/__main__.py", "bridge-not-paired.md"),
     "No model is configured.": ("src/voice_os/llm.py", "model-chain-empty.md"),
     "No model is ready.": ("src/voice_os/llm.py", "model-chain-empty.md"),
@@ -213,7 +217,8 @@ class RunbookTests(unittest.TestCase):
 
     def test_every_check_failure_has_a_runbook(self) -> None:
         source = ast.get_source_segment(read(MAIN), check_function()) or ""
-        self.assertEqual(failure_branches(), 5, "a new failure in _check needs its runbook here and in docs/runbooks")
+        self.assertEqual(failure_branches(), 6, "a new failure in _check needs its runbook here and in docs/runbooks")
+        self.assertIn("host.tier is None", source, "the sixth failure: no host tier (OTHER_FAILURES has its words)")
         for words, name in CHECK_FAILURES.items():
             with self.subTest(words):
                 self.assertIn(words, source)
