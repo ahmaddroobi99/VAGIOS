@@ -619,5 +619,26 @@ class ChallengeTests(unittest.TestCase):
         self.assertEqual(manifest["incognito"], "not_allowed")
 
 
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class TargetTests(unittest.TestCase):
+    """The pairing and target-identity audit (the owner's directive, P0 item 6), the add-on's side: it answers only
+    the two kinds of question, each result names the job it answers, and it reads the active tab when it answers."""
+
+    def test_a_job_of_another_kind_or_without_an_id_is_never_answered(self):
+        jobs = [{"id": "j1", "kind": "click"}, {"id": "j2", "kind": "type"}, {"id": 5, "kind": "snapshot"},
+                {"kind": "snapshot"}, {"id": "j3"}]
+        done = _served({"tab": TAB, "jobs": jobs})
+        self.assertNotIn("result", [_route(request) for request in done["requests"]])
+        self.assertNotIn(TAB["url"], json.dumps(done["requests"]))
+        self.assertEqual(done["ended"], "no more work")
+
+    def test_each_result_names_the_job_it_answers_and_the_tab_it_read(self):
+        done = _served({"tab": TAB, "jobs": [{"id": "j1", "kind": "text"}, {"id": "j2", "kind": "snapshot"}]})
+        posted = [json.loads(request["body"]) for request in done["requests"] if _route(request) == "result"]
+        self.assertEqual([(report["id"], report["snapshot"]["url"], report["snapshot"]["tab"]["id"])
+                          for report in posted], [("j1", TAB["url"], 5), ("j2", TAB["url"], 5)])
+        self.assertEqual(set(posted[0]), {"id", "snapshot"})
+
+
 if __name__ == "__main__":
     unittest.main()

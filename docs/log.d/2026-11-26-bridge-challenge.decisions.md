@@ -104,3 +104,26 @@ result, the token check dropped). Recorded as `bridge-token-on-the-wire-after-pr
   `HANDLER_SECONDS` (does not bound the count, and the long poll needs 20 s).
 - **For the person.** Nothing changes: the add-on never comes near the cap. No tier, question or phrase changes.
 - **Evidence.** `tests/test_bridge.py::ConnectionCapTests::test_a_connection_over_the_cap_is_closed_and_the_others_keep_working`.
+
+## D6. The pairing and target-identity audit (the owner's directive, P0 item 6): what holds, and its tests
+
+Read: `src/voice_os/bridge.py` (`ensure_token`, `BrowserBridge._local`, `_allowed`, `_handle`, `snapshot`,
+`BridgedScreen._snapshot`), `browser-extension/voice-os-bridge/background.js` and `options.js`, at 1cbd8cbf.
+Every property below held; the ones no test named are now pinned (tests only, one commit). Nothing needed a fix
+beyond the challenge (D2) and the connection cap (D5).
+
+| Property | Where | Test |
+|---|---|---|
+| Loopback only; Host names 127.0.0.1 or localhost with this port (no DNS rebinding) | `bridge.py` `_local` | `BridgeTests::test_requests_without_the_token_…`, `test_the_server_listens_on_loopback_only`; new `PairingAuditTests::test_the_result_route_checks_host_origin_and_token_as_the_poll_does` (no port, another port, a look-alike host) |
+| No web page, file or sandboxed page (Origin `null`) reaches a route | `_local` | same new test (poll and result); the challenge in `ChallengeTests` |
+| The token: constant-time compare, in the header only (never the address), file mode 600 | `_allowed`, `ensure_token` | `test_the_pairing_token_is_private_and_kept`; new `test_the_token_is_never_taken_from_the_address`; wrong case and one character short refused (new) |
+| The server proves the token to the add-on, over a fresh nonce, before the token or a page leaves | D2 | `ChallengeTests` (both files) |
+| A result answers one open question, once: a replayed result (same id, another page) is refused | `_handle` (`409`) | new `PairingAuditTests::test_a_result_is_taken_once_and_a_replayed_one_is_refused` |
+| A late result (its question timed out) is refused and never fills the next question | `snapshot`, `_handle` | new `test_a_late_result_is_refused_and_never_answers_the_next_question`; `test_a_result_must_answer_a_question_that_is_still_open` (made-up id) |
+| The add-on answers only "snapshot" and "text", and only a job with a string id; each result names its job | `background.js` `KINDS`, `serve` | new `tests/test_addon_js.py::TargetTests` (two tests) |
+| A report for another tab, another window, another Firefox window or a private window is not used | `BridgedScreen._snapshot` | `tests/test_bridge_protocol.py` (`test_a_report_for_another_tab_…`, `…_another_window_…`, `…_private_window_…`, `…_title_only_begins_…`) |
+| A navigated page: the report is the page in the tab when the add-on answers; Voice OS reads the window's title first and refuses a report whose title is not the window's, and the click path re-reads the controls just before it clicks | `_snapshot`; `voice_os.clicks` | `test_a_report_for_another_page_falls_back_…`, `test_a_control_that_moved_before_the_click_is_not_clicked` |
+
+Kept open (findings, not fixed here): D4 (`bridge-token-on-the-wire-after-proof`); the add-on keeps the token in
+`browser.storage.local`, readable by any program running as the owner, the same boundary as
+`state/browser-bridge.token` (mode 600), so no change.

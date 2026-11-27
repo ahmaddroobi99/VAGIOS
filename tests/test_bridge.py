@@ -312,6 +312,88 @@ class ConnectionCapTests(unittest.TestCase):
         self.assertEqual(getattr(bridge_module, "MAX_CONNECTIONS", None), 32)
 
 
+class PairingAuditTests(unittest.TestCase):
+    """The pairing and target-identity audit (the owner's directive, P0 item 6): properties of the request path that
+    held at 6a0f4532 and no test named. A result answers one open question, once; a late or replayed one is refused,
+    and the checks of Host, Origin and token hold on every route that hands out work or takes a page."""
+
+    def setUp(self):
+        self.bridge = BrowserBridge(TOKEN, port=0)
+        self.port = self.bridge.start()
+        self.addCleanup(self.bridge.stop)
+
+    def _ask(self, timeout: float = 5.0) -> tuple[threading.Thread, dict[str, object]]:
+        """Voice OS asks for the page, in a thread, as the click path does; the add-on was seen a moment ago."""
+        self.bridge.last_seen = self.bridge.clock()
+        box: dict[str, object] = {}
+        thread = threading.Thread(target=lambda: box.update(found=self.bridge.snapshot(timeout=timeout)), daemon=True)
+        thread.start()
+        return thread, box
+
+    def _job(self) -> dict:
+        status, payload = _request(self.port, "GET", "/v1/poll")
+        self.assertEqual(status, 200)
+        job: dict = json.loads(payload)
+        return job
+
+    def _answer(self, request: object, page: dict) -> int:
+        return _request(self.port, "POST", "/v1/result", {"id": request, "snapshot": page})[0]
+
+    def test_a_result_is_taken_once_and_a_replayed_one_is_refused(self):
+        thread, box = self._ask()
+        job = self._job()
+        other = dict(PAGE, title="Another page")
+        self.assertEqual(self._answer(job["id"], PAGE), 200)
+        # The same question answered again, with another page: refused, whether or not the first was read yet.
+        self.assertEqual(self._answer(job["id"], other), 409)
+        thread.join(5)
+        found = box["found"]
+        assert not isinstance(found, str), found
+        self.assertEqual(found.title, TITLE)
+        self.assertEqual(self._answer(job["id"], other), 409)
+
+    def test_a_late_result_is_refused_and_never_answers_the_next_question(self):
+        thread, box = self._ask(timeout=0.3)
+        late = self._job()
+        thread.join(5)
+        self.assertEqual(box["found"], "The browser bridge add-on did not answer in time.")
+        self.assertEqual(self._answer(late["id"], PAGE), 409)
+        # The next question has its own id; the page read for the old one cannot fill it.
+        thread, box = self._ask()
+        job = self._job()
+        self.assertNotEqual(job["id"], late["id"])
+        self.assertEqual(self._answer(late["id"], dict(PAGE, title="The page before")), 409)
+        self.assertEqual(self._answer(job["id"], PAGE), 200)
+        thread.join(5)
+        found = box["found"]
+        assert not isinstance(found, str), found
+        self.assertEqual(found.title, TITLE)
+
+    def test_the_result_route_checks_host_origin_and_token_as_the_poll_does(self):
+        page = {"id": "made-up", "snapshot": PAGE}
+        refused = [
+            {"token": ""}, {"token": "b" * 48}, {"token": TOKEN.upper()}, {"token": TOKEN[:-1]},
+            {"origin": "https://evil.example"}, {"origin": "null"}, {"origin": "file://"},
+            {"host": "evil.example:80"}, {"host": "127.0.0.1"}, {"host": f"127.0.0.1:{self.port + 1}"},
+            {"host": f"localhost.evil.example:{self.port}"},
+        ]
+        for how in refused:
+            with self.subTest(**how):
+                self.assertEqual(_request(self.port, "POST", "/v1/result", page, **how)[0], 403)
+                if "origin" in how or "host" in how or how["token"]:
+                    self.assertEqual(_request(self.port, "GET", "/v1/poll", **how)[0], 403)
+        # The add-on's own ways: the token, from its moz-extension page, to 127.0.0.1 or localhost on this port.
+        self.assertEqual(_request(self.port, "POST", "/v1/result", page, origin="moz-extension://0d1e2f3a")[0], 409)
+        self.assertEqual(_request(self.port, "POST", "/v1/result", page, host=f"localhost:{self.port}")[0], 409)
+        self.assertFalse(self.bridge.connected)
+
+    def test_the_token_is_never_taken_from_the_address(self):
+        status, _ = _request(self.port, "GET", f"/v1/poll?token={TOKEN}", token="")
+        self.assertEqual(status, 403)
+        self.assertEqual(_request(self.port, "GET", f"/v1/poll?token={TOKEN}")[0], 404)
+        self.assertFalse(self.bridge.connected)
+
+
 class ReportTests(unittest.TestCase):
     def test_malformed_or_oversized_reports_are_refused_whole(self):
         bad = [

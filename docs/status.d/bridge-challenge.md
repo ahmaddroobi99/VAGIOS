@@ -15,7 +15,8 @@ Branch `feat/bridge-challenge` from `integrate/finish-2026-11-22` 6a0f4532. Deci
   HTTP, no new permission). Add-on 0.3.0. MANUAL-PENDING: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` HW-1.1a.
 - [x] FINAL_SECURITY_REVIEW S11, cap the Bridge server's concurrent connections (coordinator's extra item; 32, as the
   console) → `tests/test_bridge.py::ConnectionCapTests::test_a_connection_over_the_cap_is_closed_and_the_others_keep_working`.
-- [ ] Pairing and target-identity audit (directive P0-6).
+- [x] Pairing and target-identity audit (directive P0-6; decisions D6: every property held, the unpinned ones
+  pinned) → `tests/test_bridge.py::PairingAuditTests` (4), `tests/test_addon_js.py::TargetTests` (2).
 - [ ] base SPEC-8.6, snapshot part (a field's label and `maxLength`), only if cheap.
 
 ## Open findings
@@ -25,4 +26,4 @@ Branch `feat/bridge-challenge` from `integrate/finish-2026-11-22` 6a0f4532. Deci
 
 ## Next step
 
-The pairing and target-identity audit, then SPEC-8.6.
+base SPEC-8.6 (snapshot part), only if cheap.
