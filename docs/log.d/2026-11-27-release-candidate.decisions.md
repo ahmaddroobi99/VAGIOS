@@ -11,7 +11,9 @@ Notes: `state/verification/mission-2026-11-25/release-docs/` (main checkout).
   the integrator's commits up to `35652896`) is listed under "Not in this candidate yet", never mixed into the
   figures.
 - Reason: a document's figures must come from one commit's evidence. `688296d0` failed its run (1 failed, 1 error)
-  and `35652896` had no result when part C wrote; `820742e3` is green but the later merges are not in it.
+  and `35652896` had no result when part C started (it passed at 15:45, 3857 passed, after both of part C's documents
+  were written; they now say so); `820742e3` is green but the later merges are not in it. The batches still in
+  progress will move the head again.
 - Alternatives: move all seven to `820742e3` (part A's two would be redone and still be overtaken the same day);
   describe the moving head (figures without one run behind them).
 - Evidence: `release-docs/checkpoints.md`; `verify-<sha8>/progress.log` of each head.

@@ -16,7 +16,7 @@ word; none was run for this page except where section 6 says so.
 - The Voice OS you run (the main checkout, started by the menu entry) is `main` 19b68814, not the candidate.
 - 0 of the 38 checks of [docs/HARDWARE_ACCEPTANCE_CHECKLIST.md](../HARDWARE_ACCEPTANCE_CHECKLIST.md) have been run.
 - The integration branch has moved past this edition: three more batches are merged into it, and its head is now
-  `35652896`, whose whole-suite run had not finished at 15:32 (section 7).
+  `35652896`, whose whole-suite run passed at 15:45: 3857 passed, 0 failed (section 7).
 - One P1 finding is open in the candidate: "which is the official one" can name a look-alike add-on (SEC-1,
   [SECURITY_REVIEW.md](SECURITY_REVIEW.md) §3.2). Its fix is in batch W2-0a, not merged.
 
@@ -28,7 +28,7 @@ edition still waits for.
 | item | state on 2026-11-27 15:32 MST | where |
 |---|---|---|
 | W2-0a review-fixes-security (SEC-1 to SEC-5, S8) merged | fixing its first review's findings; not merged | `fix/phase9-security` |
-| A green whole-suite run at the final integration head | `688296d0` failed (1 failed, 1 error, 3855 passed); `35652896` running | `state/verification/mission-2026-11-25/verify-<sha8>/` |
+| A green whole-suite run at the final integration head | `688296d0` failed (1 failed, 1 error, 3855 passed); `35652896` passed at 15:45 (3857 passed); each later merge needs its own run | `state/verification/mission-2026-11-25/verify-<sha8>/` |
 | The independent panel's lenses B (security) and E (release quality) | not run; A, C and D found no blocking defect | `state/verification/mission-2026-11-25/panel/` |
 | A fact check of the seven release documents | none yet | `release-docs/checkpoints.md` |
 | These documents refreshed to the final commit | edition 1 describes `520d5234` | [REQUIREMENTS_CLOSURE_MATRIX.md](REQUIREMENTS_CLOSURE_MATRIX.md) §6 says how |

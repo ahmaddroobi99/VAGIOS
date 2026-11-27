@@ -30,8 +30,9 @@ link says where it was read.
 - Open in the candidate: SEC-1 (P1), five P2 findings, two Medium (S3, S8) and the Bridge add-on trusting any local
   listener ([SECURITY_REVIEW.md](SECURITY_REVIEW.md) §1). Fixes for R2, R3, R4 and the add-on are merged after this
   SHA; the fix for SEC-1 is not merged.
-- The integration branch has moved on (three batches merged on 2026-11-27, head `35652896`); eight batches are on
-  their own branches and waves 3 to 5 are planned (section 9).
+- The integration branch has moved on (three batches merged on 2026-11-27; its head `35652896` passed its own
+  whole-suite run at 15:45, 3,857 passed); eight batches are on their own branches and waves 3 to 5 are planned
+  (section 9).
 
 ## 3. What changed since `main` 19b68814
 
@@ -145,7 +146,7 @@ Only you can give these; the commands that follow each are in [RELEASE_CHECKLIST
 
 ## 9. Not in this candidate yet
 
-State read on 2026-11-27 at 15:32 MST from `git`, `merged.txt`, `round_state.py` (saved as
+State read on 2026-11-27 at 15:32 MST (the run of `35652896` at 15:50) from `git`, `merged.txt`, `round_state.py` (saved as
 `release-docs/round-state-C.txt`) and `CHECKPOINT.md` of the mission folder (`state/verification/mission-2026-11-25/`
 in the main checkout; `state/` is not in the repository).
 
@@ -159,7 +160,7 @@ in the main checkout; `state/` is not in the repository).
 | `8ae433ac` | the integrator: the Bridge runbook for add-on 0.3.0 | stopped before the suite finished (by the coordinator) |
 | `080bf045` | merge of W2-F budget-and-guards: R2, a per-day spend cap per provider, tests that may not reach the network or change `state/`, a capability coverage ratchet | – |
 | `688296d0` | the integrator: `docs/AUTONOMY.md` describes the spend cap | FAIL: 1 failed, 1 error, 3855 passed (W2-F's network-guard test failed and a listening-honesty test of the WS03 voice file errored; the names are in `verify-688296d0/test-all/suite.log`) |
-| `35652896` | "test(guards): the probe's socket fits any temp path; six order-dependent capabilities are never counted as run" | running at 15:32 (`verify-35652896/`: gate exit 0, suite not finished) |
+| `35652896` | "test(guards): the probe's socket fits any temp path; six order-dependent capabilities are never counted as run" | PASS: gate `--committed` exit 0; 3857 passed, 0 failed, 10273 subtests, 951.26 s, finished 15:45 (`verify-35652896/`) |
 
 ### 9.2 On their own branches, not merged
 

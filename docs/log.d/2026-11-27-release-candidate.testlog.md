@@ -18,6 +18,7 @@ documents only; it ran no whole suite.
 | 2026-11-27 10:48 | the same with `msg-B2.txt` (for `dd3f8939`) | PASS: exit 0, 1 advisory (`gate-B2.txt`) |
 | 2026-11-27 15:46 | `pytest -q -p no:cacheprovider tests/test_release_docs.py tests/test_traceability_refs.py` (part C) | PASS: 21 passed, 54 subtests passed in 0.80 s (`C-doc-tests-1.txt`) |
 | 2026-11-27 15:46–15:49 | `scripts/gate.py --targeted --base 520d5234 --message-file msg-C1.txt` (for `fb43cfc6`) | PASS: exit 0, 1 advisory (`gate-C1.txt`) |
+| 2026-11-27 15:50 | `pytest -q -p no:cacheprovider tests/test_release_docs.py tests/test_traceability_refs.py`, then `scripts/gate.py --targeted --base 520d5234 --message-file msg-C2.txt` (for `680c561a`, these records) | PASS: 21 passed, 54 subtests passed in 0.74 s (`C-doc-tests-2.txt`); gate exit 0, 1 advisory (`gate-C2.txt`) |
 | each document, before its commit | `release-docs/check_release_doc.py docs/release/<document>` (cited tests exist, commits exist, links resolve, head lines, mic and secrets patterns) | 0 problems on each of the seven |
 
 The figures the documents give for the candidate come from the coordinator's checkpoint run, not from this batch:
