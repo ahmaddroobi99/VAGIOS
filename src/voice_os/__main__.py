@@ -35,7 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", help="Throwaway Firefox profile: a folder named state/firefox-<name> in this project. Any other folder is refused.")
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("panel", help="Show the push-to-talk window. This is the default.")
+    sub.add_parser("panel", help="Show the orb and listen hands-free, unless you turned listening off. "
+                                 "This is the default.")
     sub.add_parser("listen", help="Open-microphone mode from the prototype. Say computer, then the request.")
     sub.add_parser("check", help="Check the microphone, speech model, and desktop tools.")
     sub.add_parser("memory", help="Summarize the memory log and show memory free now.")

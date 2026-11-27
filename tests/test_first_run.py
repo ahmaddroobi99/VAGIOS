@@ -1,4 +1,4 @@
-"""What a person meets on a first run before Voice OS itself starts (W5-A; panel findings D1 and A4).
+"""What a person meets on a first run before Voice OS itself starts (W5-A; panel findings D1, D8 and A4).
 
 Every test works in a throwaway tree and a throwaway home (XDG_DATA_HOME, XDG_CONFIG_HOME): no real menu or login
 entry is written, no program but ``sh`` running the launcher is started, and no speech model is loaded.
@@ -164,6 +164,37 @@ class LauncherTests(_Tree):
         self.assertEqual(code, 1)
         self.assertEqual(seen.splitlines(), [_missing_line(self.tree)])
         self.assertFalse((self.tree / "state").exists())
+
+
+PANEL_HELP = "Show the orb and listen hands-free, unless you turned listening off. This is the default."
+
+
+class HelpTests(_Tree):
+    """D8: the words a person reads before the first start say what the start does."""
+
+    def test_the_panel_help_names_the_orb_and_hands_free_listening(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            cli.main(["--help"])
+        text = " ".join(out.getvalue().split())
+        self.assertIn(f"panel {PANEL_HELP}", text)
+        self.assertNotIn("push-to-talk window", text)
+
+    def test_install_sh_says_it_only_adds_entries_and_needs_the_venv_first(self) -> None:
+        script = REPO / "scripts" / "install.sh"
+        comment = " ".join(line.lstrip("# ") for line in script.read_text(encoding="utf-8").splitlines()
+                           if line.startswith("#") and not line.startswith("#!"))
+        self.assertIn("It only adds the menu entry", comment)
+        self.assertIn("python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt",
+                      comment)
+        # And it does what it says: without the .venv it adds nothing and the launcher's line says what to run.
+        (self.tree / "scripts").mkdir()
+        shutil.copy2(script, self.tree / "scripts" / "install.sh")
+        result = subprocess.run(["sh", str(self.tree / "scripts" / "install.sh")], capture_output=True, text=True,
+                                timeout=30, env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), **self.env})
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr.splitlines()[0], _missing_line(self.tree))
+        self.assertFalse(self.menu.exists())
 
 
 if __name__ == "__main__":
