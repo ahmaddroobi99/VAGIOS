@@ -18,10 +18,11 @@ _LISTING = re.compile(r"card (\d+): \S+ \[([^\]]+)\], device (\d+): (.+)")
 
 
 def capture_devices() -> list[tuple[str, str]]:
-    """Return (plughw id, label) with the better microphones first."""
+    """Return (plughw id, label) with the better microphones first; none when `arecord -l` is missing or does not
+    answer within 5 s (as playback_devices)."""
     try:
-        listing = subprocess.run(["arecord", "-l"], capture_output=True, text=True, check=False).stdout
-    except OSError:
+        listing = subprocess.run(["arecord", "-l"], capture_output=True, text=True, timeout=5, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
         return []
     return devices_from_listing(listing)
 

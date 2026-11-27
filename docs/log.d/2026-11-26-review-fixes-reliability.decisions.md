@@ -126,3 +126,12 @@ Written before the code (the rule of 2026-11-16: what the person meets changes).
 - **Alternatives:** a third module for the shared helpers: one more module for five small functions, and files
   would still need the declared test command for "explain this project"; the import left lazy with a comment: the
   review's point is that the cycle is hidden, not that it fails today.
+
+## D6. R11: the microphones are listed with a time limit
+
+- **Decision:** `listen.capture_devices` runs `arecord -l` with `timeout=5` and treats `subprocess.SubprocessError`
+  (a timeout among them) as no microphone, as `playback_devices` and `sysinfo` already do for their listings. What
+  is parsed and its order are unchanged.
+- **What the person meets:** where a sound system did not answer, `voice-os check` and the window's microphone
+  choice hung; now, after 5 s, they say what they say when there is no microphone. No tier or wording changes.
+- **Alternative:** a shorter limit: `arecord -l` only lists, and 5 s is the figure of the neighbouring listings.

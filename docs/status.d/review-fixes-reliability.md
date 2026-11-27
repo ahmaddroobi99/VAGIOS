@@ -17,7 +17,8 @@
     this batch's file) does not pass `ctx.cancel` yet, so Stop does not reach the search in the product.
   - [x] R6, the files/devtools import cycle: what a project declares is read in files, devtools takes only public
     names → `tests/test_review_reliability.py::FilesAndDevtoolsTests` (3 tests; decisions D5).
-  - [ ] R11, `arecord -l` with a time limit.
+  - [x] R11, `arecord -l` with a time limit (5 s, a timeout is no microphone) →
+    `tests/test_review_reliability.py::CaptureListingTests` (2 tests; decisions D6).
   - [ ] R10, tests that depend on the machine.
   - [ ] R8, CHANGELOG "Upgrading" (no CHANGELOG.md at this base: for the integrator).
 - Tiers, consent and wording: unchanged. A fill is tier 2 behind its preview, a submit tier 3 with "approve submit".
