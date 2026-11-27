@@ -1,0 +1,20 @@
+# Test log — confirm-forgets — 2026-11-26
+
+Branch `authz/confirm-forgets` from `integrate/finish-2026-11-22` 6a0f4532, worktree
+`.claude/worktrees/m-confirm-forgets`. Python: /home/ahmad/Desktop/OS/.venv/bin/python, run from the worktree root
+(pyproject's `pythonpath = src`). Every pytest and mypy ran under `flock -w 3600 /home/ahmad/Desktop/OS/state/pytest.lock`;
+the gate takes the lock itself. Times are MST, from the machine's clock. Raw outputs:
+`state/verification/mission-2026-11-25/confirm-forgets/` (local state, not committed). Every test runs on fakes (the
+stand-in Firefox and add-on report of tests/test_bridge_results, a temporary home and state folder, a scripted model,
+the in-memory gateway and effect log, or the sandbox of tests/test_e2e_scenarios); nothing here is a live browser,
+desktop, microphone or speaker result.
+
+| When | Command | Result |
+|---|---|---|
+| 2026-11-26 08:11 | D1 tests first, at the base plus `tests/test_confirm_forgets.py`: `pytest -q tests/test_confirm_forgets.py` (`i8a-before.txt`) | 37 failed, 8 passed: FAIL as intended (the five are tier 0 and forget at once) |
+| 2026-11-26 08:16 | D1 change, first run of the touched test files (`i8a-after1.txt`) | 8 failed, 184 passed: FAIL (old no-question assertions not yet moved); fixed in the pins named in D1 |
+| 2026-11-26 08:17 | `mypy --strict` on contextstore.py, remember.py, fileagent.py (`i8a-mypy1.txt`) | no issues: PASS |
+| 2026-11-26 08:22 | D1, the touched test files again (`i8a-after2.txt`) | 187 passed, 1515 subtests: PASS |
+| 2026-11-26 08:29 | D1, the other files that name the forgets (planned: autopilot sweep, capability contract, consent fixes, handsfree, read-only strict, voice regression, packs; the saved output keeps no command line) (`i8a-others1.txt`) | 223 passed, 1494 subtests: PASS |
+| 2026-11-26 17:23 | D1 focused, from the worktree: `pytest -q tests/test_confirm_forgets.py tests/test_remember.py tests/test_contextstore.py tests/test_fileagent.py tests/test_readonly_confirm_gap.py tests/test_c0_ratchets.py tests/test_c1_contracts.py tests/test_e2e_scenarios.py tests/test_ws_models.py` (`i8a-focused3.txt`) | 220 passed, 1606 subtests: PASS |
+| 2026-11-26 17:45 | `scripts/gate.py --targeted --base 6a0f4532` with the ws-models message, judging the whole working tree (D1 included) (`gate0.txt`) | exit 0, every check PASS (1 advisory: the base has no recorded green whole-suite run): PASS |

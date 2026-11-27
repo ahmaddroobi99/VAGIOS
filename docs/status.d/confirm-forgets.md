@@ -1,0 +1,23 @@
+# Batch confirm-forgets (authz/confirm-forgets)
+
+- Milestone: completion run 2026-11-25, batch W2-A (authorisation-visible): I-8 and I-7 of
+  `docs/gios/phase-c/C1_ACTION_REGISTRY.md` §5.3 (Ahmad's Q6: "fix all nine"), p7-p8 REQ-P8-005.2 and REQ-P8-005.8.
+  Base `integrate/finish-2026-11-22` 6a0f4532.
+- Checklist (requirement → test):
+  - [x] I-8, the five memory forgets ask first (SPEC-2.6.8, SPEC-9.T3, T14.18, M7.4) →
+    `tests/test_confirm_forgets.py::ForgetAsksTests` (`test_each_forget_previews_what_goes_and_waits_for_approve`,
+    `test_reject_keeps_everything`, `test_the_grant_does_not_survive_a_changed_memory`,
+    `test_nothing_to_forget_asks_nothing`, `test_a_private_item_is_named_by_its_label_only`,
+    `test_a_forget_without_its_bound_digest_forgets_nothing`,
+    `test_read_only_blocks_and_a_dry_run_previews_as_before`, `test_hands_free_still_needs_the_name`).
+  - [ ] I-8, `discard_change` asks first → `tests/test_confirm_forgets.py::DiscardAsksTests` (decisions D2; next).
+  - [ ] I-7, `read_report` private → `tests/test_confirm_forgets.py::PrivacyTests` (decisions D3).
+  - [ ] REQ-P8-005.2, the planner is given each item's age → `tests/test_contextstore.py::PlannerNoteTests`.
+  - [ ] REQ-P8-005.8, retention from last use → `tests/test_contextstore.py`.
+  - [ ] Stretch: PR #34's `LockTests`.
+- What the person meets: "forget that", "that is wrong", "clear this task context", "forget this project" and
+  "forget the context" say what they will forget and wait for "approve" (tier 2; they were tier 0). Read-only,
+  dry-run and hands-free rules are as strict as before.
+- MANUAL-PENDING (Ahmad): the five questions heard and answered by voice (test log).
+- Blockers: none. Not pushed, not merged.
+- Next: `discard_change` (D2), then I-7 (D3), then the two contextstore requirements.

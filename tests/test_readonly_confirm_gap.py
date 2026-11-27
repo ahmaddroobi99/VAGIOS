@@ -157,7 +157,8 @@ class StoresClassification(unittest.TestCase):
 
 
 class MemoryForgetsInRestrictedModes(MemoryTestCase):
-    """The memory forgets are tier 0; read-only mode blocks them (the memory effect), a dry run previews them."""
+    """The memory forgets (tier 2 since I-8; tier 0 when this was written): read-only mode blocks them (the memory
+    effect, and now their tier), a dry run previews them, and ordinary mode asks before it forgets."""
 
     PHRASES = ("forget that", "that is wrong", "clear this task context", "forget the context", "forget this project",
                "use the documents folder")
@@ -195,8 +196,23 @@ class MemoryForgetsInRestrictedModes(MemoryTestCase):
 
     def test_ordinary_mode_still_forgets(self):
         self._seeded()
-        self.actor().accept("forget that")
+        actor = self.actor()
+        # It asks first (I-8): nothing is deleted before "approve", and the forget runs under the spoken approval.
+        self.assertTrue(actor.accept("forget that").endswith("Say approve to Forget the last thing I remembered."))
+        self.assertIn(WIKI.encode(), self.raw())
+        asked = actor.runtime.audit.records[-1]
+        self.assertEqual((asked["capability"], asked["tier"], asked["approval"]), ("forget_last", 2, "pending"))
+        self.assertTrue(actor.accept("approve").startswith("Forgotten: "))
         self.assertNotIn(WIKI.encode(), self.raw())
+        done = actor.runtime.audit.records[-1]
+        self.assertEqual((done["capability"], done["tier"], done["approval"], done["verified"]),
+                         ("forget_last", 2, "spoken", True))
+        events = [event for event in actor.gateway.effects.events if event.get("capability") == "forget_last"]
+        self.assertEqual([event["event"] for event in events],
+                         ["requested", "authorized", "attempted", "completed", "verified"])
+        self.assertEqual((events[0]["tier"], events[0]["verdict"]), (2, "confirm"))
+        # The grant names the question that was approved (a step that asks nothing says "auto").
+        self.assertRegex(events[1]["approval"], r"\A[0-9a-f]{12}\Z")
 
 
 if __name__ == "__main__":

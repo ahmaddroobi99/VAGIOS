@@ -18,7 +18,7 @@ import unittest
 from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Iterator
+from typing import Any, Callable, Iterator
 from unittest import mock
 
 from tests.test_fileagent import _home
@@ -26,16 +26,37 @@ from tests.test_m1 import Desk
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.contextstore import (
-    OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, clean_link, clean_path, clean_text, opened_page,
+    OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, bind_forget_all, clean_link, clean_path, clean_text,
+    opened_page,
 )
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
-from voice_os.remember import bind_open_again, run_correct_wrong, run_forget_last, run_recall_context
+from voice_os.remember import bind_forget, bind_open_again, run_correct_wrong, run_forget_last, run_recall_context
 from voice_os.report import AgentSettings, add_to_report
 from tests.grants import with_grant
 
 WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
+
+
+def _bound(bind: Callable[[dict[str, str], Any], str], ctx: Any) -> dict[str, str]:
+    """What the runtime binds before a forget's question (I-8): the fingerprint of the items it previewed. A forget
+    run without it forgets nothing (tests/test_confirm_forgets.py)."""
+    arguments: dict[str, str] = {}
+    assert bind(arguments, ctx) == ""
+    return arguments
+
+
+def _forget_context(ctx: Any) -> str:
+    return run_forget_context(_bound(bind_forget_all, ctx), ctx)
+
+
+def _forget_last(ctx: Any) -> str:
+    return run_forget_last(_bound(bind_forget, ctx), ctx)
+
+
+def _correct_wrong(ctx: Any) -> str:
+    return run_correct_wrong(_bound(bind_forget, ctx), ctx)
 
 
 class Clock:
@@ -688,12 +709,12 @@ class DamageTests(Base):
         (self.state / "context-forgets.json.corrupt-20261101T000000Z").write_text("{}", encoding="utf-8")
         self.assertEqual(len(self.copies()), 2)
         ctx = SimpleNamespace(notes={}, memory=store)
-        said = run_forget_context({}, ctx)
+        said = _forget_context(ctx)
         self.assertIn("and the damaged copies of the memory file I had set aside", said)
         self.assertEqual(self.copies(), [])
         self.assertEqual(verify_forget_context({}, ctx, said)[0], True)
         # With none left, nothing about them is said.
-        self.assertNotIn("set aside", run_forget_context({}, SimpleNamespace(notes={}, memory=self.store())))
+        self.assertNotIn("set aside", _forget_context(SimpleNamespace(notes={}, memory=self.store())))
 
     @with_grant("memory")
     def test_a_copy_that_could_not_be_deleted_fails_the_check_of_forget_the_context(self):
@@ -701,7 +722,7 @@ class DamageTests(Base):
         store = self.store()
         ctx = SimpleNamespace(notes={}, memory=store)
         with mock.patch("voice_os.paths.Path.unlink", side_effect=PermissionError("read-only")):
-            said = run_forget_context({}, ctx)
+            said = _forget_context(ctx)
         self.assertEqual(len(self.copies()), 1)
         self.assertEqual(verify_forget_context({}, ctx, said), (False, said))
         # Review 2026-11-11: the reply does not say "Forgotten" while a copy is left, and names it.
@@ -715,7 +736,7 @@ class DamageTests(Base):
         self._garbage()
         ctx = SimpleNamespace(notes={}, memory=self.store())
         with mock.patch("voice_os.paths.Path.unlink", side_effect=PermissionError("read-only")):
-            said = run_forget_context({}, ctx)
+            said = _forget_context(ctx)
         self.assertEqual(said, "I forgot the folder, file, options and likes I was keeping for this task, and the "
                                "pages, summaries and files I remembered in the memory file, but I could not delete "
                                f"{self.copies()[0]}: delete it yourself to forget what it holds. The log of past "
@@ -888,7 +909,10 @@ class ActorTests(unittest.TestCase):
         actor = self.actor()
         actor.accept("which folder has my robotics simulation project")
         actor.accept("find the main python file")
-        actor.accept("forget the context")
+        # It asks first (I-8): nothing leaves the file before "approve".
+        self.assertIn("Say approve to Forget the task's context.", actor.accept("forget the context"))
+        self.assertIn(b"Robotics-Sim", (self.state / "context.sqlite3").read_bytes())
+        self.assertTrue(actor.accept("approve").startswith("Forgotten: "))
         self.assertNotIn(b"Robotics-Sim", (self.state / "context.sqlite3").read_bytes())
         again = self.actor()
         self.assertEqual(place(again.runtime.notes), (None, None))
@@ -1060,7 +1084,7 @@ class WriteFailureTests(Base):
         store.sync(notes)
         ctx = SimpleNamespace(notes=notes, memory=store)
         with _locked(self.path):
-            said = run_forget_context({}, ctx)
+            said = _forget_context(ctx)
             verified, _detail = verify_forget_context({}, ctx, said)
         self.assertIn("page", store.stored())
         self.assertFalse(said.startswith("Forgotten"), said)
@@ -1092,7 +1116,7 @@ class WriteFailureTests(Base):
         store.restore(notes)
         forgets = self.path.with_name("context-forgets.json")
         with _locked(self.path):
-            said = run_forget_context({}, SimpleNamespace(notes=notes, memory=store))
+            said = _forget_context(SimpleNamespace(notes=notes, memory=store))
             self.assertEqual(_mode(forgets), 0o600)
             kept = forgets.read_text()
         self.assertNotIn("Kalman", kept)
@@ -1138,7 +1162,7 @@ class WriteFailureTests(Base):
         store.enter({"project": "b"})
         store.enter(notes)
         with _locked(self.path):
-            said = run_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+            said = _forget_last(SimpleNamespace(notes=notes, memory=store))
         del store
         restored: dict[str, object] = {}
         self.store().restore(restored)
@@ -1160,7 +1184,7 @@ class WriteFailureTests(Base):
         store.restore(notes)
         store.sync(notes)
         with _locked(self.path):
-            said = run_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+            said = _forget_last(SimpleNamespace(notes=notes, memory=store))
         self.assertIn("If that has to wait for the start, I will forget all of the folder and file in use in project "
                       "b then.", said)
 
@@ -1191,7 +1215,7 @@ class WriteFailureTests(Base):
         store = self.store()
         store.sync(notes)
         ctx = SimpleNamespace(notes=notes, memory=store)
-        said = run_forget_context({}, ctx)
+        said = _forget_context(ctx)
         self.assertEqual(verify_forget_context({}, ctx, said), (True, "nothing remembered in the session or the file"))
         # A row the file still holds (another scope's, written behind the store's back) fails the check.
         with sqlite3.connect(self.path) as db:
@@ -1286,7 +1310,7 @@ class RefusedReasonTests(Base):
         notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
         store = ContextStore(None, clock=self.clock, roots=lambda: ())
         store.sync(notes)
-        said = run_correct_wrong({}, SimpleNamespace(notes=notes, memory=store))
+        said = _correct_wrong(SimpleNamespace(notes=notes, memory=store))
         self.assertEqual(said, "Forgotten for this run only: the page Kalman filter - Wikipedia, at en.wikipedia.org. "
                                "What should I remember instead? The log of past actions is kept.")
 

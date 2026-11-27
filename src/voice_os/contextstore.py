@@ -32,6 +32,7 @@ started; ``problem`` says so, and the actor says it once.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -344,6 +345,20 @@ def _said_summaries(values: dict[str, Any]) -> str:
     return "a page summary" + (f" of {host}" if host else "")
 
 
+def _newest_summary(notes: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
+    """The newest page summary the session holds, as the part of the summaries item it is, and whether it is the
+    report's last entry: the summary said last when the report does not hold it (key sentences, said without a
+    model), else the report's last entry. (None, False) when there is neither. Nothing is changed."""
+    summary = notes.get("summary")
+    reports = notes["reports"] if isinstance(notes.get("reports"), list) else []
+    last = reports[-1] if reports and isinstance(reports[-1], (tuple, list)) and len(reports[-1]) >= 2 else None
+    if summary and (last is None or summary != last[1]):
+        return {"summary": summary, "summary_url": notes.get("summary_url")}, False
+    if last is not None:
+        return {"reports": [last]}, True
+    return None, False
+
+
 def _clean_made(raw: dict[str, Any]) -> dict[str, Any] | None:
     kept: dict[str, Any] = {}
     made = raw.get("made")
@@ -469,6 +484,42 @@ def named_paths(name: str, notes: dict[str, Any]) -> set[str]:
             found.add(_path_key(made[1]))
         found.add(_path_key(notes.get("made_folder")))
     return found - {""}
+
+
+def _taken(paths: set[str], notes: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """These files and folders taken out of every item in ``notes`` that still names one (the folder or file in use,
+    the file opened, the file or folder made): what was taken, as said, and the items that changed. Only ``notes``
+    itself is changed (its keys; never a value it holds), so a copy shows what would be taken."""
+    taken: list[str] = []
+    changed: list[str] = []
+    current = notes.get("place")
+    if isinstance(current, dict):
+        kept = dict(current)
+        for key, role in (("file", "the file in use"), ("folder", "the folder in use")):
+            if _path_key(kept.get(key)) in paths:
+                taken.append(f"{Path(str(kept.pop(key))).name} as {role}")
+        if kept != current:
+            if kept:
+                notes["place"] = kept
+            else:
+                notes.pop("place", None)
+            changed.append("place")
+    if _path_key(notes.get(OPENED_FILE)) in paths:
+        taken.append(f"{Path(str(notes.pop(OPENED_FILE))).name} as the file I opened")
+        changed.append("file")
+    made = notes.get("made")
+    made_path = _path_key(made[1]) if isinstance(made, (tuple, list)) and len(made) >= 2 else ""
+    if made_path in paths and isinstance(made, (tuple, list)):
+        notes.pop("made", None)
+        taken.append(f"{Path(made_path).name} as the {made[0]} you made")
+        changed.append("made")
+    folder = _path_key(notes.get("made_folder"))
+    if folder in paths:
+        notes.pop("made_folder", None)
+        if folder != made_path:
+            taken.append(f"{Path(folder).name} as the folder you made")
+        changed.append("made")
+    return taken, changed
 
 
 def _legacy_scope(name: str, value: str, roots: list[tuple[str, Path]]) -> str:
@@ -1238,37 +1289,33 @@ class ContextStore:
         """These files and folders taken out of every item that still names one (the folder or file in use, the file
         opened, the file or folder made): what was taken, as said, and the rows to write and delete. What is left of
         an item keeps its task and times: nothing is remembered anew."""
-        taken: list[str] = []
-        changed: list[str] = []
-        current = notes.get("place")
-        if isinstance(current, dict):
-            kept = dict(current)
-            for key, role in (("file", "the file in use"), ("folder", "the folder in use")):
-                if _path_key(kept.get(key)) in paths:
-                    taken.append(f"{Path(str(kept.pop(key))).name} as {role}")
-            if kept != current:
-                if kept:
-                    notes["place"] = kept
-                else:
-                    notes.pop("place", None)
-                changed.append("place")
-        if _path_key(notes.get(OPENED_FILE)) in paths:
-            taken.append(f"{Path(str(notes.pop(OPENED_FILE))).name} as the file I opened")
-            changed.append("file")
-        made = notes.get("made")
-        made_path = _path_key(made[1]) if isinstance(made, (tuple, list)) and len(made) >= 2 else ""
-        if made_path in paths and isinstance(made, (tuple, list)):
-            notes.pop("made", None)
-            taken.append(f"{Path(made_path).name} as the {made[0]} you made")
-            changed.append("made")
-        folder = _path_key(notes.get("made_folder"))
-        if folder in paths:
-            notes.pop("made_folder", None)
-            if folder != made_path:
-                taken.append(f"{Path(folder).name} as the folder you made")
-            changed.append("made")
+        taken, changed = _taken(paths, notes)
         writes, deletes = self._rewritten(changed, notes)
         return taken, writes, deletes
+
+    def would_forget(self, names: list[str], notes: dict[str, Any]) -> list[str]:
+        """What ``forget`` would say for these items, changing nothing (the preview of a forget, I-8): what they are,
+        then "also …" for a file or folder one of them names that another item names too."""
+        said = [self.entries[name].said() for name in names if name in self.entries]
+        known = [name for name in names if name in BY_NAME]
+        paths = {path for name in known for path in named_paths(name, notes)}
+        let_go = {key for name in known for key in BY_NAME[name].keys}
+        taken, _changed = _taken(paths, {key: value for key, value in notes.items() if key not in let_go})
+        return said + [f"also {part}" for part in taken]
+
+    def would_forget_summary(self, notes: dict[str, Any]) -> list[str]:
+        """What ``forget_summary`` would say, changing nothing."""
+        if "summaries" not in self.entries:
+            return []
+        part, _in_report = _newest_summary(notes)
+        if part is None:
+            return self.would_forget(["summaries"], notes)
+        kept = _clean_summaries(part)
+        return [_said_summaries(kept) if kept else "the last page summary"]
+
+    def everything(self) -> list[Entry]:
+        """Every remembered item, of every scope: what ``forget_all`` forgets."""
+        return [entry for remembered in self._scoped.values() for entry in remembered.values()]
 
     def forget(self, names: list[str], notes: dict[str, Any]) -> list[str]:
         """Forget these items in the session and in the file, in one transaction; what they were, as said. A file or
@@ -1317,21 +1364,15 @@ class ContextStore:
         require("memory", "contextstore.ContextStore.forget_summary")
         if "summaries" not in self.entries:
             return []
-        summary = notes.get("summary")
-        reports = list(notes["reports"]) if isinstance(notes.get("reports"), list) else []
-        last = reports[-1] if reports and isinstance(reports[-1], (tuple, list)) and len(reports[-1]) >= 2 else None
-        part: dict[str, Any]
-        if summary and (last is None or summary != last[1]):
-            part = {"summary": summary, "summary_url": notes.get("summary_url")}
-        elif last is not None:
-            part = {"reports": [last]}
-            reports.pop()
+        part, in_report = _newest_summary(notes)
+        if part is None:
+            return self.forget(["summaries"], notes)
+        if in_report:
+            reports = list(notes["reports"])[:-1]
             if reports:
                 notes["reports"] = reports
             else:
                 notes.pop("reports", None)
-        else:
-            return self.forget(["summaries"], notes)
         # The summary said last goes with it: its own, or the entry's.
         notes.pop("summary", None)
         notes.pop("summary_url", None)
@@ -1460,6 +1501,57 @@ class ContextStore:
             return active
         newest = self.newest()
         return newest.task if newest is not None else ""
+
+
+# ---------------------------------------------------------------------------------------------------------------
+# A forget asks first (I-8 of C1 §5.3; Ahmad's Q6, 2026-11-16). Its approval is bound to the items as they were
+# previewed: the capability's binder writes their fingerprint as the step's FORGET_BOUND argument before the question,
+# and the forget compares it again when it runs (voice_os.remember, voice_os.fileagent).
+
+FORGET_BOUND = "items"
+FORGET_CHANGED = "What I remember changed since I asked, so I forgot nothing. Say it again."
+_FINGERPRINT = re.compile(r"[0-9a-f]{16}")
+
+
+def fingerprint(entries: Iterable[Entry]) -> str:
+    """These items as they are now, as 16 hex characters of the SHA-256 of each one's scope, name, task, times and
+    kept values. Never the words: it is a step's argument, which the audit log and the effect log keep."""
+    rows = sorted((entry.scope, entry.item, entry.task, entry.created, entry.updated,
+                   json.dumps(entry.values, sort_keys=True)) for entry in entries)
+    return hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest()[:16]
+
+
+def forget_arguments_ok(arguments: dict[str, str]) -> bool:
+    """A forget takes no spoken argument; the one its binder adds is a fingerprint."""
+    return set(arguments) <= {FORGET_BOUND} and all(_FINGERPRINT.fullmatch(value) for value in arguments.values())
+
+
+def forget_changed(arguments: dict[str, str], entries: Iterable[Entry]) -> bool:
+    """True when a forget may not run: it carries no fingerprint (never bound), or the items are no longer the ones
+    its question previewed."""
+    return arguments.get(FORGET_BOUND) != fingerprint(entries)
+
+
+def _everything(ctx: Any) -> list[Entry]:
+    memory = getattr(ctx, "memory", None)
+    return memory.everything() if memory is not None else []
+
+
+def preview_forget_all(_arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+    """What "forget the context" will forget, said before its approval: a count, never a name (its replies name no
+    item)."""
+    count = len(_everything(ctx))
+    return (f"I will forget everything I keep about the work in hand: {count} remembered item"
+            f"{'' if count == 1 else 's'}, and this session's folder, file, options and likes."), True
+
+
+def bind_forget_all(arguments: dict[str, str], ctx: Any) -> str:
+    arguments[FORGET_BOUND] = fingerprint(_everything(ctx))
+    return ""
+
+
+def forget_all_changed(arguments: dict[str, str], ctx: Any) -> bool:
+    return forget_changed(arguments, _everything(ctx))
 
 
 def planner_notes(notes: dict[str, Any], memory: ContextStore | None, *, cloud: bool,
