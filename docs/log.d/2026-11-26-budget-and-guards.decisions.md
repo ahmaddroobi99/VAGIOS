@@ -38,3 +38,25 @@ of the completion run's plan (`state/verification/mission-2026-11-25/plan/WAVES.
 - Authority: the coordinator's written answer of 2026-11-26 08:13
   (`state/verification/mission-2026-11-25/budget-and-guards/coordinator-answer-1.md`): the same two lines go onto the
   integration branch, so the two merge cleanly. It is a commit of its own and no part of this batch's items.
+
+## D3. No test reaches the network (next-steps C-6; detailed-b NFR-012, guard part)
+
+- Decision: `tests/conftest.py` adds an audit hook (PEP 578, `sys.addaudithook`) in `pytest_configure`, before any test
+  module is imported. While the run lasts it refuses, before anything leaves, `socket.connect`, `socket.sendto` and
+  `socket.sendmsg` to an address that is not this computer (loopback, the unspecified address, `localhost` and this
+  computer's own name; a Unix socket is always allowed; any other family, such as netlink, is refused) and every name
+  lookup (`getaddrinfo`, `gethostbyname`, `gethostbyaddr`) of a name that is not this computer's. The refusal is the
+  error an offline machine gives (`ENETUNREACH`, `EAI_NONAME`), and the test it happened in fails at its teardown
+  whatever the code under test did with the error (`_no_network`); what is refused after the last test fails the
+  session (`_network_guard`).
+- Alternatives: wrapping `socket.socket.connect` as `tests/benchmark_suite.py` Network does (the requirement row's
+  proposal): it misses `sendto`, `connect_ex` and name lookups, and code that holds the original method; the audit
+  hook sees every one of them in C. A plugin outside conftest.py: the guard must hold in every run, the gate's and
+  the integrator's alike.
+- Not seen: what a process a test starts does (its own interpreter has no hook); the e2e sandbox and the benchmark keep
+  their own guards. An audit hook cannot be removed, so the guard does nothing unless `on` (a copy of conftest.py that
+  `tests/test_session_temp.py` configures turns its own off in `pytest_unconfigure`).
+- Proof: `tests/test_suite_guards.py::NetworkGuardTests` runs an inner pytest over a copy of conftest.py (as
+  `tests/test_session_temp.py` does) whose probe holds its own backstop hook, so nothing leaves this computer even
+  where the guard is missing (the red run shows the backstop catching all three). No test of this branch's targeted
+  run reached the network; the whole suite with the guard is the integrator's run.

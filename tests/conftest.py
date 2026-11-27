@@ -15,8 +15,11 @@ its one folder behind.
 from __future__ import annotations
 
 import contextlib
+import errno
+import ipaddress
 import os
 import shutil
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -46,6 +49,7 @@ def pytest_configure(config: pytest.Config) -> None:
 
     report.guard_setting = lambda path=None: "enforce"  # type: ignore[assignment]
     authgate.limit("enforce")
+    NETWORK.start()  # before any test module is imported (next-steps C-6, below)
     wanted = os.environ.pop(RECORD, "")
     if wanted:
         from tests.guard_recorder import start
@@ -62,6 +66,7 @@ def pytest_runtest_protocol(item: pytest.Item, nextitem: pytest.Item | None) -> 
 
 
 def pytest_unconfigure(config: pytest.Config) -> None:
+    NETWORK.on = False
     found = config.stash.get(_RECORDER, None)
     if found is not None:
         recorder, path = found
@@ -156,3 +161,101 @@ def _gateway_sentinel_check(_gateway_sentinel: Any) -> Any:
         found = list(_gateway_sentinel.violations)
         _gateway_sentinel.violations.clear()
         pytest.fail(f"RFC-01 T6: a capability ran outside Gateway.executing or under another grant: {found}")
+
+
+# No test reaches the network (next-steps C-6; detailed-b NFR-012 and LLM-004). Every model, store and page a test
+# meets is a stand-in, but nothing checked it: a CloudModel built without an opener would have asked its provider, and
+# the test would have passed or failed with the Wi-Fi. From pytest_configure on, an audit hook (PEP 578) refuses, before
+# anything leaves, each connection and datagram to an address that is not this computer (loopback; a Unix socket has no
+# address elsewhere) and each lookup of a name that is not its own, and the test it happened in fails, whatever the
+# code under test did with the refusal (tests/test_suite_guards.py). Not seen: what a process started by a test does.
+_SENDS = frozenset({"socket.connect", "socket.sendto", "socket.sendmsg"})
+_LOOKUPS = frozenset({"socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr"})
+_OWN_NAMES = frozenset({"localhost", "ip6-localhost", "ip6-loopback"})
+
+
+class NetworkGuard:
+    """What the session's audit hook refused since the last test was judged (``found``). An audit hook cannot be taken
+    off again, so it does nothing unless ``on``."""
+
+    def __init__(self) -> None:
+        self.on = False
+        self.hooked = False
+        self.names = _OWN_NAMES
+        self.found: list[str] = []
+
+    def start(self) -> None:
+        if not self.hooked:
+            with contextlib.suppress(OSError):
+                self.names = _OWN_NAMES | {socket.gethostname().casefold()}
+            sys.addaudithook(self.audit)
+            self.hooked = True
+        self.on = True
+
+    def here(self, host: str) -> bool:
+        """Whether ``host`` is this computer: a loopback address, the address that means all of its own, or one of
+        its names."""
+        try:
+            address = ipaddress.ip_address(host)
+        except ValueError:
+            return host in self.names or host.endswith(".localhost")
+        address = getattr(address, "ipv4_mapped", None) or address
+        return address.is_loopback or address.is_unspecified
+
+    def audit(self, event: str, arguments: tuple[Any, ...]) -> None:
+        if not self.on or not (event in _SENDS or event in _LOOKUPS):
+            return
+        subject = arguments[1] if event in _SENDS and len(arguments) > 1 else arguments[0] if arguments else None
+        if event in _SENDS:
+            family = getattr(arguments[0], "family", None) if arguments else None
+            if family == socket.AF_UNIX or subject is None:
+                return  # a Unix socket; or a message on a socket that was judged when it connected
+            if family not in (socket.AF_INET, socket.AF_INET6) or not isinstance(subject, tuple) or not subject:
+                self.refuse(event, f"a socket of family {family!s}", OSError(errno.ENETUNREACH, ""))
+            subject = subject[0]
+        if isinstance(subject, (bytes, bytearray)):
+            subject = bytes(subject).decode("ascii", "replace")
+        if not isinstance(subject, str):
+            return  # a lookup of no name: this computer's own addresses
+        host = subject.strip("[]").partition("%")[0].casefold()
+        if not host or self.here(host):
+            return
+        if event in _LOOKUPS and event != "socket.gethostbyaddr" and _is_address(host):
+            return  # an address is not looked up; connecting to it is judged above (its name would be: gethostbyaddr)
+        self.refuse(event, host, OSError(errno.ENETUNREACH, "") if event in _SENDS
+                    else socket.gaierror(socket.EAI_NONAME, ""))
+
+    def refuse(self, event: str, what: str, error: OSError) -> None:
+        self.found.append(f"{event} {what}"[:160])
+        error.strerror = f"tests/conftest.py: no network in tests ({event} {what}"[:200] + ")"
+        raise error
+
+
+def _is_address(host: str) -> bool:
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return True
+
+
+NETWORK = NetworkGuard()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _network_guard() -> Any:
+    yield NETWORK
+    if NETWORK.found:  # after the last test was judged: a fixture's or a class's own clean-up
+        found = list(NETWORK.found)
+        NETWORK.found.clear()
+        pytest.fail(f"next-steps C-6: the run reached for the network after its last test: {found}")
+
+
+@pytest.fixture(autouse=True)
+def _no_network(_network_guard: NetworkGuard) -> Any:
+    yield
+    if _network_guard.found:
+        found = list(_network_guard.found)
+        _network_guard.found.clear()
+        pytest.fail("next-steps C-6: this test (or what was set up for it) reached for the network, which the suite "
+                    f"refuses: {found}. Give the code under test a stand-in (an opener, a fetch, a server on 127.0.0.1).")

@@ -12,7 +12,10 @@
     (`tests/test_routes.py::CutAnswerTests::test_a_cut_reply_is_unreachable_in_the_usage_log_and_the_next_provider_answers`,
     `::test_alone_it_is_a_problem_whose_request_may_have_reached_the_provider`,
     `::test_the_local_model_alone_answers_with_the_problem_and_the_chain_moves_on`; each failed first).
-  - [ ] next-steps C-6, detailed-b NFR-012 (guard part): no test reaches the network.
+  - [x] next-steps C-6, detailed-b NFR-012 (guard part): no test reaches the network (`tests/conftest.py` audit hook;
+    `tests/test_suite_guards.py::NetworkGuardTests::test_a_non_loopback_connect_fails_the_test`,
+    `::test_what_is_this_computer_and_what_is_not`, `::test_a_guard_that_is_not_on_refuses_and_records_nothing`,
+    `tests/test_suite_guards.py::test_this_session_is_guarded`; each failed first).
   - [ ] p7-p8 NFR-006.2: no test module changes the repository's `state/`.
   - [ ] detailed-b LLM-004, NFR-012 (cap part), aios-spec AIOS-G3: a per-day spend cap per provider.
   - [ ] detailed-b NFR-006: every registered capability is run on a fake by some test (a ratchet).
@@ -21,5 +24,7 @@
   `cloud_send` grant (the integrator's fix of a failure at the base, made here with the coordinator's written yes; D2
   of the decisions file).
 - Blockers: none.
-- Next: the network guard (`tests/conftest.py`, tests in `tests/test_suite_guards.py`), then the state guard.
-- Resource use: R2 adds one exception class to three `except` clauses; nothing measurable.
+- Next: the state guard (`tests/conftest.py`, `tests/test_suite_guards.py::StateGuardTests`), then the spend cap.
+- Resource use: R2 adds one exception class to three `except` clauses; nothing measurable. The network guard is one
+  audit hook that returns at its first test for every event that is no socket event; the inner pytest run of its
+  test takes under a second.
