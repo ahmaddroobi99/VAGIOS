@@ -46,6 +46,23 @@ on fakes; only you can accept it at the machine).
 - **The Bridge server proving it holds the token** (p7-p8 NFR-002.3): the add-on trusts 127.0.0.1:47863 with the
   pairing token; there is no challenge (a security-boundary change, left for your decision).
 
+Everyday requests of your directive of 2026-11-25 (`DIRECTIVE_4_FINAL_DELIVERY.md`, Phase 5 "file and terminal
+workflows") that no capability does, checked at `820742e3` on 2026-11-27 against `docs/CAPABILITIES.md` and the code
+(review panel lens A, finding A2; its spoken-phrase results are dry runs on fakes, never tried live):
+
+- **Open a terminal in a folder** ("open a terminal in my project folder", "open a terminal in classroom os"):
+  "open a terminal" (`launch_application`) brings forward or starts Voice OS's own terminal window, titled "Voice OS
+  terminal", with no folder chosen: it starts in the folder Voice OS itself was started from (`apps.py`, no working
+  folder is passed). A folder named after it is read as part of an app's name, so the answer is "I cannot open
+  that." (`registry.py` `run_launch`). No capability starts a terminal in a chosen folder.
+- **Copy a file** ("copy notes.txt to the desktop" → "I did not catch that."): no capability copies a file or a
+  folder (the only copy is `copy_selection`, the selected text to the clipboard), and `run command cp …` is refused
+  because `cp` is not on the command allowlist (`commands.py`).
+- **Rename one file to a name you say** ("rename notes.txt to old-notes.txt" → "I did not catch that."): renaming is
+  only "rename these files consistently", a set of files each given a consistent name by
+  `fileplan.consistent_name` (`fileops.py`, tier 2, with undo). Moving is likewise only a set of files into a folder
+  "called …", or the newest download (`move_files`, `move_download`); there is no "move notes.txt to …".
+
 ## 2. Limits you will meet
 
 ### 2.1 The desktop session: X11 only
@@ -119,6 +136,19 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
 - "What changed" does not say how many commits are not pushed or whether the branch is merged (detailed-a DEV-012,
   detailed-b AT-N); "explain this project" does not name the test command (base SPEC-10.4); there is no dependency
   diagram (SPEC-10.5); the apply reply does not list remaining risks (SPEC-10.9).
+- Your directive's own developer examples do not run as worded, though the capabilities exist under other words
+  (checked at `820742e3` by dry runs on fakes, review panel lens A finding A2; never tried live):
+  - "Show the Git status of my current repository" is taken as opening a GitHub repository page by that name in
+    Firefox (`open_repository`, which answers "Search GitHub first." when no GitHub page is in view), not as a git
+    read. Say "show the git status" or "what changed in the project" (`project_changes`, read-only), or
+    "run command git status".
+  - "Check the Git status", "summarize the failures" and "run the existing test suite and summarize the result" are
+    not caught. Say "show the git status", "run the tests" (waits for approve) and "which tests failed" or "explain
+    the test results".
+  - "Open my project in VS Code, check the Git status, run the tests, and summarize the failures" is refused as a
+    whole with "I cannot open that.", and that reply never goes on to the model planner, which is tried only after
+    "I did not catch that." (`ptt.py` `Actor`). The same task in the documented words runs as four steps: "open
+    classroom os in vs code, show the git status, run the tests and explain the test results".
 
 ### 2.8 Measurements
 

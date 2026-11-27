@@ -38,7 +38,7 @@ agent proposes them.
    `browser-extension/voice-os-bridge/manifest.json`. A temporary add-on is gone when Firefox restarts; a permanent
    install needs the add-on signed by Mozilla, a separate decision.
 4. about:addons → Voice OS Bridge → Preferences: paste the line, Save.
-5. Quit Voice OS (Settings → **Quit Voice OS**) and start it again.
+5. Quit Voice OS (Settings → **Quit Layla** in the details window) and start it again.
 
 To undo: `./voice-os bridge off` (from the next start) and remove the temporary add-on in `about:debugging`.
 
