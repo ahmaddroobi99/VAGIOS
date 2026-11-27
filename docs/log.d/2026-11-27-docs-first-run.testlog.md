@@ -36,3 +36,11 @@ pytest lock. Raw outputs are in `state/verification/mission-2026-11-25/docs-firs
   passed, 57 subtests passed. PASS.
 - MANUAL-PENDING: on the screen, right-click the orb, open Settings, and compare the four labels and the first-run
   question with README "Configure, disable, update, and uninstall"; open the applications menu and find **Layla**.
+
+## D7 — developer tools
+
+- `/home/ahmad/Desktop/OS/.venv/bin/python -m pip list` (reads only) → pytest 9.0.3, mypy 1.19.1, ruff 0.16.10, vosk
+  0.3.45, anthropic 1.15.0: the pins of `pyproject.toml`'s `dev` extra and `requirements.txt`.
+- `python -m pytest -q tests/test_release_docs.py tests/test_traceability_refs.py` → 21 passed, 57 subtests passed.
+  PASS.
+- Not run: the `pip install` line (it downloads; needs Ahmad's word). MANUAL-PENDING on a clean machine.

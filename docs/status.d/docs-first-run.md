@@ -12,7 +12,9 @@
 - D6 (low) done: Quit Layla, Start Layla when I log in, Open this window when Layla starts, Hands-free: listen for
   commands and the menu entry Layla, as panel.py and lifecycle.entry_text name them, in README, USER_GUIDE and the
   bridge runbook. Pin moved: `tests/test_release_docs.py::ReadmeTests::test_run_configure_disable_and_uninstall_are_there`.
-- Open: D7, A2 (in the order of WAVES.md W5-E). C1: `docs/runbooks/no-microphone.md` is W5-B's file and is
+- D7 (low) done: README's engineering checks, test rerun, test_all.sh and gate.py are marked developer-only; pytest,
+  mypy and ruff are named as pyproject's `dev` extra with their pins and an install line that needs Ahmad's word.
+- Open: A2 (in the order of WAVES.md W5-E). C1: `docs/runbooks/no-microphone.md` is W5-B's file and is
   not edited here.
 - Resources: none (documents only).
-- Next: D7 (say what installs pytest, mypy and ruff, or mark those checks developer-only).
+- Next: A2 (KNOWN_LIMITS says which everyday requests have no capability; read lens A's finding A2 first).

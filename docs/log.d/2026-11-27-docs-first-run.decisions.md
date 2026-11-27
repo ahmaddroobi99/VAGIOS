@@ -54,3 +54,16 @@
   documents changed (4 failed), green after.
 - Alternative: leave the test alone and only edit the text (rejected: the old pin would have kept "Quit Voice OS" in
   the README forever).
+
+## D7 — the engineering checks are developer-only, and say what installs their tools
+
+- Decision: README "Configure, disable, update, and uninstall" marks the engineering checks, the test rerun in
+  "Update", `scripts/test_all.sh` and `scripts/gate.py` as developer-only, and says that pytest, mypy and ruff are the
+  `dev` extra of `pyproject.toml` (pytest==9.0.3, mypy==1.19.1, ruff==0.16.10), which `requirements.txt` (the
+  documented install) does not hold, with the pinned `pip install` line marked as needing Ahmad's word.
+- Evidence: `pyproject.toml` `[project.optional-dependencies] dev`; `requirements.txt` holds only vosk and anthropic;
+  `pip list` in the main checkout's `.venv` shows exactly those three versions; `voice_os.devgate` runs mypy and ruff
+  (CHECKS), `scripts/test_all.sh` runs ruff and mypy steps.
+- Alternatives: add the three to `requirements.txt` (rejected: documents only, and running Voice OS does not need
+  them); `pip install -e '.[dev]'` (rejected: it would also build the package with the pinned setuptools, a further
+  download, and was not tried).

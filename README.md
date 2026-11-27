@@ -876,7 +876,8 @@ job-specific tailoring and browser resume upload are not implemented.
   reminders` removes them, and so does deleting `state/schedules.json` while
   Voice OS is closed.
 - Update: close Voice OS, review and commit/back up your local changes, then
-  review upstream changes before pulling and rerun `.venv/bin/python -m pytest -q`.
+  review upstream changes before pulling. A developer then reruns the tests
+  (`.venv/bin/python -m pytest -q`, which needs the developer tools below).
   Install changed dependencies only after approval. The checked-in configuration
   pins the observed Vosk version. GTK and desktop tools come from the OS.
 - Uninstall: close Voice OS, run `./voice-os uninstall` to remove the menu and
@@ -893,7 +894,14 @@ python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-Engineering checks:
+Engineering checks (developer-only: running Voice OS does not need them). They need pytest, mypy and ruff, which
+`requirements.txt`, and so the setup above, does not install: they are the `dev` extra of `pyproject.toml`
+(`pytest==9.0.3`, `mypy==1.19.1`, `ruff==0.16.10`; the main checkout's `.venv` has exactly these, `pip list`,
+2026-11-27). Adding them to a `.venv` downloads them, so it needs Ahmad's word:
+
+```bash
+.venv/bin/pip install pytest==9.0.3 mypy==1.19.1 ruff==0.16.10   # needs Ahmad's word
+```
 
 ```bash
 .venv/bin/python -m pytest -q -p no:cacheprovider
@@ -902,10 +910,10 @@ Engineering checks:
 ./voice-os check
 ```
 
-Run them with the project's `.venv`, as written. mypy reads its strict settings
-and the `src` folder from `pyproject.toml`. `scripts/test_all.sh` runs every
-automated check in one go, and `scripts/gate.py` is the development gate run
-before each commit. This README keeps no test counts, because they go stale: the
+Run them with the project's `.venv`, as written; the first three need the developer tools, `./voice-os check` does
+not. mypy reads its strict settings and the `src` folder from `pyproject.toml`. `scripts/test_all.sh` runs every
+automated check in one go, and `scripts/gate.py` is the development gate run before each commit; both run pytest,
+mypy and ruff, so they are developer-only too. This README keeps no test counts, because they go stale: the
 results of each run, with its command and commit, are in `docs/TESTLOG.md` and,
 until the integrator collects them there, in `docs/log.d/*.testlog.md` (the
 newest file is the latest run). Passing unit tests does not certify live
