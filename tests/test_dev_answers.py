@@ -480,7 +480,7 @@ class UntestedFilesTests(unittest.TestCase):
             self.assertGreater(big.stat().st_size, 1_000_000)
             # Before this fix: path.read_bytes()[:64 KiB], the whole file in memory to keep its start.
             with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("the whole file was read")):
-                text = files._safe_text_from_file(big)
+                text = files.safe_text_from_file(big)
             self.assertEqual(len(text), 64 * 1024)
             self.assertTrue(text.startswith("import app\n"))
 

@@ -112,3 +112,17 @@ Written before the code (the rule of 2026-11-16: what the person meets changes).
   needs its own test in tests/test_dev_answers.py (`ApplyRiskTests`). Recorded in the status entry and the result.
 - **Alternatives:** a time limit inside the search: a second clock beside the step's own; the cap bounds the work
   without one. Reading the token from a module global: no other step does.
+
+## D5. R6: what a project declares is read in files; devtools takes only public names from it
+
+- **Decision:** `TestCommand`, `declared_tests`, `declared_in`, `frameworks` and the tables and manifest readers
+  behind them (`_SAID`, `_DECLARED_IN`, `PYTHON_FRAMEWORKS`, `JS_FRAMEWORKS`, `_python_name`, `_pyproject_names`)
+  move from `voice_os.devtools` to `voice_os.files`, beside `_dependencies`, the manifest reader they already used.
+  `files.explain_report` no longer imports devtools (it did inside the function). The three helpers devtools still
+  needs get public names in files, the same functions: `confined_file`, `safe_text`, `safe_text_from_file`.
+  devtools re-exports `TestCommand` and `declared_tests` (`voice_os.patches` and the tests ask devtools for them).
+- **Behaviour:** none changes; what is read, said and run is the same. Pinned by
+  `tests/test_review_reliability.py::FilesAndDevtoolsTests` (the direction of the imports, read from the sources).
+- **Alternatives:** a third module for the shared helpers: one more module for five small functions, and files
+  would still need the declared test command for "explain this project"; the import left lazy with a comment: the
+  review's point is that the cycle is hidden, not that it fails today.

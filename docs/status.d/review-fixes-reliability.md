@@ -5,7 +5,8 @@
   Base `integrate/finish-2026-11-22` 6a0f4532.
 - Scope: `src/voice_os/forms.py`, `src/voice_os/devtools.py`, `src/voice_os/files.py`, `src/voice_os/listen.py`,
   `tests/test_form_review.py`, `tests/test_dev_answers.py`, `tests/test_listen_dictation_controls.py`, new
-  `tests/test_review_reliability.py`, these entries.
+  `tests/test_review_reliability.py` (registered in `scripts/test_report.py`), these entries; one key of
+  `tests/test_consent_fixes.py` (coordinator-approved, decisions D3).
 - Checklist (finding → tests):
   - [x] R3, the browser's own fields are never a fill target → `tests/test_form_review.py::AddressBarTests` (7 tests;
     decisions D1).
@@ -14,7 +15,8 @@
   - [~] R5, `untested_files` bounded (20,000 files and folders), takes the cancel token, no whole-file read →
     `tests/test_dev_answers.py::UntestedFilesTests` (3 new tests; decisions D4). Left: `patches._risks` (not
     this batch's file) does not pass `ctx.cancel` yet, so Stop does not reach the search in the product.
-  - [ ] R6, the files/devtools import cycle.
+  - [x] R6, the files/devtools import cycle: what a project declares is read in files, devtools takes only public
+    names → `tests/test_review_reliability.py::FilesAndDevtoolsTests` (3 tests; decisions D5).
   - [ ] R11, `arecord -l` with a time limit.
   - [ ] R10, tests that depend on the machine.
   - [ ] R8, CHANGELOG "Upgrading" (no CHANGELOG.md at this base: for the integrator).
