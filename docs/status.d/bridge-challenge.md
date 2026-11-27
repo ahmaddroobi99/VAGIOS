@@ -17,7 +17,9 @@ Branch `feat/bridge-challenge` from `integrate/finish-2026-11-22` 6a0f4532. Deci
   console) → `tests/test_bridge.py::ConnectionCapTests::test_a_connection_over_the_cap_is_closed_and_the_others_keep_working`.
 - [x] Pairing and target-identity audit (directive P0-6; decisions D6: every property held, the unpinned ones
   pinned) → `tests/test_bridge.py::PairingAuditTests` (4), `tests/test_addon_js.py::TargetTests` (2).
-- [ ] base SPEC-8.6, snapshot part (a field's label and `maxLength`), only if cheap.
+- [x] base SPEC-8.6, snapshot part (decisions D7: a field's `limit` from `maxlength` and `focused`; its label is its
+  name) → `tests/test_addon_js.py::FieldFactsTests` (2), `tests/test_bridge_protocol.py::FieldFactsTests` (2). The use of
+  the limit (`ptt.py`) is another batch's.
 
 ## Open findings
 
@@ -26,4 +28,5 @@ Branch `feat/bridge-challenge` from `integrate/finish-2026-11-22` 6a0f4532. Deci
 
 ## Next step
 
-base SPEC-8.6 (snapshot part), only if cheap.
+Every item of the section is done. For the integrator: the runbook wording in the batch's result.json
+(`docs/runbooks/bridge-not-paired.md` is not at this branch's base); HW-1.1a needs Ahmad's Firefox.

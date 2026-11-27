@@ -217,6 +217,16 @@ function visible(el, rect) {
   return onTop(el, box) ? box : null;
 }
 
+// The character limit the page sets on a text field (maxlength on an input or a textarea), so a drafted answer can be
+// made to fit it; 0 when it sets none or not a plain count. Never what is in the field.
+function limitOf(el, role) {
+  const tag = el.tagName.toLowerCase();
+  if ((tag !== "input" && tag !== "textarea") || (role !== "textbox" && role !== "searchbox")) return 0;
+  const raw = (el.getAttribute("maxlength") || "").trim();
+  const limit = /^[0-9]{1,7}$/.test(raw) ? Number(raw) : 0;
+  return limit >= 1 && limit <= 1000000 ? limit : 0;
+}
+
 function snapshot() {
   const elements = [];
   for (const el of document.querySelectorAll(SELECTOR)) {
@@ -238,6 +248,9 @@ function snapshot() {
     if (shown) item.text = shown;
     const around = contextOf(el);
     if (around) item.context = around;
+    const limit = limitOf(el, role);
+    if (limit) item.limit = limit;
+    if (document.activeElement === el) item.focused = true;
     elements.push(item);
   }
   return {

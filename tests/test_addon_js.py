@@ -95,7 +95,9 @@ function elementFromPoint(x, y) {
   if (covered === "child") return {__id: `child:${index}`};
   return covered ? overlay : els[index];
 }
-global.document = {title: "t", querySelectorAll: () => els, getElementById: target, elementFromPoint};
+// The focused element, when the spec names one by index ("focused").
+global.document = {title: "t", querySelectorAll: () => els, getElementById: target, elementFromPoint,
+  activeElement: spec.focused === undefined ? null : els[spec.focused]};
 global.location = {href: "https://shop.test/basket"};
 global.browser = {runtime: {onMessage: {addListener: (f) => { listener = f; }}}};
 eval(fs.readFileSync(process.argv[1], "utf8"));
@@ -638,6 +640,37 @@ class TargetTests(unittest.TestCase):
         self.assertEqual([(report["id"], report["snapshot"]["url"], report["snapshot"]["tab"]["id"])
                           for report in posted], [("j1", TAB["url"], 5), ("j2", TAB["url"], 5)])
         self.assertEqual(set(posted[0]), {"id", "snapshot"})
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class FieldFactsTests(unittest.TestCase):
+    """base SPEC-8.6, the snapshot part: a field is reported with its label (its name), the character limit the page
+    sets on it and whether it has the focus, so a drafted answer can be made to fit it. Never what is in it."""
+
+    def test_a_field_reports_its_character_limit_and_whether_it_is_focused(self):
+        sent = _report({"focused": 1, "elements": [
+            {"tag": "input", "attrs": {"aria-label": "Title", "maxlength": "80"}, "value": "my draft title"},
+            {"tag": "textarea", "attrs": {"aria-label": "Why do you want this job?", "maxlength": "500"},
+             "text": "a private draft"},
+            {"tag": "textarea", "attrs": {"aria-label": "Notes"}},
+            {"tag": "input", "attrs": {"type": "search", "placeholder": "Search", "maxlength": "2048"}},
+        ]})
+        self.assertEqual([(item["name"], item.get("limit"), item.get("focused")) for item in sent],
+                         [("Title", 80, None), ("Why do you want this job?", 500, True), ("Notes", None, None),
+                          ("Search", 2048, None)])
+        self.assertNotIn("draft", json.dumps(sent))
+
+    def test_a_limit_that_is_not_a_plain_count_or_not_on_a_text_field_is_left_out(self):
+        sent = _report({"elements": [
+            {"tag": "input", "attrs": {"aria-label": "A", "maxlength": "-1"}},
+            {"tag": "input", "attrs": {"aria-label": "B", "maxlength": "0"}},
+            {"tag": "input", "attrs": {"aria-label": "C", "maxlength": "ten"}},
+            {"tag": "input", "attrs": {"aria-label": "D", "maxlength": "99999999"}},
+            {"tag": "button", "text": "Send", "attrs": {"maxlength": "5"}},
+            {"tag": "div", "attrs": {"role": "textbox", "aria-label": "E", "maxlength": "40"}, "editable": True},
+        ]})
+        self.assertEqual(len(sent), 6)
+        self.assertEqual([item.get("limit") for item in sent], [None] * 6)
 
 
 if __name__ == "__main__":

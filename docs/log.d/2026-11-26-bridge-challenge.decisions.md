@@ -127,3 +127,19 @@ beyond the challenge (D2) and the connection cap (D5).
 Kept open (findings, not fixed here): D4 (`bridge-token-on-the-wire-after-proof`); the add-on keeps the token in
 `browser.storage.local`, readable by any program running as the owner, the same boundary as
 `state/browser-bridge.token` (mode 600), so no change.
+
+## D7. A field's character limit and focus in the snapshot (base SPEC-8.6, the snapshot part only)
+
+- **Decision.** The add-on's page script adds `limit` to a text field (an `input` or a `textarea` whose role is
+  textbox or searchbox) when the page sets `maxlength` to a plain count from 1 to 1,000,000, and `focused: true` to
+  the control that is `document.activeElement`. `voice_os.bridge.Element` gains `limit: int = 0` and
+  `focused: bool = False`; `parse_snapshot` checks both (an integer in range, a boolean) and refuses the report whole
+  otherwise, as for every other field. The field's label was already its `name` (label, aria-label, placeholder or
+  title; never its value), so nothing new is read for it. Its own commit.
+- **Not done here (another batch's):** giving the label and the limit to the model and trimming or refusing an
+  answer over the limit (`ptt.py`, `tests/test_dictation.py`); `ptt.py` is not touched.
+- **Alternatives.** A `contenteditable` region's limit: the page has no standard attribute for it, so none is
+  guessed. Sending `limit: 0` on every control: larger reports for no gain; absent means none.
+- **For the person.** Nothing changes until a later batch uses the fields. An add-on from before 0.3.0 sends neither,
+  read as 0 and False.
+- **Evidence.** `tests/test_addon_js.py::FieldFactsTests`, `tests/test_bridge_protocol.py::FieldFactsTests`.

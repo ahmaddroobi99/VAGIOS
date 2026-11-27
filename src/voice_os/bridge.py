@@ -68,6 +68,8 @@ KINDS = frozenset({"snapshot", "text"})
 MAX_HEADINGS = 200
 MAX_PAGE_TEXT = 40000
 MAX_HISTORY = 6
+# The largest character limit a field may report (content.js limitOf).
+MAX_LIMIT = 1_000_000
 # The server's proof of the pairing token (p7-p8 NFR-002.3): what the add-on asks with, and what is signed.
 MAX_CHALLENGE = 256
 NONCE = re.compile(r"[0-9a-f]{64}")
@@ -90,6 +92,10 @@ class Element:
     # only ever raises a click's tier (voice_os.clicks), never names the control.
     text: str = ""
     context: str = ""
+    # A text field's character limit as the page sets it (0: none said), and whether it has the focus (base
+    # SPEC-8.6: a drafted answer can be made to fit the field). Its label is ``name``; its value is never sent.
+    limit: int = 0
+    focused: bool = False
 
 
 @dataclass(frozen=True)
@@ -249,10 +255,13 @@ def parse_snapshot(data: Any) -> Snapshot | str:
         shown, around = _text(item.get("text", ""), MAX_SHOWN), _text(item.get("context", ""), MAX_CONTEXT)
         if shown is None or around is None:
             return "a control in the report had words or a dialog that were not text, or too long"
+        limit, focused = _integer(item.get("limit", 0), 0, MAX_LIMIT), item.get("focused", False)
+        if limit is None or not isinstance(focused, bool):
+            return "a field in the report had a character limit or a focus that was not a count or a yes or no"
         seen = _in_view(x, y, width, height, view_width, view_height) if width > 0 and height > 0 else None
         if seen is None:
             continue
-        elements.append(Element(str(role), name, *seen, disabled, href, shown, around))
+        elements.append(Element(str(role), name, *seen, disabled, href, shown, around, limit, focused))
     tab: Tab | None = None
     if data.get("tab") is not None:
         checked = parse_tab(data.get("tab"))

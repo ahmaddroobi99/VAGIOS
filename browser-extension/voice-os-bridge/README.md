@@ -46,6 +46,9 @@ a separate decision. `./voice-os bridge off` stops the listener at the next star
   owner's name, and the path the form or the button's formaction sends to). aria-labelledby never names a field by
   text inside a field. Voice OS treats both as page text that
   can only make a click need `approve submit`, never pick a control or lower a tier.
+- A text field (an input or a textarea) may carry `limit`, the character limit its page sets (`maxlength`, 1 to
+  1,000,000), and the control that has the focus carries `focused: true` (add-on 0.3.0), so an answer drafted for
+  the field can be made to fit it. The field's label is its `name`; what is written in it is never sent.
 - Link destinations (`href`) and history entries never carry a query or fragment; they only help Voice OS check
   where a click led. Voice OS never navigates to them: a click goes to the page's own link.
 - `POST /v1/challenge` `{"nonce"}` → `{"proof"}` (add-on 0.3.0): before each poll and again just before each
