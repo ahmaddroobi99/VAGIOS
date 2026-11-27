@@ -53,3 +53,28 @@ W2-G of `state/verification/mission-2026-11-25/plan/WAVES.md`.
   with `RetentionTests`), neither run. Found while reading for item 3: the readers of the audit log read only the
   tail of `state/audit.jsonl` (`recall.tail_records`), and read-only sessions may write only `policy.AUDIT_SINKS`, so
   a rotation also needs `recall.py` and `policy.py` (outside the section's list).
+
+## D3. Review round 1 of the export (review-r1-full.json): S1, S2, C1, C2, C4 fixed or pinned; C3 left to Ahmad
+
+- S1 (blocking): the file held a spoken password and a URL's token verbatim, which the audit log, the effect log and
+  the panel redact. Decision: each stored goal, step's words and outcome passes through `voice_os.audit.redact_text`
+  in `taskexport.history`, the same function the audit log uses. Alternative: `audit.redact` over the whole
+  document (it would also replace fields whose name looks like a secret; none of the export's field names do, and
+  the plain function says what is meant). Evidence: tests/test_task_history.py::SecretTests.
+- S2 (blocking): Stop said while the store was read still wrote the file and the person heard "Stopped.".
+  Decision: `ctx.cancel.check()` right before the write loop, as `makefiles.run_create_file` and
+  `run_save_summary` do. Evidence: ::StopTests (the token is cancelled inside `history`; Documents stays empty).
+- C1: a step stored with no spec (schema-1 rows, or a spec that could not be read back) had an unknown capability,
+  so its words and its task's goal were written even when the step was private. Decision: fail closed; no spec
+  means withheld. Alternative: plan the words again with `Runtime.spec_for` (it can call a capability's `bind` and,
+  in read-only mode, the gateway: side effects an export should not have). Evidence: ::SpecLessRowTests.
+- C2: a failed write that could not remove its unfinished file was answered "Nothing was kept". Decision: the reply
+  is `makefiles._write_failed` (the neighbouring writers' sentence for both cases, which also records
+  WRITE_PROBLEM for the check). Evidence: ::WriteFailureTests (removed and not removed).
+- C4: read-only, dry-run, a symlinked Documents and the audit record's words were right but unpinned: pinned in
+  ::ModeTests (they passed before the fix too).
+- C3 (info): the five export phrases are the first hands-free direct phrases whose plan writes a file. Not changed:
+  it follows `handsfree.direct`'s existing rule, and making them need her name is Ahmad's decision and an edit of
+  `handsfree.py` (W2-E's file). With S1 fixed the file no longer holds a spoken secret.
+- No tier, consent wording or check is lowered; the only behaviour the person meets that changes: the failed-write
+  sentence names the file and says whether the unfinished file was removed, and Stop before the write leaves no file.

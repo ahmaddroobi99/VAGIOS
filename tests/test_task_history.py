@@ -89,5 +89,133 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(list((self.home / "Documents").iterdir()), [])
 
 
+class _Export(unittest.TestCase):
+    """One plain stored task (or the rows a test makes) and a home with a Documents folder."""
+
+    def setUp(self) -> None:
+        self.folder = Path(tempfile.mkdtemp())
+        self.path = self.folder / "tasks.sqlite3"
+        self.home = self.folder / "home"
+        (self.home / "Documents").mkdir(parents=True)
+
+    def store(self, goal: str = PLAIN_GOAL) -> None:
+        TaskStore(self.path).create("p", goal, [goal], [1], "said", specs=[_spec("create_folder", goal, task="p")])
+
+    def actor(self, **kwargs):  # type: ignore[no-untyped-def]
+        actor = _actor(tasks=self.path, **kwargs)
+        actor.runtime.home = self.home
+        return actor
+
+    def made(self) -> list[Path]:
+        return sorted((self.home / "Documents").glob("task-history-*.json"))
+
+
+class SecretTests(_Export):
+    def test_a_spoken_password_and_a_url_token_are_redacted_in_the_file(self) -> None:
+        # The audit log, the effect log and the panel redact these (voice_os.audit.redact_text); the export, the one
+        # history sink that leaves state/, must too (review r1, S1).
+        self.store("open https://example.com/reset?token=abcdef123456 and my password is hunter2")
+        said = self.actor().accept("export my task history")
+        made = self.made()
+        self.assertEqual(len(made), 1, said)
+        text = made[0].read_text(encoding="utf-8")
+        self.assertNotIn("hunter2", text)
+        self.assertNotIn("abcdef123456", text)
+        task = json.loads(text)["tasks"][0]
+        self.assertIn("example.com", task["goal"])
+        self.assertIn("example.com", task["steps"][0]["words"])
+
+
+class StopTests(_Export):
+    def test_stop_before_the_write_leaves_documents_empty(self) -> None:
+        # Stop lands while the store is read; the file must not be written after it (review r1, S2), as
+        # makefiles.run_create_file checks the token right before its write.
+        from unittest import mock
+
+        from voice_os import taskexport
+
+        self.store()
+        actor = self.actor()
+        real = taskexport.history
+
+        def stopped_while_reading(store, ctx):  # type: ignore[no-untyped-def]
+            actor.runtime.cancel.cancel()
+            return real(store, ctx)
+
+        with mock.patch.object(taskexport, "history", stopped_while_reading):
+            said = actor.accept("export my task history")
+        self.assertEqual(list((self.home / "Documents").iterdir()), [], said)
+
+
+class SpecLessRowTests(_Export):
+    def test_a_step_stored_without_a_spec_has_its_words_withheld(self) -> None:
+        # A schema-1 row, or a spec that could not be read back: its capability is unknown, so whether it is private
+        # cannot be told, and its words and goal are withheld (fail closed; review r1, C1).
+        TaskStore(self.path).create("legacy", PRIVATE_GOAL, [PRIVATE_GOAL], [0], "said")
+        said = self.actor().accept("export my task history")
+        made = self.made()
+        self.assertEqual(len(made), 1, said)
+        text = made[0].read_text(encoding="utf-8")
+        self.assertNotIn(SECRET, text)
+        task = json.loads(text)["tasks"][0]
+        self.assertTrue(task["withheld"])
+        self.assertEqual(task["steps"][0]["words"], "")
+
+
+class WriteFailureTests(_Export):
+    def _fail(self, removed: bool) -> str:
+        import errno
+        import os
+        from unittest import mock
+
+        self.store()
+        failed = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        with mock.patch("voice_os.makefiles._write_new", return_value=(failed, removed)):
+            return self.actor().accept("export my task history")
+
+    def test_a_failed_write_that_left_its_file_says_it_may_be_cut_short(self) -> None:
+        # review r1, C2: "Nothing was kept" was said even when the unfinished file could not be removed.
+        said = self._fail(removed=False)
+        self.assertNotIn("nothing was", said.lower())
+        self.assertIn("could not remove the unfinished file", said)
+        self.assertIn("No space left on device", said)
+
+    def test_a_failed_write_that_removed_its_file_says_nothing_was_saved(self) -> None:
+        said = self._fail(removed=True)
+        self.assertIn("I removed the unfinished file, so nothing was saved.", said)
+
+
+class ModeTests(_Export):
+    """Pins of what is right already (review r1, C4)."""
+
+    def test_read_only_mode_writes_nothing(self) -> None:
+        self.store()
+        said = self.actor(read_only=True).accept("export my task history")
+        self.assertEqual(list((self.home / "Documents").iterdir()), [], said)
+        self.assertNotIn("Exported", said)
+
+    def test_a_dry_run_writes_nothing(self) -> None:
+        self.store()
+        said = self.actor(dry_run=True).accept("export my task history")
+        self.assertEqual(list((self.home / "Documents").iterdir()), [], said)
+        self.assertNotIn("Exported", said)
+
+    def test_a_symlinked_documents_folder_is_not_written_through(self) -> None:
+        self.store()
+        outside = self.folder / "outside"
+        outside.mkdir()
+        (self.home / "Documents").rmdir()
+        (self.home / "Documents").symlink_to(outside)
+        said = self.actor().accept("export my task history")
+        self.assertEqual(list(outside.iterdir()), [], said)
+
+    def test_the_audit_record_of_the_export_holds_no_stored_goal(self) -> None:
+        self.store(f"make a folder called {SECRET} in my documents folder")
+        actor = self.actor()
+        said = actor.accept("export my task history")
+        self.assertEqual(len(self.made()), 1, said)
+        self.assertNotIn(SECRET, json.dumps(actor.runtime.audit.records))
+
+
 if __name__ == "__main__":
     unittest.main()

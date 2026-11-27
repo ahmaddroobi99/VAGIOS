@@ -11,7 +11,8 @@ voice_os.longtask.LongTasks): its id, goal, where it came from, its status, when
 Never a step's planned arguments, its evidence, what it produced or the screen: what the export is for is the
 history, not the session's data. A step of a private capability (Capability.private, whose words the audit log does
 not keep, voice_os.runtime.Runtime._log) has its words withheld, and so has its task's goal, which holds the same
-words; the task is marked ``withheld``.
+words; the task is marked ``withheld``. So is a step whose capability is not known (no spec stored). Every word
+kept is redacted as the audit log redacts it (voice_os.audit.redact_text).
 
 Verified by reading the file back: a regular file, mode 600, holding exactly the bytes written. Read-only mode blocks it and a
 dry run only says it, as for every tier-1 step (voice_os.policy.gate), so they write nothing.
@@ -52,26 +53,32 @@ def _private(ctx: Any, capability: str) -> bool:
 
 
 def history(store: Any, ctx: Any) -> list[dict[str, Any]]:
-    """Every stored task, newest first, as the export writes it (the module's docstring says what is left out)."""
+    """Every stored task, newest first, as the export writes it (the module's docstring says what is left out).
+
+    Every stored word is redacted as the audit log redacts it (voice_os.audit.redact_text: a spoken password, a URL's
+    token). A step with no spec (a schema-1 row, or a spec that could not be read back) has an unknown capability,
+    so whether it is private cannot be told: its words and its task's goal are withheld (fail closed)."""
+    from voice_os.audit import redact_text
+
     tasks = []
     for task in store.recent(max(1, store.count())):
         steps, withheld = [], False
         for index, words in enumerate(task.steps):
             spec = task.specs[index] if index < len(task.specs) else None
             capability = spec.capability if spec is not None else ""
-            private = _private(ctx, capability)
+            private = spec is None or _private(ctx, capability)
             withheld = withheld or private
             result = task.results[index] if index < len(task.results) else None
             steps.append({
-                "words": "" if private else words,
+                "words": "" if private else redact_text(words),
                 "state": task.step_states[index] if index < len(task.step_states) else "",
                 "tier": task.tiers[index] if index < len(task.tiers) else None,
                 "capability": capability,
                 "verified": bool(result.verified) if result is not None else False,
-                "outcome": result.outcome if result is not None else "",
+                "outcome": redact_text(result.outcome) if result is not None else "",
                 "ran": _when(result.at) if result is not None and result.at else "",
             })
-        tasks.append({"id": task.task_id, "goal": "" if withheld else task.goal, "withheld": withheld,
+        tasks.append({"id": task.task_id, "goal": "" if withheld else redact_text(task.goal), "withheld": withheld,
                       "source": task.source, "status": task.status, "created": _when(task.created),
                       "updated": _when(task.updated), "steps": steps})
     return tasks
@@ -86,7 +93,7 @@ def _place(ctx: Any) -> Path:
 
 
 def run_export(_arguments: dict[str, str], ctx: Any) -> str:
-    from voice_os.makefiles import _write_new
+    from voice_os.makefiles import _write_failed, _write_new
 
     store = getattr(ctx, "task_store", None)
     if store is None or store.count() == 0:
@@ -96,16 +103,18 @@ def run_export(_arguments: dict[str, str], ctx: Any) -> str:
                        ensure_ascii=False) + "\n").encode("utf-8")
     place = _place(ctx)
     stamp = time.strftime("%Y%m%d-%H%M%S", time.gmtime())
+    # Stop said while the store was read writes nothing (as makefiles.run_create_file checks right before its write).
+    ctx.cancel.check()
     for number in range(1, 100):
         target = place / (f"task-history-{stamp}.json" if number == 1 else f"task-history-{stamp}-{number}.json")
         try:
-            failed, _removed = _write_new(target, data)
+            failed, removed = _write_new(target, data)
         except FileExistsError:
             continue
         except OSError as error:
             return f"I could not write the task history in {place.name or 'your home folder'}: {error.strerror}."
         if failed is not None:
-            return f"I could not write the task history: {failed.strerror or 'the write failed'}. Nothing was kept."
+            return _write_failed(target.name, place, failed, removed, ctx)
         break
     else:
         return "Too many task histories were exported this second, so nothing was written. Say it again."
