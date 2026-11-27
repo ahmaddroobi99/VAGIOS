@@ -21,11 +21,11 @@
     `tests/test_contextstore.py::LastUseTests` (eight tests, fake clock; decisions D5; no schema change). Readers whose
     item depends on their arguments outside this batch's files (`move_files`, `rename_files`, `create_file`,
     `create_folder`) do not renew yet: one `ContextStore.use` line each (D5).
-  - [ ] Stretch: PR #34's `LockTests`.
+  - [x] Stretch: PR #34's `LockTests` → `tests/test_contextstore.py::LockTests` (three, ported to `_locked`; decisions D6).
 - What the person meets: "forget that", "that is wrong", "clear this task context", "forget this project" and
   "forget the context" say what they will forget and wait for "approve" (tier 2; they were tier 0); "discard the
   change" names the proposed change and waits too, and read-only mode now blocks it. Read-only,
   dry-run and hands-free rules are as strict as before.
 - MANUAL-PENDING (Ahmad): the five questions heard and answered by voice (numbered steps in the test log).
 - Blockers: none. Not pushed, not merged.
-- Next: the stretch (PR #34's LockTests, ported to today's `_locked` seam).
+- Next: none in this batch; the coordinator merges. MANUAL-PENDING steps wait for Ahmad.

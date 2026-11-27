@@ -1356,6 +1356,53 @@ class WriteFailureTests(Base):
         self.assertFalse(verify_forget_context({}, ctx, said)[0])
 
 
+class LockTests(Base):
+    """PR #34's LockTests (tag archive/wt-merge-pr34-2026-11-21), ported to today's seam: another program holds the
+    file (_locked, in place of PR #34's ``busy_seconds`` and ``hold``, which today's store does not have). A change, a
+    forget and a forget-all that could not be written are finished by the next sync, and ``failed`` says why until
+    then."""
+
+    def test_a_change_that_could_not_be_written_is_written_by_the_next_sync(self):
+        store = self.store()
+        notes: dict[str, object] = {"place": {"folder": "/home/a/Projects/A"}}
+        store.sync(notes)
+        notes["place"] = {"folder": "/home/a/Projects/B"}
+        with _locked(self.path):
+            store.sync(notes)
+        self.assertIn("locked", store.failed)
+        # Nothing changed in the session since: the write that failed is made now.
+        store.sync(notes)
+        self.assertEqual(store.failed, "")
+        restored: dict[str, object] = {}
+        self.store().restore(restored)
+        self.assertEqual(restored, {"place": {"folder": "/home/a/Projects/B"}})
+
+    @with_grant("memory")
+    def test_a_forget_that_could_not_reach_the_file_is_deleted_by_the_next_sync(self):
+        store = self.store()
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+        self.assertIn("locked", store.failed)
+        store.sync(notes)
+        self.assertEqual(store.failed, "")
+        self.assertNotIn(b"Kalman filter", self.raw())
+        self.assertEqual(self.store().entries, {})
+
+    @with_grant("memory")
+    def test_forget_all_that_could_not_reach_the_file_is_done_by_the_next_sync(self):
+        store = self.store()
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt", "made_folder": "/home/a/aios-test"}
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget_all(notes)
+        self.assertIn("locked", store.failed)
+        store.sync(notes)
+        self.assertEqual((store.failed, self.store().entries), ("", {}))
+        self.assertNotIn(b"notes.txt", self.raw())
+
+
 class ForgetsFileTests(Base):
     """Round-2 review should-fix: a damaged context-forgets.json is set aside, never guessed at; memory stays and the
     store is made."""

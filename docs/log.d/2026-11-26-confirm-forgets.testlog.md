@@ -30,6 +30,8 @@ desktop, microphone or speaker result.
 | 2026-11-26 19:20 | `scripts/gate.py --targeted --base 6a0f4532` with D4's message, D4 staged (`gate4.txt`) | exit 0, every check PASS (1 advisory: uncertified base): PASS; committed 85343e6e |
 | 2026-11-26 20:31 | D5 tests first: `pytest -q tests/test_contextstore.py -k LastUseTests`, before the code (`p88-before.txt`) | 6 failed, 2 passed: FAIL as intended (a read renews nothing, expiry spares nothing; the two that pass pin what must not change: a step that reads nothing, another task's read) |
 | 2026-11-26 20:33 | D5 focused: `pytest -q tests/test_contextstore.py tests/test_remember.py tests/test_confirm_forgets.py tests/test_makefiles.py tests/test_fileagent.py tests/test_autonomy.py tests/test_ws_persistence.py tests/test_perception.py`; `mypy --strict src/voice_os/contextstore.py src/voice_os/remember.py`; ruff on the three files (`p88-after1.txt`) | 261 passed, 290 subtests; mypy no issues; ruff clean: PASS |
+| 2026-11-26 20:43 | `scripts/gate.py --targeted --base 6a0f4532` with D5's message, D5 staged (`gate5.txt`) | exit 0, every check PASS (1 advisory: uncertified base): PASS; committed ffee45b7 |
+| 2026-11-26 20:45 | D6 (stretch): `pytest -q tests/test_contextstore.py tests/test_remember.py` with the ported `LockTests` (`lock-after1.txt`) | 125 passed, 85 subtests: PASS (no product change, so no failing run first: the tests pin behaviour the store has) |
 
 ## MANUAL-PENDING (Ahmad, by voice; nothing here was heard or spoken by a test)
 

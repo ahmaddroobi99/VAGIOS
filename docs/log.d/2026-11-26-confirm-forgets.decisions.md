@@ -218,3 +218,16 @@ store's pending changes (`_merge`) and is written by that step's own write-throu
 in one transaction. A forget's bound fingerprint (D1) covers the summaries' own times: should a step read the
 report between a forget's question and its "approve", the forget refuses with FORGET_CHANGED (the safe side), as for
 any other change.
+
+## D6. Stretch: PR #34's LockTests, ported
+
+**What.** The tag `archive/wt-merge-pr34-2026-11-21` holds three `LockTests` for `tests/test_contextstore.py` (a
+change, a forget and a forget-all that could not be written because another program held the file are finished by
+the next sync), left out at the consolidation of 2026-11-21 because main lacked the behaviour. **Check.** Today's
+store has it: refused changes wait, merged, in `_pending` / `_clear_all` and are made first by the next transaction
+(`_apply_scopes`), covered by `WriteFailureTests`. **Decision.** Port the three tests as `LockTests` on today's seam
+(`_locked`: another connection holds the file and the store waits 0.2 s), not PR #34's `store.busy_seconds` and
+`hold` (today's store has no `busy_seconds`; adding a setting only for tests would be new surface). They add what
+`WriteFailureTests` does not check: a changed value (A then B) reaches the file, and a forget-all leaves no byte of
+what it forgot. No product code changes, so there is no failing run first: the tests pin existing behaviour.
+Alternative: record "already covered" and port nothing (rejected: the two extra checks are cheap and were asked).
