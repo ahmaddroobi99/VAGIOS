@@ -17,4 +17,5 @@
   - [x] MANUAL-PENDING steps (unplug and re-plug while hands-free listens) in the testlog (not run)
 - Resources: no new thread or process; a lost microphone costs about 3 short `arecord` starts every 8 s instead of
   about 1800 a second (decisions D2).
-- Next: the next unchecked item; notes in `state/verification/mission-2026-11-25/mic-lost/checkpoints.md`.
+- Every item of W5-B is done; the live check (unplug and re-plug while hands-free listens) is MANUAL-PENDING for
+  Ahmad. Notes in `state/verification/mission-2026-11-25/mic-lost/checkpoints.md`.
