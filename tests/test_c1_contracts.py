@@ -117,7 +117,7 @@ DECISIONS = {
     "click_pointer": "abpp", "close_window": "cbpp", "compare_agent_answers": "aapp", "copy_selection": "abpp",
     "correct_remembered_place": "abpp", "correct_wrong_memory": "abpp", "create_file": "abpp",
     "create_folder": "abpp", "describe_screen": "abpp", "discard_change": "aapp", "explain_architecture": "abpp",
-    "explain_failures": "aapp", "explain_file": "aapp", "explain_project": "aapp", "explain_with_claude": "cbpp",
+    "explain_failures": "aapp", "explain_file": "aapp", "export_task_history": "abpp", "explain_project": "aapp", "explain_with_claude": "cbpp",
     "file_changes": "aapp", "find_folder": "aapp", "find_home_file": "aapp", "find_in_files": "aapp",
     "find_on_page": "abpp", "find_repository": "abpp", "focus_application": "abpp", "force_stop_app": "ebpp",
     "forget_context": "abpp", "forget_last": "abpp", "forget_project_context": "abpp", "hide_details": "aapp",
@@ -434,9 +434,11 @@ class HandsFreeConformanceTests(unittest.TestCase):
         self.assertEqual((added, gone), ([], []), "a change to what acts without her name is a reviewed change: update "
                                                   "tests/fixtures/direct-phrases.txt only when it was meant")
         # 406 at the base; 429 with the 23 tier 0 and 1 phrases of the editor-extension, desktop-settings and console
-        # packs (feat/aios-general-os), each reviewed at integration: reads and opens, none above tier 1.
-        self.assertEqual(len(found), 429)
-        self.assertEqual(hashlib.sha256("\n".join(found).encode()).hexdigest()[:16], "1d16e8316fbe53f8")
+        # packs (feat/aios-general-os), each reviewed at integration: reads and opens, none above tier 1. 434 with the
+        # five phrases of "export my task history" (feat/task-history-controls, MEM-006 a): tier 1, one new private
+        # file in Documents, nothing that exists changed, deleted or sent.
+        self.assertEqual(len(found), 434)
+        self.assertEqual(hashlib.sha256("\n".join(found).encode()).hexdigest()[:16], "7d0a967dfd13c6cd")
 
     def test_a_capability_that_acts_without_her_name_declares_no_deciding_effect(self):
         table = _table()

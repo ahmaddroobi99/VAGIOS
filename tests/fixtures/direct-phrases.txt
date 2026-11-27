@@ -28,6 +28,10 @@ disk space
 drive trash
 enable hands free
 explain the test results
+export my task history
+export my tasks
+export task history
+export the task history
 fast forward
 find my classroom os repository
 find the latest version of my thesis
@@ -301,6 +305,7 @@ restore the window
 resume the video
 return to git hub
 rewind
+save my task history
 scroll down
 scroll down five times
 scroll to the bottom

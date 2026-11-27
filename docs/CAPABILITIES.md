@@ -20,7 +20,7 @@ its category; its effects (what it does to the world: keys, pointer, type, clipb
 cloud_send, memory, network; "none" when it only reads or computes on this computer); whether it can be undone
 (yes, partial, no); and the capability that undoes it. Each audit record of its steps carries them (`Runtime._log`).
 
-159 capabilities, 84 of them from capability packs.
+160 capabilities, 85 of them from capability packs.
 
 | Capability | Base tier | Category | Effects | Reversible | Rollback | Repeat-safe | Timeout | Target | Method | Verification | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -105,6 +105,7 @@ cloud_send, memory, network; "none" when it only reads or computes on this compu
 | `create_folder` | 1 | filesystem | file_write | yes |  | no | 5 s | folder | file | effect | name, where |  | create a folder called notes in my home folder (1) |
 | `describe_screen` | 1 | desktop-app-control | cloud_send | partial |  | yes | 170 s | window | model | self_reported | none |  | describe my screen (1) |
 | `explain_architecture` | 1 | search-information | cloud_send | partial |  | yes | 170 s | project | model | self_reported | project |  | examine its architecture (1); explain the architecture (1); explain the project architecture (1) |
+| `export_task_history` | 1 | filesystem | file_write | yes |  | no | 10 s | none | file | effect | none | task history export | no recorded phrase |
 | `find_on_page` | 1 | browser-interaction | keys, pointer, type | yes |  | no | 20 s | tab | keys | self_reported | text |  | find installation on the page (1) |
 | `find_repository` | 1 | browser-navigation | clipboard, keys, network, pointer, type | yes | `page_control` | yes | 45 s | tab | keys | effect | name |  | no recorded phrase |
 | `focus_application` | 1 | desktop-app-control | pointer, spawn | yes | `key_action` | yes | 8 s | app | subprocess | effect | app |  | focus browser (1); focus file manager (1); focus files (1); focus fire folks (1) |
