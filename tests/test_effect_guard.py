@@ -270,6 +270,49 @@ class ContinuationTests(unittest.TestCase):
                 clock[0] = 0.0
 
 
+class LiveTests(unittest.TestCase):
+    """Guard readiness (a), GATE3_REVIEW finding 6, FINAL_SECURITY_REVIEW S8: a grant held past its expiry, or past its
+    step's own time limit, is not live, so an overdue worker's next effect is refused in enforce mode, never granted."""
+
+    def _granted(self, clock):
+        from tests.gateways import memory_gateway
+        from voice_os.authz import AuthorisationRequest
+
+        gateway = memory_gateway(registry_tier=lambda _name: 0, clock=clock)
+        grant = gateway.authorise(AuthorisationRequest(
+            owner="runtime", capability="start_agent_job", tier=0, tier_source="registry", arguments={}, summary="",
+            seconds=15.0, read_only=False, dry_run=False, effects=frozenset({"spawn"}))).grant
+        return gateway, grant
+
+    def test_a_grant_past_its_expiry_is_not_live(self):
+        from unittest import mock
+
+        now = [0.0]
+        gateway, grant = self._granted(lambda: now[0])
+        with mock.patch.object(authgate, "LIMIT", "enforce"), gateway.executing(grant):
+            authgate.require("spawn", "agentjobs.Board.start")  # within its time: granted
+            now[0] = authgate.GRACE + 1.0  # the request names no lifetime: it expires GRACE after it was made
+            with self.assertRaises(authgate.Unauthorised) as refused:
+                authgate.require("spawn", "agentjobs.Board.start")
+        self.assertNotIsInstance(refused.exception, authgate.Stopped)
+
+    def test_a_grant_past_its_step_s_own_time_limit_is_not_live_and_a_stop_of_its_token_is_stop(self):
+        from unittest import mock
+
+        for answer, raised in (("timed_out", authgate.Unauthorised), (True, authgate.Stopped)):
+            with self.subTest(answer=answer):
+                said: list[object] = [False]
+                gateway, grant = self._granted(lambda: 0.0)
+                with mock.patch.object(authgate, "LIMIT", "enforce"), \
+                        gateway.executing(grant, stopped=lambda said=said: said[0]):
+                    authgate.require("spawn", "agentjobs.Board.start")
+                    said[0] = answer
+                    with self.assertRaises(raised) as refused:
+                        authgate.require("spawn", "agentjobs.Board.start")
+                if raised is authgate.Unauthorised:
+                    self.assertNotIsInstance(refused.exception, authgate.Stopped)
+
+
 class GuardSettingTests(unittest.TestCase):
     """The shipped guard does nothing until the person's config/agent.txt says "effect_guard observe" or "enforce"
     (authgate.LIMIT, report.read_guard): the running Voice OS is never observed or refused by code it was not told to

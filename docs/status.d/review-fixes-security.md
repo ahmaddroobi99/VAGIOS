@@ -30,7 +30,12 @@
   - [x] R7 (P3) a later pipeline step's effect-log writes are not made under `Pipelines._lock` →
     `tests/test_agentpipes.py::StopTests::test_stop_is_not_held_up_while_a_later_step_s_effect_log_waits_and_that_step_then_never_starts`,
     `::test_a_stop_that_lands_as_a_later_step_s_job_starts_ends_that_job_and_says_the_step_was_cancelled` (decisions D7)
-  - [ ] Guard readiness for enforce: (a) `live()` and expiry, (b) the real installer's effect kinds, (c) S7
+  - [x] Guard readiness (a) `live()` reads a grant past its expiry or its step's time limit as not live →
+    `tests/test_effect_guard.py::LiveTests` (2 tests; decisions D8)
+  - [ ] Guard readiness (b) the real installer's effect kinds
+  - [x] Guard readiness (c) S7: already met at the base: `agents._spawn` is in `PRIMITIVES` (`authgate.py:747`, its
+    `require` at `agents.py:70`) and `lifecycle.raise_window` in `INTERNAL` (`authgate.py:788`), both pinned by
+    `tests/test_effect_guard.py::InternalEntryTests` and `PrimitiveTests`
   - [ ] R13 (P3) `media.read_tool` and `run_tool` share one helper
 - MANUAL-PENDING: 1 (the store's `promoted` value read from the live store; steps in the test log).
 - Blockers: none. Not pushed, not merged.

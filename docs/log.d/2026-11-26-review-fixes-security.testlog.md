@@ -30,6 +30,9 @@ store's search is patched, the installer is a fake; nothing left the machine and
 | 11-26 | `pytest tests/test_agentpipes.py -k "effect_log_waits or lands_as_a_later_step"` (R7 tests, before the change) | FAIL as intended: 2 failed: `stop_all` took 1.01 s (it waited on Pipelines._lock while step 2's `attempted` write was held; < 0.1 s expected); a Stop marked while step 2's job started left that job running to the end (steps `['done', 'done']`, expected `['done', 'cancelled']`) (`r7-fail.txt`) |
 | 11-26 | `pytest tests/test_agentpipes.py tests/test_effect_guard.py tests/test_effect_enforce.py tests/test_agentjobs.py`; `mypy --strict src/voice_os/agentpipes.py`, after the R7 change | 1 FAILED, 137 passed: the pin of `Board._cancel`'s callers (`test_effect_guard.py::InternalEntryTests`) did not name the new caller `agentpipes.Pipelines._start` (`r7-pass.txt`); the pin was updated on purpose (D7) |
 | 11-26 | the same four files and mypy again, after the pin change | PASS: 137 passed, 905 subtests passed in 41.29s; mypy: no issues found in 1 source file (`r7-pass2.txt`) |
+| 11-26 | `scripts/gate.py --targeted` on the staged R7 change (`gate7.txt`) | PASS, exit 0 (advisories only). Committed as 8dab7314 |
+| 11-26 | `pytest tests/test_effect_guard.py -k LiveTests` (guard readiness (a), before the change) | FAIL as intended: 3 failed, 1 passed: past its expiry the grant still read granted (no Unauthorised); after the token answered "timed_out" no refusal; after it answered a Stop, Stopped not raised (`guard-a-fail.txt`) |
+| 11-26 | `pytest tests/test_effect_guard.py tests/test_effect_enforce.py tests/test_authgate.py tests/test_agentpipes.py tests/test_actor_gateway.py`; `mypy --strict src/voice_os/authgate.py`, after the change | PASS: 225 passed, 319 subtests passed in 41.65 s; mypy: no issues found in 1 source file (`guard-a-pass.txt`) |
 
 ## MANUAL-PENDING
 

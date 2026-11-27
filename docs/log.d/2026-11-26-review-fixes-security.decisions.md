@@ -220,3 +220,31 @@ closes sharing like any other line the strict reader cannot read.
 - **Tests:** `tests/test_agentpipes.py::StopTests::test_stop_is_not_held_up_while_a_later_step_s_effect_log_waits_and_that_step_then_never_starts`
   (the `attempted` write held as another writer's lock holds it; `stop_all` returns in under 0.1 s; step 2 never
   starts), `::test_a_stop_that_lands_as_a_later_step_s_job_starts_ends_that_job_and_says_the_step_was_cancelled`.
+
+## D8. Guard readiness (a): a grant past its expiry or its step's time limit is not live
+
+- **Confirmed at the base** (`authgate.py`, `Gateway.executing`): the `live()` it gives the effect guard reads only
+  "the block has not ended, no Stop since it began, its scope not revoked". A grant whose own expiry
+  (`_Live.expires_at`: the request's lifetime + `GRACE`) has passed, or whose step's time limit has cancelled the
+  step's token (`runtime.py:918`, `stopped=` answers "timed_out"), still read live, so an overdue worker's next effect
+  read `granted` (GATE3_REVIEW finding 6; FINAL_SECURITY_REVIEW S8).
+- **Old behaviour:** in observe or enforce mode, an effect made inside the block after the grant's expiry or after the
+  caller's token was cancelled (Stop through the token, or the step's time limit) was granted.
+- **New behaviour:** `live()` is also false once `self.clock()` is past the grant record's `expires_at`, or once the
+  caller's `stopped` answers anything but "" (`_asked_to_stop`, the same reading `executing` already makes before the
+  body). The held grant's `stopped()` (Stop since the block began) also reads true when the caller's `stopped` answers
+  "stopped", so an effect after a Stop through the token is refused as Stop (`Stopped`), and after the step's time
+  limit as `Unauthorised` (not live). Effects within the grant's time and before its token is cancelled are unchanged.
+- **Where the person meets it:** only with `effect_guard enforce` in config/agent.txt (shipped "off"; LIMIT unchanged):
+  an action still acting after its own time limit or its grant's expiry is stopped at its next effect, recorded
+  `unauthorised_effect` with decision `not_live` (observe mode records it and lets it go on). With the guard off, the
+  same `live()` is read by `authgate.current()`, `Gateway.continues` and `Gateway.open_lease`, which already read Stop
+  and revocation: they now also read an overdue grant as none. Their callers ask inside a block that has just begun
+  (`ExtensionInstaller.install_addon` at its start, a pipeline's continuation as its first step starts, a lease inside
+  its question's grant), so nothing the person does today changes; `actorschedules` reads `current()` for the
+  decision id of its audit row after the write, which after a Stop already read none.
+- **Alternatives:** a timer that revokes the grant at expiry (a new thread per grant, which the brief rules out);
+  checking expiry in `require` itself (the guard would need the gateway's clock; `live` already holds it).
+- **Regression tests:** `tests/test_effect_guard.py::LiveTests::test_a_grant_past_its_expiry_is_not_live`,
+  `::test_a_grant_past_its_step_s_own_time_limit_is_not_live_and_a_stop_of_its_token_is_stop`; the existing
+  `tests/test_effect_enforce.py` (every kind, Stop inside the block) and `ContinuationTests` hold the rest.

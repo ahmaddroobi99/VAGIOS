@@ -1365,15 +1365,20 @@ class Gateway:
             self._grant_write("cancelled", grant, why, execution="not_started", attempt=attempt)
             raise Stopped()
         active = [True]
-        capability, owner = grant.scope.capability, grant.owner
+        capability, owner, expires_at = grant.scope.capability, grant.owner, record.expires_at
 
         def live() -> bool:
+            # Also not live past the grant's own expiry, or once the caller's ``stopped`` answers (its token: Stop, or
+            # the step's own time limit), so an overdue worker's next effect is never read as granted (GATE-3 review
+            # finding 6; FINAL_SECURITY_REVIEW S8).
             with self._lock:
-                return active[0] and self._stops == stops and not self._is_revoked(capability, owner)
+                held = active[0] and self._stops == stops and not self._is_revoked(capability, owner)
+            return held and self.clock() <= expires_at and not _asked_to_stop(stopped)
 
         def stopped_since() -> bool:
             with self._lock:
-                return self._stops != stops
+                moved = self._stops != stops
+            return moved or _asked_to_stop(stopped) == "stopped"
 
         token = _CURRENT.set(_Held(grant, record.effects if scope is None else scope, live, stopped_since))
         try:
