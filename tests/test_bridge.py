@@ -6,8 +6,13 @@ A Python stand-in plays the add-on's side of the protocol over real HTTP on
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import hmac
 import http.client
+import io
 import json
+import secrets
 import tempfile
 import threading
 import time
@@ -16,6 +21,7 @@ from pathlib import Path
 
 from tests.test_clicks import ClickDesk
 from tests.test_controls import _actor
+from voice_os import bridge as bridge_module
 from voice_os.bridge import BridgedScreen, BrowserBridge, controls_from, ensure_token, parse_snapshot
 
 TOKEN = "a" * 48
@@ -134,6 +140,133 @@ class BridgeTests(unittest.TestCase):
         self.assertNotEqual(ensure_token(path), first)
         with self.assertRaises(ValueError):
             BrowserBridge("short")
+
+
+def _expected(token: str, nonce: str, port: int) -> str:
+    """The proof by the rule itself, worked out apart from the server: HMAC-SHA256 (RFC 2104) keyed with the pairing
+    token over the add-on's nonce, the fixed context and the port."""
+    message = f"{nonce}|voice-os-bridge/v1/server-proof|{port}".encode()
+    return hmac.new(token.encode(), message, hashlib.sha256).hexdigest()
+
+
+def _challenge(port: int, nonce: object, **how: str) -> tuple[int, dict]:
+    """The add-on's question, asked without the token: prove that you hold it."""
+    status, payload = _request(port, "POST", "/v1/challenge", {"nonce": nonce}, token="", **how)
+    return status, (json.loads(payload) if payload else {})
+
+
+class ChallengeTests(unittest.TestCase):
+    """p7-p8 NFR-002.3 (audit finding addon-trusts-any-listener): the server proves that it holds the pairing token,
+    over a nonce the add-on chose, before the add-on sends its token or a page. An add-on from before the check never
+    asks, and is served as before."""
+
+    def setUp(self):
+        self.bridge = BrowserBridge(TOKEN, port=0)
+        self.port = self.bridge.start()
+        self.addCleanup(self.bridge.stop)
+
+    def _other(self, token: str) -> int:
+        other = BrowserBridge(token, port=0)
+        port = other.start()
+        self.addCleanup(other.stop)
+        return port
+
+    def test_the_server_proves_the_token_over_a_fresh_nonce(self):
+        nonce = secrets.token_hex(32)
+        status, answer = _challenge(self.port, nonce)
+        self.assertEqual(status, 200)
+        self.assertEqual(answer, {"proof": _expected(TOKEN, nonce, self.port)})
+        # Another nonce, another proof: the answer is about this question.
+        self.assertNotEqual(_challenge(self.port, secrets.token_hex(32))[1]["proof"], answer["proof"])
+        # A known answer, the same one the add-on's test has (tests/test_addon_js.py), so the two sides cannot drift
+        # apart together.
+        self.assertEqual(bridge_module.proof("a" * 48, "0" * 64, 47863),
+                         "c9b77e943ab1f81e7042407c31dbae0895ba78c4633403f2a2c6eceba97c2221")
+        self.assertEqual(bridge_module.PROOF_CONTEXT, "voice-os-bridge/v1/server-proof")
+
+    def test_a_wrong_or_replayed_proof_is_not_accepted(self):
+        # What an add-on holding TOKEN and paired with this port accepts for its nonce is one value.
+        def accepted(nonce: str, offered: str) -> bool:
+            return hmac.compare_digest(offered, _expected(TOKEN, nonce, self.port))
+
+        first, fresh = secrets.token_hex(32), secrets.token_hex(32)
+        recorded = _challenge(self.port, first)[1]["proof"]
+        self.assertTrue(accepted(first, recorded))
+        # Replayed: an answer recorded earlier, offered for a later nonce.
+        self.assertFalse(accepted(fresh, recorded))
+        # Wrong: a listener that holds another token.
+        forged = _challenge(self._other("b" * 48), fresh)[1]["proof"]
+        self.assertFalse(accepted(fresh, forged))
+        # Passed on: the right token's answer, fetched from the real Voice OS on another port by a listener in
+        # between (a relay, or a redirect the browser follows). The proof names the port it is for.
+        relayed = _challenge(self._other(TOKEN), fresh)[1]["proof"]
+        self.assertFalse(accepted(fresh, relayed))
+        self.assertTrue(accepted(fresh, _challenge(self.port, fresh)[1]["proof"]))
+
+    def test_the_proof_is_asked_without_the_token_and_gives_nothing_else(self):
+        # Without the token: a listener that was shown the token first could work out any proof itself.
+        nonce = secrets.token_hex(32)
+        status, answer = _challenge(self.port, nonce)
+        self.assertEqual((status, set(answer)), (200, {"proof"}))
+        # Asking is not being connected, and it is not a way to work: nothing but the proof comes back.
+        self.assertFalse(self.bridge.connected)
+        self.assertEqual(self.bridge.snapshot(), "The browser bridge add-on is not connected.")
+        # The checks every route has still hold: a web page, a page from a file or a sandbox, another host.
+        self.assertEqual(_challenge(self.port, nonce, origin="https://evil.example")[0], 403)
+        self.assertEqual(_challenge(self.port, nonce, origin="null")[0], 403)
+        self.assertEqual(_challenge(self.port, nonce, host="evil.example:80")[0], 403)
+        self.assertEqual(_challenge(self.port, nonce, origin="moz-extension://0d1e2f3a-add-on")[0], 200)
+        # Only this question is answered without the token.
+        self.assertEqual(_request(self.port, "GET", "/v1/challenge", token="")[0], 403)
+        self.assertEqual(_request(self.port, "GET", "/v1/challenge")[0], 404)
+        self.assertEqual(_request(self.port, "POST", "/v1/result", {"nonce": nonce}, token="")[0], 403)
+        self.assertEqual(_request(self.port, "GET", "/v1/poll", token="")[0], 403)
+
+    def test_a_nonce_that_is_not_thirty_two_bytes_in_hex_is_not_proved(self):
+        good = secrets.token_hex(32)
+        for nonce in (good[:-1], good + "0", good.upper() if good.upper() != good else "A" * 64, "g" * 64, "", 5, None,
+                      [good], {"nonce": good}, good + "\n", " " + good[1:]):
+            with self.subTest(nonce=str(nonce)[:20]):
+                self.assertEqual(_challenge(self.port, nonce), (400, {}))
+        for body in (b"[]", b"5", b'"' + good.encode() + b'"', b"{}", b"not json", b'{"nonce": "' + good.encode()):
+            with self.subTest(body=body[:20]):
+                self.assertEqual(self._raw(body), 400)
+        # A body over the limit is not read, and one with no length is not waited for.
+        self.assertEqual(self._raw(json.dumps({"nonce": good, "more": "x" * 300}).encode()), 413)
+        self.assertEqual(self._raw(b""), 413)
+        self.assertEqual(_challenge(self.port, good)[0], 200)
+
+    def _raw(self, body: bytes) -> int:
+        connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        connection.request("POST", "/v1/challenge", body=body, headers={"Host": f"127.0.0.1:{self.port}"})
+        status = connection.getresponse().status
+        connection.close()
+        return status
+
+    def test_an_add_on_that_never_asks_for_the_proof_still_works(self):
+        # The add-on in the owner's Firefox is the one from before the check until he reloads it.
+        addon = AddOn(self.port, PAGE)
+        self.addCleanup(setattr, addon, "stopped", True)
+        deadline = time.monotonic() + 3
+        while not self.bridge.connected and time.monotonic() < deadline:
+            time.sleep(0.02)
+        found = self.bridge.snapshot()
+        assert not isinstance(found, str), found
+        self.assertEqual(found.title, TITLE)
+
+    def test_no_token_nonce_or_proof_is_logged(self):
+        printed = io.StringIO()
+        nonce = secrets.token_hex(32)
+        with self.assertNoLogs(level="DEBUG"), contextlib.redirect_stderr(printed), \
+                contextlib.redirect_stdout(printed):
+            answer = _challenge(self.port, nonce)[1]["proof"]
+            _challenge(self.port, nonce[:-1])
+            _challenge(self.port, nonce, origin="https://evil.example")
+            _request(self.port, "GET", "/v1/poll", token="b" * 48)
+            self._raw(b"not json " + nonce.encode())
+        self.assertEqual(printed.getvalue(), "")
+        for secret in (TOKEN, nonce, answer):
+            self.assertNotIn(secret, printed.getvalue())
 
 
 class ReportTests(unittest.TestCase):

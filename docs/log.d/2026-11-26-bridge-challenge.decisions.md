@@ -1,0 +1,91 @@
+# Decisions — bridge-challenge — 2026-11-26 (D1–D4 written 2026-11-25, before the code)
+
+Branch `feat/bridge-challenge` from `integrate/finish-2026-11-22` 6a0f4532, worktree
+`.claude/worktrees/m-bridge-challenge`. Brief: batch W2-C of the completion run
+(`state/verification/mission-2026-11-25/plan/WAVES.md`): p7-p8 NFR-002.3 (audit finding `addon-trusts-any-listener`),
+the pairing and target-identity audit (the owner's directive, P0 item 6), FINAL_SECURITY_REVIEW S11 (added by the
+coordinator), and the snapshot part of base SPEC-8.6. Files: `src/voice_os/bridge.py`,
+`browser-extension/voice-os-bridge/` (never the manifest's permissions), `tests/test_bridge.py`,
+`tests/test_bridge_protocol.py`, `tests/test_addon_js.py`, one item in `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md`.
+
+## D1. What the person will meet (written before the code: the rule of 2026-11-16)
+
+The add-on gains a refusal. Voice OS itself asks, refuses and says nothing new.
+
+- **Old behaviour.** Once paired, the add-on sent `Authorization: Bearer <token>` with every poll to whatever
+  answered on 127.0.0.1:<port>, and posted the page's report to it. A program that listened on that port while Voice
+  OS was not running got the token with the first poll, and each page it then asked for. The options page said only
+  "Paired with Voice OS on port N." or "Not paired."
+- **New behaviour (an add-on reloaded from this version, 0.3.0).** Before it sends its token or a page, the add-on
+  asks the listener to prove that it holds the pairing token (D2). While the proof is missing or wrong it sends
+  nothing else: no token, no poll, no page. It asks again every five seconds, so it connects by itself when Voice OS
+  is there. The options page says which it is, after "Paired with Voice OS on port N.":
+  - "Voice OS proved it has the pairing token, so the add-on answers it."
+  - "Nothing answers on that port: Voice OS is not running, or its bridge is off."
+  - "The program on that port did not prove it has the pairing token (it answered 403), so nothing was sent to it. A
+    Voice OS from before this check cannot prove it: update Voice OS." (the number is the listener's answer)
+  - "The program on that port gave a wrong proof of the pairing token, so nothing was sent to it. If Voice OS made a
+    new pairing line, save it here again; otherwise another program is using the port."
+- **On the Voice OS side nothing changes for the person.** An add-on that refuses looks like an add-on that is not
+  there: "the add-on is not connected", and pages are read from the screen as before. No tier, question, approval or
+  spoken phrase changes.
+- **The owner's Firefox today.** It runs the old add-on until he reloads it (about:debugging, Reload). The old add-on
+  never asks for the proof and the server does not require it: poll and result are checked by the token exactly as
+  before, so nothing changes for him until the reload. After the reload the add-on must be paired with a Voice OS that
+  has this change: with an older one it refuses (the third sentence above). That is the safe direction, and the
+  reason it is written here.
+- **Regression tests.** Unchanged and still passing: every test in `tests/test_bridge.py` and
+  `tests/test_bridge_protocol.py` drives the server with a stand-in add-on that never asks for the proof (`AddOn`,
+  `KindAddOn`), so they are the proof that the old add-on keeps working; named on its own in
+  `tests/test_bridge.py::ChallengeTests::test_an_add_on_that_never_asks_for_the_proof_still_works`. New:
+  `tests/test_bridge.py::ChallengeTests` (the server) and `tests/test_addon_js.py::ChallengeTests` (the add-on's own
+  JavaScript under node, as that file already runs it), listed in `docs/status.d/bridge-challenge.md`.
+- **Kept in one commit** (`feat(bridge): …`), so it can be reverted alone.
+
+## D2. The proof: HMAC-SHA256 over the add-on's nonce, a fixed context and the port, asked without the token
+
+- **Decision.** `POST /v1/challenge` with `{"nonce": "<64 lower-case hex characters>"}` (32 bytes from
+  `crypto.getRandomValues`, new for every challenge) is answered `200 {"proof": "<64 hex>"}`, where the proof is
+  HMAC-SHA256 (RFC 2104) keyed with the pairing token over the text `<nonce>|voice-os-bridge/v1/server-proof|<port>`
+  (`voice_os.bridge.proof`). The add-on works out the same value with WebCrypto and compares the two as text, reading
+  every character whatever differs (`same` in `background.js`).
+- **The challenge is answered without the token**, to callers that pass the Host and Origin checks every route has.
+  It has to be: a listener that is sent the token can work out any proof itself, so an add-on that showed its token
+  first would learn nothing from the answer. What the route gives away is an HMAC of a caller-chosen 32-byte value
+  under a 192-bit key, which tells nothing about the key. It hands out no work and does not count as the add-on being
+  connected (pinned). Every other route checks the token exactly as before.
+- **The port is part of what is proved** (the pairing line is "port token"; the proof covers both). Without it, a
+  program on the add-on's port could pass the add-on's nonce on to the real Voice OS on another port and hand back its
+  answer; `fetch` would even do that by itself on a `307` redirect (seen in a spike: node's fetch re-posts the body).
+  With the port in the message that answer is the proof for the other port, and the add-on refuses it. The add-on's
+  requests also say `redirect: "error"`.
+- **Asked twice per page.** Before each poll (so the token goes only to a listener that just proved itself) and again
+  just before a page's report is posted (the proof before the poll can be 20 seconds old by then: the long poll).
+- **Alternatives.** (a) Send the token with the challenge: defeats it, as above. (b) One proof per Firefox session,
+  remembered: a listener that took the port later would be trusted on the old proof. (c) The proof inside the poll's
+  answer: the poll carries the token, so the token would still go out first. (d) No token on the wire at all (every
+  request signed, protocol version 2): the complete answer, but the server would have to drop the token check that the
+  owner's present add-on needs; see the finding in D4.
+- **Evidence.** `tests/test_bridge.py::ChallengeTests`, `tests/test_addon_js.py::ChallengeTests` (test log).
+
+## D3. How the add-on says why
+
+- **Decision.** One sentence in `browser.storage.local` under `status`, written only when it changes, shown by the
+  options page after the pairing line and refreshed while the page is open (`storage.onChanged`). Save and Forget
+  clear it, so a new pairing line never shows the old line's state.
+- **Alternatives.** A toolbar badge or a notification: each needs a new manifest key or permission, and a new add-on
+  permission is the owner's decision. The background page's console: nobody looks there.
+- **Nothing secret is written.** The sentences hold the listener's HTTP status at most; no token, nonce or proof goes
+  to storage or the console (pinned in `tests/test_addon_js.py`), and the server logs nothing (pinned in
+  `tests/test_bridge.py`).
+- **The manifest's version** goes from 0.2.2 to 0.3.0 so the reloaded add-on can be told from the old one in
+  about:addons. Its permissions are unchanged (pinned).
+
+## D4. Finding kept open: the token still travels after the proof
+
+After a proof the add-on sends the token with the poll and with the result, as the server's check needs (and as the
+owner's present add-on does). A program that takes the port in the instant between a proof and the next request would
+see it: the real Voice OS has to stop exactly then, and the program has to be waiting for the port. Closing it means
+signing each request instead of sending the token, and a server that no longer accepts the token alone, which would
+cut off the add-on the owner runs today. Proposed for after he has reloaded it: protocol version 2 (signed poll and
+result, the token check dropped). Recorded as `bridge-token-on-the-wire-after-proof` in the batch result.

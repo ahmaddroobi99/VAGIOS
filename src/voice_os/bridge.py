@@ -8,7 +8,10 @@ over HTTP on 127.0.0.1 only, and only after pairing with a token that Voice
 OS keeps in state/browser-bridge.token (mode 600). The add-on asks for work
 (long poll); Voice OS never reaches into the browser. Requests must name the
 loopback host (no DNS rebinding), carry the token, and come from no web page
-origin; bodies are size-limited and every field is checked, because page
+origin. Before the add-on sends its token or a page, Voice OS proves that it
+holds the token too: it answers the add-on's fresh nonce with an HMAC (RFC
+2104) of it under the token (``proof``, ``POST /v1/challenge``), so a program
+that took the port gets neither. Bodies are size-limited and every field is checked, because page
 content is untrusted: a name is data to match the words you said, never an
 instruction. The add-on only reads; clicking stays with voice_os.clicks,
 which checks tiers on the words and re-reads the controls just before it
@@ -18,6 +21,7 @@ windows whose page title matches, and the accessibility tree otherwise.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import math
@@ -61,6 +65,10 @@ KINDS = frozenset({"snapshot", "text"})
 MAX_HEADINGS = 200
 MAX_PAGE_TEXT = 40000
 MAX_HISTORY = 6
+# The server's proof of the pairing token (p7-p8 NFR-002.3): what the add-on asks with, and what is signed.
+MAX_CHALLENGE = 256
+NONCE = re.compile(r"[0-9a-f]{64}")
+PROOF_CONTEXT = "voice-os-bridge/v1/server-proof"
 
 
 @dataclass(frozen=True)
@@ -306,6 +314,14 @@ def ensure_token(path: Path = TOKEN_FILE) -> str:
     return token
 
 
+def proof(token: str, nonce: str, port: int) -> str:
+    """HMAC-SHA256 (RFC 2104) keyed with the pairing token over ``nonce|PROOF_CONTEXT|port``, in lower-case hex.
+    The port is the pairing line's other half: the right token's answer from a server on another port (a relay, a
+    redirect) is not the proof for the port the add-on asked (background.js proofOf works out the same)."""
+    message = f"{nonce}|{PROOF_CONTEXT}|{port}".encode()
+    return hmac.new(token.encode(), message, hashlib.sha256).hexdigest()
+
+
 class BrowserBridge:
     """The loopback side of the add-on's long poll. ``start()`` serves; ``snapshot()`` asks for one tab's controls."""
 
@@ -386,12 +402,16 @@ class BrowserBridge:
             self._kinds.pop(request, None)
             return self._results.pop(request)
 
-    def _allowed(self, handler: BaseHTTPRequestHandler) -> bool:
+    def _local(self, handler: BaseHTTPRequestHandler) -> bool:
+        """The request names the loopback host and comes from no web page."""
         host = handler.headers.get("Host", "")
         if host not in {f"127.0.0.1:{self.port}", f"localhost:{self.port}"}:
             return False
         origin = handler.headers.get("Origin")
-        if origin is not None and not origin.startswith("moz-extension://"):
+        return origin is None or origin.startswith("moz-extension://")
+
+    def _allowed(self, handler: BaseHTTPRequestHandler) -> bool:
+        if not self._local(handler):
             return False
         offered = handler.headers.get("Authorization", "").removeprefix("Bearer ").strip()
         return hmac.compare_digest(offered.encode(), self.token.encode())
@@ -406,7 +426,32 @@ class BrowserBridge:
         if data:
             handler.wfile.write(data)
 
+    def _challenge(self, handler: BaseHTTPRequestHandler) -> None:
+        """Prove the token over the add-on's nonce. Asked without the token (a listener shown the token could work
+        out any proof itself); it hands out no work and is not the add-on being connected."""
+        try:
+            length = int(handler.headers.get("Content-Length") or 0)
+        except ValueError:
+            self._reply(handler, 400)
+            return
+        if length <= 0 or length > MAX_CHALLENGE:
+            self._reply(handler, 413)
+            return
+        try:
+            body = json.loads(handler.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeError):
+            self._reply(handler, 400)
+            return
+        nonce = body.get("nonce") if isinstance(body, dict) else None
+        if not isinstance(nonce, str) or not NONCE.fullmatch(nonce):
+            self._reply(handler, 400)
+            return
+        self._reply(handler, 200, {"proof": proof(self.token, nonce, self.port)})
+
     def _handle(self, handler: BaseHTTPRequestHandler, method: str) -> None:
+        if method == "POST" and handler.path == "/v1/challenge" and self._local(handler):
+            self._challenge(handler)
+            return
         if not self._allowed(handler):
             self._reply(handler, 403)
             return

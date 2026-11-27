@@ -157,6 +157,29 @@ need the pairing from 1.1, and 1.6 needs the Voice OS window closed.
 |---|---|---|---|
 | pending (not run) | | | |
 
+### HW-1.1a Reload the add-on (0.3.0) and re-pair: Voice OS proves the token
+
+- **From:** p7-p8 NFR-002.3 (batch bridge-challenge); `browser-extension/voice-os-bridge/README.md` (add-on 0.3.0,
+  `POST /v1/challenge`). Automated: `tests/test_bridge.py::ChallengeTests`, `tests/test_addon_js.py::ChallengeTests`.
+- **Prerequisites:** HW-1.1 done, with a Voice OS that has this change. MANUAL-PENDING: needs your Firefox.
+- **Steps:**
+  1. `about:debugging#/runtime/this-firefox`: press Reload on Voice OS Bridge (or Remove it and load
+     `browser-extension/voice-os-bridge/manifest.json` again). `about:addons` shows version 0.3.0.
+  2. Open the add-on's options. If it says "Not paired.", run `./voice-os bridge pair` and save the line again.
+  3. Wait 10 seconds and reopen the options page.
+  4. On a page with an icon button say "AIOS, what can I click".
+  5. Quit Voice OS, wait 10 seconds and look at the options page again; start Voice OS again.
+- **Should happen:** step 3: "Paired with Voice OS on port 47863. Voice OS proved it has the pairing token, so the
+  add-on answers it." Step 4: named icon buttons, as in HW-1.1. Step 5: "... Nothing answers on that port: Voice OS
+  is not running, or its bridge is off.", and the first line again within about 10 seconds of the restart.
+- **Pass:** the three lines as above. **Fail:** "did not prove" or "a wrong proof" with this Voice OS running (record
+  the line), or the controls are not named after the reload.
+- **Undo:** none needed; the add-on stays temporary.
+
+| Status | Run on | Result | In TESTLOG |
+|---|---|---|---|
+| pending (not run) | | | |
+
 ### HW-1.2 Result picking and page reading through the Bridge (P7-1 to P7-4)
 
 - **From:** MIC "Phase 7 additions by voice"; FINAL Task 4 (read and summarize); BROWSER "Limits".

@@ -1,0 +1,27 @@
+# bridge-challenge (W2-C of the completion run, 2026-11-25)
+
+Branch `feat/bridge-challenge` from `integrate/finish-2026-11-22` 6a0f4532. Decisions and test log:
+`docs/log.d/2026-11-26-bridge-challenge.decisions.md`, `docs/log.d/2026-11-26-bridge-challenge.testlog.md`.
+
+## Checklist (requirement → tests)
+
+- [x] p7-p8 NFR-002.3, the server proves the pairing token before the add-on sends anything (finding
+  `addon-trusts-any-listener`) → `tests/test_bridge.py::ChallengeTests` (6 tests: the proof over a fresh nonce,
+  wrong or replayed proofs, asked without the token and giving nothing else, nonce shape and size, the old add-on
+  still served, nothing logged), `tests/test_addon_js.py::ChallengeTests` (12 tests: no page data before the proof,
+  an old server refused with a reason, wrong/replayed/relayed proofs, nothing on the port, the proof asked again
+  before the page leaves, state written only on change, no secret stored or logged, paired port and no redirect,
+  the same proof on both sides, the comparison reads every character, the reloaded add-on with the real server over
+  HTTP, no new permission). Add-on 0.3.0. MANUAL-PENDING: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` HW-1.1a.
+- [ ] FINAL_SECURITY_REVIEW S11, cap the Bridge server's concurrent connections (coordinator's extra item).
+- [ ] Pairing and target-identity audit (directive P0-6).
+- [ ] base SPEC-8.6, snapshot part (a field's label and `maxLength`), only if cheap.
+
+## Open findings
+
+- `bridge-token-on-the-wire-after-proof` (decisions D4): after a proof the token still travels with poll and
+  result. Closing it is protocol version 2 (signed requests), after the owner has reloaded the add-on.
+
+## Next step
+
+S11 (its own commit), then the audit, then SPEC-8.6.
