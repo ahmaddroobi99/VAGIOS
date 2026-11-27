@@ -27,7 +27,9 @@
     `tests/test_cli_check.py::CheckTests::test_the_guard_s_mode_is_printed`; the window's start-log line is
     deferred (`panel.py`, batch W2-D's file; decisions D5)
   - [x] SEC-4 (P3) the rollback comment in `authgate.py` names the real switch → a comment, no test (decisions D6)
-  - [ ] R7 (P3) a later pipeline step's effect-log writes are not made under `Pipelines._lock`
+  - [x] R7 (P3) a later pipeline step's effect-log writes are not made under `Pipelines._lock` →
+    `tests/test_agentpipes.py::StopTests::test_stop_is_not_held_up_while_a_later_step_s_effect_log_waits_and_that_step_then_never_starts`,
+    `::test_a_stop_that_lands_as_a_later_step_s_job_starts_ends_that_job_and_says_the_step_was_cancelled` (decisions D7)
   - [ ] Guard readiness for enforce: (a) `live()` and expiry, (b) the real installer's effect kinds, (c) S7
   - [ ] R13 (P3) `media.read_tool` and `run_tool` share one helper
 - MANUAL-PENDING: 1 (the store's `promoted` value read from the live store; steps in the test log).

@@ -196,3 +196,27 @@ closes sharing like any other line the strict reader cannot read.
   every composition root, so with `effect_guard enforce` in the file it would still enforce.
 - **Test:** none (a comment); the existing pins of `MODE`, `MODES` and `LIMIT` in `tests/test_effect_guard.py` and
   `tests/test_effect_enforce.py` hold the code it describes.
+
+## D7. R7: a pipeline step's job starts outside the lock Stop takes
+
+- **Confirmed at the base** (`agentpipes.py` `Pipelines._start`): the step's job was launched inside
+  `with self._lock:`; for a later step that launch runs `Gateway.continuing` → `executing`, which writes `attempted`
+  (fsync'd) and the end event, each waiting up to the effect log's lock wait (0.2 s) when another writer holds it.
+  Stop's `agentpipes.stop_all` → `Pipelines._mark` takes the same lock on the window's thread, so Stop waited with it.
+- **Change:** `_start` checks and decides under the lock as before, then launches after releasing it, and takes the
+  lock again to keep the job for the pipeline. A later step's continuation is given `stopped=` "the pipeline is
+  marked" (`Pipelines._marked`), so a Stop that marks the pipeline while `attempted` is written refuses the job before
+  it starts (recorded `cancelled`, `not_started`; the step is skipped as before). A Stop that marks it after the job
+  started is seen when the job is kept: the job is ended (`Board._cancel`, no wait) and the step is recorded
+  `cancelled` with its job id (as a running step is when Stop marks it). One pipeline runs at a time
+  (`run_pipeline`), so no other step can start in between; the busy check is unchanged.
+- **Alternatives:** an `RLock` (Stop would still wait); launching on a separate thread (a new thread per step, which
+  the brief rules out); passing the request's cancel token to `Board.start` (Stop's mark is not that token).
+- **Unchanged for the person:** what is said for Stop, cancel, a failed or refused step; step 1 under the start's own
+  grant (also launched outside the lock now, with the same checks).
+- **Pin changed on purpose:** `tests/test_effect_guard.py::InternalEntryTests::test_the_callers_of_each_internal_entry_are_the_pinned_ones`
+  names `agentpipes.Pipelines._start` as a caller of the unguarded `Board._cancel` (Voice OS ending a job it started and
+  cannot keep, as `begin` and `_run` already do).
+- **Tests:** `tests/test_agentpipes.py::StopTests::test_stop_is_not_held_up_while_a_later_step_s_effect_log_waits_and_that_step_then_never_starts`
+  (the `attempted` write held as another writer's lock holds it; `stop_all` returns in under 0.1 s; step 2 never
+  starts), `::test_a_stop_that_lands_as_a_later_step_s_job_starts_ends_that_job_and_says_the_step_was_cancelled`.

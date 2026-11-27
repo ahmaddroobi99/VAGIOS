@@ -322,33 +322,62 @@ class Pipelines:
             busy = self.jobs.running(stage.agent)
             if not problem and busy:
                 problem = f"{stage.label} was busy with another job, on {busy[0].name}, so I started nothing"
-            stopped = False
-            if not isinstance(ready, str) and not problem:
-                try:
-                    job, problem = self._launch(stage, ready, earlier, ctx, later if index else None)
-                except Stopped:
-                    # Stop came since the pipeline was approved, and its continuation was refused as Stop (Stop's
-                    # first part lands before it marks the pipelines): it ends as Stop's own mark would end it.
-                    self._end(pipe, CANCELLED, "you said stop")
-                    stopped = True
-                else:
-                    if not problem:
-                        stage.state, stage.job = RUNNING, job.id
-                        self._jobs[pipe.id] = job
+            # Only one pipeline runs at a time (run_pipeline), so no other step starts while this one does.
+            starting = not isinstance(ready, str) and not problem
             if problem:
                 stage.state, stage.error = FAILED, problem.rstrip(".")
                 self._end(pipe, FAILED, f"step {index + 1} of {len(pipe.steps)}, {stage.label}, did not start")
+        stopped = False
+        if starting:
+            # Started outside the lock (R7): a later step's continuation writes the effect log (fsync'd, each write
+            # waiting up to its lock's wait), and Stop's mark takes this lock. A Stop that marks the pipeline while
+            # the continuation's "attempted" is written refuses the job before it starts (``stopped``); one that
+            # marks it once the job has started is seen when the job is kept, below, and the job ends.
+            job: Job | None = None
+            try:
+                job, problem = self._launch(stage, ready, earlier, ctx, later if index else None,
+                                            lambda: self._marked(pipe))
+            except Stopped:
+                stopped = True
+            finally:
+                with self._lock:
+                    ended = pipe.state != RUNNING
+                    if stopped and not ended:
+                        # Stop came since the pipeline was approved, and its continuation was refused as Stop (Stop's
+                        # first part lands before it marks the pipelines): it ends as Stop's own mark would end it.
+                        self._end(pipe, CANCELLED, "you said stop")
+                    elif not stopped and job is not None and not problem:
+                        stage.job = job.id
+                        if ended:
+                            stage.state = CANCELLED  # Stop or a cancel marked it while this job started
+                        else:
+                            stage.state = RUNNING
+                            self._jobs[pipe.id] = job
+                    elif not stopped and problem and not ended:
+                        stage.state, stage.error = FAILED, problem.rstrip(".")
+                        self._end(pipe, FAILED, f"step {index + 1} of {len(pipe.steps)}, {stage.label}, did not start")
+            if ended and job is not None and not problem and not stopped:
+                self.jobs._cancel(job, wait=False)  # Voice OS ends the job Stop came too late to keep from starting
+                stopped = True
+            elif ended:
+                stopped = True
         self.save(pipe)
         return None if stopped else problem
 
+    def _marked(self, pipe: Pipeline) -> bool:
+        """Stop or a cancel has marked the pipeline (it no longer runs): its next step's job does not start."""
+        with self._lock:
+            return pipe.state != RUNNING
+
     def _launch(self, stage: Any, ready: Any, earlier: list[tuple[int, str, str]], ctx: Any,
-                later: Any) -> tuple[Any, str]:
+                later: Any, marked: Any = None) -> tuple[Any, str]:
         """Step 1 under the start's own grant; a later step under its continuation (``later``), refused with what
-        to say when the gateway refuses it (a revocation, its time or its uses spent); Stopped when Stop refused it."""
+        to say when the gateway refuses it (a revocation, its time or its uses spent); Stopped when Stop refused it,
+        or when ``marked`` (Stop's mark of the pipeline) answers true once the continuation's start was written."""
         if later is None:
             return agentjobs.launch(stage.arguments(), ready[0], ready[1], self.jobs, earlier)
         try:
-            with ctx.gateway.continuing(later):
+            with ctx.gateway.continuing(later, stopped=marked):
                 return agentjobs.launch(stage.arguments(), ready[0], ready[1], self.jobs, earlier)
         except Stopped:
             raise

@@ -138,8 +138,9 @@ class InternalEntryTests(unittest.TestCase):
             "raise_window": {"panel.run_panel"},  # a second start: the running window comes forward (finding 5)
             "_stop_ours": {"extension.ExtensionInstaller._open", "extension.ExtensionInstaller.install_addon"},
             "_cancel": {"agentjobs.Board.cancel", "agentjobs.Board.start", "agentjobs.Board.stop_all",
-                        # the pipeline's own ends of a job it started and cannot keep, or cannot go on with
-                        "agentpipes.Pipelines.begin", "agentpipes.Pipelines._run"},
+                        # the pipeline's own ends of a job it started and cannot keep, or cannot go on with; _start:
+                        # a job Stop or a cancel marked the pipeline against while it started (R7)
+                        "agentpipes.Pipelines.begin", "agentpipes.Pipelines._run", "agentpipes.Pipelines._start"},
             "_end_group": {"agentjobs.Board._watch", "agentjobs.Board._watch_adopted", "agentjobs.Board._finish",
                            "agentjobs.Board._cancel", "agentjobs.Board.start"},
         }

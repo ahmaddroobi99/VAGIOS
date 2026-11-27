@@ -441,6 +441,70 @@ class StopTests(PipelineFixture):
         self.assertIsNone(self.record("claude"))
         self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]), ("cancelled", ["done", "skipped"]))
 
+    def test_stop_is_not_held_up_while_a_later_step_s_effect_log_waits_and_that_step_then_never_starts(self):
+        # R7 of the architecture review: a later step's continuation writes its "attempted" event (fsync'd, waiting up
+        # to the effect log's lock wait for another writer) while Pipelines._lock was held, and Stop's stop_all takes
+        # that lock. The write is held here as another writer's lock would hold it, released after 1 s at the latest.
+        from voice_os import agentpipes
+
+        gateway = self.actor.runtime.gateway
+        real = gateway._grant_write
+        entered, release = threading.Event(), threading.Event()
+
+        def write(event, *args, **kwargs):
+            if event == "attempted" and threading.current_thread().name.startswith("agent-pipeline-"):
+                entered.set()
+                release.wait(10)
+            return real(event, *args, **kwargs)
+
+        timer = threading.Timer(1.0, release.set)
+        with mock.patch.object(gateway, "_grant_write", side_effect=write):
+            self.approve()
+            self.assertTrue(entered.wait(10))
+            timer.start()
+            began = time.monotonic()
+            agentpipes.stop_all(self.actor.runtime)
+            took = time.monotonic() - began
+            release.set()
+            timer.cancel()
+            saved = self.settled()
+        self.assertLess(took, 0.1)
+        time.sleep(0.3)
+        self.assertIsNone(self.record("claude"))
+        self.assertEqual((saved["state"], saved["error"]), ("cancelled", "you said stop"))
+        self.assertEqual([step["state"] for step in saved["steps"]], ["done", "skipped"])
+
+    def test_a_stop_that_lands_as_a_later_step_s_job_starts_ends_that_job_and_says_the_step_was_cancelled(self):
+        # R7: the later step's job starts outside Pipelines._lock; a Stop that marks the pipeline between its last
+        # check and the job being kept for the pipeline is seen when it is kept: the job ends, the step is cancelled.
+        from voice_os import agentpipes
+
+        real = agentjobs.launch
+        stops: list[float] = []
+
+        def stop() -> None:
+            pipes: agentpipes.Pipelines = self.actor.runtime.agent_pipelines
+            pipes.stop_all()  # Stop's mark, from the window's thread; the job is kept for the pipeline only after it
+            stops.append(time.monotonic())
+
+        def launch(arguments, *args, **kwargs):
+            started = real(arguments, *args, **kwargs)
+            if arguments["agent"] == "claude":
+                stopper = threading.Thread(target=stop)
+                stopper.start()
+                stopper.join(5)
+            return started
+
+        with mock.patch.object(agentjobs, "launch", side_effect=launch):
+            self.approve()
+            saved = self.settled()
+        self.assertEqual(len(stops), 1)
+        self.assertEqual((saved["state"], saved["error"]), ("cancelled", "you said stop"))
+        self.assertEqual([step["state"] for step in saved["steps"]], ["done", "cancelled"])
+        claude = {job.agent: job for job in self.board.jobs()}["claude"]
+        self.assertEqual((saved["steps"][1]["job"], claude.state), (claude.id, "cancelled"))
+        self.assertEqual(self.board.running(), [])
+
     def test_a_failed_or_timed_out_step_stops_the_pipeline_and_says_which_step_and_why(self):
         reason = "it ended with exit code 3: starting [withheld] see the docs"
         cases = (
