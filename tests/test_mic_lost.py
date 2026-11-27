@@ -16,6 +16,8 @@ import unittest
 from typing import Any
 from unittest import mock
 
+from tests.test_app_start import _actor
+from tests.test_m1 import Desk
 from voice_os import handsfree, listen, panel
 from voice_os.cancel import CancelToken
 from voice_os.handsfree import HandsFree
@@ -246,6 +248,36 @@ class HandsFreeTests(unittest.TestCase):
         finally:
             stack.stop()
         self.assertEqual(clock.sleeps, [handsfree.LOST_FIRST_PAUSE])
+
+
+class PushToTalkTests(unittest.TestCase):
+    def test_a_hold_with_a_lost_microphone_says_so_and_chooses_again(self) -> None:
+        actor = _actor(Desk(), lambda _argv: None)
+        fake = _window(actor)
+        sound = _Sound(WEBCAM, alive=set())
+        stack = sound.patched()
+        try:
+            said = panel.Panel._listen_and_act(fake, CancelToken())
+        finally:
+            stack.stop()
+        # Today's words for no device, not "I did not catch that."
+        self.assertEqual(said, "No microphone is available.")
+        self.assertEqual(sound.started, ["plughw:1,0"])
+        # The device is forgotten: the hint stops naming the webcam, and the next hold chooses again.
+        self.assertIsNone(fake.device)
+        hint = panel.Panel._hint(fake)
+        self.assertTrue(hint.startswith("No microphone is available."), hint)
+        self.assertNotIn("C920", hint)
+        chosen: list[int] = []
+
+        def pick() -> tuple[str, str]:
+            chosen.append(1)
+            fake.holding = False  # let go: nothing is recorded
+            return ("plughw:2,0", "HD Pro Webcam C920 USB Audio")
+
+        with mock.patch.object(panel, "pick_device", pick):
+            self.assertEqual(panel.Panel._listen_and_act(fake, CancelToken()), "")
+        self.assertEqual((chosen, fake.device), ([1], ("plughw:2,0", "HD Pro Webcam C920 USB Audio")))
 
 
 if __name__ == "__main__":

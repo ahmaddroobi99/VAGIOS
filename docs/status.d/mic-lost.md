@@ -8,7 +8,7 @@
   - [x] C1/A1 hands-free: pause 1 s doubling to 8 s, the device chosen again, said once, resumes by itself →
     `HandsFreeTests::test_a_lost_microphone_is_retried_with_a_pause_and_never_in_a_tight_loop`,
     `::test_the_lamp_does_not_say_the_microphone_is_on_while_it_is_lost`, `::test_sound_coming_back_resumes_listening`
-  - [ ] C1/A1 push-to-talk: "No microphone is available.", the device forgotten and chosen again →
+  - [x] C1/A1 push-to-talk: "No microphone is available.", the device forgotten and chosen again →
     `PushToTalkTests::test_a_hold_with_a_lost_microphone_says_so_and_chooses_again`
   - [ ] A6: an error in a hands-free turn is said and shown (Failed lamp); the held button says it too →
     `ErrorTests::test_an_error_in_a_hands_free_turn_is_said_and_shown`

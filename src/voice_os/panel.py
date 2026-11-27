@@ -1040,7 +1040,10 @@ class Panel:
         )
         if token.cancelled:
             return "Stopped."
-        if audio is None:
+        if audio is None or audio is NO_SOUND:
+            # The recorder could not start, or it ended before delivering anything (the device is gone or busy):
+            # forget the device, so the hint names none and the next hold chooses again (panel finding A1).
+            self.device = None
             return self.actor.accept("", microphone_open=False)
         self._idle_show("Working", "Transcribing. The microphone is off.")
         busy = (
