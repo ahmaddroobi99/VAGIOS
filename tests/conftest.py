@@ -188,14 +188,15 @@ def _capability_coverage(request: pytest.FixtureRequest) -> Any:
     if T6_RAN != T6_SUITES or not _whole(request.config):
         return  # not every runtime suite ran whole: nothing to judge
     from tests.gateway_sentinel import RAN, coverage_problems
-    from tests.test_capability_coverage import NEVER_RUN
+    from tests.test_capability_coverage import NEVER_RUN, UNSTABLE
     from voice_os.registry import CAPABILITIES
 
     record = os.environ.get(CAPABILITY_RECORD_ENV, "")
     if record:
         Path(record).write_text("".join(f"{name}\n" for name in sorted(RAN)), encoding="utf-8")
         return
-    problems = coverage_problems(CAPABILITIES, RAN, NEVER_RUN)
+    # UNSTABLE: run only when other test files ran first; never counted as run (tests/test_capability_coverage.py).
+    problems = coverage_problems(CAPABILITIES, RAN - UNSTABLE, NEVER_RUN)
     if problems:
         pytest.fail("detailed-b NFR-006: " + "; ".join(problems))
 

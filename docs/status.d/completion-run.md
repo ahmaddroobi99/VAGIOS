@@ -22,6 +22,10 @@
     `docs/SYSTEM_DESIGN_CURRENT.md` names add-on 0.3.0 and the challenge request.
   - [x] From budget-and-guards: `docs/AUTONOMY.md` describes the `spend_cap` setting (what is counted, what the
     person hears, what is not capped).
+- The first whole-suite run with budget-and-guards merged (688296d0) had one failure and one error, both from
+  that batch's new test helpers meeting the whole suite, neither a product defect: fixed here (decisions D7 and D8
+  of `2026-11-27-completion-run-4`). The phrases step of `scripts/test_all.sh` no longer depends on which window
+  is in front (D9).
 - Independent verification of 820742e3 by three reviewers (the voice-to-action path, reliability, the person's path
   from install to stop) on 2026-11-27: no release-blocking defect, 21 findings, five of them high. Three fix
   batches are being built (first-run, mic-lost, docs-first-run); the rest is planned and listed in the decisions.

@@ -43,6 +43,15 @@ NEVER_RUN: frozenset[str] = frozenset({
     "test_results", "theme_status", "undo_editor_setting", "undo_files", "undo_os_setting", "use_option"
 })
 
+# Run during the runtime's suites only when the whole suite runs, not when those suites run on their own: what an
+# earlier test file leaves in the process decides it (found on 2026-11-27 by the first whole-suite run of this
+# ratchet, `docs/log.d/2026-11-27-completion-run-4.decisions.md`). Until a test of their own runs them in one of the
+# runtime's suites they stay on NEVER_RUN, and a run that happens to call them is not told to take them off: the
+# ratchet must give the same answer whatever else ran. This set may only shrink too.
+UNSTABLE: frozenset[str] = frozenset({
+    "file_changes", "latest_file", "open_again", "open_option", "organize_files", "undo_files",
+})
+
 
 class RecordTests(unittest.TestCase):
     def test_the_sentinel_records_each_capability_it_sees_run(self):
@@ -70,6 +79,11 @@ class RatchetTests(unittest.TestCase):
 
     def test_every_name_on_the_list_is_a_registered_capability(self):
         self.assertEqual(sorted(NEVER_RUN - set(CAPABILITIES)), [])  # a name gone from the registry leaves the list
+
+    def test_a_capability_that_runs_only_in_the_whole_suite_is_on_the_list_and_never_judged_as_run(self):
+        self.assertEqual(sorted(UNSTABLE - NEVER_RUN), [])  # it stays "never run" until a test of its own runs it
+        registered = {"a", "b", "c"}
+        self.assertEqual(coverage_problems(registered, {"a", "c"} - {"c"}, {"b", "c"}), [])  # c ran by accident
 
 
 if __name__ == "__main__":

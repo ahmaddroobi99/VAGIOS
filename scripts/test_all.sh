@@ -258,7 +258,7 @@ PHRASES=(  # "phrase|a fragment the answer must contain" (case is ignored)
   "new tab|new tab"
   "maximize this window|maximize the window"
   "minimize this window|minimize the window"
-  "start dictation|write in"
+  "start dictation|write in||not in focus"
   "stop dictation|Stopped"
   "approve|nothing to approve"
   "what do you remember|what I remember"
@@ -281,7 +281,8 @@ for case in sys.argv[1:]:
         said = answer_phrase(phrase, dry_run=True)
     except Exception as exc:  # a crash is a failure
         said = f"CRASH {type(exc).__name__}: {exc}"
-    ok = not said.startswith("CRASH") and want.lower() in said.lower()
+    # "a||b": either answer is right (a dry run still reads which window is in front of the real desktop)
+    ok = not said.startswith("CRASH") and any(part.lower() in said.lower() for part in want.split("||"))
     bad += not ok
     print(f"{'ok  ' if ok else 'FAIL'} {phrase!r} -> {said!r}" + ("" if ok else f"  (expected: {want!r})"), flush=True)
 print(f"{len(sys.argv) - 1 - bad} of {len(sys.argv) - 1} phrases answered as expected")

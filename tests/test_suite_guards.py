@@ -81,7 +81,7 @@ def test_this_computer_is_no_network():
         server.listen(1)
         with socket.socket() as client:
             client.connect(server.getsockname())
-    path = str(Path(tempfile.mkdtemp()) / "socket")
+    path = "probe.socket"  # in the run's own folder: a socket path holds 108 bytes, and a temp folder can be longer
     with socket.socket(socket.AF_UNIX) as server:
         server.bind(path)
         server.listen(1)
