@@ -17,12 +17,15 @@
   - [x] I-7, `read_report` private → `tests/test_confirm_forgets.py::PrivacyTests::test_read_report_leaves_a_length_in_the_audit_log` (decisions D3).
   - [x] REQ-P8-005.2, the planner is given each item's age →
     `tests/test_contextstore.py::PlannerNoteTests::test_each_remembered_item_reaches_the_planner_with_its_age` (decisions D4).
-  - [ ] REQ-P8-005.8, retention from last use → `tests/test_contextstore.py`.
+  - [x] REQ-P8-005.8, retention from last use; the running task keeps what it read →
+    `tests/test_contextstore.py::LastUseTests` (eight tests, fake clock; decisions D5; no schema change). Readers whose
+    item depends on their arguments outside this batch's files (`move_files`, `rename_files`, `create_file`,
+    `create_folder`) do not renew yet: one `ContextStore.use` line each (D5).
   - [ ] Stretch: PR #34's `LockTests`.
 - What the person meets: "forget that", "that is wrong", "clear this task context", "forget this project" and
   "forget the context" say what they will forget and wait for "approve" (tier 2; they were tier 0); "discard the
   change" names the proposed change and waits too, and read-only mode now blocks it. Read-only,
   dry-run and hands-free rules are as strict as before.
-- MANUAL-PENDING (Ahmad): the five questions heard and answered by voice (test log).
+- MANUAL-PENDING (Ahmad): the five questions heard and answered by voice (numbered steps in the test log).
 - Blockers: none. Not pushed, not merged.
-- Next: REQ-P8-005.8 (retention from last use), then the stretch (PR #34's LockTests).
+- Next: the stretch (PR #34's LockTests, ported to today's `_locked` seam).

@@ -164,3 +164,57 @@ the last title, which is quoted data).
 **Tests.** `tests/test_contextstore.py::PlannerNoteTests::test_each_remembered_item_reaches_the_planner_with_its_age`
 (new; a fake clock, five ages), and `::test_restored_results_and_summary_are_labelled_remembered_not_on_the_screen`
 (its two assertions now include "(under a minute old)": moved up, not loosened).
+
+## D5. REQ-P8-005.8, retention counts from last use; expiry spares what the running task read (written before the code)
+
+**Old.** A remembered item expires `RETENTION_SECONDS` (7 days) after its last change (`Entry.expires = updated +
+retention`, `contextstore.sync`); reading it to act (opening the folder in use's main file, reading or saving the
+report, "open it again") does not renew it, and `ContextStore.expire` removes an item past its time even while the
+task of several steps that read it is still running
+(`tests/test_contextstore.py::ExpiryTests::test_an_item_that_expires_while_running_leaves_the_session_too`, which
+stays as it is: no task read that item).
+
+**New.** (1) A step that reads a remembered item to act on it renews it: its `expires` becomes the step's time plus
+the retention, written to the file in the same short transaction as the step's write-through; for the page summaries
+each summary's own time is renewed too (they expire by their own times, `_expire_reports`). (2) While a task of
+several steps or a plan runs (`current_task(active_only=True)`), an item a step of that task read is never removed
+by `expire` (nor are the summaries by `_expire_reports`); once that task is over the item expires as any other.
+Which steps read which item is a table in `contextstore.py` (`READS`, capability -> items, the pattern of
+`PAGE_PICKS`), applied in `ContextStore.after`; "open it again", whose item depends on its argument, renews exactly
+the page or the file it opened (`remember.run_open_again` calls `ContextStore.use`). Nothing the person hears
+changes: "I keep them for 7 days" stays true (7 days from the last use); no tier, question or refusal changes.
+
+**Why no new column.** `expires` already holds "last use + retention" once a use renews it; a `used` column would
+repeat it (`used = expires - retention`). No schema change means no migration of an existing
+`state/context.sqlite3`: the file stays at schema 2 and an older build still reads it. The age said to the planner
+(D4) stays the time of the last change (`updated`): a use does not make the content newer. Alternatives: (a) a
+`used` column, schema 3, migrated in place (rejected: no information `expires` lacks, and a migration is the one
+risk the brief names); (b) renew every item the session holds after every step (rejected: nothing would ever expire
+while Layla is in use, which keeps memory longer than the person asked); (c) renew what the planner was shown
+(`planner_notes`, rejected for the same reason: every planned command would renew it); (d) track reads with a
+wrapped notes dict (rejected: `runtime.py` owns the notes and is outside this batch; a wrapper cannot see reads of
+plain text values).
+
+**The table (each verified in the reader's code, 2026-11-26).** `place`: `main_file`, `open_file_here`,
+`project_tech`, `search_docs` (each calls `options.place(ctx.notes)` unconditionally, `fileagent.py:294,597,496,522`);
+`summaries`: `read_report`, `save_report` (`report.py:249,263`), `save_summary_file` (`makefiles._gathered`, :222).
+Left out on purpose, and why: `move_files`/`rename_files` read the folder in use only when no fresh list is shown
+(`fileops._these`), `create_file`/`create_folder` read the folder made only for "it"/"there"
+(`makefiles._place`), so a table entry would renew what the step did not read; the remembered search is information
+only (a pick reads the page again, `pick_result`, `choose_option`). Each of these needs one `ContextStore.use` line
+in its own module (outside this batch's files): the smallest next step, recorded in the result.
+
+**Regression tests (written first).** `tests/test_contextstore.py::LastUseTests`:
+`test_a_step_that_reads_an_item_renews_its_retention` (fake clock: read at day 6, kept at day 12, in the file too,
+gone at day 13 + 1 s), `test_a_step_that_does_not_read_it_does_not_renew_it`,
+`test_the_summaries_read_for_the_report_are_renewed_each`,
+`test_expiry_never_removes_what_the_running_task_read` (and it expires once that task is over),
+`test_what_another_task_read_is_not_spared`, `test_the_summaries_the_running_task_read_stay_until_it_ends`,
+`test_open_again_renews_only_what_it_opened`, and
+`test_every_capability_in_the_table_is_registered`.
+
+**D5 as built (2026-11-26, after the tests).** As written above. The renewal of a step that reads waits in the
+store's pending changes (`_merge`) and is written by that step's own write-through, so a step still changes the file
+in one transaction. A forget's bound fingerprint (D1) covers the summaries' own times: should a step read the
+report between a forget's question and its "approve", the forget refuses with FORGET_CHANGED (the safe side), as for
+any other change.

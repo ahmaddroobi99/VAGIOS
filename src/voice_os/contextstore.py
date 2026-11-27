@@ -8,8 +8,9 @@ Three kinds of memory, kept apart:
   and file in use, the last web search and its result titles, the page and the file last opened, the page summaries,
   and the file or folder last made. After every step the runtime runs, each item whose notes changed is cleaned by
   one sanitizer and written through to ``state/context.sqlite3`` with the task it belongs to, when it was remembered
-  and when it expires (RETENTION_SECONDS after its last change; each page summary RETENTION_SECONDS after it was
-  made, by a time kept with it in the file only). The window restores them at start (a search made
+  and when it expires (RETENTION_SECONDS after its last change or its last use by a step that read it, READS; each
+  page summary RETENTION_SECONDS after it was made or last read, by a time kept with it in the file only). While a
+  task of several steps runs, nothing a step of it read expires. The window restores them at start (a search made
   before the restart only as information, which never chooses a pick); the command line keeps them in memory, as it
   keeps tasks.
 - Execution history: ``state/audit.jsonl`` (voice_os.audit, voice_os.recall). It is read, never copied here.
@@ -53,7 +54,7 @@ if TYPE_CHECKING:
     from voice_os.files import ApprovedRoot
     from voice_os.report import AgentSettings
 
-# How long a remembered item is kept after its last change. A week covers "yesterday's task" and the weekend.
+# How long a remembered item is kept after its last change or use. A week covers "yesterday's task" and the weekend.
 RETENTION_SECONDS = 7 * 24 * 3600.0
 RETENTION_SAID = "7 days"
 SCHEMA = 2
@@ -67,6 +68,14 @@ MAX_TITLES = 20
 MAX_REPORTS = 20
 # Steps that open a search result: a page whose title (and, when read, address) the step confirmed.
 PAGE_PICKS = frozenset({"pick_result", "open_option"})
+# The steps that read a remembered item to act on it, by item (REQ-P8-005.8): when one runs, the item's retention
+# counts again from then, and while a task of several steps runs nothing a step of it read expires (ContextStore.use).
+# Only steps that read the item whatever their arguments are here (each checked in its code); one whose item depends
+# on its arguments says itself what it read (voice_os.remember.run_open_again).
+READS: dict[str, frozenset[str]] = {
+    "place": frozenset({"main_file", "open_file_here", "project_tech", "search_docs"}),
+    "summaries": frozenset({"read_report", "save_report", "save_summary_file"}),
+}
 
 # Shapes of secrets beyond voice_os.llm.scrub's key shapes: a named secret with a value ("password: …", "token is
 # …"), a cookie or bearer header, a user name and password inside an address, a private key block, a JSON web token,
@@ -323,6 +332,17 @@ def _fresh(values: dict[str, Any], since: float) -> dict[str, Any] | None:
         for key in ("summary", "summary_url", "summary_time"):
             kept.pop(key, None)
     return kept if _without_times(kept) else None
+
+
+def _renewed(values: dict[str, Any], now: float) -> dict[str, Any]:
+    """The summaries item's values with each page summary's time made ``now`` (none later is moved back): all of them
+    were read (ContextStore.use), so each counts its retention again from now."""
+    renewed = dict(values)
+    if isinstance(renewed.get("report_times"), list):
+        renewed["report_times"] = [max(float(stamp), now) for stamp in renewed["report_times"]]
+    if "summary_time" in renewed:
+        renewed["summary_time"] = max(float(renewed["summary_time"]), now)
+    return renewed
 
 
 def _load_summaries(values: dict[str, Any]) -> dict[str, Any]:
@@ -695,6 +715,10 @@ class ContextStore:
         # holds that, it is remembered, not seen in this session (planner_notes).
         self._loaded: dict[tuple[str, str], str] = {}
         self._order = 0
+        # The items, by (scope, item), a step of the task now running read (use), and that task's id: none of them
+        # expires until another task, or none, runs (_spared).
+        self._reads_task = ""
+        self._reads: set[tuple[str, str]] = set()
         self._memory: sqlite3.Connection | None = None
         if path is not None and not persist:
             self._read_only_copy(path)
@@ -1164,6 +1188,7 @@ class ContextStore:
             page = opened_page(capability, verified, said, notes, before)
             if page is not None:
                 notes[OPENED_PAGE] = page
+            self.use([name for name, readers in READS.items() if capability in readers], notes)
             self.sync(notes, capability=capability, verified=verified, audit_task_id=audit_task_id,
                       action_id=action_id)
         except Exception as error:  # the step's own result must reach the person whatever happens here
@@ -1212,17 +1237,54 @@ class ContextStore:
         self._apply(writes, deletes, scope=scope)
         return len(writes) + len(deletes)
 
+    def use(self, names: Iterable[str], notes: dict[str, Any]) -> None:
+        """A step read these items of the scope in use to act on them (REQ-P8-005.8): each one the session holds counts
+        its retention again from now (the page summaries each by its own time, _renewed), and while a task of several
+        steps or a plan runs none of them expires (_spared). The renewal waits for the step's own write-through (after,
+        sync), so a step still changes the file in one transaction. What the file does not keep (refused) is renewed in
+        the session only."""
+        now = self.clock()
+        task = self.current_task(active_only=True)
+        if task != self._reads_task:
+            self._reads_task, self._reads = task, set()
+        renewed: list[Entry] = []
+        for name in dict.fromkeys(names):
+            entry = self.entries.get(name)
+            if entry is None or not _raw(BY_NAME[name], notes):
+                continue
+            if task:
+                self._reads.add((self._active_scope, name))
+            entry.expires = max(entry.expires, now + self.retention)
+            if entry.values is not None:
+                if name == "summaries":
+                    entry.values = _renewed(entry.values, now)
+                renewed.append(entry)
+        if renewed:
+            self._merge([(self._active_scope, renewed, [])])
+
+    def _spared(self) -> set[str]:
+        """The items of the scope in use a step of the task now running read (use): none of them expires while it
+        runs. With no task running, or another one, none is spared."""
+        task = self.current_task(active_only=True)
+        if not task or task != self._reads_task:
+            self._reads_task, self._reads = task, set()
+            return set()
+        return {name for scope, name in self._reads if scope == self._active_scope}
+
     def expire(self, notes: dict[str, Any], now: float | None = None) -> list[str]:
-        """Items whose time is up leave the session and the file; their names."""
+        """Items whose time is up leave the session and the file, but not one the running task read (_spared); their
+        names."""
         moment = self.clock() if now is None else now
-        gone = [entry for entry in self.entries.values() if entry.expires <= moment]
+        spared = self._spared()
+        gone = [entry for entry in self.entries.values() if entry.expires <= moment and entry.item not in spared]
         for entry in gone:
             self.expired[entry.item] = entry.said()
             values = entry.values
             self._expired_paths[(self._active_scope, entry.item)] = (
                 named_paths(entry.item, BY_NAME[entry.item].load(values)) if values is not None else set())
         self._drop([entry.item for entry in gone], notes)
-        self._expire_reports(notes, moment)
+        if "summaries" not in spared:
+            self._expire_reports(notes, moment)
         return [entry.item for entry in gone]
 
     def _expire_reports(self, notes: dict[str, Any], moment: float) -> None:

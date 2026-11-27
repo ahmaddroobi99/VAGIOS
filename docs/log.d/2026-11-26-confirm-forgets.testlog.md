@@ -27,3 +27,17 @@ desktop, microphone or speaker result.
 | 2026-11-26 18:55 | D4 tests first: `pytest -q tests/test_contextstore.py -k PlannerNoteTests`, before the code (`p82-before.txt`) | 6 failed (5 subtests + the restored-label test), 3 passed: FAIL as intended (no age) |
 | 2026-11-26 18:45 | `scripts/gate.py --targeted --base 6a0f4532` with D3's message, D3 staged (`gate3.txt`) | exit 0, every check PASS (1 advisory: uncertified base): PASS; committed f97c6a88 |
 | 2026-11-26 19:13 | D4 focused: `pytest -q tests/test_contextstore.py tests/test_autonomy.py tests/test_consent_fixes.py tests/test_cloud_consent.py tests/test_remember.py tests/test_ws_persistence.py`; `mypy --strict src/voice_os/contextstore.py` (`p82-after1.txt`) | 247 passed, 518 subtests; mypy no issues: PASS |
+| 2026-11-26 19:20 | `scripts/gate.py --targeted --base 6a0f4532` with D4's message, D4 staged (`gate4.txt`) | exit 0, every check PASS (1 advisory: uncertified base): PASS; committed 85343e6e |
+| 2026-11-26 20:31 | D5 tests first: `pytest -q tests/test_contextstore.py -k LastUseTests`, before the code (`p88-before.txt`) | 6 failed, 2 passed: FAIL as intended (a read renews nothing, expiry spares nothing; the two that pass pin what must not change: a step that reads nothing, another task's read) |
+| 2026-11-26 20:33 | D5 focused: `pytest -q tests/test_contextstore.py tests/test_remember.py tests/test_confirm_forgets.py tests/test_makefiles.py tests/test_fileagent.py tests/test_autonomy.py tests/test_ws_persistence.py tests/test_perception.py`; `mypy --strict src/voice_os/contextstore.py src/voice_os/remember.py`; ruff on the three files (`p88-after1.txt`) | 261 passed, 290 subtests; mypy no issues; ruff clean: PASS |
+
+## MANUAL-PENDING (Ahmad, by voice; nothing here was heard or spoken by a test)
+
+1. On a search results page, say "open the second result", then "forget that": hear "I will forget the page ...
+   Say approve to Forget the last thing I remembered."
+2. Say "reject": "what do you remember" still names that page.
+3. Say "forget that" again, then "approve": hear "Forgotten: ...".
+4. Do the same for "that is wrong", "clear this task context", "forget this project" (with a project in use) and
+   "forget the context": each says what it will forget and waits; "reject" keeps everything; "approve" forgets.
+5. Ask for a code change so a change is proposed, then say "discard the change": hear the change named; "reject"
+   keeps it ("show the change" still shows it); say it again and "approve": the proposal is gone.

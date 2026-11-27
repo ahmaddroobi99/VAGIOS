@@ -32,7 +32,9 @@ from voice_os.contextstore import (
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
-from voice_os.remember import bind_forget, bind_open_again, run_correct_wrong, run_forget_last, run_recall_context
+from voice_os.remember import (
+    bind_forget, bind_open_again, run_correct_wrong, run_forget_last, run_open_again, run_recall_context,
+)
 from voice_os.report import AgentSettings, add_to_report
 from tests.grants import with_grant
 
@@ -486,6 +488,137 @@ class ExpiryTests(Base):
         self.assertEqual(store.expire(notes), ["file"])
         self.assertEqual(notes, {})
         self.assertNotIn(b"notes.txt", self.raw())
+
+
+class LastUseTests(Base):
+    """REQ-P8-005.8 (decisions D5): retention counts from the last use (a step that reads an item to act renews it),
+    and expiry never removes an item the running task read."""
+
+    DAY = 24 * 3600.0
+    PLACE = {"place": {"folder": "/home/a/Documents/project"}}
+
+    def running(self) -> tuple[ContextStore, list[str]]:
+        """A store whose running task is what the list holds ("" for single commands)."""
+        task = [""]
+        return ContextStore(self.path, clock=self.clock, task=lambda: task[0], roots=lambda: ()), task
+
+    def step(self, store: ContextStore, capability: str, notes: dict[str, object]) -> None:
+        store.after(capability, True, "Done.", notes, store.before(notes))
+
+    def test_a_step_that_reads_an_item_renews_its_retention(self):
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += 6 * self.DAY
+        self.step(store, "open_file_here", notes)
+        self.assertEqual(store.entries["place"].expires, self.clock.now + RETENTION_SECONDS)
+        self.clock.now += 6 * self.DAY
+        self.assertEqual(store.expire(notes), [])
+        # The renewal is in the file: a restart keeps it too.
+        self.assertIn("place", self.store().entries)
+        self.clock.now += 1 * self.DAY
+        self.assertEqual(store.expire(notes), ["place"])
+        self.assertNotIn(b"project", self.raw())
+
+    def test_a_step_that_does_not_read_it_does_not_renew_it(self):
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store = self.store()
+        store.sync(notes)
+        expires = store.entries["place"].expires
+        self.clock.now += 6 * self.DAY
+        for capability in ("recall_context", "open_app", "pick_result"):
+            self.step(store, capability, notes)
+        self.assertEqual(store.entries["place"].expires, expires)
+        self.clock.now += 1 * self.DAY
+        self.assertEqual(store.expire(notes), ["place"])
+
+    def test_the_summaries_read_for_the_report_are_renewed_each(self):
+        notes: dict[str, object] = {}
+        store = self.store()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 5 * self.DAY
+        add_to_report(notes, "Newer page", "Newer summary text.", "https://en.wikipedia.org/wiki/New")
+        store.sync(notes)
+        self.clock.now += 1 * self.DAY
+        self.step(store, "read_report", notes)
+        self.clock.now += 6 * self.DAY
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Old page", "Newer page"])
+        restored: dict[str, object] = {}
+        self.store().restore(restored)
+        self.assertEqual([entry[0] for entry in restored["reports"]], ["Old page", "Newer page"])
+        self.clock.now += 1 * self.DAY
+        store.sync(notes)
+        self.assertNotIn("reports", notes)
+        self.assertNotIn(b"summary text", self.raw())
+
+    def test_expiry_never_removes_what_the_running_task_read(self):
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store, task = self.running()
+        store.sync(notes)
+        task[0] = "plan-1"
+        self.clock.now += 1 * self.DAY
+        self.step(store, "main_file", notes)
+        # Past even the renewed time, while the task that read it still runs.
+        self.clock.now += RETENTION_SECONDS + 1
+        self.assertEqual(store.expire(notes), [])
+        self.step(store, "open_app", notes)
+        self.assertEqual(notes["place"], self.PLACE["place"])
+        self.assertIn("place", store.entries)
+        task[0] = ""
+        self.assertEqual(store.expire(notes), ["place"])
+        self.assertNotIn("place", notes)
+        self.assertNotIn(b"project", self.raw())
+
+    def test_what_another_task_read_is_not_spared(self):
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store, task = self.running()
+        store.sync(notes)
+        task[0] = "plan-1"
+        self.step(store, "main_file", notes)
+        task[0] = "plan-2"
+        self.clock.now += RETENTION_SECONDS + 1
+        self.assertEqual(store.expire(notes), ["place"])
+
+    def test_the_summaries_the_running_task_read_stay_until_it_ends(self):
+        notes: dict[str, object] = {}
+        store, task = self.running()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        task[0] = "plan-1"
+        self.step(store, "save_report", notes)
+        self.clock.now += RETENTION_SECONDS + 1
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Old page"])
+        task[0] = ""
+        store.sync(notes)
+        self.assertNotIn("reports", notes)
+        self.assertNotIn(b"Old summary", self.raw())
+
+    def test_open_again_renews_only_what_it_opened(self):
+        gone = str(self.base / "Documents" / "gone.txt")
+        notes: dict[str, object] = {OPENED_FILE: gone, OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += 6 * self.DAY
+        said = run_open_again({"what": "file"}, SimpleNamespace(notes=notes, memory=store))
+        self.assertEqual(said, "gone.txt is gone, so I did not open it.")
+        self.assertEqual(store.entries["file"].expires, self.clock.now + RETENTION_SECONDS)
+        self.clock.now += 1 * self.DAY
+        self.assertEqual(store.expire(notes), ["page"])
+        self.assertIn(OPENED_FILE, notes)
+
+    def test_every_capability_in_the_table_is_registered(self):
+        from voice_os.contextstore import ITEMS, READS
+        from voice_os.registry import CAPABILITIES
+
+        self.assertTrue(READS)
+        for item, capabilities in READS.items():
+            self.assertIn(item, {known.name for known in ITEMS})
+            for capability in capabilities:
+                with self.subTest(capability=capability):
+                    self.assertIn(capability, CAPABILITIES)
 
 
 class ReportRetentionTests(Base):

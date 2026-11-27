@@ -510,11 +510,23 @@ def run_open_again(arguments: dict[str, str], ctx: Any) -> str:
         return "Say open the page again, or open the file again."
     if arguments["what"] == "file":
         file = _file(ctx.notes)
-        return "I remember no file that I opened." if file is None else _open_file(ctx, file)
+        if file is None:
+            return "I remember no file that I opened."
+        _used(ctx, "file")
+        return _open_file(ctx, file)
     page = _page(ctx.notes)
     if page is None or not page["url"]:
         return "I remember no page address to open again."
+    _used(ctx, "page")
     return _open_page(ctx, page)
+
+
+def _used(ctx: Any, name: str) -> None:
+    """The remembered item this step read to act on counts its retention again from now (REQ-P8-005.8,
+    voice_os.contextstore.ContextStore.use)."""
+    memory = _memory(ctx)
+    if memory is not None:
+        memory.use([name], ctx.notes)
 
 
 def _open_file(ctx: Any, file: Path) -> str:
