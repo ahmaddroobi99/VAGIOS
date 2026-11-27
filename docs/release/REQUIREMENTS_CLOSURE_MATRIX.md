@@ -1,6 +1,6 @@
 # Requirements closure matrix
 
-> Describes: branch `integrate/finish-2026-11-22` at `520d5234fb4cbdc499c1f60d6b68af4d57154c07` (base `main` 19b68814), written 2026-11-26.
+> Describes: branch `integrate/finish-2026-11-22` at `520d5234fb4cbdc499c1f60d6b68af4d57154c07` (base `main` 19b68814), written 2026-11-27.
 > Edition: 1 (code batches still in progress are listed under "Not in this candidate yet").
 
 State: release candidate; automated checks pass at `520d5234` ([FINAL_TEST_RESULTS.md](FINAL_TEST_RESULTS.md)); human acceptance pending. No row here was accepted at the microphone, the speakers, the real browser or the desktop.
@@ -117,7 +117,7 @@ The gap is closed by a batch merged into the candidate. The tests are on fakes; 
 
 ### 4.2 In a batch of this run (wave 2) (36)
 
-These rows are being worked in a wave-2 batch of this run. The batches are not merged: none of this is in the candidate (section 5).
+These rows are being worked in a wave-2 batch of this run. None of this is in the candidate; W2-0b, W2-C, W2-F were merged into the integration branch after it, the others are not merged (section 5).
 
 | requirement | what it asks | table status | batch | what the candidate already has |
 |---|---|---|---|---|
@@ -465,19 +465,23 @@ A recorded decision or the requirement document itself changed or removed these.
 
 ## 5. Not in this candidate yet
 
-The candidate is `520d5234`. The batches below are planned or in progress on their own branches; nothing of them is merged. Their rows are in sections 4.2 to 4.4.
+The candidate is `520d5234`. Nothing of the batches below is in it. 3 of them were merged into the integration branch `integrate/finish-2026-11-22` after it; the others are planned, in progress on their own branches, or set aside. Their rows are in sections 4.2 to 4.4.
 
-| batch | branch | rows of the six tables | state (2026-11-26 18:43 MST) |
+| batch | branch | rows of the six tables | state (2026-11-27 16:16 MST) |
 |---|---|---:|---|
-| W2-0a review-fixes-security | `fix/phase9-security` | 3 | implement, 5 commits on its branch |
-| W2-0b review-fixes-reliability | `fix/phase9-reliability` | 2 | implement, 4 commits on its branch |
-| W2-A confirm-forgets | `authz/confirm-forgets` | 6 | implement, 3 commits on its branch |
-| W2-C bridge-challenge | `feat/bridge-challenge` | 2 | implement, 0 commits on its branch |
-| W2-F budget-and-guards | `feat/budget-and-test-guards` | 8 | implement, 3 commits on its branch |
-| W2-B private-fields | `authz/private-fields` | 4 | waits, 0 commits on its branch |
-| W2-D stop-anywhere | `feat/stop-anywhere` | 3 | waits, 0 commits on its branch |
-| W2-G task-history | `feat/task-history-controls` | 4 | implement, 0 commits on its branch |
-| W2-E heard-right | `feat/heard-right` | 4 | waits, 0 commits on its branch |
+| W2-0a review-fixes-security | `fix/phase9-security` | 3 | fix, 12 commits on its branch |
+| W2-0b review-fixes-reliability | `fix/phase9-reliability` | 2 | merged into the integration branch after this SHA, at `66cb05fa` (2026-11-27 10:09 MST) |
+| W2-A confirm-forgets | `authz/confirm-forgets` | 6 | fix, 7 commits on its branch |
+| W2-C bridge-challenge | `feat/bridge-challenge` | 2 | merged into the integration branch after this SHA, at `b1741c3b` (2026-11-27 11:08 MST) |
+| W2-F budget-and-guards | `feat/budget-and-test-guards` | 8 | merged into the integration branch after this SHA, at `080bf045` (2026-11-27 11:25 MST) |
+| W2-B private-fields | `authz/private-fields` | 4 | implement, 0 commits on its branch |
+| W2-D stop-anywhere | (no branch yet; planned `feat/stop-anywhere`) | 3 | implement, no branch yet |
+| W2-G task-history | `feat/task-history-controls` | 4 | fix, 2 commits on its branch |
+| W2-E heard-right | (no branch yet; planned `feat/heard-right`) | 4 | deferred on 2026-11-27: its confidence floor would ship at 0 (off) until the owner calibrates it at the microphone (CHECKPOINT.md) |
+| W5-S untrusted-steps | `authz/untrusted-steps` | – | implement, 0 commits on its branch |
+| W5-A first-run | `fix/first-run` | – | implement, 4 commits on its branch |
+| W5-B mic-lost | `fix/mic-lost` | – | review, 6 commits on its branch |
+| W5-E docs-first-run | `docs/first-run` | – | review, 5 commits on its branch |
 | W3-A1 step-outcomes | (none yet) | 8 | planned, not started |
 | W3-A2 action-contracts | (none yet) | 14 | planned, not started |
 | W3-B plan-recovery | (none yet) | 17 | planned, not started |
@@ -489,8 +493,10 @@ The candidate is `520d5234`. The batches below are planned or in progress on the
 | W4-E documents-and-resume | (none yet) | 7 | planned, not started |
 | W4-F orb-and-hints | (none yet) | 4 | planned, not started |
 | W4-G measurements | (none yet) | 12 | planned, not started |
+| W4-H route-by | (none yet) | 0 | planned, not started |
 
-W2-0a and W2-0b also fix findings of the two independent reviews of 2026-11-25 that are not requirement rows; `SECURITY_REVIEW.md` of this edition (in this folder, written by another part) lists those.
+W2-0a and W2-0b also fix findings of the two independent reviews of 2026-11-25 that are not requirement rows; [SECURITY_REVIEW.md](SECURITY_REVIEW.md) lists those.
+The wave-5 batches fix findings of the independent panel of 2026-11-27 (`panel/<lens>/result.json` of the mission folder), not requirement rows, so no row is counted for them; [SECURITY_REVIEW.md](SECURITY_REVIEW.md) §3.4 and [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) give the findings.
 
 ## 6. How this document is made
 
@@ -502,7 +508,7 @@ It is generated, not written by hand. From the main checkout:
   --date "$(date +%F)" --stages <saved round_state.py output> --stages-time "<when it was taken>"
 ```
 
-This edition: `--sha 520d5234fb4cbdc499c1f60d6b68af4d57154c07`, `--stages release-docs/round-state-A2.txt` (the output of `round_state.py`, taken 2026-11-26 18:43 MST).
+This edition: `--sha 520d5234fb4cbdc499c1f60d6b68af4d57154c07`, `--stages release-docs/round-state-R1.txt` (the output of `round_state.py`, taken 2026-11-27 16:16 MST).
 
 Inputs, all under `state/verification/mission-2026-11-25/`:
 
