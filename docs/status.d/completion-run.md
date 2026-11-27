@@ -10,6 +10,8 @@
     decisions file with what happens to each.
   - [x] `feat/bridge-challenge` (3e04996b, batch bridge-challenge) as b1741c3b on 2026-11-27. Two independent
     reviews (security and correctness): approved, with low and info notes only (decisions D3).
+  - [x] `feat/budget-and-test-guards` (88107254, batch budget-and-guards) as 080bf045 on 2026-11-27. Review (full
+    lens): approved with three low notes (decisions D5 of `2026-11-27-completion-run-3`).
 - Handed over by batches and done here:
   - [x] R8 of the architecture-reliability review (from review-fixes-reliability, whose base had no
     `CHANGELOG.md`): the "Upgrading" section no longer says `state/approvals.jsonl` is only appended to. It names
@@ -18,6 +20,8 @@
   - [x] From bridge-challenge (whose base had no such page): `docs/runbooks/bridge-not-paired.md` has the four
     sentences the add-on's options page shows since add-on 0.3.0, with what each means and what to do;
     `docs/SYSTEM_DESIGN_CURRENT.md` names add-on 0.3.0 and the challenge request.
+  - [x] From budget-and-guards: `docs/AUTONOMY.md` describes the `spend_cap` setting (what is counted, what the
+    person hears, what is not capped).
 - Independent verification of 820742e3 by three reviewers (the voice-to-action path, reliability, the person's path
   from install to stop) on 2026-11-27: no release-blocking defect, 21 findings, five of them high. Three fix
   batches are being built (first-run, mic-lost, docs-first-run); the rest is planned and listed in the decisions.

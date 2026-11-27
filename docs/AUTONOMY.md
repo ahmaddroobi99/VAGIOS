@@ -110,6 +110,23 @@ The switches:
 | `providers` | `openrouter groq gemini devdigest cerebras openrouter-free openrouter-pro` | Order to try; remove any you do not want; `local` keeps everything on this computer. |
 | `cloud_files` | `yes` | Project files (explanations, code changes, new tests) may go to the cloud model, each time after `approve`. |
 
+**Spend caps (`spend_cap`, since 080bf045).** A line `spend_cap <provider> <amount>` caps what that provider may cost
+in one day: dollars of the cost the provider itself reports, or credits for `devdigest`, counted from
+`state/logs/model-usage.jsonl`. No line means no cap, and none is set: the amounts are yours.
+
+- When a cap is reached, that provider is skipped until the next day and the next model answers. The reply of that
+  turn starts with "<provider> reached today's spend cap of <amount>, so the next model answers until tomorrow.",
+  once a day, and "model status" says "Spend cap reached today: <provider>."
+- The cap is checked before a request, so one request can go past it (its cost is known only from the reply).
+- Caps are per provider name: `openrouter`, `openrouter-pro` and `openrouter-free` use one key and are capped
+  separately.
+- A provider that reports no cost (the free tiers) never reaches a cap above 0. `spend_cap <provider> 0` means that
+  provider is not asked.
+- A `spend_cap` line that cannot be read (a mistyped provider, an amount that is not a number of zero or more, an
+  extra word) makes the whole file read closed: nothing leaves this computer, and `./voice-os check` names the line.
+- Not capped: a read-only or dry-run run (`--read-only`, `--dry-run`). It does not write the usage log and keeps no
+  count, although a cloud request made in it still costs money.
+
 Anything shaped like an API key or `password: …` is replaced with `[withheld]` before a prompt is sent. Lines like that in command output are withheld too.
 
 ## Developer commands: an allowlist, not a shell
