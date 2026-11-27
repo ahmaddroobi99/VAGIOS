@@ -88,7 +88,8 @@ command and quitting, in order. It has not been tried on a clean machine (MANUAL
 This section says what the code does. The orb and the details window have not been checked on the screen
 (MANUAL-PENDING, [HARDWARE_ACCEPTANCE_CHECKLIST.md](HARDWARE_ACCEPTANCE_CHECKLIST.md)).
 
-**Start it** from the applications menu (**Voice OS**), or from a terminal:
+**Start it** from the applications menu (**Layla**; an entry written before 2026-11-10 still says Voice OS, see
+[Layla](#layla)), or from a terminal:
 
 ```bash
 cd /home/ahmad/Desktop/OS && ./voice-os
@@ -126,10 +127,10 @@ Last, Screen and Next lines, the Stop and Pause buttons, and Settings.
 | Open this window when Layla starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
 | Quit Layla | Turns the microphone off and closes the orb and the details window. |
 
-The first start asks "Start Voice OS when you log in?" inside the details window. That window is hidden by
+The first start asks "Start Layla when you log in?" (**Yes** or **Not now**) inside the details window. That window is hidden by
 default, so right-click the orb once to answer, or use `./voice-os install`.
 
-**Quitting.** Settings → **Quit Voice OS**. A Voice OS started in a terminal also quits on Ctrl+C there. Started
+**Quitting.** Settings → **Quit Layla**. A Voice OS started in a terminal also quits on Ctrl+C there. Started
 from the menu, each start and stop is written with its reason to `state/logs/panel.log`.
 
 ### Supported desktop
@@ -697,7 +698,7 @@ Known limits:
 The reply is: "I cannot read the browser's player from here: a security rule blocks it when Voice OS was started
 inside VS Code. Start Voice OS from the applications menu for playback control." A process started inside VS Code
 carries VS Code's AppArmor label, and snap Firefox refuses its player (MPRIS) calls (docs/TESTLOG.md, 2026-11-01
-14:58, test A). Quit Voice OS (Settings → Quit Voice OS) and start it from the menu. Started from VS Code's
+14:58, test A). Quit it (Settings → **Quit Layla**) and start it from the menu. Started from VS Code's
 terminal, Voice OS also refuses to quit VS Code: "I will not stop Visual Studio Code: Voice OS itself runs inside
 Visual Studio Code."
 
@@ -709,7 +710,7 @@ Visual Studio Code."
   its own lock. Its Voice OS runs beside the one from the menu: two orbs, both trying to use the microphone, and
   each writes its own audit log.
 - `./voice-os memory` lists every Voice OS process ("2 Voice OS processes are running; one window is expected.").
-  Quit the one you do not want with Settings → Quit Voice OS in its details window.
+  Quit the one you do not want with Settings → **Quit Layla** in its details window.
 
 ### Where the logs are
 

@@ -38,3 +38,19 @@
 - Left as is (finding, not this item): sections 5 and 8 say their tiers come from the read-only planning probe "on
   663e4fa". That is a true statement of where the evidence came from; re-probing every phrase at the base is a larger
   job than D5 (next step: run the planning probe at the base and update the two sentences).
+
+## D6 — controls named as the screen shows them
+
+- Decision: the documents use the labels in `src/voice_os/panel.py` and the menu name in `lifecycle.entry_text`
+  (`Name=Layla`): Settings → **Quit Layla**, **Start Layla when I log in**, **Open this window when Layla starts**,
+  **Hands-free: listen for commands**, the first-run question "Start Layla when you log in?" with **Yes** / **Not
+  now**, and the applications-menu entry **Layla**. Changed in README (Start, Configure), USER_GUIDE (section 1, two
+  troubleshooting entries) and `docs/runbooks/bridge-not-paired.md` (wording only). The program and the command keep
+  the name Voice OS, so "Quit Voice OS (Settings → Quit Layla)" in the runbook keeps the verb phrase.
+- Test pin moved (allowed by the batch: it names the corrected sentence): `tests/test_release_docs.py::ReadmeTests::
+  test_run_configure_disable_and_uninstall_are_there` asked README for "Quit Voice OS", a label the screen no longer
+  shows; it now asks for "Quit Layla", and checks that the three Settings labels are `label="…"` in panel.py and named
+  in README "Configure, disable, update, and uninstall", and that README no longer says "Quit Voice OS". Red before the
+  documents changed (4 failed), green after.
+- Alternative: leave the test alone and only edit the text (rejected: the old pin would have kept "Quit Voice OS" in
+  the README forever).

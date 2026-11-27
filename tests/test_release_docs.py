@@ -179,8 +179,15 @@ class ReadmeTests(unittest.TestCase):
     def test_run_configure_disable_and_uninstall_are_there(self) -> None:
         """AGENTS.md section 7: the README says how to run, configure, disable and uninstall."""
         checks = section(self.readme, "## Configure, disable, update, and uninstall")
-        for words in ("./voice-os", "config/approved-roots.txt", "Disable", "Quit Voice OS", "./voice-os uninstall"):
+        for words in ("./voice-os", "config/approved-roots.txt", "Disable", "Quit Layla", "./voice-os uninstall"):
             self.assertIn(words, self.run + checks)
+        # The controls are named as the screen shows them (panel.py's labels; W5-E D6, 2026-11-27).
+        panel = read(ROOT / "src" / "voice_os" / "panel.py")
+        for label in ("Quit Layla", "Start Layla when I log in", "Open this window when Layla starts"):
+            with self.subTest(label=label):
+                self.assertIn(f'label="{label}"', panel)
+                self.assertIn(label, checks)
+        self.assertNotIn("Quit Voice OS", self.readme)
 
 
 # The failures ./voice-os check reports (exit code 1), each with the words _check prints and the runbook for it.

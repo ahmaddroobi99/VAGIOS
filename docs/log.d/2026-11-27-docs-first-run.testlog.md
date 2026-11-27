@@ -26,3 +26,13 @@ pytest lock. Raw outputs are in `state/verification/mission-2026-11-25/docs-firs
 - `grep -c "^| HW" docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` → 38; with "pending (not run)" → 38. Reads only.
 - `python -m pytest -q tests/test_release_docs.py tests/test_traceability_refs.py` → 21 passed, 54 subtests passed.
   PASS.
+
+## D6 — control names
+
+- With the moved pin and the documents at D5: `python -m pytest -q tests/test_release_docs.py -k
+  test_run_configure_disable_and_uninstall_are_there` → 4 failed (subtests Quit Layla, Start Layla when I log in, Open
+  this window when Layla starts; "Quit Voice OS" still in README). FAIL, as intended.
+- After the documents changed: `python -m pytest -q tests/test_release_docs.py tests/test_traceability_refs.py` → 21
+  passed, 57 subtests passed. PASS.
+- MANUAL-PENDING: on the screen, right-click the orb, open Settings, and compare the four labels and the first-run
+  question with README "Configure, disable, update, and uninstall"; open the applications menu and find **Layla**.
