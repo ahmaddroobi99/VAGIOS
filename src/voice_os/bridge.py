@@ -56,6 +56,9 @@ MAX_TEXT = 2000
 POLL_SECONDS = 20.0
 # How long a connection may sit silent before the server closes it (a long poll answers within POLL_SECONDS).
 HANDLER_SECONDS = 30.0
+# Connections served at once, as the console (voice_os.console.server); one more is closed at once and never given
+# a thread (FINAL_SECURITY_REVIEW S11). The add-on holds one or two.
+MAX_CONNECTIONS = 32
 # The add-on counts as connected while it has asked for work this recently.
 CONNECTED_SECONDS = 45.0
 ROLES = frozenset({"button", "link", "textbox", "searchbox", "checkbox", "radio", "combobox", "menuitem", "tab",
@@ -322,6 +325,32 @@ def proof(token: str, nonce: str, port: int) -> str:
     return hmac.new(token.encode(), message, hashlib.sha256).hexdigest()
 
 
+class _Server(ThreadingHTTPServer):
+    """A thread per connection while fewer than MAX_CONNECTIONS are served; one more is closed at once."""
+
+    daemon_threads = True
+
+    def __init__(self, address: tuple[str, int], handler: type[BaseHTTPRequestHandler]) -> None:
+        self.connections = threading.BoundedSemaphore(MAX_CONNECTIONS)
+        super().__init__(address, handler)
+
+    def process_request(self, request: Any, client_address: Any) -> None:
+        if not self.connections.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self.connections.release()
+            raise
+
+    def process_request_thread(self, request: Any, client_address: Any) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self.connections.release()
+
+
 class BrowserBridge:
     """The loopback side of the add-on's long poll. ``start()`` serves; ``snapshot()`` asks for one tab's controls."""
 
@@ -356,8 +385,7 @@ class BrowserBridge:
             def do_POST(self) -> None:
                 bridge._handle(self, "POST")
 
-        self._server = ThreadingHTTPServer(("127.0.0.1", self.port), Handler)
-        self._server.daemon_threads = True
+        self._server = _Server(("127.0.0.1", self.port), Handler)
         self.port = int(self._server.server_address[1])
         threading.Thread(target=self._server.serve_forever, daemon=True).start()
         return self.port

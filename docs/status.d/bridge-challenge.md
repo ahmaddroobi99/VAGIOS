@@ -13,7 +13,8 @@ Branch `feat/bridge-challenge` from `integrate/finish-2026-11-22` 6a0f4532. Deci
   before the page leaves, state written only on change, no secret stored or logged, paired port and no redirect,
   the same proof on both sides, the comparison reads every character, the reloaded add-on with the real server over
   HTTP, no new permission). Add-on 0.3.0. MANUAL-PENDING: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` HW-1.1a.
-- [ ] FINAL_SECURITY_REVIEW S11, cap the Bridge server's concurrent connections (coordinator's extra item).
+- [x] FINAL_SECURITY_REVIEW S11, cap the Bridge server's concurrent connections (coordinator's extra item; 32, as the
+  console) → `tests/test_bridge.py::ConnectionCapTests::test_a_connection_over_the_cap_is_closed_and_the_others_keep_working`.
 - [ ] Pairing and target-identity audit (directive P0-6).
 - [ ] base SPEC-8.6, snapshot part (a field's label and `maxLength`), only if cheap.
 
@@ -24,4 +25,4 @@ Branch `feat/bridge-challenge` from `integrate/finish-2026-11-22` 6a0f4532. Deci
 
 ## Next step
 
-S11 (its own commit), then the audit, then SPEC-8.6.
+The pairing and target-identity audit, then SPEC-8.6.

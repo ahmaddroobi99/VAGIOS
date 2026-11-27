@@ -89,3 +89,18 @@ see it: the real Voice OS has to stop exactly then, and the program has to be wa
 signing each request instead of sending the token, and a server that no longer accepts the token alone, which would
 cut off the add-on the owner runs today. Proposed for after he has reloaded it: protocol version 2 (signed poll and
 result, the token check dropped). Recorded as `bridge-token-on-the-wire-after-proof` in the batch result.
+
+## D5. The Bridge server serves at most 32 connections at once (FINAL_SECURITY_REVIEW S11)
+
+- **Decision.** `voice_os.bridge._Server`, a `ThreadingHTTPServer` with a `BoundedSemaphore(MAX_CONNECTIONS = 32)`
+  taken without waiting in `process_request` and given back when the connection's thread ends: the same code as
+  `voice_os.console.server.ConsoleServer` (review of fb898c3). A connection over the cap is closed at once and never
+  given a thread; the ones served keep working, and a place is free again when one of them ends. Its own commit,
+  after the challenge (the coordinator's instruction of 2026-11-25).
+- **Why 32.** The add-on holds one connection at a time (the long poll, then the challenge and the result); 32 is the
+  console's number, so the two loopback servers have one rule. Before, each connection was a thread for up to
+  `HANDLER_SECONDS` (30 s) with no limit, inside Voice OS, before any token check.
+- **Alternatives.** A cap per client address (all callers are 127.0.0.1, so it is the same cap); a shorter
+  `HANDLER_SECONDS` (does not bound the count, and the long poll needs 20 s).
+- **For the person.** Nothing changes: the add-on never comes near the cap. No tier, question or phrase changes.
+- **Evidence.** `tests/test_bridge.py::ConnectionCapTests::test_a_connection_over_the_cap_is_closed_and_the_others_keep_working`.

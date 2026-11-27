@@ -13,6 +13,7 @@ import http.client
 import io
 import json
 import secrets
+import socket
 import tempfile
 import threading
 import time
@@ -267,6 +268,48 @@ class ChallengeTests(unittest.TestCase):
         self.assertEqual(printed.getvalue(), "")
         for secret in (TOKEN, nonce, answer):
             self.assertNotIn(secret, printed.getvalue())
+
+
+class ConnectionCapTests(unittest.TestCase):
+    """FINAL_SECURITY_REVIEW S11: the server serves at most MAX_CONNECTIONS connections at once, as the console does
+    (voice_os.console.server). One more is closed at once and never given a thread; the others keep working."""
+
+    def test_a_connection_over_the_cap_is_closed_and_the_others_keep_working(self):
+        bridge = BrowserBridge(TOKEN, port=0)
+        port = bridge.start()
+        self.addCleanup(bridge.stop)
+        held: list[socket.socket] = []
+
+        def close() -> None:
+            for connection in held:
+                connection.close()
+
+        self.addCleanup(close)
+        # Slow connections without the token: each has begun a request and sends nothing more.
+        for _ in range(32):
+            connection = socket.create_connection(("127.0.0.1", port), timeout=5)
+            connection.sendall(b"G")
+            held.append(connection)
+        over = socket.create_connection(("127.0.0.1", port), timeout=5)
+        held.append(over)
+        started = time.monotonic()
+        self.assertEqual(over.recv(1), b"", "the connection over the cap was not closed")
+        self.assertLess(time.monotonic() - started, 3)
+        # One of those served goes on to a whole request and is answered.
+        held[0].sendall(f"ET /v1/none HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {TOKEN}\r\n"
+                        "Connection: close\r\n\r\n".encode())
+        self.assertTrue(held[0].recv(64).startswith(b"HTTP/1.0 404"))
+        # When they go, their places are free again: the add-on's own requests are served.
+        close()
+        deadline, status = time.monotonic() + 5, 0
+        while time.monotonic() < deadline:
+            try:
+                status = _challenge(port, secrets.token_hex(32))[0]
+                break
+            except (http.client.HTTPException, OSError):
+                time.sleep(0.05)
+        self.assertEqual(status, 200)
+        self.assertEqual(getattr(bridge_module, "MAX_CONNECTIONS", None), 32)
 
 
 class ReportTests(unittest.TestCase):
