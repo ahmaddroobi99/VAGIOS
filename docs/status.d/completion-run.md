@@ -8,11 +8,19 @@
   - [x] `fix/phase9-reliability` (be944535, batch review-fixes-reliability) as 66cb05fa on 2026-11-27. Review:
     approved with five low or info notes (F1 to F5 of its review), none blocking. They are listed in this batch's
     decisions file with what happens to each.
+  - [x] `feat/bridge-challenge` (3e04996b, batch bridge-challenge) as b1741c3b on 2026-11-27. Two independent
+    reviews (security and correctness): approved, with low and info notes only (decisions D3).
 - Handed over by batches and done here:
   - [x] R8 of the architecture-reliability review (from review-fixes-reliability, whose base had no
     `CHANGELOG.md`): the "Upgrading" section no longer says `state/approvals.jsonl` is only appended to. It names
     the 256,000-byte limit and the one old copy, the new `state/effect_guard.jsonl`, and the submit lines of
     `state/form-drafts.jsonl`.
+  - [x] From bridge-challenge (whose base had no such page): `docs/runbooks/bridge-not-paired.md` has the four
+    sentences the add-on's options page shows since add-on 0.3.0, with what each means and what to do;
+    `docs/SYSTEM_DESIGN_CURRENT.md` names add-on 0.3.0 and the challenge request.
+- Independent verification of 820742e3 by three reviewers (the voice-to-action path, reliability, the person's path
+  from install to stop) on 2026-11-27: no release-blocking defect, 21 findings, five of them high. Three fix
+  batches are being built (first-run, mic-lost, docs-first-run); the rest is planned and listed in the decisions.
 - Not done yet: the other batches of this run are still being built or reviewed (their own status files say where
   each is). Nothing is merged into `main` and nothing is pushed: both need Ahmad's word.
 - MANUAL-PENDING: none of the integrator's own. Each merged batch lists its own in its test log.
