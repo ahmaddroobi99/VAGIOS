@@ -19,6 +19,7 @@ from typing import Any
 from voice_os.assistant import LocalModel
 from voice_os.llm import PROVIDERS, CloudModel, ModelChain
 
+from tests.grants import with_grant
 from tests.test_e2e_scenarios import ScenarioCase, _by_action, _effects
 
 QUESTION = "what is the population of lyon"
@@ -207,6 +208,7 @@ class UnreadableAnswerSentTests(unittest.TestCase):
     """An answer that could not be read still came from the provider: the request left (``sent`` True, so consent's
     record says it may have reached the provider), for an OpenAI-style provider and a prompt-only one alike."""
 
+    @with_grant("cloud_send")
     def test_an_unreadable_answer_is_a_problem_and_was_sent(self) -> None:
         bodies = {"not json": b"<html>502 Bad Gateway</html>", "not utf-8": b"\xff\xfe\x00", **MALFORMED}
         prompt_only = next(provider for provider in PROVIDERS if provider.style == "prompt")
