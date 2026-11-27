@@ -18,7 +18,7 @@ from unittest import mock
 from tests.grants import with_grant
 from tests.test_autonomy import _Response, Scripted
 from tests.test_controls import _actor
-from voice_os.llm import PROVIDERS, CloudModel, ModelChain, cap_notices, default_chain
+from voice_os.llm import PROVIDERS, CloudModel, ModelChain, cap_notices, default_chain, usage_summary
 from voice_os.report import CLOSED, load_settings, settings_problem
 
 DAY, NEXT_DAY = "2026-11-26", "2026-11-27"
@@ -156,8 +156,9 @@ class CapTests(unittest.TestCase):
             chain = ModelChain([_cloud("openrouter", log, [], cap=0.5), local])
             self.assertIn("spend cap", chain.ask("a question").problem)
             self.assertIn("Spend cap reached today: OpenRouter.", chain.status())
-            # The day's mark is not a request: today's use still counts the one request.
-            self.assertIn("Today: 1 cloud request,", chain.status())
+            # The day's mark is not a request: the fake day's use still counts the one request. Read on that day, not
+            # through status(), whose usage line counts the machine's date (the test failed when the date moved on).
+            self.assertIn("Today: 1 cloud request,", usage_summary(log, day=DAY))
 
     def test_the_log_is_read_once_then_only_what_was_added(self):
         """ready() is asked several times a turn: the log is read once, then only from where the last read ended."""

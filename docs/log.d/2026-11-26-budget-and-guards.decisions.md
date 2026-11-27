@@ -178,3 +178,33 @@ Written before the code (the project's rule of 2026-11-16): a sentence the perso
 - Limits: "run on a fake" means its `run` was called inside a T6 suite, under the suites' fakes; a capability run only
   by other test files (a handler called directly) is on the list. A T6 test skipped on another machine could make
   the judgement differ there; none of the 17 suites skips on this one (the record run).
+
+## D8. LLM-001 (`route_by cost|latency|fixed`, the stretch item) is deferred, not built here
+
+- Decision: no `route_by` setting and no code for it on this branch; `report.KNOWN_SETTINGS` and its pin stay as D5
+  left them (`spend_cap` only). The coordinator's answer of 2026-11-26 20:41
+  (`state/verification/mission-2026-11-25/budget-and-guards/coordinator-answer-5.md`).
+- Reasons: (1) it decides which company is asked first, and one rule over every route would undo choices made on
+  purpose in config/agent.txt (the `change` route asks openrouter-pro first because a code change is worth the
+  slower, dearer model; no other route asks it), so the rule must be chosen per route, a design of its own; (2) it
+  changes the order the consent question names (`route_label`, `routed`, `ROUTE_CHANGED`), code reviewed with the
+  security lens, which this batch is not; (3) nobody would meet it yet (the default, `fixed`, is today's order); (4)
+  the batch's two suite guards are wanted on the integration branch now.
+- Next: a batch of its own (W4-H `route-by` in the run's plan). Starting point: the usage log's medians per provider
+  read like the cap (`llm.DaySpend`: once a day, then only what was added), the local model last, a provider with no
+  log line of today after those with one. The limit stays said as it is (docs/KNOWN_LIMITS.md, LLM-001: routes are
+  set by hand).
+
+## D9. The spend-cap test reads today's count on its fake day (found by the gate of 2026-11-27)
+
+- Finding: `tests/test_spend_cap.py::CapTests::test_status_and_the_chain_s_problem_say_it` asserted
+  "Today: 1 cloud request," through `ModelChain.status()`. That line comes from `usage_summary(self.usage_path)`,
+  which counts the machine's date (code at the base), while the test writes its usage lines on the fake day
+  2026-11-26. It passed on 2026-11-26 and failed on 2026-11-27 (`gate8.txt`): a test that depended on the wall
+  clock, not a product defect (in use, the cap's clock and the summary's clock are the same date).
+- Decision: the assertion reads `usage_summary(log, day=DAY)`, the fake day's count, and still checks the property
+  it guards: the cap's day mark is not counted as a request. The status assertions of the same test (the cap is
+  named in "model status" and in the chain's problem) do not read the date and stay as they were.
+- Alternatives: make `ModelChain.status()` count usage on its first cloud member's `today` clock (a product change to
+  base code for a test's sake, rejected); write the lines on the real date (a run across midnight could still fail,
+  rejected).

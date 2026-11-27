@@ -32,12 +32,15 @@
     judges a run of every T6 suite; `tests/test_capability_coverage.py::RecordTests::test_the_sentinel_records_each_capability_it_sees_run`,
     `::RatchetTests::test_a_lost_test_and_a_list_that_did_not_shrink_are_both_said`,
     `::RatchetTests::test_every_name_on_the_list_is_a_registered_capability`; failed first). 116 of 159 on the list.
-  - [ ] detailed-b LLM-001 (stretch): `route_by cost|latency|fixed`.
+  - [-] detailed-b LLM-001 (stretch): `route_by cost|latency|fixed`: deferred to a batch of its own (W4-H
+    `route-by`), decisions D8 (coordinator's answer 5).
 - Also on this branch, not one of the batch's items: `tests/test_ws_models.py::UnreadableAnswerSentTests` holds a
   `cloud_send` grant (the integrator's fix of a failure at the base, made here with the coordinator's written yes; D2
   of the decisions file).
 - Blockers: none.
-- Next: LLM-001 (stretch): `route_by cost|latency|fixed`, default `fixed`.
+- Next: none in this batch. For the integrator: `docs/AUTONOMY.md` (not in this section's files) needs the
+  sentence for config/agent.txt's `spend_cap` setting; the whole-suite run is the first to judge the two guards
+  and the capability coverage ratchet.
 - Resource use: R2 adds one exception class to three `except` clauses; nothing measurable. The network guard is one
   audit hook that returns at its first test for every event that is no socket event; the inner pytest run of its
   test takes under a second. The state guard lists state/ twice per test module (a worktree's is usually absent).
