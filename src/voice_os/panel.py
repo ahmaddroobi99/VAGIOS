@@ -1175,7 +1175,7 @@ class Panel:
         device = self.device[0]
         transcriber = self.transcriber
         self.hands_free = HandsFree(
-            record=lambda keep_going: record_utterance(device, self._threshold, 12, keep_going),
+            record=lambda keep_going: record_utterance(device, self._threshold, 12, keep_going) or b"",
             decode=lambda audio: decode_hold(transcriber, audio, self._decode_mode(), log=lambda line: print(line, flush=True)),
             act=self._hands_free_act,
             ignored=lambda heard: self._set_heard(f"{heard}{NOT_FOR_ME}"),
