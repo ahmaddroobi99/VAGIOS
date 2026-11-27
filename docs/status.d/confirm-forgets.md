@@ -15,7 +15,8 @@
     `test_another_proposal_is_not_what_approve_discards`, `test_nothing_to_discard_asks_nothing`,
     `test_read_only_blocks_the_discard_and_a_dry_run_previews_it`); `tests/test_patches.py` (decisions D2).
   - [x] I-7, `read_report` private → `tests/test_confirm_forgets.py::PrivacyTests::test_read_report_leaves_a_length_in_the_audit_log` (decisions D3).
-  - [ ] REQ-P8-005.2, the planner is given each item's age → `tests/test_contextstore.py::PlannerNoteTests`.
+  - [x] REQ-P8-005.2, the planner is given each item's age →
+    `tests/test_contextstore.py::PlannerNoteTests::test_each_remembered_item_reaches_the_planner_with_its_age` (decisions D4).
   - [ ] REQ-P8-005.8, retention from last use → `tests/test_contextstore.py`.
   - [ ] Stretch: PR #34's `LockTests`.
 - What the person meets: "forget that", "that is wrong", "clear this task context", "forget this project" and
@@ -24,4 +25,4 @@
   dry-run and hands-free rules are as strict as before.
 - MANUAL-PENDING (Ahmad): the five questions heard and answered by voice (test log).
 - Blockers: none. Not pushed, not merged.
-- Next: REQ-P8-005.2 (planner ages), then REQ-P8-005.8 (retention from last use).
+- Next: REQ-P8-005.8 (retention from last use), then the stretch (PR #34's LockTests).

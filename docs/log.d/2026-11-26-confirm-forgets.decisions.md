@@ -142,3 +142,25 @@ that hands-free still needs the name). `registry._control_arguments_ok` accepts 
 `change`, eight hex characters (the form `patches` gives every proposal id). `tests/test_readonly_confirm_gap.py`'s
 `session_only = {"discard_change"}` (tier-0 file capabilities) is left as it is: at tier 2 it no longer applies, and
 that file is outside the batch's list for this item.
+
+## D4. REQ-P8-005.2, the planner is told each remembered item's age
+
+**Old.** `contextstore.planner_notes` labels a result list or page summary restored from the file "remembered from
+earlier, not on the screen" but says nothing of its age (`docs/aios/requirements/p7-p8.md`, REQ-P8-005.2, PARTIAL).
+
+**New.** The label carries the item's age, from the time it was last changed (`Entry.updated`, the same time
+"what do you remember" uses for "from Sunday"): "Results remembered from earlier (3 days old), not on the screen: …",
+"Page summary remembered from earlier (under a minute old), not on the screen: …". Ages are "under a minute", whole
+minutes, hours or days. What was seen in this session keeps its old label (it is on the screen or just made; it has
+no "remembered" age). Nothing the person hears changes; no tier, question or refusal changes; what reaches a cloud
+planner is gated by the same settings as before (only the label's words change).
+
+**Why this form.** The age goes before the label's colon and has no colon of its own: `consent.py` classes each
+planner line (page text or results) by the text before its first colon, so that classification is unchanged.
+Alternatives: a weekday as `remember.py` says it (rejected: a planner reasons better from "3 days old" than from
+"Tuesday", and the weekday is ambiguous past a week); the age after the titles (rejected: it would read as part of
+the last title, which is quoted data).
+
+**Tests.** `tests/test_contextstore.py::PlannerNoteTests::test_each_remembered_item_reaches_the_planner_with_its_age`
+(new; a fake clock, five ages), and `::test_restored_results_and_summary_are_labelled_remembered_not_on_the_screen`
+(its two assertions now include "(under a minute old)": moved up, not loosened).

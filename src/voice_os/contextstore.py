@@ -1413,6 +1413,11 @@ class ContextStore:
         self.copies_removed = sum(prune_set_aside(copied, keep=0) for copied in self._copied())
         return said
 
+    def age(self, name: str) -> float | None:
+        """How long ago this item of the scope in use was last changed, in seconds; None when it is not held."""
+        entry = self.entries.get(name)
+        return None if entry is None else max(0.0, self.clock() - entry.updated)
+
     def remembered_only(self, name: str, notes: dict[str, Any]) -> bool:
         """True while the session holds an item exactly as it was loaded from the file: it was remembered, not seen
         or made in this session (or in this project since it was entered)."""
@@ -1554,10 +1559,27 @@ def forget_all_changed(arguments: dict[str, str], ctx: Any) -> bool:
     return forget_changed(arguments, _everything(ctx))
 
 
+def age_said(seconds: float) -> str:
+    """An item's age as the planner is told it (REQ-P8-005.2): "under a minute old", "5 minutes old", "1 day old"."""
+    for unit, size in (("day", 24 * 3600), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            count = int(seconds // size)
+            return f"{count} {unit}{'' if count == 1 else 's'} old"
+    return "under a minute old"
+
+
+def _aged(memory: ContextStore, name: str) -> str:
+    """The age said after an item the planner is given from memory, such as " (3 days old)"; "" when the store does
+    not hold it. No colon: a line's kind is read from what comes before its first one (voice_os.consent)."""
+    age = memory.age(name)
+    return "" if age is None else f" ({age_said(age)})"
+
+
 def planner_notes(notes: dict[str, Any], memory: ContextStore | None, *, cloud: bool,
                   settings: AgentSettings) -> list[str]:
     """The result titles and the page summary as the autopilot's observation gives them (voice_os.ptt Actor._observe):
-    what was loaded from the file and not seen again is labelled remembered, not on the screen (it may be a week old).
+    what was loaded from the file and not seen again is labelled remembered, not on the screen, with its age (it may be
+    a week old; REQ-P8-005.2).
     For a ``cloud`` planner, the titles only with cloud_choice_text or cloud_page_text (as voice_os.choose gives search
     results to a cloud model) and the summary, derived from page text, only with cloud_page_text."""
     titles = not cloud or settings.cloud_choice_text or settings.cloud_page_text
@@ -1566,12 +1588,15 @@ def planner_notes(notes: dict[str, Any], memory: ContextStore | None, *, cloud: 
     results = notes.get("results")
     if titles and isinstance(results, list) and results:
         listed = " | ".join(f"{number}. {title}" for number, title in enumerate(results[:10], 1))
-        old = memory is not None and memory.remembered_only("search", notes)
-        lines.append(("Results remembered from earlier, not on the screen: " if old else "Video results seen: ")
-                     + listed)
+        if memory is not None and memory.remembered_only("search", notes):
+            lines.append(f"Results remembered from earlier{_aged(memory, 'search')}, not on the screen: {listed}")
+        else:
+            lines.append(f"Video results seen: {listed}")
     summary = notes.get("summary")
     if page_text and isinstance(summary, str) and summary:
-        old = memory is not None and memory.remembered_only("summaries", notes)
-        lines.append(("Page summary remembered from earlier, not on the screen: " if old else "Last page summary: ")
-                     + summary)
+        if memory is not None and memory.remembered_only("summaries", notes):
+            lines.append(f"Page summary remembered from earlier{_aged(memory, 'summaries')}, not on the screen: "
+                         f"{summary}")
+        else:
+            lines.append(f"Last page summary: {summary}")
     return lines

@@ -27,7 +27,7 @@ from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.contextstore import (
     OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, bind_forget_all, clean_link, clean_path, clean_text,
-    opened_page,
+    opened_page, planner_notes,
 )
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
@@ -1349,13 +1349,37 @@ class PlannerNoteTests(unittest.TestCase):
         seen = again._observe()
         self.assertNotIn("Video results seen", seen)
         self.assertNotIn("Last page summary", seen)
-        self.assertIn("Results remembered from earlier, not on the screen: 1. Kalman Filter Tutorial | 2. "
-                      "Kalman filter - Wikipedia", seen)
-        self.assertIn("Page summary remembered from earlier, not on the screen: It explains how the filter "
-                      "estimates a state.", seen)
+        # Restored at once, so under a minute old (REQ-P8-005.2: each with its age).
+        self.assertIn("Results remembered from earlier (under a minute old), not on the screen: 1. Kalman Filter "
+                      "Tutorial | 2. Kalman filter - Wikipedia", seen)
+        self.assertIn("Page summary remembered from earlier (under a minute old), not on the screen: It explains how "
+                      "the filter estimates a state.", seen)
         # Seen anew in this session, they are what was just seen.
         again.runtime.notes["results"] = ["Kalman filter talk"]
         self.assertIn("Video results seen: 1. Kalman filter talk", again._observe())
+
+    @with_grant("memory")
+    def test_each_remembered_item_reaches_the_planner_with_its_age(self):
+        # REQ-P8-005.2: what the planner is given from memory says how old it is (since it was last changed), so a
+        # week-old result list is not taken for this morning's. Its own clock: no real time.
+        clock = Clock()
+        path = self.state / "ages.sqlite3"
+        kept = {"results": ["Kalman Filter Tutorial"], "last_search": ("web", "kalman filter"),
+                "summary": "It explains how the filter estimates a state.", "summary_url": WIKI}
+        ContextStore(path, clock=clock, task=lambda: "", roots=lambda: ()).sync(dict(kept))
+        saved = clock.now
+        for later, age in ((30, "under a minute old"), (5 * 60, "5 minutes old"), (3 * 3600 + 59, "3 hours old"),
+                           (24 * 3600 + 60, "1 day old"), (3 * 24 * 3600, "3 days old")):
+            with self.subTest(age=age):
+                clock.now = saved + later
+                store = ContextStore(path, clock=clock, task=lambda: "", roots=lambda: ())
+                notes: dict[str, Any] = {}
+                self.assertEqual(store.restore(notes), 2)
+                self.assertEqual(planner_notes(notes, store, cloud=False, settings=AgentSettings()), [
+                    f"Results remembered from earlier ({age}), not on the screen: 1. Kalman Filter Tutorial",
+                    f"Page summary remembered from earlier ({age}), not on the screen: It explains how the filter "
+                    "estimates a state.",
+                ])
 
     def test_the_summary_reaches_a_cloud_planner_only_with_cloud_page_text(self):
         again = self._restarted()
