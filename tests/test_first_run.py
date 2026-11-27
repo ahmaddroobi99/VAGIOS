@@ -1,12 +1,14 @@
 """What a person meets on a first run before Voice OS itself starts (W5-A; panel findings D1, D8 and A4).
 
 Every test works in a throwaway tree and a throwaway home (XDG_DATA_HOME, XDG_CONFIG_HOME): no real menu or login
-entry is written, no program but ``sh`` running the launcher is started, and no speech model is loaded.
+entry is written, no program but ``sh`` running the launcher is started, and no speech model is loaded. The
+acceptance script's dry runs use its own fake desktop.
 """
 
 from __future__ import annotations
 
 import contextlib
+import importlib
 import io
 import os
 import pty
@@ -14,6 +16,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -195,6 +198,73 @@ class HelpTests(_Tree):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(result.stderr.splitlines()[0], _missing_line(self.tree))
         self.assertFalse(self.menu.exists())
+
+
+class AcceptanceAutoTests(unittest.TestCase):
+    """A4 (panel lens A): scripts/acceptance_auto.py fails when a workflow's dry run plans the wrong capabilities.
+
+    The speech model, the voices and the record folder are stand-ins: nothing is loaded, played or written outside
+    a temporary folder.
+    """
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if str(REPO) not in sys.path:
+            sys.path.insert(0, str(REPO))
+        # scripts/voice_eval.py, which the script imports, reads its sample count from sys.argv when it is imported.
+        with mock.patch.object(sys, "argv", ["acceptance_auto.py"]):
+            cls.script = importlib.import_module("scripts.acceptance_auto")
+
+    def _main(self, plan: Any) -> tuple[int, str]:
+        script = self.script
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        out = io.StringIO()
+        heard = {request.removeprefix("AIOS, ").rstrip("."): request for _name, request, _exp in script.WORKFLOWS}
+        with mock.patch.object(script, "Transcriber", lambda _path: object()), \
+                mock.patch.object(script, "pcm16k", lambda _wav: b""), \
+                mock.patch.object(script, "decode_hold", lambda _ears, _audio, _mode: "aios what can i say"), \
+                mock.patch.object(script.speech, "use_voice", lambda _voice: None), \
+                mock.patch.object(script.speech, "_ENGINE", mock.Mock(wav=lambda _text: b"")), \
+                mock.patch.object(script, "dry_run", lambda request: plan(heard[request])), \
+                mock.patch.object(script, "ROOT", Path(folder.name)), contextlib.redirect_stdout(out):
+            code = script.main(["1"])
+        return code, out.getvalue()
+
+    def _right(self, request: str) -> dict[str, Any]:
+        expected = next(exp for _name, req, exp in self.script.WORKFLOWS if req == request)
+        return {"said": "", "capabilities": self.script.planned(expected), "all_dry_run": True, "programs_started": 0}
+
+    def test_a_wrong_plan_fails_the_script(self) -> None:
+        code, out = self._main(self._right)
+        self.assertEqual(code, 0, out)
+
+        def wrong(request: str) -> dict[str, Any]:
+            plan = self._right(request)
+            if request.startswith("AIOS, open Firefox"):
+                plan["capabilities"] = ["open_site"]
+            return plan
+
+        code, out = self._main(wrong)
+        self.assertEqual(code, 1, out)
+        self.assertIn("PLAN WRONG W2 browser navigation: planned ['open_site'], expected "
+                      "['launch_application', 'open_site']", out)
+
+    def test_a_run_not_all_dry_run_or_a_program_started_fails_the_script(self) -> None:
+        for change, words in (({"all_dry_run": False}, "not every step was a dry run"),
+                              ({"programs_started": 1}, "1 program(s) started")):
+            with self.subTest(words):
+                code, out = self._main(lambda request, change=change: {**self._right(request), **change})
+                self.assertEqual(code, 1, out)
+                self.assertIn(words, out)
+
+    def test_the_expected_capabilities_are_what_the_real_dry_run_plans(self) -> None:
+        # The mapping (open_app -> launch_application, start_dictation -> start_writing, help -> none) against the
+        # real actor in dry-run mode on the script's fake desktop: nothing is started.
+        for name, request, expected in self.script.WORKFLOWS:
+            with self.subTest(name):
+                plan = self.script.dry_run(request.removeprefix("AIOS, ").rstrip("."))
+                self.assertEqual(self.script.plan_problems(expected, plan), [], plan)
 
 
 if __name__ == "__main__":

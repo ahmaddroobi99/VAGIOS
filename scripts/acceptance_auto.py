@@ -12,6 +12,11 @@ typed (spoken punctuation applied). Then each request runs once through the
 real actor in dry-run mode against a fake desktop, so the whole path
 including permission checks runs without touching a window.
 
+Recognition is a score and never fails the run. The script exits 1 when a
+workflow's dry run logs other capabilities than expected (PLAN_CAPABILITY
+maps a parser name to the capability the actor logs), when a step was not a
+dry run, or when a program was started.
+
 This is not human acceptance: a real microphone, the speakers and the live
 desktop are not used, and the guide (scripts/acceptance_guide.py) stays the
 only way to mark a MIC step passed. A JSON record goes to state/acceptance/.
@@ -61,7 +66,25 @@ DICTATION = [
     ("are you coming question mark", "Are you coming?"),
     ("thanks for your help exclamation mark", "Thanks for your help!"),
 ]
-SAMPLES = int(sys.argv[1]) if len(sys.argv) > 1 else 2
+# A parser name whose dry run logs another capability; "" for a phrase the actor answers itself (nothing is logged).
+PLAN_CAPABILITY = {"open_app": "launch_application", "start_dictation": "start_writing", "help": ""}
+
+
+def planned(expected: list[str]) -> list[str]:
+    """The capabilities the dry run of a workflow must log, in order."""
+    return [name for name in (PLAN_CAPABILITY.get(step, step) for step in expected) if name]
+
+
+def plan_problems(expected: list[str], plan: dict[str, Any]) -> list[str]:
+    """What is wrong with a workflow's dry run: other capabilities, a step not dry-run, a program started."""
+    problems = []
+    if plan["capabilities"] != planned(expected):
+        problems.append(f"planned {plan['capabilities']}, expected {planned(expected)}")
+    if not plan["all_dry_run"]:
+        problems.append("not every step was a dry run")
+    if plan["programs_started"]:
+        problems.append(f"{plan['programs_started']} program(s) started")
+    return problems
 
 
 def step_names(rest: str) -> list[str]:
@@ -104,7 +127,9 @@ def dry_run(request: str) -> dict[str, Any]:
             "all_dry_run": all(record.get("dry_run") for record in records), "programs_started": len(started)}
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    args = sys.argv[1:] if argv is None else argv
+    samples = int(args[0]) if args else 2
     ears = Transcriber(COMMAND_MODEL)
     results: list[dict[str, Any]] = []
     for name, request, expected in WORKFLOWS:
@@ -113,7 +138,7 @@ def main() -> int:
         misses: list[str] = []
         for voice in ("ryan", "amy"):
             speech.use_voice(voice)
-            for _sample in range(SAMPLES):
+            for _sample in range(samples):
                 audio = pcm16k(speech._ENGINE.wav(request) or b"")
                 start = time.monotonic()
                 heard = decode_hold(ears, audio, "commands")
@@ -126,7 +151,8 @@ def main() -> int:
                     misses.append(f"{voice}: {heard!r} -> woke={woke} steps={step_names(rest)} ({time.monotonic() - start:.2f}s)")
         plan = dry_run(request.removeprefix("AIOS, ").rstrip("."))
         results.append({"workflow": name, "request": request, "expected": expected,
-                        "voice": f"{heard_ok}/{total}", "misses": misses, "dry_run": plan})
+                        "voice": f"{heard_ok}/{total}", "misses": misses, "dry_run": plan,
+                        "problems": plan_problems(expected, plan)})
     dictated: list[dict[str, str]] = []
     for voice in ("ryan", "amy"):
         speech.use_voice(voice)
@@ -142,6 +168,8 @@ def main() -> int:
               f"all_dry_run={plan['all_dry_run']} started={plan['programs_started']}")
         for miss in item["misses"]:
             print(f"    MISS {miss}")
+        for problem in item["problems"]:
+            print(f"PLAN WRONG {item['workflow']}: {problem}")
     for item in dictated:
         print(f"W3 dictation {item['voice']:4} {item['ok']:5} {item['spoken']!r} -> {item['typed']!r}")
     out = ROOT / "state" / "acceptance"
@@ -151,8 +179,12 @@ def main() -> int:
                                 "note": "synthetic voice and a fake desktop; not human acceptance"}, indent=2),
                     encoding="utf-8")
     print(f"record: {path.relative_to(ROOT)}")
+    wrong = sum(bool(item["problems"]) for item in results)
+    if wrong:
+        print(f"FAIL: {wrong} of {len(results)} workflows planned wrong (see PLAN WRONG above)")
+        return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))
