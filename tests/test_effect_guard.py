@@ -287,7 +287,8 @@ class GuardSettingTests(unittest.TestCase):
 
         cases = {"": "off", "effect_guard observe\n": "observe", "effect-guard: enforce\n": "enforce",
                  "effect_guard on\n": "off", "effect_guard\n": "off",
-                 "autonomy plan\nthis is no setting\neffect_guard enforce\n": "off"}
+                 # SEC-3: a line the strict reader refuses closes sharing, and no longer lowers a valid guard line.
+                 "autonomy plan\nthis is no setting\neffect_guard enforce\n": "enforce"}
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "agent.txt"
             for text, mode in cases.items():
@@ -297,6 +298,24 @@ class GuardSettingTests(unittest.TestCase):
             self.assertEqual(read_guard(Path(folder) / "missing.txt"), "off")
             path.write_text("effect_guard enforce\n", encoding="utf-8")
             self.assertEqual(settings_problem(path), "")  # a line the strict reader knows: nothing is CLOSED
+
+    def test_a_guard_value_it_cannot_read_is_a_settings_problem_that_names_the_line(self):
+        # SEC-3 (security review, 2026-11-25): "effect_guard enforcee" read as off, and nothing said so anywhere.
+        import tempfile
+
+        from voice_os.report import CLOSED, load_settings, read_guard, settings_problem
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "agent.txt"
+            for value in ("on", "enforcee", "yes", "", "enforce now"):
+                line = f"effect_guard {value}".strip()
+                path.write_text(f"autonomy plan\n{line}\n", encoding="utf-8")
+                with self.subTest(line=line):
+                    problem = settings_problem(path)
+                    self.assertIn("line 2", problem)
+                    self.assertIn(repr(line), problem)
+                    self.assertEqual(load_settings(path), CLOSED)  # read strictly, like any line it cannot read
+                    self.assertEqual(read_guard(path), "off")  # the guard is turned on only by a value it can read
 
     def test_the_limit_caps_what_the_guard_does(self):
         from unittest import mock

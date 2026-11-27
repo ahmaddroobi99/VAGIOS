@@ -21,7 +21,11 @@
   - [x] SEC-5 (P3) listing name and publisher cleaned like the summary →
     `ListingTextTests::test_a_listing_s_name_and_publisher_are_one_printable_bounded_line`,
     `::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words`
-  - [ ] SEC-3 (P2) the guard switch does not fail open silently; `voice-os check` and the start log say the mode
+  - [~] SEC-3 (P2) the guard switch does not fail open silently; `voice-os check` says the mode →
+    `tests/test_effect_guard.py::GuardSettingTests::test_a_guard_value_it_cannot_read_is_a_settings_problem_that_names_the_line`,
+    `::test_the_setting_reads_off_unless_it_says_observe_or_enforce` (pin changed),
+    `tests/test_cli_check.py::CheckTests::test_the_guard_s_mode_is_printed`; the window's start-log line is
+    deferred (`panel.py`, batch W2-D's file; decisions D5)
   - [ ] SEC-4 (P3) the rollback comment in `authgate.py` names the real switch
   - [ ] R7 (P3) a later pipeline step's effect-log writes are not made under `Pipelines._lock`
   - [ ] Guard readiness for enforce: (a) `live()` and expiry, (b) the real installer's effect kinds, (c) S7

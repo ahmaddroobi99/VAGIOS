@@ -147,3 +147,38 @@ Written before the code: the person meets a different answer.
 - **Regression tests:** `tests/test_addon_store.py::ListingTextTests::test_a_listing_s_name_and_publisher_are_one_printable_bounded_line`
   (a newline, U+202E, a zero-width space and 200 characters in each; several authors; an ordinary listing unchanged),
   `::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words`.
+
+## D5. SEC-3: the guard switch does not fail open silently
+
+Written before the code: the person meets a different answer from `voice-os check`, and a mistyped guard line now
+closes sharing like any other line the strict reader cannot read.
+
+- **Confirmed at the base** (the reviewer's spike, repeated as the failing tests): `effect_guard enforcee`,
+  `effect_guard on` and `effect_guard yes` read "off" with `settings_problem` empty, so `voice-os check` printed
+  "Sharing (config/agent.txt): as written"; and a valid `effect_guard enforce` read "off" when any unrelated line of
+  the file could not be read. No surface said the guard's mode.
+- **Old behaviour:** `report.read_guard` returned "off" when the value was not off, observe or enforce (silently), and
+  "off" whenever `settings_problem` named any line. `voice-os check` had no guard line.
+- **New behaviour:**
+  - An `effect_guard` line whose value is not exactly one of off, observe, enforce (`on`, `enforcee`, `yes`, none, two
+    words) is a line the strict reader cannot read: `settings_problem` names it ("config/agent.txt line N
+    ('effect_guard enforcee') is not a setting I can read, so nothing leaves this computer."), the file reads CLOSED
+    as for any such line (the fail-closed rule of fix round 3), and the guard reads "off" (it is turned on only by a
+    value it can read). The window's start log already says `settings_problem` (`panel.py:284-285`).
+  - A line elsewhere that the strict reader refuses still closes sharing, and no longer lowers a valid
+    `effect_guard observe|enforce` line: the guard reads that line's mode.
+  - `voice-os check` prints "Effect guard (config/agent.txt): off|observe|enforce" after the Sharing line.
+  - Unchanged: the shipped default and `authgate.LIMIT` stay "off"; a missing or unreadable file reads "off"; a valid
+    line is read as before.
+- **Not done here (outside this batch's files):** the window's start log line "Effect guard: <mode>" belongs in
+  `panel.py` (batch W2-D's file): one `_life(f"Effect guard (config/agent.txt): {guard_setting()}")` after
+  `authgate.limit(guard_setting())` in `Panel.__init__`. Recorded for the coordinator.
+- **Alternatives:** read `on` as observe (a guess at what the person meant, and no word said about it); keep a bad
+  guard value out of the strict reader and only print it in `check` (sharing would stay open on a file that holds a
+  line nobody can read, unlike every other setting).
+- **Pins changed on purpose:** `tests/test_effect_guard.py::GuardSettingTests::test_the_setting_reads_off_unless_it_says_observe_or_enforce`
+  pinned "autonomy plan / this is no setting / effect_guard enforce" as "off"; it now pins "enforce". The other cases
+  it pins are unchanged. `tests/test_cli_check.py::CheckTests::test_every_line_is_printed_and_exit_is_0_when_all_is_present`
+  gains the guard line.
+- **Regression tests:** `GuardSettingTests::test_a_guard_value_it_cannot_read_is_a_settings_problem_that_names_the_line`,
+  the changed pin above, `tests/test_cli_check.py::CheckTests::test_the_guard_s_mode_is_printed`.
