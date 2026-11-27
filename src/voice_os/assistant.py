@@ -11,6 +11,7 @@ the project's files are sent as data and the system prompt says so.
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import os
 import re
@@ -325,7 +326,7 @@ class LocalModel:
             problem = "The local model did not answer in time."
         except urllib.error.HTTPError as error:
             problem = f"The local model server had an error, status {error.code}."
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:  # a reply cut short (llm CUT)
             problem = "The local model server stopped answering."
             from voice_os.llm import may_have_left
 

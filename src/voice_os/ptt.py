@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from voice_os import consent, fuzzy, questions
+from voice_os import consent, fuzzy, llm, questions
 from voice_os.agent import split_steps
 from voice_os.approvals import PHRASES, Broker, Request
 from voice_os.audit import AuditLog
@@ -376,8 +376,8 @@ class Actor:
     def accept(self, transcript: str | None, *, microphone_open: bool = True) -> str:
         with self.schedules.turn():
             said = self._accept(transcript, microphone_open=microphone_open)
-        if self.notice:
-            notice, self.notice = self.notice, ""
+        if notice := " ".join(filter(None, (self.notice, llm.cap_notices(self.runtime.agent_model)))):  # spend cap
+            self.notice = ""
             said = self._say(f"{notice} {said}".strip())
         return said
 

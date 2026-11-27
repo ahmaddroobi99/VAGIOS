@@ -9,23 +9,32 @@ off when the suite ends.
 
 A mutation check (A3's acceptance, the testlog): with the ``executing`` wrapper deleted from voice_os.runtime in a
 scratch copy, these suites fail here.
+
+It also records the name of each capability whose run it saw called (``Sentinel.names``; every suite's are gathered in
+``RAN``), so that a run of the whole suite can tell which registered capabilities no test runs on a fake (detailed-b
+NFR-006; ``coverage_problems``, judged by tests/conftest.py against tests/test_capability_coverage.py's NEVER_RUN).
 """
 
 from __future__ import annotations
 
 import functools
 import gc
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from typing import Any
 
 from voice_os import authgate
 from voice_os.contracts import Capability
 
+# Each capability name whose run a sentinel saw called, over every suite watched in this session (NFR-006).
+RAN: set[str] = set()
+
+
 class Sentinel:
     def __init__(self) -> None:
         self.violations: list[str] = []
         self.calls = 0
+        self.names: set[str] = set()
         self._wrapped: list[tuple[Capability, Callable[..., str]]] = []
 
     def wrap(self, capability: Capability) -> None:
@@ -37,6 +46,7 @@ class Sentinel:
         @functools.wraps(original)
         def run(arguments: dict[str, str], ctx: Any) -> str:
             self.calls += 1
+            self.names.add(name)
             held = authgate.current()
             if held is None:
                 self.violations.append(f"{name}: run with no grant")
@@ -80,3 +90,20 @@ def watching() -> Iterator[Sentinel]:
     finally:
         Capability.__post_init__ = made  # type: ignore[method-assign]
         sentinel.restore()
+        RAN.update(sentinel.names)
+
+
+def coverage_problems(registered: Iterable[str], ran: Iterable[str], never_run: Iterable[str]) -> list[str]:
+    """What a run of every watched suite says about the ratchet (NFR-006): a registered capability that no test ran
+    and that is not on ``never_run`` lost its test; one on ``never_run`` that ran is to be taken off the list, which
+    only shrinks. Empty when the record and the list agree."""
+    registered, ran, never_run = set(registered), set(ran), set(never_run)
+    problems = []
+    lost = sorted(registered - ran - never_run)
+    if lost:
+        problems.append(f"no test of the runtime's suites runs these capabilities on a fake any more: {', '.join(lost)}")
+    gained = sorted(never_run & ran)
+    if gained:
+        problems.append(f"these now run on a fake: take {', '.join(gained)} off NEVER_RUN "
+                        "(tests/test_capability_coverage.py)")
+    return problems

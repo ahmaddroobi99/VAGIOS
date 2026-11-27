@@ -36,11 +36,18 @@ providers line with those routes attached, and each caller asks
 or narrow the providers line, so it never sends text to a provider that line
 leaves out; the routes share one model object per provider, so a provider out
 of credit is skipped on every route at once.
+
+A spend cap (detailed-b LLM-004): a "spend_cap <provider> <amount>" line in config/agent.txt caps what one provider
+may cost in a day, in dollars of its own reported cost (credits for Developers Digest), read from the usage log
+(DaySpend). A provider that reached it is not ready, so the chain asks the next one, and the person hears it once
+(cap_notices). No line, no cap.
 """
 
 from __future__ import annotations
 
+import http.client
 import json
+import math
 import os
 import re
 import statistics
@@ -207,7 +214,7 @@ def last_use_line(path: Path = USAGE_LOG) -> str:
             entry = json.loads(line)
         except ValueError:
             continue
-        if isinstance(entry, dict):
+        if isinstance(entry, dict) and entry.get("problem") != SPEND_CAPPED:  # the day's cap mark is no request
             how = "answered" if entry.get("ok") else f"failed ({entry.get('problem') or 'no answer'})"
             head = f"Model: {entry.get('provider')} {entry.get('model')}, {float(entry.get('seconds') or 0):.1f} s, {how}."
             return f"{head} {usage_summary(path)}".strip()
@@ -227,7 +234,8 @@ def usage_summary(path: Path = USAGE_LOG, day: str | None = None) -> str:
             entry = json.loads(line)
         except ValueError:
             continue
-        if isinstance(entry, dict) and str(entry.get("ts", "")).startswith(today):
+        if (isinstance(entry, dict) and str(entry.get("ts", "")).startswith(today)
+                and entry.get("problem") != SPEND_CAPPED):  # the day's cap mark is no request
             entries.append(entry)
     if not entries:
         return ""
@@ -270,6 +278,68 @@ def model_overrides(path: Path = MODELS_FILE) -> dict[str, str]:
     return found
 
 
+# The usage log's problem word for the one line a day that says a provider reached its spend cap (no request).
+SPEND_CAPPED = "spend cap"
+
+
+def _today() -> str:
+    """The day the usage log stamps a line with (``CloudModel._record``'s local time)."""
+    return time.strftime("%Y-%m-%d")
+
+
+class DaySpend:
+    """What one provider spent today by the usage log: the sum of its own reported cost (``unit`` "cost_usd") or of
+    its credits ("credits"), and whether today's SPEND_CAPPED line is there. ``ready()`` asks several times a turn, so
+    the log is read once a day (the turned-over older file first, record_usage keeps one) and then only the bytes
+    added since; a log turned over again is read again."""
+
+    def __init__(self, path: Path, provider: str, unit: str) -> None:
+        self.path, self.provider, self.unit = path, provider, unit
+        self.day, self.offset, self.file, self.spent, self.capped = "", 0, (0, 0), 0.0, False
+
+    def today(self, day: str) -> float:
+        try:
+            stat = self.path.stat()
+            size, file = stat.st_size, (stat.st_dev, stat.st_ino)
+        except OSError:
+            size, file = 0, (0, 0)
+        if day != self.day or file != self.file or size < self.offset:
+            self.day, self.offset, self.file, self.spent, self.capped = day, 0, file, 0.0, False
+            self._take(self.path.with_name(self.path.name + ".1"), 0)
+        if size > self.offset:
+            self.offset += self._take(self.path, self.offset)
+        return self.spent
+
+    def _take(self, path: Path, start: int) -> int:
+        """Counts this provider's lines of the day in ``path`` from byte ``start``; the bytes of whole lines read."""
+        try:
+            with path.open("rb") as handle:
+                handle.seek(start)
+                data = handle.read()
+        except OSError:
+            return 0
+        whole = data[: data.rfind(b"\n") + 1]  # a line still being written is read next time
+        for line in whole.splitlines():
+            try:
+                entry = json.loads(line)
+            except ValueError:
+                continue
+            if (not isinstance(entry, dict) or entry.get("provider") != self.provider
+                    or not str(entry.get("ts", "")).startswith(self.day)):
+                continue
+            self.capped = self.capped or entry.get("problem") == SPEND_CAPPED
+            value = entry.get(self.unit)
+            if isinstance(value, (int, float)) and math.isfinite(value) and value > 0:
+                self.spent += float(value)
+        return len(whole)
+
+
+def _amount(cap: float, unit: str) -> str:
+    """A cap as it is said: "0.5 dollars", "1 dollar", "20 credits"."""
+    word = "credit" if unit == "credits" else "dollar"
+    return f"{cap:g} {word}{'' if cap == 1 else 's'}"
+
+
 Opener = Callable[[urllib.request.Request, float], Any]
 
 
@@ -277,10 +347,17 @@ def _open(request: urllib.request.Request, timeout: float) -> Any:
     return urllib.request.urlopen(request, timeout=timeout)
 
 
+# CUT (the architecture and reliability review's R2, 2026-11-25): a connection lost part way through an answer, or a
+# reply that is no HTTP (a captive portal), raises http.client.HTTPException (IncompleteRead from read(), BadStatusLine
+# and LineTooLong from the opener), which is no OSError and which urllib does not wrap. It is a provider that could not
+# be reached, whose request may have left: logged "unreachable", said as the network, and the chain moves on. The local
+# model contains it the same way (assistant.LocalModel.ask), so every member of a ModelChain answers with a problem.
+
+
 def may_have_left(error: BaseException) -> bool:
     """Whether a request that raised ``error`` may have reached its model (the C2 re-check 2's N5): only a refused
     connection or a name that did not resolve proves it never left; anything else (a reset, a TLS error after
-    connecting, a reply that could not be read) may have."""
+    connecting, a reply that could not be read or that ended early: CUT) may have."""
     import socket
 
     reason = getattr(error, "reason", error)
@@ -324,6 +401,8 @@ class CloudModel:
         max_tokens: int = CLOUD_ANSWER_TOKENS,
         usage: Path | None = None,
         clock: Callable[[], float] = time.monotonic,
+        spend_cap: float | None = None,
+        today: Callable[[], str] = _today,
     ) -> None:
         self.provider = provider
         self.environ = environ
@@ -341,6 +420,12 @@ class CloudModel:
         self.no_credit_models: dict[str, float] = {}
         # The credit balance a credit-priced provider last reported; None until it has answered once.
         self.balance: float | None = None
+        # Today's spend cap (config/agent.txt "spend_cap"; None: none), what was spent today by the usage log (read
+        # on demand, None until then), and the sentence to say once when the cap is reached (cap_notices).
+        self.spend_cap = spend_cap
+        self.today = today
+        self.spend: DaySpend | None = None
+        self.notices: list[str] = []
 
     def _key(self) -> tuple[str, str]:
         key = self.environ.get(self.provider.key_env, "").strip()
@@ -356,7 +441,26 @@ class CloudModel:
             return f"{self.provider.key_env} is not set."
         if not self.provider.base_url.startswith("https://"):
             return f"{self.provider.label} must be reached over https."
-        return ""
+        return self.capped()
+
+    def capped(self) -> str:
+        """Why this provider is not asked today: its spend cap is reached ("" when it is not, and always with no cap
+        or no usage log to read: telemetry off, restricted.quiet). The first time on a day it writes the day's
+        SPEND_CAPPED line and keeps the sentence cap_notices hands over once; a restart finds the line."""
+        if self.spend_cap is None or self.usage is None:
+            return ""
+        unit = "credits" if self.provider.style == "prompt" else "cost_usd"
+        if self.spend is None or self.spend.path != self.usage:
+            self.spend = DaySpend(self.usage, self.provider.name, unit)
+        if self.spend.today(self.today()) < self.spend_cap:
+            return ""
+        amount = _amount(self.spend_cap, unit)
+        if not self.spend.capped:
+            self.spend.capped = True
+            self._record(self.provider.model or "default", self.clock(), False, SPEND_CAPPED)
+            self.notices.append(f"{self.provider.label} reached today's spend cap of {amount}, so the next model "
+                                "answers until tomorrow.")
+        return f"{self.provider.label} reached today's spend cap of {amount}; I ask it again tomorrow."
 
     def models_now(self) -> list[str]:
         """The models one ask would try now, in order: the provider's model, then its fallbacks (each a request of
@@ -479,7 +583,7 @@ class CloudModel:
         except TimeoutError:
             self._record(name, began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.provider.label} did not answer in time."), 0
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:  # CUT: a reply that ended early
             self._record(name, began, False, "unreachable", purpose=purpose)
             return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
                           sent=may_have_left(error)), 0
@@ -557,7 +661,7 @@ class CloudModel:
         except TimeoutError:
             self._record(name or "default", began, False, "timeout", purpose=purpose)
             return Answer(problem=f"{self.provider.label} did not answer in time."), 0
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:  # CUT
             self._record(name or "default", began, False, "unreachable", purpose=purpose)
             return Answer(problem=f"I could not reach {self.provider.label}. Check the network.",
                           sent=may_have_left(error)), 0
@@ -581,7 +685,7 @@ class CloudModel:
         usage = usage or {}
         cost = usage.get("cost")
         record_usage(self.usage, {
-            "ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "provider": self.provider.name, "model": name,
+            "ts": f"{self.today()}T{time.strftime('%H:%M:%S')}", "provider": self.provider.name, "model": name,
             # Which kind of request it was, as one fixed word (purpose_word); never any of its text.
             "purpose": purpose_word(purpose), "ok": ok, "seconds": round(self.clock() - began, 3), "problem": problem,
             "input_tokens": _count(usage.get("prompt_tokens")), "output_tokens": _count(usage.get("completion_tokens")),
@@ -694,6 +798,8 @@ class ModelChain:
                 return answer
             problems.append(answer.problem)
             sent = sent or getattr(answer, "sent", True)
+        if problems:  # a provider skipped for its spend cap is said too (LLM-004); with none asked, ready() says it
+            problems += [capped for model in self.models if isinstance(model, CloudModel) and (capped := model.capped())]
         # Whether any member's request may have reached its model (the C2 re-check 2's N5).
         return Answer(problem=" ".join(problems) or self.ready() or "No model answered.", sent=sent)
 
@@ -712,6 +818,9 @@ class ModelChain:
         if self.routes:
             parts.append("Routes: " + "; ".join(f"{purpose} {_first_label(models)}"
                                                 for purpose, models in self.routes.items()) + ".")
+        capped = [model.provider.label for model in self.models if isinstance(model, CloudModel) and model.capped()]
+        if capped:
+            parts.append(f"Spend cap reached today: {', '.join(dict.fromkeys(capped))}.")
         used = usage_summary(self.usage_path)
         if used:
             parts.append(used)
@@ -759,13 +868,14 @@ def default_chain(
     overrides: Mapping[str, str] | None = None,
     usage: Path | None = USAGE_LOG,
     routes: Mapping[str, Sequence[str]] | None = None,
+    spend_caps: Mapping[str, float] | None = None,
 ) -> ModelChain:
     """Every free cloud provider with a key, in ``order`` (default: Groq, Gemini, OpenRouter, Cerebras), then local.
 
     ``routes`` (purpose → provider names) gives a kind of request its own order. Only providers in ``order`` are
     used, so a route never reaches a provider the providers line leaves out; "local" alone means the local model
     only. Every route shares the chain's model objects, so a provider skipped for having no credit is skipped on
-    all of them.
+    all of them. ``spend_caps`` (provider → amount, config/agent.txt "spend_cap") caps a provider per day.
     """
     chosen = overrides if overrides is not None else model_overrides()
     spares = model_fallbacks() if overrides is None else {}
@@ -777,7 +887,8 @@ def default_chain(
         if name in chosen:
             # replace() keeps the provider's request style (Developers Digest takes one prompt).
             provider = replace(provider, model=chosen[name], fallbacks=spares.get(name, ()))
-        pool[name] = CloudModel(provider, environ=environ, key_file=key_file, usage=usage)
+        pool[name] = CloudModel(provider, environ=environ, key_file=key_file, usage=usage,
+                                spend_cap=(spend_caps or {}).get(name))
     tail: list[ChatModel] = [local] if local is not None else []
     routed: dict[str, list[ChatModel]] = {}
     for purpose, wanted in (routes or {}).items():
@@ -800,8 +911,33 @@ def agent_chain(purpose: str = "") -> ModelChain:
     if tuple(settings.providers) == ("local",):
         chain = ModelChain([LocalModel()])
     else:
-        chain = default_chain(local=LocalModel(), order=settings.providers, routes=dict(settings.routes))
+        chain = default_chain(local=LocalModel(), order=settings.providers, routes=dict(settings.routes),
+                              spend_caps=dict(settings.spend_caps))
     return chain.for_purpose(purpose) if purpose else chain
+
+
+def cap_notices(model: Any) -> str:
+    """The spend-cap sentences the cloud models of ``model`` hold (a model, or a chain: its members and its routes, the
+    shape restricted.quiet walks), taken: the sentence the first time, "" after. The actor says it once, before its
+    reply (voice_os.ptt.Actor.accept)."""
+    seen: set[int] = set()
+    said: list[str] = []
+
+    def walk(item: Any) -> None:
+        if item is None or id(item) in seen:
+            return
+        seen.add(id(item))
+        if isinstance(item, CloudModel):
+            said.extend(item.notices)
+            item.notices.clear()
+        for inner in list(getattr(item, "models", None) or []):
+            walk(inner)
+        for chain in dict(getattr(item, "routes", None) or {}).values():
+            for inner in chain:
+                walk(inner)
+
+    walk(model)
+    return " ".join(dict.fromkeys(said))
 
 
 def within_step(model: Any, ctx: Any, capability: str) -> Any:
@@ -989,6 +1125,6 @@ def bound_model(model: Any, arguments: Mapping[str, str], purpose: str, cloud_al
 
 
 __all__ = ["LOCAL_ROUTE", "PROVIDERS", "ROUTER_MODELS", "ROUTE_CHANGED", "ROUTE_SEPARATOR", "Budget", "CloudModel",
-           "ModelChain", "Provider", "agent_chain", "bound_model", "default_chain", "files_model", "for_purpose",
-           "local_only", "model_words", "purpose_word", "reachable", "record_usage", "route_entries", "route_label",
-           "route_name", "routed", "scrub", "speakable", "usage_summary", "within_step"]
+           "DaySpend", "ModelChain", "Provider", "agent_chain", "bound_model", "cap_notices", "default_chain",
+           "files_model", "for_purpose", "local_only", "model_words", "purpose_word", "reachable", "record_usage",
+           "route_entries", "route_label", "route_name", "routed", "scrub", "speakable", "usage_summary", "within_step"]
