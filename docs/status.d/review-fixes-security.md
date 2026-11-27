@@ -32,11 +32,12 @@
     `::test_a_stop_that_lands_as_a_later_step_s_job_starts_ends_that_job_and_says_the_step_was_cancelled` (decisions D7)
   - [x] Guard readiness (a) `live()` reads a grant past its expiry or its step's time limit as not live →
     `tests/test_effect_guard.py::LiveTests` (2 tests; decisions D8)
-  - [ ] Guard readiness (b) the real installer's effect kinds
+  - [x] Guard readiness (b) the real installer's effect kinds → `tests/test_effect_enforce.py::InstallerEffectsTests::test_the_real_installer_uses_only_kinds_install_extension_declares`
+    (`INSTALL_EXTENSION.effects` gains clipboard, keys, type; decisions D9)
   - [x] Guard readiness (c) S7: already met at the base: `agents._spawn` is in `PRIMITIVES` (`authgate.py:747`, its
     `require` at `agents.py:70`) and `lifecycle.raise_window` in `INTERNAL` (`authgate.py:788`), both pinned by
     `tests/test_effect_guard.py::InternalEntryTests` and `PrimitiveTests`
   - [ ] R13 (P3) `media.read_tool` and `run_tool` share one helper
 - MANUAL-PENDING: 1 (the store's `promoted` value read from the live store; steps in the test log).
 - Blockers: none. Not pushed, not merged.
-- Next: the unchecked items, in that order (notes: `state/verification/mission-2026-11-25/review-fixes-security/`).
+- Next: R13, then the SEC-3 start-log line for panel.py's batch (unchecked items, in that order; (notes: `state/verification/mission-2026-11-25/review-fixes-security/`).

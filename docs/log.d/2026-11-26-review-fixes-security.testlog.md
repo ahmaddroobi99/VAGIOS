@@ -33,6 +33,11 @@ store's search is patched, the installer is a fake; nothing left the machine and
 | 11-26 | `scripts/gate.py --targeted` on the staged R7 change (`gate7.txt`) | PASS, exit 0 (advisories only). Committed as 8dab7314 |
 | 11-26 | `pytest tests/test_effect_guard.py -k LiveTests` (guard readiness (a), before the change) | FAIL as intended: 3 failed, 1 passed: past its expiry the grant still read granted (no Unauthorised); after the token answered "timed_out" no refusal; after it answered a Stop, Stopped not raised (`guard-a-fail.txt`) |
 | 11-26 | `pytest tests/test_effect_guard.py tests/test_effect_enforce.py tests/test_authgate.py tests/test_agentpipes.py tests/test_actor_gateway.py`; `mypy --strict src/voice_os/authgate.py`, after the change | PASS: 225 passed, 319 subtests passed in 41.65 s; mypy: no issues found in 1 source file (`guard-a-pass.txt`) |
+| 11-26 | `scripts/gate.py --targeted` on the staged guard (a) change (`gate8.txt`) | PASS, exit 0 (advisories only). Committed as e2a1785d |
+| 11-26 | Guard readiness (c), FINAL_SECURITY_REVIEW S7, re-checked at the base by reading: `agents._spawn` in `authgate.PRIMITIVES` (`authgate.py:747`, its `require` at `agents.py:70`), `lifecycle.raise_window` in `authgate.INTERNAL` (`authgate.py:788`), both pinned by `tests/test_effect_guard.py` | ALREADY MET: no change |
+| 11-26 | `pytest tests/test_effect_enforce.py -k InstallerEffectsTests` (guard readiness (b), before the change) | FAIL as intended: 1 failed: the real `install_addon` under its own tier-3 grant was refused at its first key: `Unauthorised: desktop.Desktop.key: keys without a live grant` (`guard-b-fail.txt`) |
+| 11-26 | the same, after `INSTALL_EXTENSION.effects` gained clipboard, keys, type | PASS: 1 passed (`guard-b-one.txt`) |
+| 11-26 | `pytest tests/test_effect_enforce.py tests/test_effect_guard.py tests/test_addon_store.py tests/test_addon_prompt.py tests/test_m3.py tests/test_dormant_paths.py tests/test_c1_contracts.py tests/test_c1_owners.py tests/test_c0_ratchets.py`; `mypy --strict src/voice_os/installcap.py`; `scripts/capability_catalog.py --check` | PASS: 199 passed, 1795 subtests passed in 17.11 s; mypy: no issues found in 1 source file (`guard-b-pass.txt`); catalog: "docs/CAPABILITIES.md is up to date" (install_extension is not in it) |
 
 ## MANUAL-PENDING
 

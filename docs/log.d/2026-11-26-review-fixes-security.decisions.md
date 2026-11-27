@@ -248,3 +248,24 @@ closes sharing like any other line the strict reader cannot read.
 - **Regression tests:** `tests/test_effect_guard.py::LiveTests::test_a_grant_past_its_expiry_is_not_live`,
   `::test_a_grant_past_its_step_s_own_time_limit_is_not_live_and_a_stop_of_its_token_is_stop`; the existing
   `tests/test_effect_enforce.py` (every kind, Stop inside the block) and `ContinuationTests` hold the rest.
+
+## D9. Guard readiness (b): install_extension declares every kind its installer uses
+
+- **Confirmed at the base:** `INSTALL_EXTENSION.effects` was `file_write, network, pointer, spawn`. The real
+  `ExtensionInstaller.install_addon` also presses keys and types (`_search`, `_go`: `Desktop.key`, `Desktop.type_text`)
+  and, before each press of Add to Firefox, reads the address bar through the clipboard (`_require_amo_address` →
+  `pagecontrol.read_address` → `bar_text`: `set_clipboard_text`, `restore_clipboard`). Run under its own approved
+  grant with `effect_guard enforce`, it was refused at its first key (`guard-b-fail.txt`:
+  "desktop.Desktop.key: keys without a live grant").
+- **Old behaviour:** with the guard off or observing, no difference; with it enforcing, an approved add-on install
+  stopped part way, after Firefox had opened.
+- **New behaviour:** `INSTALL_EXTENSION.effects` is `clipboard, file_write, keys, network, pointer, spawn, type`. Its
+  tier (3, "approve submit"), its question, its arguments and its checks are unchanged; the grant of an approved
+  install permits the kinds that install already used. Nothing is removed (`file_write` and `network` stay declared,
+  as the capability's own description of what it does to the world).
+- **Alternatives:** keep the declaration and exempt the installer's keys (an exemption that would spread, which
+  `InternalEntryTests` exists to prevent); read the address only through the bridge add-on (not present in the
+  throwaway profile).
+- **Regression test:** `tests/test_effect_enforce.py::InstallerEffectsTests::test_the_real_installer_uses_only_kinds_install_extension_declares`
+  (the real `install_addon` from its start to "uBlock Origin is installed.", against fake primitives that call
+  `require` as `authgate.PRIMITIVES` names them, under enforce, in the spoken tier-3 grant of `install_extension`).

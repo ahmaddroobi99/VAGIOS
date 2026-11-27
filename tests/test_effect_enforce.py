@@ -248,6 +248,115 @@ class AlternatePathTests(unittest.TestCase):
 
 
 
+class InstallerEffectsTests(unittest.TestCase):
+    """Guard readiness (b): the real add-on installer (extension.ExtensionInstaller.install_addon), run from its start
+    to the add-on installed against fake primitives under enforce, inside the spoken tier-3 grant of install_extension:
+    every kind it uses is one the capability declares, so its approved step is not refused part way."""
+
+    def test_the_real_installer_uses_only_kinds_install_extension_declares(self):
+        import json
+        import os
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from tests.test_addon_store import install_grant
+        from voice_os import extension
+        from voice_os.amo import Addon
+        from voice_os.screen import Shot, Word
+
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "debug").mkdir()
+        profile = folder / "firefox-test"
+        page = "https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
+        addon = Addon("uBlock Origin", "ublock-origin", "uBlock0@raymondhill.net", page, "", "Raymond Hill")
+        wid, pid = 7, 4242
+        used: list[str] = []
+
+        def word(text: str, left: int, top: int) -> Word:
+            return Word(text, left, top, 40, 20, 90, (1, 1, top))
+
+        class Desk:
+            """The desktop's primitives as they are guarded (authgate.PRIMITIVES), with nothing under them."""
+
+            launched = False
+            clipboard = "what was on the clipboard"
+
+            def _primitive(self, name: str) -> None:
+                where = f"desktop.Desktop.{name}"
+                for kind in authgate.PRIMITIVES[where]:
+                    authgate.require(kind, where)
+                used.append(name)
+
+            # Reads (tier 0, not the guard's).
+            def firefox_windows(self): return [wid] if Desk.launched else []
+            def title(self, _wid): return "uBlock Origin – Get this Extension for Firefox (en-US) – Add-ons for Firefox"
+            def area(self, _wid): return 1280 * 820
+            def pid(self, _wid): return pid
+            def geometry(self, _wid): return (40, 30, 1280, 820)
+            def active_window(self): return SimpleNamespace(id=wid)
+            def windows_by_class(self, _name): return [wid]
+            def save_clipboard(self): return self.clipboard
+            def clipboard_text(self): return self.clipboard
+
+            # Effects.
+            def resize(self, *_args): self._primitive("resize")
+            def move(self, *_args): self._primitive("move")
+            def activate(self, *_args): self._primitive("activate")
+            def click(self, *_args): self._primitive("click")
+            def type_text(self, _text): self._primitive("type_text")
+
+            def click_word(self, _wid, pressed):
+                self._primitive("click_word")
+                if pressed.top == 300:  # the page's Add to Firefox: Firefox installs it, as its prompt would
+                    (profile / "extensions.json").write_text(json.dumps(
+                        {"addons": [{"id": addon.guid, "type": "extension"}]}), encoding="utf-8")
+
+            def key(self, combo):
+                self._primitive("key")
+                if combo == "ctrl+Insert":  # Firefox's copy of the address bar
+                    self.clipboard = page
+
+            def set_clipboard_text(self, text):
+                self._primitive("set_clipboard_text")
+                self.clipboard = text
+
+            def restore_clipboard(self, previous):
+                self._primitive("restore_clipboard")
+                self.clipboard = previous
+
+        class Screen:
+            def words(self, _wid):
+                return [word("Search", 100, 100), word("for", 150, 100), word("add-ons", 190, 100),
+                        word("Okay", 300, 200)]
+
+            def shot(self, _wid):
+                return Shot([word("Add", 500, 300), word("to", 545, 300), word("Firefox", 570, 300)], b"")
+
+        def started(*_args, **_kwargs):
+            Desk.launched = True
+            if not profile.is_dir():
+                os.mkdir(profile, 0o700)
+            os.symlink(f"127.0.0.1:+{pid}", profile / "lock")
+            return SimpleNamespace(pid=pid, poll=lambda: None)
+
+        installer = extension.ExtensionInstaller(Desk(), Screen(), lambda _text: None, profile=str(profile))  # type: ignore[arg-type]
+        with mock.patch.object(extension, "PROFILE_ROOT", folder), mock.patch.object(extension, "DEBUG", folder / "debug"), \
+                mock.patch.object(extension.subprocess, "Popen", side_effect=started), \
+                mock.patch.object(extension, "is_daily_firefox_pid", return_value=False), \
+                mock.patch.object(extension, "_same_process_tree", return_value=True), \
+                mock.patch("voice_os.extension.time.sleep"), mock.patch.object(authgate, "LIMIT", "enforce"), \
+                install_grant():  # the spoken grant of an approved install_extension step, its declared effects
+            said = installer.install_addon(addon)
+        self.assertEqual(said, "uBlock Origin is installed.")
+        # It went through every stage: the window placed, the search typed, the address read through the clipboard,
+        # Add to Firefox pressed, the done prompt dismissed.
+        for name in ("resize", "activate", "type_text", "key", "set_clipboard_text", "restore_clipboard", "click_word"):
+            self.assertIn(name, used)
+
+
 class MediaReadTests(unittest.TestCase):
     """The GATE-3 review's finding 4: "what is playing", the volume asked, the actor's "is a video playing" and a
     media capability's check after its grant's block read the player and the volume. Reads are tier 0 and not the
