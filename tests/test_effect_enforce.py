@@ -404,6 +404,45 @@ class MediaReadTests(unittest.TestCase):
         self.assertEqual(reads, 2)
         self.assertEqual(len(ran), reads)  # no change ran
 
+    def test_a_read_and_a_change_make_their_program_call_through_one_helper(self):
+        """The architecture review's R13: read_tool and run_tool share one private program call, so a read and a
+        change answer alike for every outcome; only run_tool asks the guard first."""
+        from tests.grants import granted
+        from voice_os import media
+
+        read = ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]
+        change = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "0.50"]
+        outcomes = (
+            ("answered", subprocess.CompletedProcess(read, 0, "Volume: 0.40\n", ""), "Volume: 0.40\n"),
+            ("failed", subprocess.CompletedProcess(read, 1, "partial\n", "no sink"), None),
+            ("missing", FileNotFoundError("wpctl"), None),
+            ("hung", subprocess.TimeoutExpired("wpctl", 3), None))
+        for label, outcome, expected in outcomes:
+            calls: list[tuple[list[str], dict[str, object]]] = []
+
+            def run(argv, outcome=outcome, calls=calls, **options):
+                calls.append((list(argv), options))
+                if isinstance(outcome, BaseException):
+                    raise outcome
+                return outcome
+
+            with self.subTest(outcome=label), mock.patch("subprocess.run", side_effect=run):
+                self.assertEqual(media.read_tool(read), expected)
+                with granted("spawn"):
+                    self.assertEqual(media.run_tool(change), expected)
+                self.assertEqual([argv for argv, _ in calls], [read, change])
+                self.assertEqual(calls[0][1], calls[1][1])
+                self.assertEqual(calls[0][1], {"capture_output": True, "text": True, "timeout": 3, "check": False})
+
+        helped: list[list[str]] = []
+        with mock.patch.object(media, "_output", side_effect=lambda argv: helped.append(list(argv)) or "out"):
+            self.assertEqual(media.read_tool(read), "out")
+            with granted("spawn"):
+                self.assertEqual(media.run_tool(change), "out")
+            with self.assertRaises(authgate.Unauthorised):
+                media.run_tool(change)  # the guard is asked before the helper
+        self.assertEqual(helped, [read, change])
+
 
 if __name__ == "__main__":
     unittest.main()

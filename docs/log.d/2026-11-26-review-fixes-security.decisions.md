@@ -269,3 +269,17 @@ closes sharing like any other line the strict reader cannot read.
 - **Regression test:** `tests/test_effect_enforce.py::InstallerEffectsTests::test_the_real_installer_uses_only_kinds_install_extension_declares`
   (the real `install_addon` from its start to "uBlock Origin is installed.", against fake primitives that call
   `require` as `authgate.PRIMITIVES` names them, under enforce, in the spoken tier-3 grant of `install_extension`).
+
+## D10. R13: media's read and change share one program call
+
+- **Confirmed at the base:** `media.read_tool` repeated `run_tool`'s body (`subprocess.run(argv, capture_output=True,
+  text=True, timeout=3, check=False)`, `OSError`/`SubprocessError` and a non-zero exit read as None).
+- **Decision:** one private `media._output(argv)` holds that call; `run_tool` asks the guard (`require("spawn",
+  "media.run_tool")`) and then calls it; `read_tool` calls it for a read (`is_read`) and hands anything else to
+  `run_tool`, as before. No behaviour changes: the guard's `require` stays on `run_tool` only, and `_output` is not
+  an entry the guard lists (it is private and called only by those two).
+- **Alternatives:** `read_tool` calling `run_tool` under an exemption (an exemption the guard's tests exist to
+  prevent); leaving the copy (the review's nit stays open).
+- **Regression test:** `tests/test_effect_enforce.py::MediaReadTests::test_a_read_and_a_change_make_their_program_call_through_one_helper`
+  (both answer alike for an answer, a failure, a missing program and a hang, with the same options; both go through
+  `_output`; `run_tool` without a grant is refused before it). The existing `MediaReadTests` hold the read/change split.

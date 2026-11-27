@@ -37,7 +37,10 @@
   - [x] Guard readiness (c) S7: already met at the base: `agents._spawn` is in `PRIMITIVES` (`authgate.py:747`, its
     `require` at `agents.py:70`) and `lifecycle.raise_window` in `INTERNAL` (`authgate.py:788`), both pinned by
     `tests/test_effect_guard.py::InternalEntryTests` and `PrimitiveTests`
-  - [ ] R13 (P3) `media.read_tool` and `run_tool` share one helper
+  - [x] R13 (P3) `media.read_tool` and `run_tool` share one helper (`media._output`) →
+    `tests/test_effect_enforce.py::MediaReadTests::test_a_read_and_a_change_make_their_program_call_through_one_helper`
+    (decisions D10)
 - MANUAL-PENDING: 1 (the store's `promoted` value read from the live store; steps in the test log).
 - Blockers: none. Not pushed, not merged.
-- Next: R13, then the SEC-3 start-log line for panel.py's batch (unchecked items, in that order; (notes: `state/verification/mission-2026-11-25/review-fixes-security/`).
+- Next: none in this batch. The SEC-3 start-log line was handed to W2-D (`panel.py`) by the coordinator (WAVES.md,
+  W2-D "SEC-3 remainder"). Notes: `state/verification/mission-2026-11-25/review-fixes-security/`.

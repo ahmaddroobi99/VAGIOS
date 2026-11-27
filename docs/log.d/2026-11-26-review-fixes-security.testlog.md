@@ -38,6 +38,8 @@ store's search is patched, the installer is a fake; nothing left the machine and
 | 11-26 | `pytest tests/test_effect_enforce.py -k InstallerEffectsTests` (guard readiness (b), before the change) | FAIL as intended: 1 failed: the real `install_addon` under its own tier-3 grant was refused at its first key: `Unauthorised: desktop.Desktop.key: keys without a live grant` (`guard-b-fail.txt`) |
 | 11-26 | the same, after `INSTALL_EXTENSION.effects` gained clipboard, keys, type | PASS: 1 passed (`guard-b-one.txt`) |
 | 11-26 | `pytest tests/test_effect_enforce.py tests/test_effect_guard.py tests/test_addon_store.py tests/test_addon_prompt.py tests/test_m3.py tests/test_dormant_paths.py tests/test_c1_contracts.py tests/test_c1_owners.py tests/test_c0_ratchets.py`; `mypy --strict src/voice_os/installcap.py`; `scripts/capability_catalog.py --check` | PASS: 199 passed, 1795 subtests passed in 17.11 s; mypy: no issues found in 1 source file (`guard-b-pass.txt`); catalog: "docs/CAPABILITIES.md is up to date" (install_extension is not in it) |
+| 11-27 | `pytest tests/test_effect_enforce.py -k MediaReadTests` (R13, before the change) | FAIL as intended: 1 failed, 2 passed, 13 subtests passed: the read and the change already answered alike for every outcome, but `media` had no `_output` helper (`AttributeError`) (`r13-fail.txt`) |
+| 11-27 | `pytest tests/test_effect_enforce.py tests/test_effect_guard.py tests/test_controls.py tests/test_autonomy.py tests/test_webresults.py tests/test_autopilot_private_text_sweep.py tests/test_size_budget.py`; `mypy --strict src/voice_os/media.py`, after the R13 change | PASS: 175 passed, 424 subtests passed in 309.63 s; mypy: no issues found in 1 source file (`r13-pass.txt`) |
 
 ## MANUAL-PENDING
 
