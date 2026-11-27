@@ -128,3 +128,30 @@ the person hears.
 - Authority: the section W2-F of the run's plan; the coordinator's answer 3
   (`state/verification/mission-2026-11-25/budget-and-guards/coordinator-answer-3.md`) for how "say so once" reaches
   the person (the spoken part is D6, a commit of its own).
+
+## D6. The actor says a reached spend cap once (the spoken part of D5)
+
+Written before the code (the project's rule of 2026-11-16): a sentence the person hears.
+
+- Old behaviour (after D5 alone): a provider that reached its cap is skipped and "model status" says so, but nothing
+  is said unless the person asks; the sentence `llm.cap_notices` holds is never spoken.
+- New behaviour: `ptt.Actor.accept()` takes the pending cap sentences of its agent model (`llm.cap_notices` over
+  `runtime.agent_model`: its members and its routes) into the notice it already says once before a reply
+  (`self.notice`, until now the state files set aside at start). The reply of the turn in which the cap was found
+  reached starts with "<provider> reached today's spend cap of <amount>, so the next model answers until
+  tomorrow."; the next reply does not. `accept()` reads no file for this: it only takes a string the chain already
+  holds. With no `spend_cap` line, or with telemetry off (`restricted.quiet`), there is nothing to take and every
+  reply is what it was.
+- `src/voice_os/ptt.py` is outside the section's files: the coordinator's written yes of 2026-11-26 19:07
+  (`state/verification/mission-2026-11-25/budget-and-guards/coordinator-answer-3.md`) allows only `Actor.accept()`
+  (the lines from `if self.notice:`) and the import it needs, line-neutral (ptt.py's budget is 1822 lines,
+  `tests/test_size_budget.py`). Done as: `llm` added to the existing `from voice_os import consent, fuzzy, questions`
+  line (no import cycle: `voice_os.autopilot`, imported by ptt.py at module level, already imports `voice_os.llm` at
+  module level, so ptt.py's lazy `from voice_os.llm import for_purpose` inside `_write_here` was never needed against a
+  cycle), and the two lines `if self.notice:` / `notice, self.notice = self.notice, ""` replaced by two lines that
+  join the start-up notice and the cap sentences and clear the first.
+- Alternatives: an `Answer.notice` field (refused by the coordinator: every caller of `ask` would have to honour it);
+  the runtime saying it (runtime.py is not ours).
+- Regression tests: `tests/test_spend_cap.py::SpokenTests::test_an_actor_says_the_cap_at_the_start_of_one_reply_and_not_the_next`,
+  `::test_an_actor_with_telemetry_off_has_no_cap_to_say`; `tests/test_size_budget.py` and `tests/test_consent_fixes.py`
+  run by hand before the commit (the gate's targeted run does not pick tests that read source as text).

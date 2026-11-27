@@ -24,14 +24,17 @@
     `CloudModel.ready()` (`tests/test_spend_cap.py::CapTests::test_a_reached_cap_is_said_once_and_the_chain_moves_on`,
     `::test_no_cap_line_changes_nothing`, and the rest of that file; failed first). The spoken notice in the actor:
     see the next line.
-  - [ ] The cap said once by the actor (`ptt.Actor.accept`, coordinator's answer 3): the next commit.
+  - [x] The cap said once by the actor (`ptt.Actor.accept`, coordinator's answer 3):
+    `tests/test_spend_cap.py::SpokenTests::test_an_actor_says_the_cap_at_the_start_of_one_reply_and_not_the_next`,
+    `::test_an_actor_with_telemetry_off_has_no_cap_to_say` (the first failed first).
   - [ ] detailed-b NFR-006: every registered capability is run on a fake by some test (a ratchet).
   - [ ] detailed-b LLM-001 (stretch): `route_by cost|latency|fixed`.
 - Also on this branch, not one of the batch's items: `tests/test_ws_models.py::UnreadableAnswerSentTests` holds a
   `cloud_send` grant (the integrator's fix of a failure at the base, made here with the coordinator's written yes; D2
   of the decisions file).
 - Blockers: none.
-- Next: the actor says the cap once (`src/voice_os/ptt.py`, line-neutral), then NFR-006's coverage ratchet.
+- Next: NFR-006's coverage ratchet (`tests/gateway_sentinel.py`, `tests/conftest.py`, new
+  `tests/test_capability_coverage.py`), then LLM-001 (stretch).
 - Resource use: R2 adds one exception class to three `except` clauses; nothing measurable. The network guard is one
   audit hook that returns at its first test for every event that is no socket event; the inner pytest run of its
   test takes under a second. The state guard lists state/ twice per test module (a worktree's is usually absent).

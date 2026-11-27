@@ -17,6 +17,7 @@ from unittest import mock
 
 from tests.grants import with_grant
 from tests.test_autonomy import _Response, Scripted
+from tests.test_controls import _actor
 from voice_os.llm import PROVIDERS, CloudModel, ModelChain, cap_notices, default_chain
 from voice_os.report import CLOSED, load_settings, settings_problem
 
@@ -215,6 +216,30 @@ class SettingsTests(unittest.TestCase):
                                   spend_caps={"openrouter": 0.5}, routes={"plan": ["groq", "openrouter"]})
             self.assertEqual([member.spend_cap for member in chain.models], [0.5, None])
             self.assertIs(chain.routes["plan"][1], chain.models[0])  # one object per provider on every route
+
+
+class SpokenTests(unittest.TestCase):
+    def test_an_actor_says_the_cap_at_the_start_of_one_reply_and_not_the_next(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "usage.jsonl"
+            log.write_text(_line("openrouter", 1.0), encoding="utf-8")
+            chain = ModelChain([_cloud("openrouter", log, [], cap=0.5), Scripted()])
+            actor = _actor(agent_model=chain, local_model=chain)
+            first = actor.accept("model status")
+            self.assertTrue(first.startswith(CAPPED), first)
+            self.assertIn("Spend cap reached today: OpenRouter.", first)
+            second = actor.accept("model status")
+            self.assertNotIn("so the next model answers until tomorrow", second)
+            self.assertIn("Spend cap reached today: OpenRouter.", second)  # status still says it
+
+    def test_an_actor_with_telemetry_off_has_no_cap_to_say(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / "usage.jsonl"
+            log.write_text(_line("openrouter", 1.0), encoding="utf-8")
+            chain = ModelChain([_cloud("openrouter", log, [], cap=0.5), Scripted()])
+            actor = _actor(agent_model=chain, local_model=chain, read_only=True)  # restricted.quiet: usage None
+            said = actor.accept("model status")
+            self.assertNotIn("spend cap", said)
 
 
 @contextmanager
