@@ -37,17 +37,22 @@ CODE = "code com.microsoft.vscode"
 READ_ONLY_GIT = {"config", "status", "diff", "remote", "for-each-ref", "branch", "rev-parse"}
 
 
+# The scratch repositories are set up without the person's or the system's git configuration: a commit.gpgsign or
+# a hook there broke or changed the setup (the review of 2026-11-25, R10).
+_GIT_ALONE = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
 def _git(root: Path, *arguments: str) -> str:
     """Set up a scratch repository (the test's own writes, never the code under test's)."""
     done = subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
-                           *arguments], check=True, capture_output=True, text=True)
+                           *arguments], check=True, capture_output=True, text=True, env={**os.environ, **_GIT_ALONE})
     return done.stdout.strip()
 
 
 def _repository(base: Path) -> Path:
     root = base / "demo"
     root.mkdir()
-    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True, env={**os.environ, **_GIT_ALONE})
     (root / "app.py").write_text("x = 1\n", encoding="utf-8")
     _git(root, "add", "app.py")
     _git(root, "commit", "-q", "-m", "first")
@@ -483,6 +488,24 @@ class UntestedFilesTests(unittest.TestCase):
                 text = files.safe_text_from_file(big)
             self.assertEqual(len(text), 64 * 1024)
             self.assertTrue(text.startswith("import app\n"))
+
+
+class MachineIndependenceTests(unittest.TestCase):
+    """R10 of the review of 2026-11-25: these tests set up real git repositories, and git read the person's own
+    configuration for it (~/.gitconfig, /etc/gitconfig): a commit.gpgsign there broke the setup commits."""
+
+    def test_the_scratch_repositories_ignore_the_person_s_git_configuration(self):
+        with tempfile.TemporaryDirectory() as name:
+            base = Path(name)
+            hostile = base / "gitconfig"
+            # Every commit signed by a program that always fails, and another first branch.
+            hostile.write_text("[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n[init]\n"
+                               "\tdefaultBranch = trunk\n", encoding="utf-8")
+            with mock.patch.dict(os.environ, {"GIT_CONFIG_GLOBAL": str(hostile)}):
+                # Before this fix: CalledProcessError, the first commit could not be signed.
+                root = _repository(base)
+                self.assertEqual(_git(root, "rev-parse", "--abbrev-ref", "HEAD"), "main")
+                self.assertEqual(_git(root, "log", "--format=%s"), "first")
 
 
 class ProposalNamingTests(_PatchProject):

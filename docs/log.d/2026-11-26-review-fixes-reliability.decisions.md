@@ -135,3 +135,22 @@ Written before the code (the rule of 2026-11-16: what the person meets changes).
 - **What the person meets:** where a sound system did not answer, `voice-os check` and the window's microphone
   choice hung; now, after 5 s, they say what they say when there is no microphone. No tier or wording changes.
 - **Alternative:** a shorter limit: `arecord -l` only lists, and 5 s is the figure of the neighbouring listings.
+
+## D7. R10: two tests no longer depend on the machine
+
+- **Decision (git):** the scratch repositories of `tests/test_dev_answers.py` are set up with
+  `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_CONFIG_NOSYSTEM=1` (`_git` and the `git init` of `_repository`), so the
+  person's `~/.gitconfig` and `/etc/gitconfig` are not read for them; a `commit.gpgsign` there failed the setup
+  commits. The code under test is not changed: what it runs is its own concern.
+  `MachineIndependenceTests` sets up a repository under a configuration that signs every commit with a failing
+  program.
+- **Decision (clock):** `BridgeLossTests` showed that the second request after a silent add-on is refused at once
+  with `assertLess(elapsed, 1.5)`. It now shows the property itself, without a clock: during the second request the
+  bridge's `snapshot` is not called (`mock.patch.object(..., wraps=...)`, `assert_not_called`), so no request is
+  placed and nothing can wait on the add-on. A mutant that keeps the silent add-on counted as connected fails the
+  new check (`drafts/mutant_R10_bridge.py` in this batch's notes; the test log).
+- **Not changed:** `tests/test_effect_guard.py`'s two 0.1 s bounds and `tests/test_ws_browser.py` are not this
+  batch's files (W2-0a owns the first); they stay as they are, for their owners.
+- **Alternatives:** widening the bound to about 1 s (the review's first proposal): the brief forbids loosening a
+  timing bound, and a wider bound still fails on a machine loaded enough; a fake clock in the bridge: the bridge's
+  waits use `time.monotonic` and a `Condition`, and the property is about not asking, which the spy shows directly.

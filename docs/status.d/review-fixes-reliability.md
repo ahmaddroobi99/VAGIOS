@@ -19,7 +19,10 @@
     names → `tests/test_review_reliability.py::FilesAndDevtoolsTests` (3 tests; decisions D5).
   - [x] R11, `arecord -l` with a time limit (5 s, a timeout is no microphone) →
     `tests/test_review_reliability.py::CaptureListingTests` (2 tests; decisions D6).
-  - [ ] R10, tests that depend on the machine.
+  - [x] R10, tests that depend on the machine: no git configuration of the machine →
+    `tests/test_dev_answers.py::MachineIndependenceTests`; no wall clock →
+    `tests/test_listen_dictation_controls.py::BridgeLossTests` (decisions D7). `tests/test_effect_guard.py`'s bounds
+    are W2-0a's.
   - [ ] R8, CHANGELOG "Upgrading" (no CHANGELOG.md at this base: for the integrator).
 - Tiers, consent and wording: unchanged. A fill is tier 2 behind its preview, a submit tier 3 with "approve submit".
 - MANUAL-PENDING: see the test log (a live Firefox read is needed to confirm the tree's shape).
