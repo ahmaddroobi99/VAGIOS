@@ -44,3 +44,11 @@ pytest lock. Raw outputs are in `state/verification/mission-2026-11-25/docs-firs
 - `python -m pytest -q tests/test_release_docs.py tests/test_traceability_refs.py` → 21 passed, 57 subtests passed.
   PASS.
 - Not run: the `pip install` line (it downloads; needs Ahmad's word). MANUAL-PENDING on a clean machine.
+
+## A2 — KNOWN_LIMITS rows
+
+- `python -m pytest -q tests/test_release_docs.py tests/test_traceability_refs.py` → 21 passed, 57 subtests passed.
+  PASS.
+- Not run: the spoken phrases themselves (their results are the review panel's dry runs on fakes at 820742e3).
+  MANUAL-PENDING: at the machine, say "open a terminal in my project folder", "copy notes.txt to the desktop" and
+  "show the git status of my current repository", and compare the replies with KNOWN_LIMITS sections 1 and 2.7.

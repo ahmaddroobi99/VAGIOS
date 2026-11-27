@@ -67,3 +67,25 @@
 - Alternatives: add the three to `requirements.txt` (rejected: documents only, and running Voice OS does not need
   them); `pip install -e '.[dev]'` (rejected: it would also build the package with the pinned setuptools, a further
   download, and was not tried).
+
+## A2 (documentation half) — KNOWN_LIMITS names the directive's everyday requests that have no capability
+
+- Decision: `docs/KNOWN_LIMITS.md` section 1 ("Missing") gains a paragraph and three rows for the requests of
+  DIRECTIVE_4 Phase 5 that no capability does at 820742e3: a terminal in a chosen folder, copying a file, renaming one
+  file to a spoken name (with the note that moving is likewise only a set of files into a folder "called …" or the
+  newest download). Section 2.7 ("Developer answers") gains the directive's developer examples that do not run as
+  worded, each with the documented words that do. The pinned header (first 12 lines, base 250b2449) is not touched;
+  the new rows name their own base, 820742e3.
+- Evidence (code at 820742e3): `docs/CAPABILITIES.md` has no copy or terminal-in-folder row (only `copy_selection`,
+  clipboard; `open_console` is the read-only web console); `registry.py` `run_launch` answers "I cannot open that."
+  when `resolve_app` finds no app; `apps.py` APPS["terminal"] launches `xfce4-terminal` with no working folder and
+  `_default_spawn` passes no `cwd` (production `build_actor` passes `spawn=None`); `commands.py` RULES has no `cp`
+  or `mv`; `fileops.py` `_RENAME` and `_MOVE` take only a set of files ("these … consistently", "into a folder
+  called …"); `ptt.py` `Actor` sends only "I did not catch that." to `_model_plan`; `browse.py` `run_open_repository`
+  answers "Search GitHub first." without a GitHub page. Spoken results: review panel lens A dry runs through
+  `__main__.answer_phrase(dry_run=True)` on a fake desktop at 820742e3 (`panel/A/dry_phrases.log`,
+  `dry_phrases2.log` in the mission notes; not in the repository). Not repeated here (documents only).
+- Alternatives: add the grammar aliases or a terminal-in-folder capability (rejected: WAVES W5-E says no capability
+  is added in this batch; that is W5-H); list them in a new section (rejected: section 1 is where missing things are,
+  and the phrasing gaps belong with the other developer answers of 2.7).
+- Not done: "Recover supported prior file versions" (same Phase 5 list) is not in A2 and was not checked here.

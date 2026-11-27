@@ -14,7 +14,9 @@
   bridge runbook. Pin moved: `tests/test_release_docs.py::ReadmeTests::test_run_configure_disable_and_uninstall_are_there`.
 - D7 (low) done: README's engineering checks, test rerun, test_all.sh and gate.py are marked developer-only; pytest,
   mypy and ruff are named as pyproject's `dev` extra with their pins and an install line that needs Ahmad's word.
-- Open: A2 (in the order of WAVES.md W5-E). C1: `docs/runbooks/no-microphone.md` is W5-B's file and is
-  not edited here.
+- A2 (high, documentation half) done: KNOWN_LIMITS section 1 names a terminal in a folder, copying a file and
+  renaming one file to a spoken name as missing at 820742e3; section 2.7 names the directive's developer examples that
+  do not run as worded, with the words that do. No capability added (W5-H). Same two test files (testlog).
+- C1: `docs/runbooks/no-microphone.md` is W5-B's file and is not edited here.
 - Resources: none (documents only).
-- Next: A2 (KNOWN_LIMITS says which everyday requests have no capability; read lens A's finding A2 first).
+- Next: none in W5-E; the integrator merges.
