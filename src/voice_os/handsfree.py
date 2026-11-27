@@ -57,6 +57,13 @@ CONVERSATION_SECONDS = 30.0
 _DONE = frozenset({"that's all", "that is all", "thats all", "we are done", "that will be all", "end the conversation"})
 # Shorter than this is a cough or a click, not words.
 MIN_AUDIO_BYTES = 9600
+# A recording that delivered no sound at all (the microphone is unplugged, another program holds it, or arecord is
+# missing) is tried again after a pause: LOST_FIRST_PAUSE seconds, doubling up to LOST_MAX_PAUSE, so plugging it back
+# in is noticed within that ceiling (panel finding C1, 2026-11-25: with no pause arecord was started about 1800 times
+# a second). After LOST_SAY_AFTER in a row the window says so, once.
+LOST_FIRST_PAUSE = 1.0
+LOST_MAX_PAUSE = 8.0
+LOST_SAY_AFTER = 3
 _STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing",
                    "stop layla", "cancel layla"})
 # Heard for "AIOS" and never the first word of an ordinary sentence, so one of them is enough.
@@ -383,15 +390,18 @@ class Gate:
 class HandsFree:
     """The listening loop. Every outside piece is passed in, so it runs the same in tests.
 
-    ``record(keep_going)`` returns one stretch of speech or b"";
+    ``record(keep_going)`` returns one stretch of speech, b"" for none, or None when the recorder delivered no sound
+    at all (then the next try waits, longer each time: LOST_FIRST_PAUSE to LOST_MAX_PAUSE);
     ``decode(audio)`` returns the words; ``act(text)`` runs them and speaks the reply;
     ``ignored(words)`` shows speech that was not for Voice OS; ``ready()`` says whether to listen now;
-    ``say(line)``, when given, speaks the gate's hint about ignored words (Gate.hint), which grants nothing.
+    ``say(line)``, when given, speaks the gate's hint about ignored words (Gate.hint), which grants nothing;
+    ``lost(count)``, when given, is told of each recording in a row that delivered no sound, and ``back()`` of the
+    first one that delivers sound again.
     """
 
     def __init__(
         self,
-        record: Callable[[Callable[[], bool]], bytes],
+        record: Callable[[Callable[[], bool]], bytes | None],
         decode: Callable[[bytes], str],
         act: Callable[[str], None],
         ignored: Callable[[str], None],
@@ -400,6 +410,8 @@ class HandsFree:
         gate: Gate | None = None,
         sleep: Callable[[float], None] = time.sleep,
         say: Callable[[str], None] | None = None,
+        lost: Callable[[int], None] | None = None,
+        back: Callable[[], None] | None = None,
     ) -> None:
         self.record = record
         self.decode = decode
@@ -410,12 +422,16 @@ class HandsFree:
         self.gate = gate or Gate()
         self.sleep = sleep
         self.say = say
+        self.lost = lost
+        self.back = back
         self.running = True
         # True only while this loop holds the microphone.
         self.recording = False
+        # Recordings in a row that delivered no sound: while this is not 0 the microphone is not on.
+        self.missed = 0
 
     def once(self) -> str:
-        """One turn: "waiting", "silence", "ignored" or "acted"."""
+        """One turn: "waiting", "lost", "silence", "ignored" or "acted"."""
         if not self.ready():
             self.sleep(0.2)
             return "waiting"
@@ -424,6 +440,17 @@ class HandsFree:
             audio = self.record(lambda: self.running and self.ready())
         finally:
             self.recording = False
+        if audio is None:
+            # No sound delivered: the device is gone or busy. A pause before the next try, never a tight loop.
+            self.missed += 1
+            if self.lost is not None:
+                self.lost(self.missed)
+            self.sleep(min(LOST_FIRST_PAUSE * 2 ** min(self.missed - 1, 16), LOST_MAX_PAUSE))
+            return "lost"
+        if self.missed:
+            self.missed = 0
+            if self.back is not None:
+                self.back()
         if len(audio) < MIN_AUDIO_BYTES or not self.ready():
             return "silence"
         heard = self.decode(audio)
@@ -441,6 +468,10 @@ class HandsFree:
         self.gate.acted()
         return "acted"
 
+    def delivering(self) -> bool:
+        """Whether the last recording delivered sound; while it did not the microphone is not on."""
+        return self.missed == 0
+
     def run(self) -> None:
         while self.running:
             try:
@@ -453,4 +484,5 @@ class HandsFree:
         self.running = False
 
 
-__all__ = ["ECHO_GUARD_SECONDS", "FOLLOW_SECONDS", "HINT", "Gate", "HandsFree", "WAKES", "addressed"]
+__all__ = ["ECHO_GUARD_SECONDS", "FOLLOW_SECONDS", "HINT", "LOST_FIRST_PAUSE", "LOST_MAX_PAUSE", "LOST_SAY_AFTER",
+           "Gate", "HandsFree", "WAKES", "addressed"]

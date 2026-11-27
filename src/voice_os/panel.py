@@ -41,9 +41,9 @@ from voice_os.lifecycle import (
 )
 from voice_os.context import desktop_line
 from voice_os.dictation import PANEL_TITLE
-from voice_os.handsfree import HandsFree
+from voice_os.handsfree import LOST_SAY_AFTER, HandsFree
 from voice_os.layla import NAME, OFF_SAID, ON_SAID
-from voice_os.listen import calibrate, pick_device, record_held, record_utterance
+from voice_os.listen import NO_SOUND, calibrate, pick_device, record_held, record_utterance
 from voice_os.media import Media, Volume
 from voice_os.memwatch import record, sample
 from voice_os.schedules import keep_ticking
@@ -158,6 +158,11 @@ SCREEN_SECONDS = 3
 PAUSED_LINE = "Paused: listening only for “Layla, resume”. Nothing else is heard or kept. The microphone is on."
 # After Voice OS speaks, hands-free waits this long so it does not hear its own last word.
 ECHO_SECONDS = 0.6
+# The microphone stopped delivering sound while hands-free listens (panel findings C1, A1): the lamp says it is off,
+# it is said once after a few tries (handsfree.LOST_SAY_AFTER), and listening goes on by itself once sound is back.
+MIC_LOST_LINE = "The microphone stopped delivering sound. Plug it in again: listening goes on by itself."
+MIC_LOST_SAID = "The microphone stopped delivering sound."
+MIC_BACK_LINE = "The microphone works again."
 
 
 def intro_text(hands_free: bool) -> str:
@@ -1123,6 +1128,9 @@ class Panel:
     def _resting(self) -> tuple[str, str]:
         """The lamp and line when nothing is happening."""
         if self.hands_free is not None and self.hands_free.running:
+            if not self.hands_free.delivering():
+                # Nothing is being recorded while no sound comes: the lamp must not say the microphone is on.
+                return "Idle", MIC_LOST_LINE + " The microphone is off."
             if self.actor.paused:
                 return "Paused", PAUSED_LINE
             if self.actor.runtime.pending is not None or self.actor.forms.pending is not None:
@@ -1172,19 +1180,58 @@ class Panel:
             return
         self._threshold = calibrate(self.device[0])
         print(f"hands-free threshold: {self._threshold:.0f}", flush=True)
-        device = self.device[0]
         transcriber = self.transcriber
         self.hands_free = HandsFree(
-            record=lambda keep_going: record_utterance(device, self._threshold, 12, keep_going) or b"",
+            record=self._hands_free_record,
             decode=lambda audio: decode_hold(transcriber, audio, self._decode_mode(), log=lambda line: print(line, flush=True)),
             act=self._hands_free_act,
             ignored=lambda heard: self._set_heard(f"{heard}{NOT_FOR_ME}"),
             ready=self._hands_free_ready,
             actor=self.actor,
             say=self._hands_free_hint,
+            lost=self._hands_free_lost,
+            back=self._hands_free_back,
         )
         threading.Thread(target=self.hands_free.run, daemon=True).start()
         self._idle_show(*self._resting())
+
+    def _hands_free_record(self, keep_going: Callable[[], bool]) -> bytes | None:
+        """One hands-free recording; None when no sound was delivered. After a recording that delivered none the
+        device is chosen again first, as at start (a re-plugged USB card can come back under another number), and a
+        new one is measured; while none delivers nothing is recorded and the device is forgotten, so the hint names
+        none."""
+        device = self.device
+        loop = self.hands_free
+        if device is None or (loop is not None and not loop.delivering()):
+            if not keep_going():
+                return b""
+            chosen = pick_device()
+            if chosen is None:
+                self.device = None
+                return None
+            if chosen != device:
+                print(f"microphone: {chosen[1]} ({chosen[0]})", flush=True)
+                self.device = chosen
+                self._threshold = calibrate(chosen[0])
+            device = chosen
+        audio = record_utterance(device[0], self._threshold, 12, keep_going)
+        return None if audio is None or audio is NO_SOUND else audio
+
+    def _hands_free_lost(self, count: int) -> None:
+        """``count`` hands-free recordings in a row delivered no sound: the lamp says the microphone is off, and after
+        LOST_SAY_AFTER of them it is said, once."""
+        if self._closed:
+            return
+        self._idle_show(*self._resting())
+        if count == LOST_SAY_AFTER and not self._worker_alive:
+            self._speak(MIC_LOST_SAID, self.cancel)
+            self._idle_show(*self._resting())
+
+    def _hands_free_back(self) -> None:
+        """Sound again after a lost microphone: the lamp says so, and listening goes on."""
+        if not self._closed:
+            state, detail = self._resting()
+            self._idle_show(state, f"{MIC_BACK_LINE} {detail}")
 
     def _hands_free_ready(self) -> bool:
         return (

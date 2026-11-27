@@ -16,7 +16,7 @@ import unittest
 from typing import Any
 from unittest import mock
 
-from voice_os import listen, panel
+from voice_os import handsfree, listen, panel
 from voice_os.cancel import CancelToken
 from voice_os.handsfree import HandsFree
 
@@ -162,6 +162,90 @@ class RecorderTests(unittest.TestCase):
         with mock.patch.object(listen.subprocess, "Popen", side_effect=FileNotFoundError(2, "No such file")):
             self.assertIsNone(listen.record_utterance("plughw:1,0", 450.0))
             self.assertIsNone(listen.record_held("plughw:1,0", lambda: True, CancelToken()))
+
+
+class HandsFreeTests(unittest.TestCase):
+    def test_a_lost_microphone_is_retried_with_a_pause_and_never_in_a_tight_loop(self) -> None:
+        sound = _Sound(WEBCAM, alive=set())
+        clock = _Clock()
+        fake = _window()
+        loop, acted = _hands_free(fake, clock)
+        stack = sound.patched()
+        try:
+            while loop.running and clock.now < 120.0:
+                loop.once()
+        finally:
+            stack.stop()
+        first, ceiling = handsfree.LOST_FIRST_PAUSE, handsfree.LOST_MAX_PAUSE
+        # A pause before every next try, from a second, doubling to the ceiling, never shorter.
+        self.assertEqual(first, 1.0)
+        self.assertEqual(clock.sleeps[:4], [first, 2 * first, 4 * first, min(8 * first, ceiling)])
+        self.assertEqual(max(clock.sleeps), ceiling)
+        self.assertTrue(all(pause >= first for pause in clock.sleeps), clock.sleeps)
+        # The recorder starts, pinned: one recording on the first try; on each later one the device is chosen again
+        # (one probe of the webcam, one of the default device) and, while none delivers, nothing is recorded.
+        tries = len(clock.sleeps)
+        self.assertLessEqual(tries, 4 + 120 / ceiling)
+        self.assertEqual(len(sound.started), 1 + 2 * (tries - 1))
+        self.assertEqual(sound.started[:4], ["plughw:1,0", "plughw:1,0", "default", "plughw:1,0"])
+        self.assertEqual(acted, [])
+
+    def test_the_lamp_does_not_say_the_microphone_is_on_while_it_is_lost(self) -> None:
+        sound = _Sound(WEBCAM, alive=set())
+        clock = _Clock()
+        fake = _window()
+        loop, _acted = _hands_free(fake, clock)
+        stack = sound.patched()
+        try:
+            for _ in range(handsfree.LOST_SAY_AFTER + 3):
+                loop.once()
+                self.assertNotIn("The microphone is on", panel.Panel._resting(fake)[1])
+        finally:
+            stack.stop()
+        self.assertTrue(fake.shown)
+        for state, detail in fake.shown:
+            self.assertNotIn("microphone is on", detail)
+            self.assertNotIn(state, {"Hands-free", "Listening"})
+        self.assertIn(panel.MIC_LOST_LINE, fake.shown[-1][1])
+        # Said once, after a few in a row; not on every try.
+        self.assertEqual(fake.spoken, [panel.MIC_LOST_SAID])
+        # No device delivered: the window forgets the webcam, so its hint names none.
+        self.assertIsNone(fake.device)
+
+    def test_sound_coming_back_resumes_listening(self) -> None:
+        sound = _Sound(WEBCAM, alive=set())
+        clock = _Clock()
+        fake = _window()
+        loop, acted = _hands_free(fake, clock)
+        stack = sound.patched()
+        try:
+            for _ in range(handsfree.LOST_SAY_AFTER + 1):
+                self.assertEqual(loop.once(), "lost")
+            # Plugged in again: the USB card comes back under another number.
+            sound.listing = REPLUGGED
+            sound.alive = {"plughw:2,0"}
+            self.assertEqual(loop.once(), "acted")
+        finally:
+            stack.stop()
+        self.assertEqual(acted, ["what time is it"])
+        self.assertEqual(fake.device, ("plughw:2,0", "HD Pro Webcam C920 USB Audio"))
+        self.assertEqual(loop.missed, 0)
+        # The lamp says so, and listening goes on with the microphone on.
+        state, detail = fake.shown[-1]
+        self.assertEqual(state, "Hands-free")
+        self.assertIn(panel.MIC_BACK_LINE, detail)
+        self.assertTrue(detail.endswith("The microphone is on."), detail)
+        self.assertTrue(panel.Panel._resting(fake)[1].endswith("The microphone is on."))
+        self.assertEqual(fake.spoken, [panel.MIC_LOST_SAID])
+        # The next loss is counted from one again.
+        sound.alive = set()
+        stack = sound.patched()
+        try:
+            clock.sleeps.clear()
+            self.assertEqual(loop.once(), "lost")
+        finally:
+            stack.stop()
+        self.assertEqual(clock.sleeps, [handsfree.LOST_FIRST_PAUSE])
 
 
 if __name__ == "__main__":

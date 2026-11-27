@@ -5,7 +5,7 @@
 - Checklist (requirement → test, all in `tests/test_mic_lost.py`):
   - [x] C1/A1 recording: a recorder that ends at once is `listen.NO_SOUND`, not silence; could not start is `None`
     → `RecorderTests::test_a_recorder_that_ends_at_once_is_not_silence`
-  - [ ] C1/A1 hands-free: pause 1 s doubling to 8 s, the device chosen again, said once, resumes by itself →
+  - [x] C1/A1 hands-free: pause 1 s doubling to 8 s, the device chosen again, said once, resumes by itself →
     `HandsFreeTests::test_a_lost_microphone_is_retried_with_a_pause_and_never_in_a_tight_loop`,
     `::test_the_lamp_does_not_say_the_microphone_is_on_while_it_is_lost`, `::test_sound_coming_back_resumes_listening`
   - [ ] C1/A1 push-to-talk: "No microphone is available.", the device forgotten and chosen again →
@@ -13,7 +13,7 @@
   - [ ] A6: an error in a hands-free turn is said and shown (Failed lamp); the held button says it too →
     `ErrorTests::test_an_error_in_a_hands_free_turn_is_said_and_shown`
   - [ ] Runbook `docs/runbooks/no-microphone.md`
-  - [ ] MANUAL-PENDING steps (unplug and re-plug while hands-free listens) in the testlog
+  - [x] MANUAL-PENDING steps (unplug and re-plug while hands-free listens) in the testlog (not run)
 - Resources: no new thread or process; a lost microphone costs about 3 short `arecord` starts every 8 s instead of
   about 1800 a second (decisions D2).
 - Next: the next unchecked item; notes in `state/verification/mission-2026-11-25/mic-lost/checkpoints.md`.
