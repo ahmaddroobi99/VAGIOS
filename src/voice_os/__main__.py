@@ -24,6 +24,8 @@ from voice_os.theater import cli as theater_cli
 # "continue the plan" on the command line while the window keeps a plan.
 WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue the plan there; the command line "
                "does not run or change it.")
+# install or "autostart on" in a tree whose launcher cannot start (no .venv/bin/python).
+NOT_INSTALLED = "Nothing was added to the menu or to start at login. Run this again after that."
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -173,6 +175,14 @@ def _lifecycle(command: str, args: argparse.Namespace) -> int:
         state = "on" if autostart_enabled() else "off"
         print(f"Start at login is {state}. Entry: {autostart_path()}")
         return 0
+    # The launcher runs ROOT/.venv/bin/python and stops at once without it: no entry for one that cannot start (D1).
+    python = ROOT / ".venv" / "bin" / "python"
+    adding = command == "install" or (command == "autostart" and args.choice == "on")
+    if adding and not (python.is_file() and os.access(python, os.X_OK)):
+        print(f"Missing {ROOT}/.venv. Create it with: python3 -m venv --system-site-packages .venv && "
+              ".venv/bin/pip install -r requirements.txt")
+        print(NOT_INSTALLED)
+        return 1
     if command == "autostart":
         lines = [set_autostart(args.choice == "on", launcher)]
     elif command == "install":
