@@ -155,6 +155,7 @@ def _gateway_sentinel(request: pytest.FixtureRequest) -> Any:
 
     with watching() as sentinel:
         yield sentinel
+    T6_RAN.add(Path(str(request.module.__file__)).stem)
 
 
 @pytest.fixture(autouse=True)
@@ -164,6 +165,39 @@ def _gateway_sentinel_check(_gateway_sentinel: Any) -> Any:
         found = list(_gateway_sentinel.violations)
         _gateway_sentinel.violations.clear()
         pytest.fail(f"RFC-01 T6: a capability ran outside Gateway.executing or under another grant: {found}")
+
+
+# Every registered capability is run on a fake by some test (detailed-b NFR-006): the sentinel records each name whose
+# run it saw called (tests/gateway_sentinel.py RAN), and a run that went through every T6 suite whole (no -k, -m,
+# --deselect, a test id or a stop after failures) is judged at its end against the list of those no test runs today
+# (tests/test_capability_coverage.py NEVER_RUN, which may only shrink). With CAPABILITY_RECORD_ENV naming a file, the
+# record is written there instead of judged, to build that list (the test log says how).
+CAPABILITY_RECORD_ENV = "VOICE_OS_CAPABILITY_RECORD"
+T6_RAN: set[str] = set()
+
+
+def _whole(config: pytest.Config) -> bool:
+    """Whether this run's selection leaves every test of the files it names (and ran past every failure)."""
+    chosen = (config.getoption("keyword", ""), config.getoption("markexpr", ""), config.getoption("deselect", None))
+    return not any(chosen) and not config.getoption("maxfail", 0) and not any("::" in arg for arg in config.args)
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _capability_coverage(request: pytest.FixtureRequest) -> Any:
+    yield
+    if T6_RAN != T6_SUITES or not _whole(request.config):
+        return  # not every runtime suite ran whole: nothing to judge
+    from tests.gateway_sentinel import RAN, coverage_problems
+    from tests.test_capability_coverage import NEVER_RUN
+    from voice_os.registry import CAPABILITIES
+
+    record = os.environ.get(CAPABILITY_RECORD_ENV, "")
+    if record:
+        Path(record).write_text("".join(f"{name}\n" for name in sorted(RAN)), encoding="utf-8")
+        return
+    problems = coverage_problems(CAPABILITIES, RAN, NEVER_RUN)
+    if problems:
+        pytest.fail("detailed-b NFR-006: " + "; ".join(problems))
 
 
 # No test reaches the network (next-steps C-6; detailed-b NFR-012 and LLM-004). Every model, store and page a test

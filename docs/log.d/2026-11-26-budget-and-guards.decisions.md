@@ -155,3 +155,26 @@ Written before the code (the project's rule of 2026-11-16): a sentence the perso
 - Regression tests: `tests/test_spend_cap.py::SpokenTests::test_an_actor_says_the_cap_at_the_start_of_one_reply_and_not_the_next`,
   `::test_an_actor_with_telemetry_off_has_no_cap_to_say`; `tests/test_size_budget.py` and `tests/test_consent_fixes.py`
   run by hand before the commit (the gate's targeted run does not pick tests that read source as text).
+
+## D7. Which registered capabilities no test runs on a fake: a ratchet (detailed-b NFR-006)
+
+- Finding: every capability states its whole contract (tests/test_capability_contract.py), and the gateway sentinel
+  wraps every capability's run in the runtime's suites (RFC-01 T6), but it counted calls, not names: nothing said
+  which registered capabilities no test runs.
+- Decision: the sentinel records the name of each capability whose run it saw called (`Sentinel.names`, gathered over
+  the session in `tests/gateway_sentinel.py` `RAN`). `tests/test_capability_coverage.py` holds `NEVER_RUN`, the
+  registered capabilities (`voice_os.registry.CAPABILITIES`, the packs' included) that the T6 suites do not run
+  today. At the end of a run that went through every T6 suite whole (no `-k`, `-m`, `--deselect`, test id or
+  `--maxfail`), `tests/conftest.py` judges the record (`coverage_problems`): a registered capability neither run nor
+  on the list fails the run (it lost its test), and so does one on the list that ran (take it off: the list only
+  shrinks); a name on the list that is no longer registered fails `test_every_name_on_the_list_is_a_registered_capability`.
+  A run of only some files (the gate's targeted run) judges nothing: the whole-suite run is the first to judge, as for
+  the two guards (D3, D4).
+- How the list was built: the 17 T6 suites run once with `VOICE_OS_CAPABILITY_RECORD=<file>`, which writes the
+  record instead of judging; `NEVER_RUN` = registered − recorded (the test log, NFR-006 rows).
+- Alternatives: counting every test module, not only the T6 suites (the requirement row asks for the sentinel's
+  record; wrapping every capability in every module costs a scan of all objects per module); a text search of the
+  tests for each name (a name in a test is not a run); a separate list file (not in the section's files).
+- Limits: "run on a fake" means its `run` was called inside a T6 suite, under the suites' fakes; a capability run only
+  by other test files (a handler called directly) is on the list. A T6 test skipped on another machine could make
+  the judgement differ there; none of the 17 suites skips on this one (the record run).
