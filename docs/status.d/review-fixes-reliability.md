@@ -10,8 +10,10 @@
   - [x] R3, the browser's own fields are never a fill target → `tests/test_form_review.py::AddressBarTests` (7 tests;
     decisions D1).
   - [x] R4, the page is read before the browser's bars, each in a read of its own →
-    `tests/test_form_review.py::CrowdedWindowTests` (4 tests; decisions D2).
-  - [ ] R5, `untested_files` bounded, Stop checked, no whole-file read.
+    `tests/test_form_review.py::CrowdedWindowTests` (4 tests; decisions D2). Its move of the page roles into `_page_roles` left the computed-getattr pin red; the pin's key moved in 7c522d30 → `tests/test_consent_fixes.py::ForgedConsentTests` (decisions D3).
+  - [~] R5, `untested_files` bounded (20,000 files and folders), takes the cancel token, no whole-file read →
+    `tests/test_dev_answers.py::UntestedFilesTests` (3 new tests; decisions D4). Left: `patches._risks` (not
+    this batch's file) does not pass `ctx.cancel` yet, so Stop does not reach the search in the product.
   - [ ] R6, the files/devtools import cycle.
   - [ ] R11, `arecord -l` with a time limit.
   - [ ] R10, tests that depend on the machine.

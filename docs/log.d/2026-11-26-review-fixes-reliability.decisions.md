@@ -92,3 +92,23 @@ Written before the code (the rule of 2026-11-16: what the person meets changes).
   two copies of one table to keep in step. Approved by the coordinator (coordinator-answer-1.md of this batch's
   notes, 2026-11-26 17:45): this one key, in a commit of its own, after R4 and before R5. The file is outside this
   batch's list; this is the only line of it changed.
+
+## D4. R5: the search for test files is bounded, can be stopped, and reads no file whole
+
+- **Decision:** `devtools.untested_files` counts every file and folder it looks at and ends after
+  `MAX_FILES_SEEN` (20,000), where it counted only test files (400) and so walked a whole approved folder that has
+  few tests. It takes the step's cancel token as an optional third argument, looked at before the walk and every
+  200 files (`Cancelled`, as every other step). `files._safe_text_from_file` reads the first 64 KiB of a file
+  instead of the whole file cut to 64 KiB (it serves the project search and the bundle too; what it returns is the
+  same).
+- **Past the bound** tests are not found, so more changed files are named as untested, never fewer: the function
+  already under-counts by design ("never invents a test"). 20,000 is the review's figure: a project of that size
+  is walked in well under a second on a warm cache, and `files._SCAN_LIMIT` (4,000, the spoken search) was too low
+  for a monorepo's tests to be found.
+- **Not done, and why:** the one caller, `patches._risks`, is not in this batch's files, so it does not pass the
+  token yet. Until it does, the search is bounded but Stop does not end it. The change there is small: `_risks`
+  takes `ctx.cancel` and passes it on (`untested_files(root.path, [...], cancel)`), and `run_apply_change` decides
+  what a Stop at that point says (the change is applied and tested by then: the reply should still say so). It
+  needs its own test in tests/test_dev_answers.py (`ApplyRiskTests`). Recorded in the status entry and the result.
+- **Alternatives:** a time limit inside the search: a second clock beside the step's own; the cap bounds the work
+  without one. Reading the token from a module global: no other step does.

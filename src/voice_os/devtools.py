@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from voice_os.cancel import end_group
+from voice_os.cancel import CancelToken, end_group
 from voice_os.files import (SKIP_DIRS, ApprovedRoot, _confined_file, _dependencies, _inside_file, _safe_text,
                             _safe_text_from_file)
 from voice_os.paths import STATE, open_private, private_dir
@@ -228,6 +228,10 @@ _TEST_FILE = re.compile(r"^(?:test_.+\.py|.+_test\.py|conftest\.py|.+_test\.go|.
 _TEST_DIRS = frozenset({"tests", "test", "__tests__"})
 _IMPORTABLE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".go", ".rs")
 MAX_TEST_FILES = 400
+# The search for test files looks at this many files and folders at most, tests or not, and looks at Stop every
+# _CHECK_EVERY of them: an approved folder can be a whole home project tree, and the search runs inside a reply.
+MAX_FILES_SEEN = 20_000
+_CHECK_EVERY = 200
 _PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#;]+)|import[ \t]+([^\n#;]+))",
                         re.MULTILINE)
 _JS_IMPORT = re.compile(r"""(?:\bfrom\s+|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']""")
@@ -268,27 +272,40 @@ def _module_names(relative: Path) -> set[str]:
     return {".".join(parts[start:]) for start in range(len(parts))}
 
 
-def untested_files(root: Path, changed: list[str]) -> list[str]:
+def untested_files(root: Path, changed: list[str], cancel: CancelToken | None = None) -> list[str]:
     """Changed code files no test file of the project imports (``changed`` are paths inside ``root``).
 
     Read only: test files are found by name (test_*.py, *_test.py, conftest.py, *_test.go, *.test.js, *.spec.ts,
     ... or any code file in a tests, test or __tests__ folder), outside SKIP_DIRS and hidden folders, links not
-    followed, at most MAX_TEST_FILES, each read through voice_os.files (inside the project, 64 KiB). A Python or
-    JavaScript file counts as imported when a test imports one of its module names; a Go file when its folder has a
-    _test.go file; a Rust file when it holds its own #[test] or #[cfg(test)], or a test names it. Changed test files
-    themselves and files that are not code are never listed. A heuristic: it under-counts what the tests reach,
-    never invents a test."""
+    followed, at most MAX_TEST_FILES, each read through voice_os.files (inside the project, its first 64 KiB). A
+    Python or JavaScript file counts as imported when a test imports one of its module names; a Go file when its
+    folder has a _test.go file; a Rust file when it holds its own #[test] or #[cfg(test)], or a test names it.
+    Changed test files themselves and files that are not code are never listed. A heuristic: it under-counts what
+    the tests reach, never invents a test.
+
+    Bounded: the search ends after MAX_FILES_SEEN files and folders, whatever they are (tests past that are not
+    found, so more is listed, never less). ``cancel`` is the step's token: Stop ends the search (Cancelled), looked
+    at before it starts and every _CHECK_EVERY files."""
     targets = [Path(name) for name in changed if name.endswith(_IMPORTABLE) and not _is_test_file(Path(name))]
     if not targets:
         return []
+    if cancel is not None:
+        cancel.check()
     real = root.resolve()
     imported: set[str] = set()
     texts: list[str] = []
     go_folders: set[Path] = set()
     seen = 0
+    looked = 0
     for folder, folders, names in os.walk(real, followlinks=False):
         folders[:] = sorted(name for name in folders if name not in SKIP_DIRS and not name.startswith("."))
+        looked += 1
         for name in sorted(names):
+            looked += 1
+            if looked > MAX_FILES_SEEN:
+                break
+            if cancel is not None and looked % _CHECK_EVERY == 0:
+                cancel.check()
             relative = Path(folder, name).relative_to(real)
             if not _is_test_file(relative):
                 continue
@@ -302,7 +319,7 @@ def untested_files(root: Path, changed: list[str]) -> list[str]:
                 texts.append(text)
             if seen >= MAX_TEST_FILES:
                 break
-        if seen >= MAX_TEST_FILES:
+        if seen >= MAX_TEST_FILES or looked > MAX_FILES_SEEN:
             break
     left: list[str] = []
     for target in targets:

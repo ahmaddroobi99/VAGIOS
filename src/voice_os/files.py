@@ -948,8 +948,11 @@ def _safe_text(base: Path, relative: str) -> str | None:
 
 
 def _safe_text_from_file(path: Path) -> str | None:
+    """The start of a text file, _TEXT_LIMIT bytes at most; None for one that cannot be read or is not text. Only
+    that much is read, however large the file is."""
     try:
-        data = path.read_bytes()[:_TEXT_LIMIT]
+        with path.open("rb") as handle:
+            data = handle.read(_TEXT_LIMIT)
     except OSError:
         return None
     if b"\0" in data:
