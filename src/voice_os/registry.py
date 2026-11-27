@@ -1266,6 +1266,8 @@ CAPABILITIES: dict[str, Capability] = {
                        category="filesystem", rollback="", reversible="partial"),
     READ_REPORT: _spec(READ_REPORT, 0, frozenset(), run_read_report, verify_read_report, 3.0, 0, idempotent=True,
                        verify_level="self_reported", method="read", target_kind="none", expects="The report is said.",
+                       # I-7: it says the page summaries, which summarize_page keeps private: the audit keeps a length.
+                       private=True,
                        effects=frozenset(),
                        category="search-information", rollback="", reversible="yes"),
     SAVE_REPORT: _spec(SAVE_REPORT, 1, frozenset(), run_save_report, verify_save_report, 5.0, 0, idempotent=False,

@@ -3,6 +3,7 @@
 and "forget the context" say what they will forget and wait for "approve"; "reject" keeps everything; the approval
 is bound to what was previewed, so a memory that changed while it waited is not forgotten on a stale "approve".
 "discard the change" asks the same way, naming the proposed change, and discards that proposal or nothing.
+"read the report" (I-7) keeps a length in the audit log, as the summaries it reads do.
 
 The stand-in Firefox, home and state folder of tests.test_remember: no browser, desktop, network or real home folder.
 """
@@ -323,6 +324,25 @@ class DiscardAsksTests(unittest.TestCase):
                 self.assertIs(actor.runtime.notes["patch"], proposal)
         self.assertNotIn("discarded", self.history())
         self.assertFalse(direct("discard the change"))
+
+
+class PrivacyTests(unittest.TestCase):
+    """I-7 of C1 §5.3: "read the report" says the page summaries that "summarize this page" made, and is as private as
+    that command: its audit row keeps the reply's length, never its words. What is heard is unchanged."""
+
+    def test_read_report_leaves_a_length_in_the_audit_log(self):
+        self.assertTrue(CAPABILITIES["read_report"].private)
+        actor = test_patches._actor(test_patches.Desk())
+        actor.runtime.notes["reports"] = [("Install notes", "It explains how to install the program.",
+                                           "https://example.org/install-notes", "")]
+        said = actor.accept("read the report")
+        self.assertEqual(said, "Report of 1 page. 1, Install notes: It explains how to install the program.")
+        row = actor.runtime.audit.records[-1]
+        self.assertEqual((row["capability"], row["verified"]), ("read_report", True))
+        self.assertEqual(row["outcome"], f"Said {len(said)} characters; the words are not kept.")
+        kept = json.dumps(actor.runtime.audit.records)
+        for words in ("Install notes", "explains how to install", "example.org"):
+            self.assertNotIn(words, kept)
 
 
 if __name__ == "__main__":
