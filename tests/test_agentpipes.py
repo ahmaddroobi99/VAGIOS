@@ -467,10 +467,19 @@ class StopTests(PipelineFixture):
             took = time.monotonic() - began
             release.set()
             timer.cancel()
-            saved = self.settled()
+            self.settled()
+            # "That step then never starts" is read once the pipeline's thread has ended (S3, C2 of the review of
+            # 2026-11-27): Stop's own save is settled before the thread's, so only then do the board and the last save
+            # say whether step 2's job was made.
+            for thread in threading.enumerate():
+                if thread.name.startswith("agent-pipeline-"):
+                    thread.join(10)
+                    self.assertFalse(thread.is_alive())
         self.assertLess(took, 0.1)
         time.sleep(0.3)
         self.assertIsNone(self.record("claude"))
+        self.assertNotIn("claude", [job.agent for job in self.board.jobs()])  # step 2's job was never made
+        saved = self.saved()[0]
         self.assertEqual((saved["state"], saved["error"]), ("cancelled", "you said stop"))
         self.assertEqual([step["state"] for step in saved["steps"]], ["done", "skipped"])
 
@@ -504,6 +513,52 @@ class StopTests(PipelineFixture):
         claude = {job.agent: job for job in self.board.jobs()}["claude"]
         self.assertEqual((saved["steps"][1]["job"], claude.state), (claude.id, "cancelled"))
         self.assertEqual(self.board.running(), [])
+
+    def test_cancel_the_pipeline_as_a_later_step_s_job_starts_ends_that_job_and_says_so(self):
+        # S2 of the review of 2026-11-27: step 2's job starts outside Pipelines._lock (R7). A "cancel the pipeline"
+        # whose mark lands while that job starts, after its agent was given its request, must not say or record that
+        # step 2 never started: it waits for the start, ends that job, waits for its group and says so.
+        from voice_os import agentpipes
+
+        self.configure("claude", mode="sleep")
+        real = agentjobs.launch
+        replies: list[str] = []
+        workers: list[threading.Thread] = []
+
+        def cancel() -> None:
+            replies.append(self.actor.accept("cancel the pipeline"))
+
+        def launch(arguments, *args, **kwargs):
+            started = real(arguments, *args, **kwargs)
+            if arguments["agent"] == "claude":
+                # Step 2's agent runs and has its request (the fake writes what it was given) before the cancel.
+                self.assertTrue(_wait(lambda: self.record("claude") is not None, 5))
+                worker = threading.Thread(target=cancel)
+                workers.append(worker)
+                worker.start()
+                pipes: agentpipes.Pipelines = self.actor.runtime.agent_pipelines
+                self.assertTrue(_wait(lambda: pipes.running() == [], 5))  # the cancel's mark, while this job starts
+            return started
+
+        with mock.patch.object(agentjobs, "launch", side_effect=launch):
+            self.approve()
+            self.assertTrue(_wait(lambda: bool(workers), 10))
+            workers[0].join(10)
+            saved = self.settled()
+        self.assertEqual(len(replies), 1)
+        self.assertRegex(replies[0], r"^Cancelled the pipeline on Robotics-Sim at step 2 of 2, Claude Code; its "
+                                     r"processes ended within \d+\.\d\d seconds\.$")
+        claude = {job.agent: job for job in self.board.jobs()}["claude"]
+        self.assertEqual((saved["state"], [step["state"] for step in saved["steps"]]), ("cancelled", ["done", "cancelled"]))
+        self.assertEqual((saved["steps"][1]["job"], claude.state), (claude.id, "cancelled"))
+        self.assertTrue(_gone(claude.pid))
+        child = self.fakes / "claude-child"
+        if child.is_file():
+            self.assertTrue(_wait(lambda: _gone(int(child.read_text())), 5))
+        note = self.actor.runtime.notes.get(agentpipes.CANCEL_NOTE, "")
+        self.assertTrue(note.startswith(f"job {claude.id} cancelled; process groups gone: True; "), note)
+        rows = [row for row in self.actor.runtime.audit.records if row.get("capability") == agentpipes.CANCEL]
+        self.assertEqual((rows[-1]["verified"], rows[-1]["evidence"]), (True, note))
 
     def test_a_failed_or_timed_out_step_stops_the_pipeline_and_says_which_step_and_why(self):
         reason = "it ended with exit code 3: starting [withheld] see the docs"

@@ -66,6 +66,10 @@ NOTE, CANCEL_NOTE, READ_NOTE = "agent_pipeline", "agent_pipeline_cancel", "agent
 MAX_STEPS = 3
 WAITING, SKIPPED = "waiting", "skipped"
 POLL_SECONDS = 0.05
+# The most "cancel the pipeline" waits for a step's job being started as it marks the pipeline (S2 of the review of
+# 2026-11-27): that start makes a job and hands it on in well under a second; a start held longer than this ends its job
+# itself, as it does for Stop.
+START_WAIT = 5.0
 BOARD_ITEMS = 5
 COMPARE_LINES = 2
 COMPARE_CHARS = 240
@@ -167,6 +171,11 @@ class Pipelines:
         self._live: dict[str, Pipeline] = {}
         # The job of each live pipeline's running step, the very object the board watches.
         self._jobs: dict[str, Job] = {}
+        # A step's job being started outside the lock (R7), by pipeline: set once the start kept, refused or ended it.
+        self._starting: dict[str, threading.Event] = {}
+        # A cancel that marked a pipeline during such a start, waiting for the job that start made (None until then, or
+        # when it made none): the start hands the job over for the cancel to end and measure (S2).
+        self._handed: dict[str, Job | None] = {}
         self.recovered = self.recover()
 
     # Disk.
@@ -324,10 +333,12 @@ class Pipelines:
                 problem = f"{stage.label} was busy with another job, on {busy[0].name}, so I started nothing"
             # Only one pipeline runs at a time (run_pipeline), so no other step starts while this one does.
             starting = not isinstance(ready, str) and not problem
+            if starting:
+                self._starting[pipe.id] = threading.Event()
             if problem:
                 stage.state, stage.error = FAILED, problem.rstrip(".")
                 self._end(pipe, FAILED, f"step {index + 1} of {len(pipe.steps)}, {stage.label}, did not start")
-        stopped = False
+        stopped = handed = False
         if starting:
             # Started outside the lock (R7): a later step's continuation writes the effect log (fsync'd, each write
             # waiting up to its lock's wait), and Stop's mark takes this lock. A Stop that marks the pipeline while
@@ -350,14 +361,21 @@ class Pipelines:
                         stage.job = job.id
                         if ended:
                             stage.state = CANCELLED  # Stop or a cancel marked it while this job started
+                            if pipe.id in self._handed:
+                                # The cancel that marked it waits for this job: it ends it and says so (S2).
+                                self._handed[pipe.id], handed = job, True
                         else:
                             stage.state = RUNNING
                             self._jobs[pipe.id] = job
                     elif not stopped and problem and not ended:
                         stage.state, stage.error = FAILED, problem.rstrip(".")
                         self._end(pipe, FAILED, f"step {index + 1} of {len(pipe.steps)}, {stage.label}, did not start")
+                    gate = self._starting.pop(pipe.id, None)
+                if gate is not None:
+                    gate.set()
             if ended and job is not None and not problem and not stopped:
-                self.jobs._cancel(job, wait=False)  # Voice OS ends the job Stop came too late to keep from starting
+                if not handed:
+                    self.jobs._cancel(job, wait=False)  # Voice OS ends the job Stop came too late to keep from starting
                 stopped = True
             elif ended:
                 stopped = True
@@ -447,12 +465,12 @@ class Pipelines:
                 stage.state = SKIPPED
 
     # Stop.
-    def _mark(self, pipe_id: str, state: str, why: str, *,
-              save: bool = True) -> tuple[Pipeline | None, Job | None]:
+    def _mark(self, pipe_id: str, state: str, why: str, *, save: bool = True,
+              claim: bool = False) -> tuple[Pipeline | None, Job | None]:
         """At once, under the lock a step holds while it starts: a running pipeline ends in ``state``, its running step
         with it, the rest skipped, so no later step starts; saved unless ``save`` is False (Stop saves once its jobs
         were told to end). The pipeline (None when it was not running) and its running step's job (None between
-        steps)."""
+        steps). ``claim`` (a cancel): a step's job being started now is handed to the caller (``_started``)."""
         with self._lock:
             live = self._live.get(pipe_id)
             if live is None or live.state != RUNNING:
@@ -462,6 +480,8 @@ class Pipelines:
                     stage.state = state
             self._end(live, state, why)
             job = self._jobs.get(pipe_id)
+            if claim and job is None and pipe_id in self._starting:
+                self._handed[pipe_id] = None
         if save:
             self.save(live)
         return live, job
@@ -471,12 +491,25 @@ class Pipelines:
         (agentjobs.Board.cancel). The pipeline as cancelled (None when it was not running), the job that was running
         (None between steps) and the seconds until its group was gone (None when that job had already ended before
         the cancel reached it: nothing was ended, so nothing was measured)."""
-        live, job = self._mark(pipe_id, CANCELLED, "you cancelled it")
+        live, job = self._mark(pipe_id, CANCELLED, "you cancelled it", claim=True)
+        if live is not None and job is None:
+            job = self._started(pipe_id)
         if live is None or job is None:
             return (copy.deepcopy(live) if live is not None else None), None, None
         took = self.jobs.cancel(job)
         with self._lock:
             return copy.deepcopy(live), job, took
+
+    def _started(self, pipe_id: str) -> Job | None:
+        """The job a step was starting when a cancel marked its pipeline (``_mark``'s claim), once that start has kept,
+        refused or ended it, waited for at most START_WAIT seconds; None when it made none (or took longer: it then
+        ends its job itself)."""
+        with self._lock:
+            gate = self._starting.get(pipe_id) if pipe_id in self._handed else None
+        if gate is not None:
+            gate.wait(START_WAIT)
+        with self._lock:
+            return self._handed.pop(pipe_id, None)
 
     def stop_all(self, *, quitting: bool = False) -> list[Pipeline]:
         """Stop (cancelled) and quitting (interrupted): every running pipeline is marked at once, in memory, so none

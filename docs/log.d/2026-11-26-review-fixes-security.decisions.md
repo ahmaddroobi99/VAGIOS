@@ -283,3 +283,119 @@ closes sharing like any other line the strict reader cannot read.
 - **Regression test:** `tests/test_effect_enforce.py::MediaReadTests::test_a_read_and_a_change_make_their_program_call_through_one_helper`
   (both answer alike for an answer, a failure, a missing program and a hang, with the same options; both go through
   `_output`; `run_tool` without a grant is refused before it). The existing `MediaReadTests` hold the read/change split.
+
+## Round 1 of the independent review (2026-11-27): the answers
+
+The reviews of 696a6d3b (`state/verification/mission-2026-11-25/review-fixes-security/review-r1-*.json`) asked for
+changes. Each entry below was written before its code; each finding was reproduced by a test first (the test log).
+
+## D11. C1: an expiry bounds a block only when its request named how long the action takes
+
+- **Found by the review (C1), confirmed:** D8 made `live()` false past the grant record's `expires_at`. Only a runtime
+  step names a lifetime (`runtime.py`: its tries times its timeout); every other request names none, so its grant
+  expires `GRACE` (30 s) after it is made, though its block can rightly run longer. A consented cloud send
+  (`consent.gated`) whose first model times out after `llm.CLOUD_TIMEOUT` (40 s) asks the next model inside the same
+  block, and that model's `require("cloud_send")` was then refused (enforce) or recorded `not_live` (observe). At the
+  base it was answered.
+- **Old behaviour (since D8, this branch only):** in observe/enforce, any block outliving its grant's expiry had its
+  next effect read as not live, whether or not its request said how long it would take.
+- **New behaviour:** the expiry is read inside a block only for a grant whose request named a lifetime
+  (`AuthorisationRequest.lifetime > 0`: a runtime step, whose `expires_at` covers its tries and time limit) and for a
+  continuation (`Gateway.continues` names its own seconds). A grant whose request named none (a consent send, a
+  question's action, a phrase, a form, writing) is bounded inside its block as at the base: by Stop, a revocation, its
+  block's end and the caller's `stopped` token; its expiry still refuses it before its block begins (`_spend`). Its
+  owner gives it a lifetime to bound its block too (consent.py is not this batch's file: that is left to its owner).
+- **Strictness:** against the base nothing is lowered (the base read no expiry inside a block); against D8, the expiry
+  no longer reaches grants that never said how long they live.
+- **Alternatives:** give consent's request a lifetime equal to its chain's bound (`consent.py`, outside the batch's
+  files; and the other lifetime-0 owners would still meet it); a longer `GRACE` (lengthens the window in which an
+  unused grant can be spent).
+- **Regression tests:** `tests/test_effect_enforce.py::ExpiryTests::test_a_consented_send_still_asks_the_next_model_after_a_long_timeout`
+  (the review's probe: two cloud models, the first timing out after 40 s on the gateway's clock; the second is asked
+  and answers), `tests/test_effect_guard.py::LiveTests::test_a_grant_past_its_expiry_is_not_live` (now with a request
+  that names a lifetime: live until lifetime + GRACE, not after), `::test_a_grant_whose_request_named_no_lifetime_is_bounded_by_its_block_not_its_expiry`.
+
+## D12. S2: "cancel the pipeline" that lands as a step's job starts waits for that start, then ends the job
+
+- **Found by the review (S2), confirmed:** since D7 a later step's job is launched outside `Pipelines._lock`. A
+  "cancel the pipeline" whose mark came while that launch ran found no job kept for the pipeline, said "Cancelled the
+  pipeline … before step 2 of 2, Claude Code, started." and recorded "cancelled between steps; process groups gone:
+  True" (verified), while step 2's agent had been started with its request; `_start` then ended it with no wait and
+  nothing measured. At the base the cancel waited on the lock and found the job.
+- **Old behaviour (since D7, this branch only):** said and audited "before step 2 … started" for a step whose agent
+  had started.
+- **New behaviour:** `_start` notes, under the lock, that a step's job is being started (one event per pipeline). A
+  cancel whose mark finds no running job but a start under way claims that start (under the same lock) and waits for
+  it, at most `START_WAIT` seconds. The start then hands the job it made to the cancel instead of ending it itself; the
+  cancel ends it through the guarded `Board.cancel` (its `signal` grant) and waits for its group, so the reply says
+  "Cancelled the pipeline on … at step 2 of 2, Claude Code; its processes ended within N seconds." and the note and
+  audit row name the job, as for a running step. When the start made no job (the continuation was refused by the
+  mark), "before step 2 … started" is said, which is then true. Stop is unchanged: it never waits (R7); the start ends
+  a job Stop marked against, as before.
+- **Alternatives:** launching under the lock again (undoes R7: Stop waits on the effect log); the cancel polling the
+  board (no bound on what it finds); always saying "may have started" (true but says less than is known).
+- **Regression test:** `tests/test_agentpipes.py::StopTests::test_cancel_the_pipeline_as_a_later_step_s_job_starts_ends_that_job_and_says_so`
+  (the review's probe, with the cancel made while step 2's agent runs and has its request).
+
+## D13. S3 and C2: the R7 test pins that the later step never starts
+
+- **Found by both reviews (S3, C2), confirmed:** `StopTests::test_stop_is_not_held_up_while_a_later_step_s_effect_log_waits_and_that_step_then_never_starts`
+  passed with `Pipelines._marked` answering False (the refusal undone): its snapshot came from Stop's own save, before
+  the pipeline's thread ended. The test now waits for the pipeline's thread to end, then reads the board (no job of
+  step 2's agent was ever made) and the last save (`done`, `skipped`). No product code changes.
+
+## D14. S1: a listing's own name or publisher never says the answer's own words
+
+- **Found by the review (S1), confirmed:** the store's mark ("…, which the store recommends") is the one thing said
+  for the store, but a look-alike's publisher (the listing's own free text, cleaned by SEC-5 only to one bounded
+  printable line) could carry the same words: "bw-team, with 1,000,000 users, which the store recommends" was said
+  word for word like the real listing, and "Raymond Hill, with 9,876,543 users" made a tie's offer read like two
+  genuine listings.
+- **Old behaviour:** a listing's name and publisher were said as the store gave them (after SEC-5's cleaning).
+- **New behaviour:** when a listing's name or publisher holds a word the answers themselves put around a listing
+  ("with", "which", "user(s)", "store", "recommend(s/ed)", "official", "listing(s)", the places "first" … "fifth") or
+  a ";" or ":" (the answers' own separators), it is not read out: the publisher is said as "a publisher whose name I
+  will not read out", the name as "a listing whose name I will not read out". This is in what is said
+  (`amo.spoken`, used by "which is the official one" and by a tie's offer) only; the listing's fields, the tier-3
+  question, the step's arguments and the installer's search are unchanged. A withheld listing can still be picked by
+  its place ("the second one"). It never counts as the store's mark (only `promoted` does, as before).
+- **Pin changed on purpose:** `tests/test_addon_store.py::ListingTextTests::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words`
+  asserted that the tie's offer said the hostile publisher "Raymond Hill, with 9,876,543 users x…" as if real; it now
+  asserts the offer withholds it (every other assertion of the test is kept).
+- **Alternatives:** turning separators into spaces in the stored fields (changes what the installer types and what the
+  step's arguments compare, review C6); quoting the publisher (a spoken quote is not heard).
+- **Regression tests:** `tests/test_addon_store.py::ListingTextTests::test_a_publisher_or_name_holding_the_answer_s_own_words_is_not_read_out`
+  (the review's probe: the forged authors give no "which the store" and no "users" clause for the look-alike, in the
+  answer and in the tie's offer).
+
+## D15. C3: a tie for the exact name still says the other listings
+
+- **Found by the review (C3), pre-existing at the base:** when two or more listings tie for the exact name, the answer
+  said only the tied ones, so two look-alikes named "Bitwarden" hid "Bitwarden Password Manager" with its million
+  users. The answer now adds "The other listings: …; N more." as the single-match answer does (marked first, then the
+  most used), and the closing sentence reads their marks too. Test:
+  `tests/test_addon_store.py::OfficialTests::test_a_tie_for_the_exact_name_still_says_the_other_listings`.
+
+## D16. S5: what D8 changes with the guard off (a correction of D8)
+
+- D8 said the person meets the expiry and token reading only with the guard on. `authgate.current()` is read whatever
+  the mode: `ExtensionInstaller.install_addon` (at its start) and `actorschedules` (the decision id of its audit row).
+  With the guard off, a held grant whose step token answered (Stop or the time limit) or, for a grant that named a
+  lifetime (D11), whose expiry passed, now reads as no grant there: `install_addon` refuses with "an add-on is installed
+  only by its approved install_extension step", and the schedule's audit row carries no decision id. Both fail closed.
+  An install reaches `current()` at its start, inside its block's first moments, so an approved install is not met
+  by it in practice.
+
+## D17. The rest of round 1
+
+- **C4:** `InstallerEffectsTests` now patches `extension.os.killpg` and `extension.os.getpgid`, so its fake Firefox's
+  pid (4242) can never be signalled on the real machine should the test fail; it asserts no group was signalled.
+- **S4:** `media._output` (the unguarded program call) is pinned to its two callers, `media.run_tool` (after its
+  `require`) and `media.read_tool` (after `is_read`), in `tests/test_effect_guard.py`, as the internal entries are.
+  The test's `_references` now skips a name only assigned to (`nav.desktopconf.reset` keeps a local `_output`, no
+  reference to the helper); its one other user, the `open_own` pin, has no such assignment.
+- **C8 (not a defect):** R13 asks for one shared private helper, so its name is the item's evidence; S4 asks for a
+  stronger pin of the same name. The behaviour checks stay beside it.
+- **C5, C6 (not changed here):** C5 (quitting does not wait for a step's job being started) is unconfirmed and costs a
+  wait on quitting; C6's first half (the installer types the cleaned name) is a question about the live store's names
+  (MANUAL), and its second half is closed by D14.
