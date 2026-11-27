@@ -716,6 +716,8 @@ MODES: Mapping[str, GuardMode] = MappingProxyType({
 # (tests/conftest.py). Pinned by literal in tests/test_effect_guard.py.
 LIMIT: GuardMode = "off"
 _ORDER = {"off": 0, "observe": 1, "enforce": 2}
+# How many Stops this process has seen, on any gateway (``stops``; Gateway.stop_now counts each, in memory).
+_stops_seen = 0
 # Effects that need no grant, by the primitive's "module.function" (reviewed like OWNER_TIERS, RFC-01 I-A5, and pinned
 # by literal in tests/test_effect_guard.py): Stop's own key release, which runs after Stop removed every grant. Stop's
 # other actions (its signals to the helpers and jobs Voice OS started) go through no primitive at all (``INTERNAL``).
@@ -874,6 +876,15 @@ class Stopped(Refused):
 
     def __init__(self) -> None:
         super().__init__("Stopped.")
+
+
+def stops() -> int:
+    """How many Stops this process has seen, on any gateway. What was offered to the person outside a gateway's own
+    records (a choice between add-on listings, voice_os.installcap) keeps the number it was made at and is not answered
+    once it has moved: nothing that began before Stop goes on after it (RFC-01 §4.5; R12 of the review of 2026-11-25).
+    A decision, a grant and a continuation are bound to their gateway's own count; this one is the process's, for a
+    holder that has no gateway (a process has one gateway, I-A4)."""
+    return _stops_seen
 
 
 def current() -> tuple[Grant, frozenset[str]] | None:
@@ -1282,8 +1293,10 @@ class Gateway:
         the revoked scopes return to today's defaults, and what waits is dropped and its owner forgets it, with the
         lease (Broker.cancel). It writes no file at all: the end of each question it dropped, and the approvals-trail
         lines of the drop (the C2 re-check's R6), are written by ``write_stopped``."""
+        global _stops_seen
         with self._lock:
             self._stops += 1
+            _stops_seen += 1
             self._stopped_grants.extend(live.grant for live in self._live.values())
             self._live.clear()
             self._revoked.clear()

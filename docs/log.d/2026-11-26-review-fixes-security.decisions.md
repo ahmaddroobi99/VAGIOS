@@ -99,3 +99,25 @@ Written before the code: the person meets a different answer.
   said, nothing installed, the offer gone), `::test_every_decline_word_drops_the_choice_even_where_a_listing_carries_it`
   (the planner alone, every decline word, a listing named "Not Now" by "Cancel"),
   `::test_a_publisher_s_name_alone_picks_nothing_and_by_or_from_does`.
+
+## D3. R12: a choice offered does not outlive Stop
+
+- **Confirmed at the base** (the failing test, `r12-fail.txt` in the notes folder): a tie offered, "stop", then "the
+  second one" within `CHOICE_SECONDS` was planned as the install of the second listing, and its tier-3 question
+  waited.
+- **Old behaviour:** Stop dropped every waiting question and grant, but the tie's offer is kept by the browser planner
+  (`stash["choice"]`), which Stop never reaches; "the second one" after Stop still picked a listing.
+- **New behaviour:** after Stop the offer is not answered: "the second one" then means what it means anywhere else.
+  Nothing else changes (no new question, no tier moves; a new offer made after the Stop is answered as before).
+- **Decision:** the offer keeps the number of Stops this process had seen when it was made (`authgate.stops()`), and is
+  not answered once that number has moved. `Gateway.stop_now`, Stop's first part, which `ptt.Actor.halt` already
+  calls, counts it, in memory (no file, no lock of the effect log).
+- **Why there:** `ptt.py` is at its size budget and is not this batch's file, and the planner is given only the
+  person's words. A decision, a grant and a continuation are each bound to their gateway's Stop count already (RFC-01
+  §4.5: nothing that began before Stop goes on after it); the offer is bound the same way. The count is the
+  process's, not one gateway's, because the planner holds no gateway; a process has one gateway (I-A4).
+- **Alternatives:** drop the offer from `agentpipes.stop_all`, which Stop also calls with the runtime (the coding
+  agents' module would then know about add-on offers); make the offer a question in the broker (a larger change to
+  how a tie is asked); a `drop()` on the planner called from `halt` (needs `ptt.py`).
+- **Regression test:** `tests/test_addon_store.py::TieTests::test_a_choice_offered_does_not_outlive_stop` (through the
+  actor, and with the planner alone and another gateway's Stop).

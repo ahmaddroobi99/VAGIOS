@@ -268,6 +268,34 @@ class TieTests(unittest.TestCase):
             self.assertNotIn("choice", actor.runtime.addon_stash)
         self.assertEqual(installed, [])
 
+    def test_a_choice_offered_does_not_outlive_stop(self):
+        # R12 (architecture and reliability review, 2026-11-25): Stop never reaches the planner, which keeps the offer.
+        actor, installed = _actor()
+        with _store(listed(), copy()):
+            self.assertIn("Which one do you mean?", actor.accept("download the ublock origin extension"))
+            self.assertEqual(actor.accept("stop"), "Stopped.")
+            actor.use_cancel(CancelToken())  # as the window does for the next words
+            said = actor.accept("the second one")
+        self.assertNotIn("approve submit", said)
+        self.assertIsNone(actor.runtime.pending)
+        self.assertNotIn("addon", actor.runtime.addon_stash)
+        self.assertEqual(installed, [])
+        # The planner alone, and Stop on any gateway of this process: the offer is not answered afterwards, and one made
+        # after the Stop is.
+        tie = amo.AddonTie("More than one extension matched example: Example and Example Plus.",
+                           [example(), example_plus()])
+
+        def tied(_query: str) -> Addon:
+            raise tie
+
+        planner = browser_planner(chooser=tied)
+        self.assertIsInstance(planner("download extension example"), str)
+        actor.gateway.stop_now("stopped")
+        late = planner("the second one")
+        self.assertNotEqual(getattr(late, "steps", [SimpleNamespace(capability="")])[0].capability, "install_extension")
+        self.assertIsInstance(planner("download extension example"), str)
+        self.assertEqual(planner("the second one").steps[0].capability, "install_extension")
+
     def test_the_tie_still_raises_a_lookup_error_with_its_names(self):
         with _store(example(), example_plus()):
             with self.assertRaises(AddonLookupError) as caught:

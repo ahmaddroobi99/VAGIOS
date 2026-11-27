@@ -17,7 +17,7 @@
     `::test_every_decline_word_drops_the_choice_even_where_a_listing_carries_it`,
     `::test_a_publisher_s_name_alone_picks_nothing_and_by_or_from_does`,
     `::test_words_that_do_not_choose_ask_again_or_drop_the_choice` (pin of the offer's last sentence changed)
-  - [ ] R12 (P3) a tie's offer does not outlive Stop
+  - [x] R12 (P3) a tie's offer does not outlive Stop → `TieTests::test_a_choice_offered_does_not_outlive_stop`
   - [ ] SEC-5 (P3) listing name and publisher cleaned like the summary
   - [ ] SEC-3 (P2) the guard switch does not fail open silently; `voice-os check` and the start log say the mode
   - [ ] SEC-4 (P3) the rollback comment in `authgate.py` names the real switch

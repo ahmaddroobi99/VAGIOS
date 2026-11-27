@@ -28,6 +28,7 @@ from pathlib import Path
 
 from voice_os.amo import SAID_MOST, Addon, AddonLookupError, AddonTie, choose, details, spoken
 from voice_os.amo import official as store_official
+from voice_os.authgate import stops
 from voice_os.cancel import Cancelled
 from voice_os.choose import ordinal
 from voice_os.extension import (
@@ -73,12 +74,14 @@ DECLINED = "I installed nothing."
 
 @dataclass
 class _Offer:
-    """Listings tied for the words ``query``, offered as a choice until ``until`` (the planner's clock)."""
+    """Listings tied for the words ``query``, offered as a choice until ``until`` (the planner's clock) or the next
+    Stop: ``stops`` is authgate.stops() when it was made (R12: Stop never reaches the planner, which keeps the offer)."""
 
     listings: list[Addon]
     query: str
     open_after: str
     until: float
+    stops: int
 
 
 class _Answer(str):
@@ -151,7 +154,7 @@ def browser_planner(profile: str | None = None, chooser: Any = None, here: Calla
     def planner(text: str) -> Task | str | None:
         words = normalize(text).strip(" ?.!")
         offer = stash.pop("choice", None)
-        if isinstance(offer, _Offer) and clock() <= offer.until:
+        if isinstance(offer, _Offer) and clock() <= offer.until and offer.stops == stops():
             picked = answered(words, offer)
             if picked is not None:
                 return picked
@@ -174,7 +177,7 @@ def browser_planner(profile: str | None = None, chooser: Any = None, here: Calla
             addon = lookup(command.query, pick)
         except AddonTie as tie:
             listings = tie.listings[:SAID_MOST]
-            stash["choice"] = _Offer(listings, command.query.strip(), open_after, clock() + CHOICE_SECONDS)
+            stash["choice"] = _Offer(listings, command.query.strip(), open_after, clock() + CHOICE_SECONDS, stops())
             offered = "; ".join(f"the {_PLACES[index]} is {spoken(item, users=True)}" for index, item in enumerate(listings))
             return (f"More than one extension matched {command.query.strip()}: {offered}. Which one do you mean? "
                     f"{_say_choice(len(listings))}")

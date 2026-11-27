@@ -16,6 +16,9 @@ store's search is patched, the installer is a fake; nothing left the machine and
 | 11-26 08:13 | `pytest tests/test_addon_store.py -k TieTests` (SEC-2 tests, before the change) | FAIL as intended: 30 failed (3 tests and their subtests), 5 passed, 3 subtests passed in 1.00 s. Through the actor: `'Say approve submit to install uBlock Origin by Neither.' != 'I installed nothing.'` and the same for "Never Mind", "No Thanks", "None Of Them", "Forget It"; the planner alone planned the install of the listing named "Not Now" for the words "not now" (`sec2-fail.txt`) |
 | 11-26 08:13 | the five add-on test files as above, after the change to `src/voice_os/installcap.py` | 1 subtest FAILED, 104 passed: a decline typed with a comma ("No, thanks!") was not read as one (`sec2-pass.txt`); the planner now reads the words without punctuation |
 | 11-26 08:14 | the same five files again; `mypy --strict src/voice_os/amo.py src/voice_os/installcap.py` | PASS: 104 passed, 114 subtests passed in 4.58 s (`sec2-pass2.txt`); mypy: no issues found in 2 source files (`sec2-mypy.txt`) |
+| 11-26 | `scripts/gate.py --targeted` on the staged SEC-2 change (`gate2.txt`) | PASS, exit 0 (advisories only, as for SEC-1). Committed as badf3e7e |
+| 11-26 | `pytest tests/test_addon_store.py -k outlive_stop` (R12 test, before the change) | FAIL as intended: 1 failed: after "stop", "the second one" was answered `'Say approve submit to install uBlock Origin by Copy Cat.'` (`r12-fail.txt`) |
+| 11-26 | `pytest tests/test_addon_store.py tests/test_addon_prompt.py tests/test_addon_lookup_gateway.py tests/test_m3.py tests/test_effect_guard.py tests/test_effect_enforce.py tests/test_size_budget.py`; `mypy --strict src/voice_os/authgate.py src/voice_os/installcap.py`, after the R12 change | PASS: 137 passed, 307 subtests passed in 8.59 s; mypy: no issues found in 2 source files (`r12-pass.txt`) |
 
 ## MANUAL-PENDING
 
