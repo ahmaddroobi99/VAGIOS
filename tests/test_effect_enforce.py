@@ -348,13 +348,63 @@ class InstallerEffectsTests(unittest.TestCase):
                 mock.patch.object(extension, "is_daily_firefox_pid", return_value=False), \
                 mock.patch.object(extension, "_same_process_tree", return_value=True), \
                 mock.patch("voice_os.extension.time.sleep"), mock.patch.object(authgate, "LIMIT", "enforce"), \
+                mock.patch.object(extension.os, "getpgid", side_effect=lambda found: found), \
+                mock.patch.object(extension.os, "killpg") as killed, \
                 install_grant():  # the spoken grant of an approved install_extension step, its declared effects
+            # C4 of the review of 2026-11-27: should the install fail, _stop_ours would signal the fake Firefox's
+            # process group; pid 4242 is no process of this test's, so that signal is caught here, never sent.
             said = installer.install_addon(addon)
+        killed.assert_not_called()
         self.assertEqual(said, "uBlock Origin is installed.")
         # It went through every stage: the window placed, the search typed, the address read through the clipboard,
         # Add to Firefox pressed, the done prompt dismissed.
         for name in ("resize", "activate", "type_text", "key", "set_clipboard_text", "restore_clipboard", "click_word"):
             self.assertIn(name, used)
+
+
+class ExpiryTests(unittest.TestCase):
+    """C1 of the review of 2026-11-27 (guard readiness (a), D11): a consented send names no lifetime, so its grant expires
+    GRACE after it is made, yet its block rightly runs longer (a model that times out after llm.CLOUD_TIMEOUT, then the
+    next model of the chain, in the same send). Under enforce the next model is still asked. Fake openers: nothing
+    leaves the machine (as tests/test_consent_fixes.py's StopTests)."""
+
+    def test_a_consented_send_still_asks_the_next_model_after_a_long_timeout(self):
+        from pathlib import Path
+
+        from tests.test_authgate import _folder
+        from tests.test_browse import BrowserDesk
+        from tests.test_consent_fixes import _Resp, _settings
+        from tests.test_controls import _actor
+        from voice_os import consent
+        from voice_os.llm import CLOUD_TIMEOUT, PROVIDERS, CloudModel, ModelChain
+
+        actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        now = [1000.0]
+        actor.gateway.clock = lambda: now[0]
+        asked: list[str] = []
+
+        def first(_request: object, timeout: float) -> _Resp:
+            asked.append("groq")
+            now[0] += CLOUD_TIMEOUT  # the first provider timed out after its whole timeout
+            raise TimeoutError("timed out")
+
+        def second(_request: object, timeout: float) -> _Resp:
+            asked.append("gemini")
+            return _Resp("Lima.")
+
+        by = {provider.name: provider for provider in PROVIDERS}
+        env = {"GROQ_API_KEY": "k1", "GEMINI_API_KEY": "k2"}
+        chain = ModelChain([CloudModel(by["groq"], environ=env, key_file=Path("/nonexistent"), opener=first, usage=None),
+                            CloudModel(by["gemini"], environ=env, key_file=Path("/nonexistent"), opener=second,
+                                       usage=None)])
+        self.assertGreater(CLOUD_TIMEOUT, authgate.GRACE)  # the send outlives its grant's expiry
+        with _settings(), mock.patch.object(authgate, "LIMIT", "enforce"):
+            answer = consent.gated(actor, chain, "answer_question", None).ask("what is the capital of peru")
+        self.assertEqual(asked, ["groq", "gemini"])
+        self.assertEqual(answer.text, "Lima.")
+        events = [event["event"] for event in actor.gateway.effects.read() if event["capability"] == "answer_question"]
+        self.assertIn("completed", events)
+        self.assertNotIn("failed", events)
 
 
 class MediaReadTests(unittest.TestCase):

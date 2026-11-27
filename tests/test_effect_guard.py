@@ -102,8 +102,9 @@ def _references(name: str) -> set[str]:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                     visit(child, [*scope, child.name])
                     continue
+                # A name only assigned to (a local variable that happens to share it) is no reference.
                 if getattr(child, "id", getattr(child, "attr", None)) == name and isinstance(
-                        child, (ast.Name, ast.Attribute)):
+                        child, (ast.Name, ast.Attribute)) and not isinstance(getattr(child, "ctx", None), ast.Store):
                     found.add(".".join([module, *scope]))
                 visit(child, scope)
 
@@ -150,6 +151,14 @@ class InternalEntryTests(unittest.TestCase):
                 if name == "_cancel":  # the job board's own; other classes have a _cancel of their own
                     found = {caller for caller in found if caller.startswith(("agentjobs.", "agentpipes."))}
                 self.assertEqual(found, callers)
+
+
+class UnguardedHelperTests(unittest.TestCase):
+    """S4 of the review of 2026-11-27: media._output runs a program with no require of its own (R13); only its two
+    doors may reach it: run_tool after its require, read_tool after is_read. A new caller fails here until reviewed."""
+
+    def test_media_s_program_call_is_reached_only_through_run_tool_and_read_tool(self):
+        self.assertEqual(_references("_output"), {"media.run_tool", "media.read_tool"})
 
 
 class ObserveTests(unittest.TestCase):
@@ -274,27 +283,51 @@ class LiveTests(unittest.TestCase):
     """Guard readiness (a), GATE3_REVIEW finding 6, FINAL_SECURITY_REVIEW S8: a grant held past its expiry, or past its
     step's own time limit, is not live, so an overdue worker's next effect is refused in enforce mode, never granted."""
 
-    def _granted(self, clock):
+    def _granted(self, clock, lifetime: float = 0.0):
         from tests.gateways import memory_gateway
         from voice_os.authz import AuthorisationRequest
 
         gateway = memory_gateway(registry_tier=lambda _name: 0, clock=clock)
         grant = gateway.authorise(AuthorisationRequest(
             owner="runtime", capability="start_agent_job", tier=0, tier_source="registry", arguments={}, summary="",
-            seconds=15.0, read_only=False, dry_run=False, effects=frozenset({"spawn"}))).grant
+            seconds=15.0, read_only=False, dry_run=False, effects=frozenset({"spawn"}), lifetime=lifetime)).grant
         return gateway, grant
 
     def test_a_grant_past_its_expiry_is_not_live(self):
         from unittest import mock
 
         now = [0.0]
-        gateway, grant = self._granted(lambda: now[0])
+        # A runtime step's request names how long it may take (its tries times its timeout): it expires that long and
+        # GRACE after it was made (D11 of the batch's decisions).
+        gateway, grant = self._granted(lambda: now[0], lifetime=20.0)
         with mock.patch.object(authgate, "LIMIT", "enforce"), gateway.executing(grant):
             authgate.require("spawn", "agentjobs.Board.start")  # within its time: granted
-            now[0] = authgate.GRACE + 1.0  # the request names no lifetime: it expires GRACE after it was made
+            now[0] = 20.0 + authgate.GRACE - 1.0
+            authgate.require("spawn", "agentjobs.Board.start")  # still within its lifetime and GRACE: granted
+            now[0] = 20.0 + authgate.GRACE + 1.0
             with self.assertRaises(authgate.Unauthorised) as refused:
                 authgate.require("spawn", "agentjobs.Board.start")
         self.assertNotIsInstance(refused.exception, authgate.Stopped)
+
+    def test_a_grant_whose_request_named_no_lifetime_is_bounded_by_its_block_not_its_expiry(self):
+        """C1 of the review of 2026-11-27: a request that names no lifetime (a consent send, a question's action) says
+        nothing of how long its block takes, so its expiry (GRACE after it was made) refuses it before its block begins,
+        never inside it; Stop and its token still end it there."""
+        from unittest import mock
+
+        now = [0.0]
+        gateway, grant = self._granted(lambda: now[0])
+        with mock.patch.object(authgate, "LIMIT", "enforce"), gateway.executing(grant):
+            now[0] = authgate.GRACE + 40.0
+            authgate.require("spawn", "agentjobs.Board.start")  # past its expiry, inside its block: granted
+            gateway.stop()
+            with self.assertRaises(authgate.Stopped):
+                authgate.require("spawn", "agentjobs.Board.start")
+        late, grant = self._granted(lambda: now[0])
+        now[0] += authgate.GRACE + 1.0
+        with self.assertRaises(authgate.Unauthorised):
+            with late.executing(grant):
+                self.fail("a grant past its expiry began its block")
 
     def test_a_grant_past_its_step_s_own_time_limit_is_not_live_and_a_stop_of_its_token_is_stop(self):
         from unittest import mock

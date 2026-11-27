@@ -1015,6 +1015,10 @@ class _Live:
     # The question its words granted it (its request id; "" for any other grant): the gateway's own copy, so a lease
     # opened from it is found by its block's end however many grants came since (the auth re-check's N-4).
     approval: str = ""
+    # Its request said how long the action takes (a lifetime; a continuation's own seconds), so its expiry also bounds
+    # its block (``executing``'s live). One that said nothing is bounded there by Stop, a revocation, its block's end
+    # and its caller's token, and its expiry refuses it only before its block begins (C1 of the review of 2026-11-27).
+    timed: bool = True
 
 
 class Gateway:
@@ -1365,12 +1369,13 @@ class Gateway:
             self._grant_write("cancelled", grant, why, execution="not_started", attempt=attempt)
             raise Stopped()
         active = [True]
-        capability, owner, expires_at = grant.scope.capability, grant.owner, record.expires_at
+        capability, owner = grant.scope.capability, grant.owner
+        expires_at = record.expires_at if record.timed else float("inf")
 
         def live() -> bool:
-            # Also not live past the grant's own expiry, or once the caller's ``stopped`` answers (its token: Stop, or
-            # the step's own time limit), so an overdue worker's next effect is never read as granted (GATE-3 review
-            # finding 6; FINAL_SECURITY_REVIEW S8).
+            # Also not live past the grant's own expiry when its request said how long it takes (``_Live.timed``), or
+            # once the caller's ``stopped`` answers (its token: Stop, or the step's own time limit), so an overdue
+            # worker's next effect is never read as granted (GATE-3 review finding 6; FINAL_SECURITY_REVIEW S8).
             with self._lock:
                 held = active[0] and self._stops == stops and not self._is_revoked(capability, owner)
             return held and self.clock() <= expires_at and not _asked_to_stop(stopped)
@@ -1747,7 +1752,7 @@ class Gateway:
             for live in expired:
                 del self._live[live.grant.grant_id]
             self._live[grant.grant_id] = _Live(grant, uses, grant.expires_at, grant.tier, frozenset(grant.effects),
-                                               approval=approval if via == "spoken" else "")
+                                               approval=approval if via == "spoken" else "", timed=request.lifetime > 0)
         for live in expired:
             # Grants nobody used before they ran out (L2): ended, so the table does not grow for the session.
             if live.attempts == 0:
