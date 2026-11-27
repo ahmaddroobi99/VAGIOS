@@ -133,3 +133,12 @@ and its evidence is the private form. What the person hears is unchanged; no tie
 `tests/test_e2e_scenarios.py`, which that file imports, so the targeted gate selects it. The coordinator's two
 approved lines (2026-11-26 08:14; identical on the integration branch and W2-F) are committed alone before D1:
 the import of `tests.grants.with_grant` and `@with_grant("cloud_send")` on that test. Nothing else in the file.
+
+**D2 as built (2026-11-26, after the tests).** The regression tests are named
+`DiscardAsksTests::test_discard_change_names_the_change_and_waits_for_approve`, `::test_reject_keeps_the_proposal`,
+`::test_another_proposal_is_not_what_approve_discards`, `::test_nothing_to_discard_asks_nothing` and
+`::test_read_only_blocks_the_discard_and_a_dry_run_previews_it` (the last also checks that a dry run previews and
+that hands-free still needs the name). `registry._control_arguments_ok` accepts for `discard_change` only the bound
+`change`, eight hex characters (the form `patches` gives every proposal id). `tests/test_readonly_confirm_gap.py`'s
+`session_only = {"discard_change"}` (tier-0 file capabilities) is left as it is: at tier 2 it no longer applies, and
+that file is outside the batch's list for this item.

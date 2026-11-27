@@ -32,7 +32,6 @@ cloud_send, memory, network; "none" when it only reads or computes on this compu
 | `compare_agent_answers` | 0 | agent-orchestration | none | yes |  | yes | 8 s | job | read | self_reported | none | coding-agent pipelines and the board of agent jobs | compare the answers (0) |
 | `correct_remembered_place` | 0 | persistent-memory | memory | partial |  | yes | 5 s | none | file | effect | phrase | remembered context | no recorded phrase |
 | `describe_editor_extension` | 0 | search-information | none | yes |  | yes | 30 s | none | read | self_reported | editor, name | editor extensions | describe extension python (0) |
-| `discard_change` | 0 | approval-cancellation | file_write | no |  | yes | 5 s | none | file | effect | none |  | discard the change (0) |
 | `editor_extension_commands` | 0 | search-information | none | yes |  | yes | 30 s | none | read | self_reported | editor, name | editor extensions | show the commands of extension python (0) |
 | `editor_extension_settings` | 0 | system-configuration | none | yes |  | yes | 30 s | none | read | self_reported | editor, name | editor extensions | show the settings of extension python (0) |
 | `explain_failures` | 0 | search-information | cloud_send | partial |  | no | 170 s | none | model | self_reported | none |  | why did the tests fail (0) |
@@ -157,6 +156,7 @@ cloud_send, memory, network; "none" when it only reads or computes on this compu
 | `clear_task_context` | 2 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | clear this task context (2) |
 | `close_window` | 2 | desktop-app-control | pointer | no |  | no | 12 s | window | subprocess | effect | class, title, wid, window |  | close this window (2) |
 | `correct_wrong_memory` | 2 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
+| `discard_change` | 2 | approval-cancellation | file_write | no |  | yes | 5 s | none | file | effect | none |  | discard the change (2) |
 | `explain_with_claude` | 2 | search-information | cloud_send | no |  | no | 130 s | project | model | self_reported | project |  | ask claude to explain the architecture (2) |
 | `forget_context` | 2 | persistent-memory | memory | no |  | yes | 5 s | none | file | effect | none | files by meaning | forget the context (2) |
 | `forget_last` | 2 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | forget that (2) |

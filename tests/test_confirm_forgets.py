@@ -2,16 +2,20 @@
 "Require explicit authorization"): "forget that", "that is wrong", "clear this task context", "forget this project"
 and "forget the context" say what they will forget and wait for "approve"; "reject" keeps everything; the approval
 is bound to what was previewed, so a memory that changed while it waited is not forgotten on a stale "approve".
+"discard the change" asks the same way, naming the proposed change, and discards that proposal or nothing.
 
 The stand-in Firefox, home and state folder of tests.test_remember: no browser, desktop, network or real home folder.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import unittest
 from types import SimpleNamespace
 from typing import Any
 
+from tests import test_patches
 from tests.grants import run_granted
 from tests.test_remember import WIKI, MemoryTestCase
 from voice_os.contextstore import OPENED_PAGE
@@ -227,7 +231,99 @@ class ForgetAsksTests(MemoryTestCase):
                 self.assertFalse(direct(phrase))
 
 
-if __name__ == "__main__":
-    import unittest
+NOT_THAT_CHANGE = ("The proposed change is not the one I asked about, so I discarded nothing. Say discard the change "
+                   "again.")
 
+
+class DiscardAsksTests(unittest.TestCase):
+    """"discard the change" names the proposed change and waits for "approve" (I-8; tier 2, it was tier 0), and the
+    approval covers that proposal only. The scratch project and stand-in model of tests.test_patches."""
+
+    setUp = test_patches.PatchTests.setUp
+    QUESTION = ("I will discard the proposed change to app.py: 1 line added, 0 removed. No file was changed by it. "
+                "Say approve to Discard the proposed code change.")
+
+    def proposed(self) -> Any:
+        said = self.actor.accept("propose a change to add a docstring to total")
+        self.assertTrue(said.startswith("Proposed change to app.py: 1 line added, 0 removed."), said)
+        return self.actor.runtime.notes["patch"]
+
+    def history(self) -> list[str]:
+        file = self.patches / "history.jsonl"
+        return [json.loads(line)["event"] for line in file.read_text(encoding="utf-8").splitlines()]
+
+    def test_discard_change_names_the_change_and_waits_for_approve(self):
+        proposal = self.proposed()
+        self.assertEqual(tier_for("discard_change", {}, CAPABILITIES), 2)
+        self.assertEqual(self.actor.accept("discard the change"), self.QUESTION)
+        # Nothing is dropped before "approve": the proposal is still the one held, and no history line says otherwise.
+        self.assertIs(self.actor.runtime.notes["patch"], proposal)
+        self.assertNotIn("discarded", self.history())
+        pending = self.actor.runtime.audit.records[-1]
+        self.assertEqual((pending["capability"], pending["tier"], pending["approval"], pending["verified"]),
+                         ("discard_change", 2, "pending", False))
+        # The approval is bound to that proposal, by its id.
+        self.assertEqual(pending["arguments"], {"change": proposal.patch_id})
+        self.assertEqual(self.actor.accept("approve"), "Discarded the proposed change to app.py. Nothing was changed.")
+        self.assertNotIn("patch", self.actor.runtime.notes)
+        self.assertEqual(self.history().count("discarded"), 1)
+        done = self.actor.runtime.audit.records[-1]
+        self.assertEqual((done["capability"], done["tier"], done["approval"], done["verified"]),
+                         ("discard_change", 2, "spoken", True))
+        events = [dict(event) for event in self.actor.gateway.effects.events
+                  if event.get("capability") == "discard_change"]
+        self.assertEqual([event["event"] for event in events],
+                         ["requested", "authorized", "attempted", "completed", "verified"])
+        self.assertEqual((events[0]["tier"], events[0]["verdict"]), (2, "confirm"))
+        self.assertRegex(events[1]["approval"], APPROVAL_ID)
+
+    def test_reject_keeps_the_proposal(self):
+        proposal = self.proposed()
+        self.assertEqual(self.actor.accept("discard the change"), self.QUESTION)
+        self.assertEqual(self.actor.accept("reject"), "Rejected.")
+        self.assertIs(self.actor.runtime.notes["patch"], proposal)
+        self.assertNotIn("discarded", self.history())
+        self.assertIn("added", self.actor.accept("show the change"))
+        self.assertEqual(self.actor.accept("approve"), "There is nothing to approve.")
+
+    def test_another_proposal_is_not_what_approve_discards(self):
+        proposal = self.proposed()
+        self.assertEqual(self.actor.accept("discard the change"), self.QUESTION)
+        # Another proposal takes its place while the question waits (a late write of a slow step), with the same
+        # file and counts, so the preview's words are the same: the discard itself refuses.
+        other = dataclasses.replace(proposal, patch_id="0badc0de")
+        self.actor.runtime.notes["patch"] = other
+        self.assertEqual(self.actor.accept("approve"), NOT_THAT_CHANGE)
+        self.assertIs(self.actor.runtime.notes["patch"], other)
+        self.assertNotIn("discarded", self.history())
+        self.assertFalse(self.actor.runtime.audit.records[-1]["verified"])
+        # Said again, it asks about the proposal held now, and that approval discards it.
+        self.assertEqual(self.actor.accept("discard the change"), self.QUESTION)
+        self.assertEqual(self.actor.runtime.audit.records[-1]["arguments"], {"change": "0badc0de"})
+        self.assertTrue(self.actor.accept("approve").startswith("Discarded the proposed change to app.py."))
+
+    def test_nothing_to_discard_asks_nothing(self):
+        self.assertEqual(self.actor.accept("discard the change"), "There is no proposed change.")
+        self.assertIsNone(self.actor.runtime.pending)
+        self.proposed()
+        self.assertTrue(self.actor.accept("apply the change").startswith("Say approve to apply"))
+        self.assertTrue(self.actor.accept("approve").startswith("Applied the change to app.py"))
+        self.assertEqual(self.actor.accept("discard the change"), "The change is applied. Say undo the change first.")
+        self.assertIsNone(self.actor.runtime.pending)
+
+    def test_read_only_blocks_the_discard_and_a_dry_run_previews_it(self):
+        proposal = self.proposed()
+        for mode, said in (({"read_only": True}, "Read only mode will not discard the proposed code change."),
+                           ({"dry_run": True}, "I would discard the proposed code change.")):
+            with self.subTest(mode=mode):
+                actor = test_patches._actor(self.desk, files=self.actor.runtime.files, local_model=self.model, **mode)
+                actor.runtime.notes["patch"] = proposal
+                self.assertEqual(actor.accept("discard the change"), said)
+                self.assertIsNone(actor.runtime.pending)
+                self.assertIs(actor.runtime.notes["patch"], proposal)
+        self.assertNotIn("discarded", self.history())
+        self.assertFalse(direct("discard the change"))
+
+
+if __name__ == "__main__":
     unittest.main()

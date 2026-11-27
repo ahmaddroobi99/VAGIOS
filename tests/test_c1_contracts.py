@@ -98,8 +98,9 @@ EXCEPTIONS = {
     "copy_selection": "standing exception (C1 §4.4, §9): it replaces the clipboard, which the clipboard kind cannot "
                       "tell from a passing use (most typing pastes and puts the clipboard back); excluded by name until "
                       "Ahmad decides it",
-    "discard_change": "I-8 (C1 §5.3): it drops the pending proposal and writes a history line, a change of data that "
-                      "asks nothing; excluded by name until I-8's fix asks for it",
+    "discard_change": "I-8 (C1 §5.3) is fixed (2026-11-26): it asks first, tier 2. It stays on hands-free's list while "
+                      "what it declares, file_write (a history line), is not a deciding effect, which is the "
+                      "difference this table records; it needs her name as before",
     "page_control close_tab": "a per-action rule (_CHANGES_DATA_ACTIONS): closing a tab can close the window and "
                               "loses the page; page_control's other actions act without the name",
 }
@@ -107,6 +108,7 @@ EXCEPTIONS = {
 DECISIONS = {
     # I-8 (C1 §5.3, fixed 2026-11-26): the five memory forgets ask first, so ordinary mode is "c" where it was "a"
     # (clear_task_context, correct_wrong_memory, forget_context, forget_last, forget_project_context: "abpp" until then).
+    # discard_change asks first too, and its tier now blocks it in read-only mode ("aapp" until then).
     # feat/aios-general-os: the console, editor-extension and desktop-settings packs, reviewed at integration.
     "open_console": "abpp", "list_editor_extensions": "aapp", "describe_editor_extension": "aapp",
     "editor_extension_settings": "aapp", "editor_extension_commands": "aapp", "read_editor_setting": "aapp",
@@ -118,7 +120,7 @@ DECISIONS = {
     "clear_task_context": "cbpp", "cli_answer": "aapp", "click_control": "abpp", "click_hint": "abpp",
     "click_pointer": "abpp", "close_window": "cbpp", "compare_agent_answers": "aapp", "copy_selection": "abpp",
     "correct_remembered_place": "abpp", "correct_wrong_memory": "cbpp", "create_file": "abpp",
-    "create_folder": "abpp", "describe_screen": "abpp", "discard_change": "aapp", "explain_architecture": "abpp",
+    "create_folder": "abpp", "describe_screen": "abpp", "discard_change": "cbpp", "explain_architecture": "abpp",
     "explain_failures": "aapp", "explain_file": "aapp", "explain_project": "aapp", "explain_with_claude": "cbpp",
     "file_changes": "aapp", "find_folder": "aapp", "find_home_file": "aapp", "find_in_files": "aapp",
     "find_on_page": "abpp", "find_repository": "abpp", "focus_application": "abpp", "force_stop_app": "ebpp",
