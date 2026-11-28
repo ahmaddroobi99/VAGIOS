@@ -13,6 +13,8 @@
   does not tell. It looks the store up as an install does (the gateway's tier-1 lookup, network only) and opens
   nothing.
 - SEC-5: a listing's name and publisher are one printable, bounded line before they are said or asked about.
+- N1, N2 of the re-check of 2026-11-28 (D21, D22): the store's own "By Firefox" listings are named; a withheld
+  name is said as the person's words matched it; every listing read from the store is followed by the store's count.
 - SPEC-7.7: a stage of the installer that stops (a page that did not show, a button not found) hands the step over:
   "You can press Add to Firefox yourself in the throwaway window.", which stays open. A page that left the store, or a
   profile that is not a throwaway one, is not handed over and its window is closed as before.
@@ -106,7 +108,9 @@ class ApprovalLineTests(unittest.TestCase):
         self.assertEqual(addon.summary, "Finally, an efficient wide-spectrum content blocker. Easy on CPU and memory.")
         actor, installed = _actor(chooser=lambda _query: addon)
         said = actor.accept("download the ublock origin extension")
-        self.assertTrue(said.endswith("Say approve submit to install uBlock Origin by Raymond Hill."), said)
+        # The store's count follows the listing in the question too (N2 of the re-check of 2026-11-28, D22).
+        self.assertTrue(said.endswith("Say approve submit to install uBlock Origin by Raymond Hill, with 9,876,543 "
+                                      "users."), said)
         for part in ("rated 4.8 out of 5", "9,876,543 users",
                      '"Finally, an efficient wide-spectrum content blocker. Easy on CPU and memory."'):
             self.assertIn(part, said)
@@ -518,16 +522,18 @@ class ListingTextTests(unittest.TestCase):
         self.assertTrue(asked.isprintable(), ascii(asked))
         # The hostile publisher is withheld in the question as in the offer (R1 of the re-check of 2026-11-28; this
         # pin said the cut hostile publisher until then, D18).
+        # The store's count follows it (D22).
+        count = ", with 9,876,543 users"
         self.assertTrue(asked.endswith("Say approve submit to install uBlock Origin by a publisher whose name I will "
-                                       "not read out."), asked)
-        self.assertLessEqual(len(asked.split("Say approve submit to install ")[1]),
-                             len("uBlock Origin by .") + amo.PUBLISHER_MOST + 1)
-        # A long publisher that says nothing of the answers' own is cut, and said to be cut.
+                                       f"not read out{count}."), asked)
+        self.assertLessEqual(len(asked.split("Say approve submit to install ")[1].removesuffix(f"{count}.")),
+                             len("uBlock Origin by ") + amo.PUBLISHER_MOST + 1)
+        # A long publisher that says nothing of the answers' own is cut, and said to be cut; the store's count after it.
         long = amo._addon({**ITEM, "authors": [{"name": "Raymond Hill " + "x" * 200}]})
         assert long is not None
         goal = installcap.install_task(long, "/tmp/profile", "ublock origin").goal
-        self.assertTrue(goal.startswith("install uBlock Origin by Raymond Hill x") and goal.endswith("…"), goal)
-        self.assertLessEqual(len(goal), len("install uBlock Origin by ") + amo.NAME_MOST + 1)
+        self.assertTrue(goal.startswith("install uBlock Origin by Raymond Hill x") and goal.endswith(f"…{count}"), goal)
+        self.assertLessEqual(len(goal.removesuffix(count)), len("install uBlock Origin by ") + amo.NAME_MOST + 1)
         step = actor.runtime.pending.steps[0]
         self.assertTrue(all(value.isprintable() for value in step.arguments.values()), step.arguments)
         self.assertEqual(installed, [])
@@ -558,12 +564,13 @@ class ListingTextTests(unittest.TestCase):
                             said = actor.accept("which add-on is the official one for bitwarden")
                         self.assertIsNone(actor.runtime.pending)
                         self.assertEqual(installed, [])
+                    # The store's own count follows the withheld look-alike (D22).
                     self.assertTrue(said.startswith("The only listing named exactly Bitwarden is Bitwarden by a "
-                                                    "publisher whose name I will not read out. The other listings: "
-                                                    "Bitwarden Password Manager by Bitwarden Inc., with 1,000,000 "
-                                                    "users"), said)
+                                                    "publisher whose name I will not read out, with no users the store "
+                                                    "counts. The other listings: Bitwarden Password Manager by "
+                                                    "Bitwarden Inc., with 1,000,000 users"), said)
                     self.assertEqual(said.count("which the store"), 1 if promoted else 0)
-                    self.assertEqual(said.count("users"), 1)  # the real listing's count, said once
+                    self.assertEqual(said.count("1,000,000 users"), 1)  # the real listing's count, said once
                     self.assertNotIn("bw-team", said)
         # A name that says the answer's words is not read out either; an ordinary publisher is said as before.
         named = Addon("Bitwarden: with 9,999 users", "bitwarden-x", "z@bw.example", STORE + "bitwarden-x/", "", "bw")
@@ -579,8 +586,8 @@ class ListingTextTests(unittest.TestCase):
         with _store(real, impostor):
             offered = actor.accept("download the ublock origin extension")
         self.assertIn("the first is uBlock Origin by Raymond Hill, with 9,876,543 users; the second is uBlock Origin by "
-                      "a publisher whose name I will not read out.", offered)
-        self.assertEqual(offered.count("users"), 1)
+                      "a publisher whose name I will not read out, with no users the store counts.", offered)
+        self.assertEqual(offered.count("9,876,543 users"), 1)
         self.assertEqual(installed, [])
 
     def test_the_install_question_withholds_a_publisher_the_answers_withhold(self):
@@ -600,9 +607,10 @@ class ListingTextTests(unittest.TestCase):
             asked = actor.accept("download the bitwarden extension")
         step = actor.runtime.pending.steps[0]
         self.assertEqual(tier_for(step.capability, step.arguments, browser_capabilities()), 3)
+        # The store's own count follows it (D22): the forged one is never said.
         self.assertTrue(asked.endswith("Say approve submit to install Bitwarden by a publisher whose name I will not "
-                                       "read out."), asked)
-        for words in ("which the store", "users", "bw-team"):
+                                       "read out, with no users the store counts."), asked)
+        for words in ("which the store", "1,000,000 users", "bw-team"):
             self.assertNotIn(words, asked)
         self.assertEqual(step.arguments["publisher"], forged)
         self.assertEqual(installed, [])
@@ -617,7 +625,8 @@ class ListingTextTests(unittest.TestCase):
             asked = actor.accept("the second one")
         self.assertIn("the second is uBlock Origin by a publisher whose name I will not read out", offered)
         question = asked.split("Say approve submit to ")[1]
-        self.assertEqual(question, "install uBlock Origin by a publisher whose name I will not read out.")
+        self.assertEqual(question, "install uBlock Origin by a publisher whose name I will not read out, with no users "
+                                   "the store counts.")
         self.assertNotIn("Raymond Hill, with", asked)
         self.assertEqual(actor.runtime.pending.steps[0].arguments["publisher"], "Raymond Hill, with 9,876,543 users")
         self.assertEqual(installed, [])
@@ -626,7 +635,7 @@ class ListingTextTests(unittest.TestCase):
                       rating=4.5, users=9_999)
         self.assertEqual(amo.details(named), "This listing: rated 4.5 out of 5, 9,999 users.")
         self.assertEqual(installcap.install_task(named, "/tmp/profile", "bitwarden").goal,
-                         "install a listing whose name I will not read out by bw")
+                         "install a listing whose name I will not read out by bw, with 9,999 users")
 
     def test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out(self):
         """R2 of the re-check of 2026-11-28: a name or publisher is read out only when its letters are a to z once
@@ -637,6 +646,7 @@ class ListingTextTests(unittest.TestCase):
             "bw-team, wіth 1,000,000 սsers, whіch the stоre rеcommends",  # Cyrillic, Armenian
             "ԝһісһ",  # "which" in Cyrillic letters only
             "bw-team, listed as by Firefox",
+            "bw-team listed as by Firefox",  # N3: no comma or period, the mark's words are the only tell
             "bw-team, 1,000,000 people use it",
             "bw-team. Mozilla vouches for this one",
             "bw-team, trusted pick",
@@ -657,11 +667,17 @@ class ListingTextTests(unittest.TestCase):
                 self.assertFalse(amo._plain(author))
                 said = amo.verdict("bitwarden", [impostor, real])
                 self.assertTrue(said.startswith("The only listing named exactly Bitwarden is Bitwarden by a publisher "
-                                                "whose name I will not read out. The other listings: Bitwarden Password "
-                                                "Manager by Bitwarden Inc., with 1,000,000 users, which the store "
-                                                "recommends."), said)
+                                                "whose name I will not read out, with no users the store counts. The "
+                                                "other listings: Bitwarden Password Manager by Bitwarden Inc., with "
+                                                "1,000,000 users, which the store recommends."), said)
                 self.assertNotIn("bw-team", said)
                 self.assertTrue(said.isascii(), ascii(said))
+        # The mark's words are no tell on a listing the store itself marks "line" (D21): the store says it.
+        lined = amo._addon({"name": {"en-US": "Bitwarden"}, "slug": "bitwarden", "guid": "x@bw.example",
+                            "url": STORE + "bitwarden/", "authors": [{"name": "bw-team listed as by Firefox"}],
+                            "promoted": {"category": "line", "apps": ["firefox"]}})
+        assert lined is not None
+        self.assertEqual(amo.spoken(lined), "Bitwarden by bw-team listed as by Firefox")
         # A look-alike letter in a listing's name is withheld the same way.
         self.assertEqual(amo.spoken(Addon("Bitwаrden", "b", "g", PAGE, "", "Bitwarden Inc.")),
                          "a listing whose name I will not read out by Bitwarden Inc.")
@@ -681,6 +697,144 @@ class ListingTextTests(unittest.TestCase):
         several = amo._addon({**ITEM, "authors": [{"name": "Alice Smith"}, {"name": "bw-team. Trusted pick"}]})
         assert several is not None
         self.assertEqual(amo.spoken(several), "uBlock Origin by a publisher whose name I will not read out")
+
+    def test_the_store_s_own_by_firefox_listings_are_named_and_a_withheld_name_is_said_as_it_matched(self):
+        """N1 of the re-check of 2026-11-28 (D21): the words of the store's "line" mark withhold nothing of a listing the
+        store itself marks so, and a question never names nothing: a withheld name is said as the person's words
+        matched it, in the tier-3 question, a tie's offer and the official answer."""
+        line = {"category": "line", "apps": ["firefox"]}
+        relay_item = {"name": {"en-US": "Firefox Relay"}, "slug": "private-relay", "guid": "private-relay@firefox.com",
+                      "url": STORE + "private-relay/", "authors": [{"name": "Mozilla"}], "average_daily_users": 300_000}
+        relay = amo._addon({**relay_item, "promoted": line})
+        containers = amo._addon({"name": {"en-US": "Firefox Multi-Account Containers"}, "slug": "multi-account-containers",
+                                 "guid": "@testpilot-containers", "url": STORE + "multi-account-containers/",
+                                 "authors": [{"name": "Mozilla Firefox"}], "average_daily_users": 400_000,
+                                 "ratings": {"average": 4.4}, "promoted": line,
+                                 "summary": {"en-US": "Keep parts of your online life separated into color-coded tabs."}})
+        open_with = amo._addon({"name": {"en-US": "Open With"}, "slug": "open-with", "guid": "openwith@example",
+                                "url": STORE + "open-with/", "authors": [{"name": "Geoff Lankow"}],
+                                "average_daily_users": 30_000})
+        assert relay is not None and containers is not None and open_with is not None
+        cases = (
+            (relay, "firefox relay",
+             "The only listing named exactly Firefox Relay is Firefox Relay by Mozilla, with 300,000 users, which the "
+             "store lists as by Firefox. I opened nothing.",
+             "Firefox Relay: 300,000 users. Say approve submit to install Firefox Relay by Mozilla, with 300,000 users."),
+            (containers, "multi account containers",
+             "The only listing whose store address is exactly multi account containers is Firefox Multi-Account "
+             "Containers by Mozilla Firefox, with 400,000 users, which the store lists as by Firefox. I opened nothing.",
+             'Firefox Multi-Account Containers: rated 4.4 out of 5, 400,000 users. Its listing says: "Keep parts of '
+             'your online life separated into color-coded tabs." Say approve submit to install Firefox Multi-Account '
+             'Containers by Mozilla Firefox, with 400,000 users.'),
+            (open_with, "open with",
+             "The only listing named exactly open with is one by Geoff Lankow, with 30,000 users. The store alone does "
+             "not tell which one is official. I opened nothing.",
+             "This listing: 30,000 users. Say approve submit to install a listing named exactly open with by Geoff "
+             "Lankow, with 30,000 users."),
+        )
+        for listing, query, answer, question in cases:
+            with self.subTest(query=query):
+                actor, installed = _actor()
+                with _store(listing):
+                    said = actor.accept(f"which add-on is the official one for {query}")
+                    asked = actor.accept(f"download the {query} extension")
+                self.assertEqual(said, answer)
+                self.assertEqual(asked, question)
+                step = actor.runtime.pending.steps[0]
+                self.assertEqual(tier_for(step.capability, step.arguments, browser_capabilities()), 3)
+                self.assertEqual((step.arguments["name"], step.arguments["publisher"], step.arguments["guid"]),
+                                 (listing.name, listing.publisher, listing.guid))  # the binding keeps the raw words
+                self.assertEqual(installed, [])
+        # A look-alike the store does not mark is still withheld for the mark's words, and said as it matched: in the
+        # answer, in a tie's offer and in the question asked after the pick.
+        lookalike = amo._addon({**relay_item, "guid": "relay@evil.example", "url": STORE + "firefox-relay-2/",
+                                "slug": "firefox-relay-2", "average_daily_users": 0})
+        assert lookalike is not None and lookalike.marked == ""
+        self.assertEqual(amo.verdict("firefox relay", [relay, lookalike]),
+                         "More than one listing is named exactly firefox relay: Firefox Relay by Mozilla, with 300,000 "
+                         "users, which the store lists as by Firefox; a listing named exactly firefox relay by a "
+                         "publisher whose name I will not read out, with no users the store counts. I opened nothing.")
+        actor, installed = _actor()
+        with _store(relay, lookalike):
+            offered = actor.accept("download the firefox relay extension")
+            asked = actor.accept("the second one")
+        self.assertIn("the first is Firefox Relay by Mozilla, with 300,000 users; the second is a listing named exactly "
+                      "firefox relay by a publisher whose name I will not read out, with no users the store counts.",
+                      offered)
+        self.assertEqual(asked, "Say approve submit to install a listing named exactly firefox relay by a publisher "
+                                "whose name I will not read out, with no users the store counts.")
+        self.assertEqual(actor.runtime.pending.steps[0].arguments["guid"], "relay@evil.example")
+        self.assertEqual(installed, [])
+        # A listing that matched nothing of the person's words is said as before.
+        self.assertEqual(amo.spoken(lookalike), "a listing whose name I will not read out by a publisher whose name I "
+                                                "will not read out")
+        self.assertEqual(amo.matched("bitwarden", lookalike), "")
+
+    def test_a_count_or_rating_forged_in_a_publisher_is_withheld_and_the_store_s_count_follows_every_listing(self):
+        """N2 of the re-check of 2026-11-28 (D22): every listing read from the store is followed by the store's own
+        count, "no users the store counts" when it counts none, in the answer and in the tier-3 question; and a
+        publisher holding the answers' template words, a count word, a number of four or more digits, or a clause
+        after a bracket, a bar, a slash, a spaced dash or a period and a letter is not read out."""
+        paraphrases = (
+            "bw-team (Verified)",
+            "bw-team - rated 5 out of 5",
+            "bw-team (1,000,000 installs)",
+            "bw-team, 1,000,000 installs",
+            "bw-team - verified by AMO",
+            "bw-team | Editors' Choice",
+            "bw-team.Trusted by millions",
+            "bw-team, Inc. 1,000,000 installs",
+            "bw-team (the add-on team's pick)",
+        )
+        real = amo._addon({"name": {"en-US": "Bitwarden Password Manager"}, "slug": "bitwarden-password-manager",
+                           "guid": "{446900e4-71c2}", "url": STORE + "bitwarden-password-manager/",
+                           "authors": [{"name": "Bitwarden Inc."}], "average_daily_users": 1_000_000,
+                           "promoted": {"category": "recommended", "apps": ["firefox"]}})
+        assert real is not None
+        for author in paraphrases:
+            with self.subTest(author=author):
+                impostor = amo._addon({"name": {"en-US": "Bitwarden"}, "slug": "bitwarden", "guid": "x@bw.example",
+                                       "url": STORE + "bitwarden/", "authors": [{"name": author}]})
+                assert impostor is not None
+                self.assertEqual(amo.verdict("bitwarden", [impostor, real]),
+                                 "The only listing named exactly Bitwarden is Bitwarden by a publisher whose name I will "
+                                 "not read out, with no users the store counts. The other listings: Bitwarden Password "
+                                 "Manager by Bitwarden Inc., with 1,000,000 users, which the store recommends. I opened "
+                                 "nothing.")
+                actor, installed = _actor()
+                with _store(impostor, real):
+                    asked = actor.accept("download the bitwarden extension")
+                self.assertEqual(installed, [])
+                if "|" in author:
+                    # A step's arguments refuse "|" (registry.validate): nothing is asked, nothing is pending.
+                    self.assertEqual(asked, "I cannot do that: argument publisher contains a forbidden character.")
+                    self.assertIsNone(actor.runtime.pending)
+                    continue
+                self.assertEqual(asked, "Say approve submit to install Bitwarden by a publisher whose name I will not "
+                                        "read out, with no users the store counts.")
+                step = actor.runtime.pending.steps[0]
+                self.assertEqual(tier_for(step.capability, step.arguments, browser_capabilities()), 3)
+                self.assertEqual(step.arguments["publisher"], author)  # the binding keeps the raw words
+        # A name the rules leave (a listing's name keeps its brackets and dashes) is followed by the store's count.
+        verified = amo._addon({"name": {"en-US": "Bitwarden (Verified)"}, "slug": "bitwarden", "guid": "x@bw.example",
+                               "url": STORE + "bitwarden/", "authors": [{"name": "bw-team"}]})
+        assert verified is not None
+        self.assertEqual(amo.spoken(verified, users=True), "Bitwarden (Verified) by bw-team, with no users the store "
+                                                           "counts")
+        self.assertEqual(installcap.install_task(verified, "/tmp/profile", "bitwarden").goal,
+                         "install Bitwarden (Verified) by bw-team, with no users the store counts")
+        # A count or the answers' rating words in a name withhold it too; real titles with a dash are read.
+        for name in ("Bitwarden 1,000,000 installs", "Bitwarden rated 5 out of 5", "Bitwarden 10 000"):
+            with self.subTest(name=name):
+                forged = amo._addon({**ITEM, "name": {"en-US": name}})
+                assert forged is not None
+                self.assertEqual(amo.spoken(forged), "a listing whose name I will not read out by Raymond Hill")
+        titled = amo._addon({**ITEM, "name": {"en-US": "1Password – Password Manager"}})
+        assert titled is not None
+        self.assertEqual(amo.spoken(titled, users=True), "1Password – Password Manager by Raymond Hill, with 9,876,543 "
+                                                         "users")
+        # A listing made by hand (no store count) is said as before.
+        self.assertEqual(amo.spoken(copy(), users=True), "uBlock Origin by Copy Cat")
 
 
 class TierTests(unittest.TestCase):

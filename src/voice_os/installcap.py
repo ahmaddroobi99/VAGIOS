@@ -178,7 +178,8 @@ def browser_planner(profile: str | None = None, chooser: Any = None, here: Calla
         except AddonTie as tie:
             listings = tie.listings[:SAID_MOST]
             stash["choice"] = _Offer(listings, command.query.strip(), open_after, clock() + CHOICE_SECONDS, stops())
-            offered = "; ".join(f"the {_PLACES[index]} is {spoken(item, users=True)}" for index, item in enumerate(listings))
+            offered = "; ".join(f"the {_PLACES[index]} is {spoken(item, users=True, query=command.query)}"
+                                for index, item in enumerate(listings))
             return (f"More than one extension matched {command.query.strip()}: {offered}. Which one do you mean? "
                     f"{_say_choice(len(listings))}")
         except AddonLookupError as exc:
@@ -257,8 +258,11 @@ def install_task(addon: Addon, profile: str, query: str, open_after: str = "") -
     }
     # The question asked before the install names the listing as the answers and a tie's offer do (amo.spoken): a name
     # or publisher that would say the store's mark or a count of users is withheld at the moment of consent too (R1 of
-    # the re-check of 2026-11-28). The arguments keep them as the store gave them, for the install's binding checks.
-    goal = f"install {spoken(addon)}"
+    # the re-check of 2026-11-28). The arguments keep them as the store gave them, for the install's binding checks. A
+    # withheld name is said as the person's words matched it, and the store's own count follows the listing, also when it
+    # counts none, so a figure forged in a name or a publisher is never the last one heard before consent (N1, N2 of
+    # round 3).
+    goal = f"install {spoken(addon, users=True, query=query)}"
     steps = [
         Step(
             id="install_extension-1",

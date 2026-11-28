@@ -478,3 +478,91 @@ for changes. Each entry below was written before its code; each finding was repr
 - **Regression tests:** `tests/test_agentpipes.py::StopTests::test_a_cancel_whose_wait_for_a_starting_step_runs_out_says_it_may_have_started_and_is_not_verified`,
   `::test_a_cancel_whose_own_save_fails_leaves_no_starting_step_s_job_running` (the re-check's probes).
 - **R6 (info):** no change asked; this round's commits keep one finding group each.
+
+## Round 3 of the independent review (2026-11-28): the answers
+
+The re-check of 65ae251f (`state/verification/mission-2026-11-25/review-fixes-security/review-r3-recheck.json`) asked
+for changes; the coordinator's answer (`coordinator-answer-round3.md` in the same folder) decides how N1 and N2 are
+fixed. Each entry below was written before its code; each finding was reproduced by a test first (the test log).
+
+## D21. N1: the store's own "By Firefox" listings are named, and a withheld name is said as the person's words matched it
+
+- **Found by the re-check (N1), confirmed; a regression of ed4490ad (D18, D19):** "firefox" and "mozilla" withheld the
+  store's own listings: "download the firefox relay extension" asked "Say approve submit to install a listing whose
+  name I will not read out by a publisher whose name I will not read out." (at a7cadd41: "install Firefox Relay by
+  Mozilla"), the same for Firefox Multi-Account Containers by Mozilla Firefox, and "Open With" by Geoff Lankow
+  ("with") was asked as "install a listing whose name I will not read out by Geoff Lankow". The official answer
+  contradicted itself ("The only listing named exactly Firefox Relay is a listing whose name I will not read out").
+- **Old behaviour:** a withheld name was said "a listing whose name I will not read out", everywhere, and the words of
+  the store's "line" mark withheld a listing the store itself marks so.
+- **New behaviour:** (1) the words of the "line" mark ("firefox", "mozilla", "lists", "listed") are not a reason to
+  withhold the name or the publisher of a listing whose search result carries that mark (`Addon.marked == "line"`):
+  the store says it, so the listing cannot forge it. Every other rule (D14, D19, D22) still applies to it, and a
+  listing without the mark is withheld for these words as before. (2) A question never names nothing: when a name is
+  withheld, a listing that matched the person's words is said by what matched it, in the person's words, as the
+  answer's "how" already did ("install a listing named exactly open with by Geoff Lankow", "a listing whose store
+  address is exactly multi account containers"; `amo.matched`). This is said in the tier-3 question, in a tie's offer
+  and for the listings tied in the official answer; the only exact listing of the official answer is said as "one by
+  <publisher>" after its "how" ("The only listing named exactly open with is one by Geoff Lankow, …"), and the "how"
+  itself says the person's words, not the withheld name. A listing that matched nothing (the other listings, the
+  closest) is still said "a listing whose name I will not read out", with its publisher and its store count: no words
+  of the person's name it, and the person can install it only by naming it, which then matches.
+- **Alternatives:** dropping "firefox" and "mozilla" from the withheld words (then any look-alike may say "by
+  Firefox" for itself); saying the store address (the slug is the store's free text too).
+- **Regression tests:** `tests/test_addon_store.py::ListingTextTests::test_the_store_s_own_by_firefox_listings_are_named_and_a_withheld_name_is_said_as_it_matched`
+  (the re-check's Relay, Containers and Open With probes, in the answer and the question; an unmarked "Firefox Relay
+  by Mozilla" is still withheld and said as it matched), and N3's case in
+  `::test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out` ("bw-team listed as by Firefox", no comma
+  or period: withheld unless the store marks the listing "line").
+
+## D22. N2: every listing is followed by the store's own count, and three more rules withhold a forged one
+
+- **Found by the re-check (N2), confirmed; pre-existing at a7cadd41 and at BASE:** nine simple paraphrases passed D19's
+  rules ("bw-team (Verified)", "bw-team - rated 5 out of 5", "bw-team (1,000,000 installs)", "bw-team, 1,000,000
+  installs", "bw-team - verified by AMO", "bw-team | Editors' Choice", "bw-team.Trusted by millions", "bw-team, Inc.
+  1,000,000 installs", "bw-team (the add-on team's pick)") and were read out in the official answer and in the tier-3
+  question ("Say approve submit to install Bitwarden by bw-team (1,000,000 installs)."), where the look-alike's 0
+  users were not said, so the forged count was the only one the person heard. A word list cannot be complete.
+- **Old behaviour:** a listing's users were said only when the store counted more than 0, and the tier-3 question
+  said none ("install <name> by <publisher>"; `amo.details` before it said them when more than 0).
+- **New behaviour (the structural fix the coordinator chose):** in the official answer, a tie's offer and the tier-3
+  question, every listing read from the store (`amo._addon`, `Addon.from_store`) is followed by the store's own count:
+  ", with N users", and ", with no users the store counts" when the store counts none. So a count or a rating forged
+  in a name or a publisher is always followed by the store's figure, at the moment of consent too ("Say approve
+  submit to install Bitwarden by a publisher whose name I will not read out, with no users the store counts."). The
+  new words ("no", "users", "the", "store", "counts") are all in the small speech model's vocabulary (checked with
+  `vosk_model_find_word` on `models/vosk-model-small-en-us-0.15`, 2026-11-28). A listing made by hand (the tests'
+  fakes; nothing in `src` makes one) has no store count and is said as before. Then the re-check's rules (1)-(3),
+  so far as they do not undo D21: (1) the answers' own template words and the count words are withheld words too
+  ("rated", "rating", "ratings", "named", "exactly", "counts", "says", "approve", "submit", "installs", "installed",
+  "downloads", "reviews", "million", "millions", "thousand", "thousands", and "out of" as a phrase); (2) a name or
+  publisher holding a number of four or more digits, with or without separators ("1,000,000", "10 000", "2024"), is
+  withheld; (3) for an author's name only (a listing's name keeps its "X - Y" titles), "(", "[", "|", "/", a spaced
+  dash (" - ", " – ", " — ") and a period followed directly by a letter start a clause and withhold it.
+- **Found while testing:** a publisher holding "|" (as "bw-team | Editors' Choice") never reaches the question: the
+  step's argument check (`registry.validate`, unchanged) refuses it first with "I cannot do that: argument publisher
+  contains a forbidden character." and nothing is pending; the test pins that.
+- **Costs:** the users are said twice for a listing the store counts (once in `amo.details` before the question,
+  once after its name in the question). A name or publisher holding a year or a version of four digits, a handle such
+  as "jane.doe", or one of the new words is withheld; the listing is then said as it matched (D21) or as before, with
+  its publisher, its store count and the store's mark.
+- **What no text rule can close:** a look-alike whose publisher is simply named like the real one ("Bitwarden Inc.")
+  is read out as such; the store's count after it and the store's own mark are what tell them apart. The binding of
+  the install to the listing's raw identity (the step's arguments: guid, name, publisher; `preview_install`,
+  `_install`) is the real protection and is unchanged. For `docs/KNOWN_LIMITS.md` (not this batch's file), in the
+  result's "remaining".
+- **Pins moved on purpose (the count now follows a listing read from the store):** in `tests/test_addon_store.py`,
+  `ApprovalLineTests::test_the_approval_line_names_the_summary_rating_and_users` (the question ends ", with 9,876,543
+  users."), `ListingTextTests::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words` (the
+  question and the long publisher's goal end with the count; the bound on the publisher is the same, measured before
+  the count), `::test_a_publisher_or_name_holding_the_answer_s_own_words_is_not_read_out` and
+  `::test_the_install_question_withholds_a_publisher_the_answers_withhold` (", with no users the store counts" after
+  the withheld look-alike; "users" no longer absent, so the forged figure "1,000,000 users" / "9,876,543 users" is
+  asserted said once or never instead), `::test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out`.
+  No tier, no question, no refusal is added; the question says more of what the store says.
+- **Alternatives:** growing the word list only (the re-check: a game of catch-up); refusing to install a listing
+  whose publisher is withheld (a new refusal); dropping the users from `amo.details` to avoid saying them twice (it is
+  SPEC-1.5's line; left as it is).
+- **Regression test:** `tests/test_addon_store.py::ListingTextTests::test_a_count_or_rating_forged_in_a_publisher_is_withheld_and_the_store_s_count_follows_every_listing`
+  (the re-check's nine paraphrases, each in the answer and in the question; a forged name that no rule withholds is
+  followed by the store's count).

@@ -70,6 +70,17 @@
   - [x] R5 a cancel whose own save fails leaves no starting step's job running →
     `tests/test_agentpipes.py::StopTests::test_a_cancel_whose_own_save_fails_leaves_no_starting_step_s_job_running` (D20)
   - [x] R6 (info) no change asked
+- Round 3, the re-check of 65ae251f (2026-11-28; decisions D21-D23; the coordinator's answer decides N1 and N2):
+  - [x] N1 the store's own "By Firefox" listings are named, and a withheld name is said as the person's words matched
+    it → `ListingTextTests::test_the_store_s_own_by_firefox_listings_are_named_and_a_withheld_name_is_said_as_it_matched` (D21)
+  - [x] N2 every listing read from the store is followed by the store's own count ("no users the store counts" at 0),
+    and template words, count words, four-digit figures and an author's bracket, bar, slash, spaced dash or ".Word"
+    withhold → `ListingTextTests::test_a_count_or_rating_forged_in_a_publisher_is_withheld_and_the_store_s_count_follows_every_listing`;
+    pins moved (D22)
+  - [x] N3 the mark's words pinned without a comma or a period →
+    `ListingTextTests::test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out` ("bw-team listed as by Firefox")
+  - [ ] For `docs/KNOWN_LIMITS.md` (not this batch's file): a look-alike whose publisher is named like the real one is
+    read out as such; the store's count and mark tell them apart, the install's binding to the raw listing protects (D22)
 - MANUAL-PENDING: 1 (the store's `promoted` value read from the live store; steps in the test log).
 - Blockers: none. Not pushed, not merged.
 - Next: none in this batch. The SEC-3 start-log line was handed to W2-D (`panel.py`) by the coordinator (WAVES.md,
