@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     from voice_os.consent import Part
 
 MAX_PHRASE = 160
+# W5-I R5 (E2): said before the question is asked again, as voice_os.llm.ROUTE_CHANGED says it for a file explanation.
+CHANGED = "The cloud models changed since I asked, so I ran nothing."
 
 
 @dataclass
@@ -175,26 +177,34 @@ def _reply_kinds(step: Any) -> frozenset[str]:
     return reply_kinds([str(step.capability or "")]) | printed
 
 
+def _file_routes(step: Any, model: Any) -> list[str]:
+    """The cloud routes of the plan's next requests (its check, and a decision or a replan) that ``step``'s project
+    files would reach now (``_sends_files``); none when its reply holds none, a switch keeps it here, or the requests
+    stay on this computer."""
+    from voice_os.consent import FILES, _allowed
+    from voice_os.llm import LOCAL_ROUTE, route_label
+    from voice_os.report import load_settings
+
+    kinds = _reply_kinds(step)
+    if model is None or FILES not in kinds:
+        return []
+    settings = load_settings()
+    if not all(_allowed(kind, settings) for kind in kinds):
+        return []
+    inner = getattr(model, "inner", model)  # a gated model's own chain (voice_os.consent.Gated)
+    return [route for route in dict.fromkeys(route_label(inner, purpose) for purpose in ("check", "plan"))
+            if route != LOCAL_ROUTE]
+
+
 def _sends_files(step: Any, model: Any) -> str:
     """B2 (D2) and W5-I S5 (E1): a step whose reply may hold project files (a line that prints project content, a
     capability whose reply holds file text such as read_document), while config/agent.txt lets that reply go to a cloud
     model (every kind it carries allowed: for a command line cloud_files and cloud_command_output) and the plan's next
     requests (its check, a decision or a replan) go to one: where it would go. On a local route, or with a switch off
     (the reply is then withheld whole, voice_os.consent.compose), ""."""
-    from voice_os.consent import FILES, _allowed
     from voice_os.controls import route_phrase
-    from voice_os.llm import LOCAL_ROUTE, route_label
-    from voice_os.report import load_settings
 
-    kinds = _reply_kinds(step)
-    if model is None or FILES not in kinds:
-        return ""
-    settings = load_settings()
-    if not all(_allowed(kind, settings) for kind in kinds):
-        return ""
-    inner = getattr(model, "inner", model)  # a gated model's own chain (voice_os.consent.Gated)
-    routes = [route for route in dict.fromkeys(route_label(inner, purpose) for purpose in ("check", "plan"))
-              if route != LOCAL_ROUTE]
+    routes = _file_routes(step, model)
     named = ", and to ".join(route_phrase(route) for route in routes)  # every route, not the first (review r2 R1, D10)
     verb = "prints" if prints_files(step) else "reads"
     return f"it {verb} project files, and the plan's next requests send that text to {named}" if routes else ""
@@ -243,9 +253,17 @@ def ask_first(self: Any, session: Any, step: Any) -> str | None:
         return str(self._finish(session, f"I did not run it. {named}, and I cannot ask you to approve it here."))
 
     def approved() -> str:
+        from voice_os.consent import FILES, bind_files
+
         if self.last is not session or self.paused is not None or step not in steps:
             return "That plan was replaced, so I did not continue it."
+        now = must_ask(session.goal, step, self.model)
+        if now and now != reason:
+            # W5-I R5 (E2): the cloud models changed while the question waited; ask again with those of now.
+            return f"{CHANGED} {ask_first(self, session, step)}"
         step.approved = True
+        if FILES in _reply_kinds(step):
+            bind_files(session, _file_routes(step, self.model))  # the plan's later requests: only the models named
         return str(self._go_on(session, steps.index(step)))
 
     session.state = "waiting"

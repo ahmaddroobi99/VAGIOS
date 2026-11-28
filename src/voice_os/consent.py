@@ -476,6 +476,30 @@ def _screened(actor: Any, prompt: str, cloud: bool, settings: Any) -> tuple[str,
     return compose(parts, cloud, settings, held if isinstance(held, list) else [])
 
 
+def bind_files(session: Any, routes: Iterable[str]) -> None:
+    """W5-I R5 (docs/log.d/2026-11-28-scrubbed-logs.decisions.md E2): an approve of voice_os.stepcheck's destination
+    question names the cloud models a step's project files may reach; the plan (``session``, in memory only) keeps
+    them, and with two such approves the models both named."""
+    from voice_os.llm import ROUTE_SEPARATOR
+
+    named = frozenset(entry for route in routes for entry in route.split(ROUTE_SEPARATOR) if entry)
+    before = getattr(session, "files_bound", None)
+    session.files_bound = named if not isinstance(before, frozenset) else before & named
+
+
+def _files_bound(actor: Any, route: str, settings: Any) -> Any:
+    """``settings`` for an autopilot request on ``route``: project files go to a cloud route only when an approve of the
+    plan named every model of it (``bind_files``); otherwise cloud_files reads no for that request (E2)."""
+    from voice_os.llm import LOCAL_ROUTE, ROUTE_SEPARATOR
+
+    if route == LOCAL_ROUTE or not getattr(settings, "cloud_files", False):
+        return settings
+    bound = getattr(getattr(getattr(actor, "autopilot", None), "last", None), "files_bound", None)
+    if isinstance(bound, frozenset) and set(route.split(ROUTE_SEPARATOR)) <= bound:
+        return settings
+    return replace(settings, cloud_files=False)
+
+
 def _grams(text: str) -> set[tuple[str, ...]]:
     words = text.split()
     return {tuple(words[i:i + WINDOW]) for i in range(max(0, len(words) - WINDOW + 1))}
@@ -539,8 +563,9 @@ class Gated:
 
             # The autopilot's (fix round 2): a request built from parts, each with the kinds of where its text came
             # from; on a cloud route a part a switch keeps here is left out whole, and what it carries is declared.
-            cloud = route_label(self.inner, self.purpose) != LOCAL_ROUTE
-            prompt, kinds = _screened(actor, prompt, cloud, load_settings())
+            route = route_label(self.inner, self.purpose)
+            cloud = route != LOCAL_ROUTE
+            prompt, kinds = _screened(actor, prompt, cloud, _files_bound(actor, route, load_settings()))
         # The gateway computes the consent with the policy it was given, and accepts only that one (M-1).
         consent = actor.gateway.consent(self.inner, self.purpose, kinds, owner="actor", capability=self.action)
         decision: Decision = actor.gateway.authorise(AuthorisationRequest(

@@ -382,6 +382,23 @@ class ProjectFileOutputTests(unittest.TestCase):
         self.assertIn("say approve to run python3 tools/report.py", said.casefold())
         self.assertEqual(self._hosts_with_file_text(rig), set())
 
+    def test_with_route_lines_for_check_and_plan_the_question_names_both_and_only_they_get_the_text(self) -> None:
+        """Review r3 R6 (the re-checker's RouteOrders probe): neither route covers the other, so naming one route alone
+        fails here."""
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"),
+                             routes=("route check beta", "route plan alpha"), pages={})
+        goal = "show my plans then choose what to do next"
+        rig.answers["plan"] = plan_of(goal, {"run": "cat plans.txt"},
+                                      {"decide": "choose what to do next", "needs": ["s1"]})
+        rig.answers["decide"] = decision({"do": "what windows are open"})
+        said = rig.say("autopilot " + goal)
+        self.assertIsNotNone(rig.actor.gateway.waiting(), said)
+        self.assertIn("Alpha Cloud", said)
+        self.assertIn("Beta Cloud", said)
+        self.assertEqual(self._hosts_with_file_text(rig), set())
+        rig.say("approve")
+        self.assertEqual(self._hosts_with_file_text(rig), {"alpha.invalid", "beta.invalid"})
+
 
 class FileReplyTests(unittest.TestCase):
     """W5-I S5 (review r1 of W5-S): a step whose reply holds project files (read_document, ...) is asked about before
@@ -436,6 +453,72 @@ class FileReplyTests(unittest.TestCase):
         self.assertIsNone(rig.actor.gateway.waiting(), said)
         self.assertTrue(traces(said, CANARY["files"]), said)
         self.assertEqual(rig.cloud(), [])
+
+
+PAUSED = "The Alpha Cloud account has no credit for alpha-large; I ask again in a few minutes."
+
+
+class RouteBindingTests(unittest.TestCase):
+    """W5-I R5 (review r3 of W5-S): the destination question's approve binds the cloud models it named. Alpha Cloud is
+    in its no-credit pause when the question is asked (CloudModel.ready), and comes back later."""
+
+    GOAL = "show my plans then choose what to do next"
+
+    def _rig(self) -> tuple[Rig, dict[str, bool]]:
+        from unittest import mock
+
+        from voice_os.llm import CloudModel
+
+        down = {"alpha": True}
+        real = CloudModel.ready
+
+        def ready(model: CloudModel) -> str:
+            return PAUSED if down["alpha"] and model.provider.name == "alpha" else str(real(model))
+
+        patcher = mock.patch.object(CloudModel, "ready", ready)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"), pages={})
+        rig.answers["plan"] = plan_of(self.GOAL, {"run": "cat plans.txt"},
+                                      {"decide": "choose what to do next", "needs": ["s1"]})
+        rig.answers["decide"] = decision({"do": "what windows are open"})
+        return rig, down
+
+    def _hosts_with_file_text(self, rig: Rig) -> set[str]:
+        return {sent.host for sent in rig.cloud() if traces(sent.prompt, CANARY["files"])}
+
+    def test_a_cloud_that_comes_back_while_the_question_waits_is_asked_about_again(self) -> None:
+        """The re-checker's probe TransientRouteChange turned round."""
+        rig, down = self._rig()
+        asked = rig.say("autopilot " + self.GOAL)
+        self.assertIn("Beta Cloud", asked)
+        self.assertNotIn("Alpha Cloud", asked)
+        down["alpha"] = False  # its pause ends while the question waits
+        again = rig.say("approve")
+        self.assertIn("changed since I asked", again)
+        self.assertIn("Alpha Cloud", again)
+        self.assertIsNotNone(rig.actor.gateway.waiting(), again)
+        self.assertFalse(_ran_a_command(rig), again)
+        self.assertEqual(self._hosts_with_file_text(rig), set())
+        rig.say("approve")
+        self.assertTrue(_ran_a_command(rig))
+        went = self._hosts_with_file_text(rig)
+        self.assertIn("alpha.invalid", went)  # named by the question asked again; Alpha answers first
+        self.assertLessEqual(went, {"alpha.invalid", "beta.invalid"})
+
+    def test_a_cloud_that_comes_back_after_the_approve_gets_none_of_the_file_text(self) -> None:
+        rig, down = self._rig()
+        self.assertNotIn("Alpha Cloud", rig.say("autopilot " + self.GOAL))
+
+        def back(sent: Any) -> None:
+            down["alpha"] = False  # its pause ends once the plan's first request after the approve went to Beta Cloud
+            return None
+
+        rig.on_cloud = back
+        said = rig.say("approve")
+        self.assertTrue(_ran_a_command(rig), said)
+        self.assertEqual(self._hosts_with_file_text(rig), {"beta.invalid"})  # what the approve named
+        self.assertTrue([sent for sent in rig.cloud() if sent.host == "alpha.invalid"], said)  # the decide went there
 
 
 class AskFirstGuardTests(unittest.TestCase):
