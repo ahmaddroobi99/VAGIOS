@@ -270,3 +270,18 @@ count; BASE deleted them with no question): the same kind of change to `preview_
 follow-up item. C6: the gate6 row is added to the test log with this commit; the stale `session_only` set in
 `tests/test_readonly_confirm_gap.py:152` is left (that file is open to this batch only for the pins of I-8,
 coordinator-answer-1 limit 2).
+
+## D8. Review r1 C2: a forget names a hidden file by its role only (2026-11-27)
+
+**Finding.** The "also ..." parts of a forget's preview and reply (`_taken`) said the session's raw file name, so a
+hidden file the sanitizer refuses to keep (`clean_path`: a dot part or a secret-like name, e.g. `.env`) was said
+aloud: "I will forget the file I opened last; also .env as the file in use." The item itself is named by its label
+only (D1). **Decision.** `_as(path, role)`: the part says the name and role when `clean_path` keeps the path, and the
+role alone otherwise ("also the file in use"), for the file in use, the folder in use, the file opened and what was
+made. It changes the preview and the reply alike (both use `_taken`), so the preview still says exactly what the
+reply will. **Alternative.** Drop the refused parts from the list (rejected: the person would not hear that the file
+in use goes too). No new word is spoken ("also the file in use" is made of words the forgets already say).
+**Tests (first, failing: `r1-before.txt`).**
+`ForgetTests::test_a_hidden_file_is_named_by_its_role_only_in_the_preview_and_the_reply` (the reviewer's probe, plus
+the reply and a made file); `test_a_forgotten_file_leaves_every_item_that_names_it_and_what_is_left_keeps_its_place`
+still pins the names of kept files.

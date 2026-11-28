@@ -511,6 +511,13 @@ def named_paths(name: str, notes: dict[str, Any]) -> set[str]:
     return found - {""}
 
 
+def _as(path: str, role: str) -> str:
+    """An "also ..." part of a forget: the file or folder by its name and role, or by its role alone when the sanitizer
+    refuses to keep it (clean_path: hidden, or named like a secret), so no reply says a name never kept (review r1
+    C2)."""
+    return f"{Path(path).name} as {role}" if clean_path(path) else role
+
+
 def _taken(paths: set[str], notes: dict[str, Any]) -> tuple[list[str], list[str]]:
     """These files and folders taken out of every item in ``notes`` that still names one (the folder or file in use,
     the file opened, the file or folder made): what was taken, as said, and the items that changed. Only ``notes``
@@ -522,7 +529,7 @@ def _taken(paths: set[str], notes: dict[str, Any]) -> tuple[list[str], list[str]
         kept = dict(current)
         for key, role in (("file", "the file in use"), ("folder", "the folder in use")):
             if _path_key(kept.get(key)) in paths:
-                taken.append(f"{Path(str(kept.pop(key))).name} as {role}")
+                taken.append(_as(str(kept.pop(key)), role))
         if kept != current:
             if kept:
                 notes["place"] = kept
@@ -530,19 +537,19 @@ def _taken(paths: set[str], notes: dict[str, Any]) -> tuple[list[str], list[str]
                 notes.pop("place", None)
             changed.append("place")
     if _path_key(notes.get(OPENED_FILE)) in paths:
-        taken.append(f"{Path(str(notes.pop(OPENED_FILE))).name} as the file I opened")
+        taken.append(_as(str(notes.pop(OPENED_FILE)), "the file I opened"))
         changed.append("file")
     made = notes.get("made")
     made_path = _path_key(made[1]) if isinstance(made, (tuple, list)) and len(made) >= 2 else ""
     if made_path in paths and isinstance(made, (tuple, list)):
         notes.pop("made", None)
-        taken.append(f"{Path(made_path).name} as the {made[0]} you made")
+        taken.append(_as(made_path, f"the {made[0]} you made"))
         changed.append("made")
     folder = _path_key(notes.get("made_folder"))
     if folder in paths:
         notes.pop("made_folder", None)
         if folder != made_path:
-            taken.append(f"{Path(folder).name} as the folder you made")
+            taken.append(_as(folder, "the folder you made"))
         changed.append("made")
     return taken, changed
 

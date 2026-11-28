@@ -30,6 +30,9 @@
   - [x] C5, "open the file again" does not renew a file that is gone →
     `LastUseTests::test_open_again_does_not_renew_a_file_that_is_gone` (D7).
   - [x] C6, the gate6 row is in the test log.
+  - [x] C2, a forget's "also ..." part names a hidden file by its role only →
+    `tests/test_contextstore.py::ForgetTests::test_a_hidden_file_is_named_by_its_role_only_in_the_preview_and_the_reply`
+    (decisions D8).
   - Waiting, non-blocking (D7): C3 (re-ask needs `Runtime.approve`), C4 (age on seen lines), S1 (other projects'
     items in a forget's question), S2 (set-aside copies in "forget the context"'s question).
 - What the person meets: "forget that", "that is wrong", "clear this task context", "forget this project" and

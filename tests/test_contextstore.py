@@ -33,7 +33,8 @@ from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
 from voice_os.remember import (
-    bind_forget, bind_open_again, run_correct_wrong, run_forget_last, run_open_again, run_recall_context,
+    bind_forget, bind_open_again, preview_forget_last, run_correct_wrong, run_forget_last, run_open_again,
+    run_recall_context,
 )
 from voice_os.report import AgentSettings, add_to_report
 from tests.grants import with_grant
@@ -339,6 +340,27 @@ class ForgetTests(Base):
         restored: dict[str, object] = {}
         self.assertEqual(self.store().restore(restored), 2)
         self.assertEqual(restored, notes)
+
+    @with_grant("memory")
+    def test_a_hidden_file_is_named_by_its_role_only_in_the_preview_and_the_reply(self):
+        # Review r1 C2: the sanitizer refuses a hidden file (clean_path; it may hold secrets), so it is never kept
+        # and no reply says its name; the "also ..." part of a forget's preview and reply say only what it was.
+        hidden = "/home/a/proj/.env"
+        notes: dict[str, object] = {OPENED_FILE: hidden, "place": {"folder": "/home/a/proj", "file": hidden}}
+        store = self.store()
+        store.sync(notes)
+        shown, ready = preview_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+        self.assertTrue(ready)
+        self.assertEqual(shown, "I will forget the file I opened last; also the file in use.")
+        notes["made"] = ("file", hidden, "the text")
+        store.sync(notes)
+        preview = store.would_forget(["file"], notes)
+        said = store.forget(["file"], notes)
+        self.assertEqual(said, preview)
+        self.assertNotIn(".env", " ".join(said))
+        self.assertEqual(said[1:], ["also the file in use", "also the file you made"])
+        self.assertEqual(notes, {"place": {"folder": "/home/a/proj"}})
+        self.assertNotIn(b".env", self.raw())
 
     @with_grant("memory")
     def test_forgetting_a_summary_takes_only_the_newest_one(self):
