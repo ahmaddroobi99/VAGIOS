@@ -255,7 +255,10 @@ def install_task(addon: Addon, profile: str, query: str, open_after: str = "") -
         "publisher": addon.publisher,
         "profile": profile,
     }
-    goal = f"install {addon.name} by {addon.publisher}"
+    # The question asked before the install names the listing as the answers and a tie's offer do (amo.spoken): a name
+    # or publisher that would say the store's mark or a count of users is withheld at the moment of consent too (R1 of
+    # the re-check of 2026-11-28). The arguments keep them as the store gave them, for the install's binding checks.
+    goal = f"install {spoken(addon)}"
     steps = [
         Step(
             id="install_extension-1",

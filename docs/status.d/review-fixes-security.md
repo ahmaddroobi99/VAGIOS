@@ -59,6 +59,13 @@
   - [x] S5 D8 corrected for the guard off (D16); C7 the missing gate rows added to the test log
   - [ ] C5 (quitting while a step's job starts; unconfirmed), C6 first half (the installer types the cleaned name;
     needs the live store's names) deferred (D17); C8 not a defect (S4 pins the same helper)
+- Round 2, the re-check of a7cadd41 (2026-11-28; decisions D18-D20):
+  - [x] R1 the tier-3 install question withholds a name or publisher the answers withhold →
+    `ListingTextTests::test_the_install_question_withholds_a_publisher_the_answers_withhold`,
+    `::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words` (pin moved; D18)
+  - [x] R2 look-alike letters, the other mark's words and a clause of its own are not read out; R4 the ";" / ":" rule
+    pinned → `ListingTextTests::test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out` (D19)
+  - [x] R6 (info) no change asked
 - MANUAL-PENDING: 1 (the store's `promoted` value read from the live store; steps in the test log).
 - Blockers: none. Not pushed, not merged.
 - Next: none in this batch. The SEC-3 start-log line was handed to W2-D (`panel.py`) by the coordinator (WAVES.md,

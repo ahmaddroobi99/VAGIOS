@@ -6,9 +6,10 @@ from typing import Any
 
 import json
 import re
+import unicodedata
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from voice_os.text import normalize
 from voice_os.authgate import require
@@ -41,10 +42,16 @@ _MARKS = {"line": "lists as by Firefox", "recommended": "recommends"}
 # The words the answers about listings put around a listing's name and publisher themselves ("…, with N users, which
 # the store recommends", "the second is …"), and their separators. A listing's name or publisher (the store's free text)
 # that holds one is not read out, so it cannot say the store's mark or a count of users for itself (S1 of the review of
-# 2026-11-27).
+# 2026-11-27), nor the words of the store's other mark ("lists as by Firefox") or of a count ("people"; R2 of the re-check
+# of 2026-11-28).
 _OWN_WORDS = frozenset({"with", "which", "user", "users", "store", "recommend", "recommends", "recommended", "official",
-                        "listing", "listings", "first", "second", "third", "fourth", "fifth"})
+                        "listing", "listings", "first", "second", "third", "fourth", "fifth", "lists", "listed",
+                        "firefox", "mozilla", "people"})
 _OWN_MARKS = (";", ":")
+# A word after a comma, or after ".", "!" or "?" and a space, starts a clause or a sentence of the listing's own, which
+# could read as the answer's (R2): such a name or author is not read out, unless the word is a company's suffix.
+_CLAUSE = re.compile(r"(?:,\s*|[.!?]\s+)([A-Za-z]+)")
+_SUFFIXES = frozenset({"inc", "ltd", "llc", "gmbh", "co", "corp", "limited", "plc", "sa", "ag", "bv"})
 
 
 @dataclass
@@ -64,6 +71,9 @@ class Addon:
     # The store's own mark for the listing (a key of _MARKS), "" when its search result carries none. The one thing said
     # for the store about which listing to trust: a name, a publisher and a number of users are the listing's own.
     marked: str = ""
+    # The authors' names the publisher was made of (each cleaned like it), read one by one when it is said (_plain's
+    # clause rule); empty for a listing not read from the store. Not compared: two listings compare as before.
+    authors: tuple[str, ...] = field(default=(), compare=False)
 
 
 class AddonLookupError(RuntimeError):
@@ -206,15 +216,28 @@ def spoken(addon: Addon, *, users: bool = False) -> str:
     that holds the answers' own words or separators (_OWN_WORDS, _OWN_MARKS) is said not to be read out."""
     name = addon.name if _plain(addon.name) else "a listing whose name I will not read out"
     who = addon.publisher.strip()
-    who = (who if _plain(who) else "a publisher whose name I will not read out") if who else "a publisher it does not name"
+    if who:
+        authors = addon.authors or (who,)
+        read = _plain(who, clauses=False) and all(_plain(author) for author in authors)
+        who = who if read else "a publisher whose name I will not read out"
+    else:
+        who = "a publisher it does not name"
     count = f", with {addon.users:,} users" if users and addon.users > 0 else ""
     return f"{name} by {who}{count}"
 
 
-def _plain(text: str) -> bool:
-    """``text`` (a listing's name or publisher) holds none of the words or separators the answers about listings use
-    themselves, so saying it cannot make it sound like the store's mark or a count of users."""
-    return not any(mark in text for mark in _OWN_MARKS) and not set(re.findall(r"[a-z]+", text.lower())) & _OWN_WORDS
+def _plain(text: str, *, clauses: bool = True) -> bool:
+    """``text`` (a listing's name, an author's or the publisher's) can be read out without sounding like the store's
+    mark or a count of users: every letter is a to z once accents are dropped (a look-alike letter can spell the
+    answers' words where the word check cannot see them; R2 of the re-check of 2026-11-28), it holds none of the words
+    or separators the answers about listings use themselves, and (``clauses``) it adds no clause or sentence of its
+    own after a comma or a period, a company's suffix aside."""
+    folded = "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+    if any(ch.isalpha() and not ch.isascii() for ch in folded):
+        return False
+    if any(mark in folded for mark in _OWN_MARKS) or set(re.findall(r"[a-z]+", folded.lower())) & _OWN_WORDS:
+        return False
+    return not clauses or all(word.lower() in _SUFFIXES for word in _CLAUSE.findall(folded))
 
 
 def details(addon: Addon) -> str:
@@ -225,7 +248,8 @@ def details(addon: Addon) -> str:
         parts.append(f"rated {addon.rating:.1f} out of 5")
     if addon.users > 0:
         parts.append(f"{addon.users:,} users")
-    line = f"{addon.name}: {', '.join(parts)}." if parts else ""
+    name = addon.name if _plain(addon.name) else "This listing"
+    line = f"{name}: {', '.join(parts)}." if parts else ""
     if addon.summary:
         line = f'{line} Its listing says: "{addon.summary}"'.strip()
     return line
@@ -275,6 +299,7 @@ def _addon(item: dict[str, Any]) -> Addon | None:
         page_url=str(page),
         download_url=str(download),
         publisher=_publisher(item),
+        authors=tuple(_authors(item)),
         summary=_summary(item.get("summary")),
         rating=_rating(item.get("ratings")),
         users=_count(item.get("average_daily_users")),
@@ -340,6 +365,16 @@ def _marked(value: Any) -> str:
 
 
 def _publisher(item: dict[str, Any]) -> str:
+    names = _authors(item)
+    if len(names) == 2:
+        return _line(f"{names[0]} and {names[1]}", PUBLISHER_MOST)
+    if len(names) > 2:
+        return _line(", ".join(names[:-1]) + ", and " + names[-1], PUBLISHER_MOST)
+    return names[0] if names else ""
+
+
+def _authors(item: dict[str, Any]) -> list[str]:
+    """The listing's authors' names, each cleaned (``_line``), without repeats, in the store's order."""
     names: list[str] = []
     for author in item.get("authors") or []:
         if not isinstance(author, dict):
@@ -350,8 +385,4 @@ def _publisher(item: dict[str, Any]) -> str:
         author_name = _line(author_name, NAME_MOST)
         if author_name and author_name not in names:
             names.append(author_name)
-    if len(names) == 2:
-        return _line(f"{names[0]} and {names[1]}", PUBLISHER_MOST)
-    if len(names) > 2:
-        return _line(", ".join(names[:-1]) + ", and " + names[-1], PUBLISHER_MOST)
-    return names[0] if names else ""
+    return names

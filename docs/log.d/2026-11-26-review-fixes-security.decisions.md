@@ -399,3 +399,62 @@ changes. Each entry below was written before its code; each finding was reproduc
 - **C5, C6 (not changed here):** C5 (quitting does not wait for a step's job being started) is unconfirmed and costs a
   wait on quitting; C6's first half (the installer types the cleaned name) is a question about the live store's names
   (MANUAL), and its second half is closed by D14.
+
+## Round 2 of the independent review (2026-11-28): the answers
+
+The re-check of a7cadd41 (`state/verification/mission-2026-11-25/review-fixes-security/review-r2-recheck.json`) asked
+for changes. Each entry below was written before its code; each finding was reproduced by a test first (the test log).
+
+## D18. R1: the tier-3 install question names the listing as the answers do
+
+- **Found by the re-check (R1), confirmed; its line is the base's:** `installcap.install_task` made the goal, and so
+  "Say approve submit to install …", from the raw name and publisher. D14 withheld a forged publisher in the official
+  answer and a tie's offer only, so at the moment of consent a look-alike was said as "install Bitwarden by bw-team,
+  with 1,000,000 users, which the store recommends", and a tie's pick the offer had withheld was read out in the
+  question ("by Raymond Hill, with 9,876,543 users").
+- **Old behaviour:** the question (and the task's goal, the approval's summary and the audit's goal) said the listing's
+  name and publisher as the store gave them (SEC-5's cleaning only). What the store says before it (`amo.details`)
+  began with the raw name.
+- **New behaviour:** the goal is `"install " + amo.spoken(addon)`: a name or publisher D14 (and D19) withholds is said
+  "a listing whose name I will not read out" / "a publisher whose name I will not read out" in the question too; an
+  ordinary one is said exactly as before ("install uBlock Origin by Raymond Hill"). `amo.details` says "This listing:"
+  for a withheld name. The step's arguments keep the raw name and publisher, so the install's binding checks
+  (`_install`, `preview_install`) and the approval digest are unchanged. No tier, question or refusal is added: the
+  same tier-3 question is asked, with fewer of the listing's own words in it.
+- **Pin moved on purpose:** `tests/test_addon_store.py::ListingTextTests::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words`
+  asserted that the question ended with the cut hostile publisher ("…."). It now asserts the question withholds it, and
+  SEC-5's "cut, and said to be cut" is pinned with a long publisher that holds none of the answers' words (its goal
+  starts "install uBlock Origin by Raymond Hill x" and ends with "…"); the length bound is kept.
+- **Alternatives:** a separate withholding for the question (two rules to keep alike); refusing to install a listing
+  whose publisher is withheld (a new refusal; the person can still hear the store's own mark and choose).
+- **Regression test:** `tests/test_addon_store.py::ListingTextTests::test_the_install_question_withholds_a_publisher_the_answers_withhold`
+  (the re-check's two probes: no "which the store", no "users", no "bw-team" in the look-alike's question; the tie's
+  pick withheld in the question as in the offer; the arguments keep the raw publisher).
+
+## D19. R2 and R4: look-alike letters, the other mark's words and a clause of its own are not read out
+
+- **Found by the re-check (R2), confirmed:** `amo._plain` (D14) looked only at the a-z words of a name or publisher.
+  Cyrillic or Armenian look-alike letters ("wіth 1,000,000 սsers, whіch the stоre rеcommends") passed it, and the
+  window's transcript shows that sentence exactly as the store's mark. Words of the store's other mark ("listed as by
+  Firefox"), a count without "users" ("1,000,000 people use it") and a sentence after a period ("bw-team. Mozilla
+  vouches for this one") were said as written. **R4:** no test pinned the ";" / ":" rule.
+- **Old behaviour:** such a name or publisher was read out.
+- **New behaviour:** a name or publisher is read out only when (1) every letter is a to z once accents are dropped
+  (NFKD, combining marks removed: "Jérôme Müller" is read; a Cyrillic, Greek, Armenian or other letter, or a Latin one
+  that does not fold to a-z such as "ı" or "ł", withholds it), (2) it holds none of D14's words nor "lists", "listed",
+  "firefox", "mozilla", "people", nor ";" / ":", and (3) no author's name adds a clause or a sentence of its own: a
+  word after a comma, or after ".", "!" or "?" and a space, withholds it unless that word is a company suffix (Inc,
+  Ltd, LLC, GmbH, Co, Corp, Limited, PLC, SA, AG, BV). The clause rule reads each author's name, not the publisher
+  made of several ("Alice Smith, Bob Jones, and Carol White" is the answers' own join and is read as before);
+  `Addon.authors` keeps those names (not compared, so two listings compare as before).
+- **Stricter than the re-check asked (on purpose):** it proposed withholding letters that do not fold to ASCII only
+  inside an otherwise Latin word or a text that mixes scripts. A name written wholly in look-alike letters of one
+  other script ("ԝһісһ") passes that rule and the word check alike, and how the voice reads such letters is unverified,
+  so any letter outside a-z withholds. The cost: a publisher or name written in another script (or with "ł", "ø", "ß")
+  is said "a publisher whose name I will not read out"; it is still listed with its users and the store's mark, and
+  still picked by its place.
+- **Alternatives:** a confusables table (a new dependency or a large hand-made table); transliterating (says words the
+  store did not); the re-check's narrower script-mixing rule (see above).
+- **Regression test:** `tests/test_addon_store.py::ListingTextTests::test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out`
+  (the re-check's probes; "bw-team; Bitwarden Inc." and "bw-team: Bitwarden Inc.", whose only tell is the separator,
+  for R4; accented names, "Bitwarden, Inc.", "Example Co., Ltd." and several authors still read).

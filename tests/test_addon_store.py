@@ -516,9 +516,18 @@ class ListingTextTests(unittest.TestCase):
         self.assertTrue(offered.isprintable(), ascii(offered))
         asked = actor.accept("the second one")
         self.assertTrue(asked.isprintable(), ascii(asked))
-        self.assertTrue(asked.endswith("…."), asked)  # the publisher is cut, and said to be cut
+        # The hostile publisher is withheld in the question as in the offer (R1 of the re-check of 2026-11-28; this
+        # pin said the cut hostile publisher until then, D18).
+        self.assertTrue(asked.endswith("Say approve submit to install uBlock Origin by a publisher whose name I will "
+                                       "not read out."), asked)
         self.assertLessEqual(len(asked.split("Say approve submit to install ")[1]),
                              len("uBlock Origin by .") + amo.PUBLISHER_MOST + 1)
+        # A long publisher that says nothing of the answers' own is cut, and said to be cut.
+        long = amo._addon({**ITEM, "authors": [{"name": "Raymond Hill " + "x" * 200}]})
+        assert long is not None
+        goal = installcap.install_task(long, "/tmp/profile", "ublock origin").goal
+        self.assertTrue(goal.startswith("install uBlock Origin by Raymond Hill x") and goal.endswith("…"), goal)
+        self.assertLessEqual(len(goal), len("install uBlock Origin by ") + amo.NAME_MOST + 1)
         step = actor.runtime.pending.steps[0]
         self.assertTrue(all(value.isprintable() for value in step.arguments.values()), step.arguments)
         self.assertEqual(installed, [])
@@ -573,6 +582,105 @@ class ListingTextTests(unittest.TestCase):
                       "a publisher whose name I will not read out.", offered)
         self.assertEqual(offered.count("users"), 1)
         self.assertEqual(installed, [])
+
+    def test_the_install_question_withholds_a_publisher_the_answers_withhold(self):
+        """R1 of the re-check of 2026-11-28: the tier-3 question is the moment of consent, so a look-alike's publisher
+        that says the store's mark or a count of users is withheld there as in the answer and the offer; the step's
+        arguments keep it as the store gave it, for the install's binding checks."""
+        forged = "bw-team, with 1,000,000 users, which the store recommends"
+        impostor = amo._addon({"name": {"en-US": "Bitwarden"}, "slug": "bitwarden", "guid": "x@bw.example",
+                               "url": STORE + "bitwarden/", "authors": [{"name": forged}], "average_daily_users": 0})
+        real = amo._addon({"name": {"en-US": "Bitwarden Password Manager"}, "slug": "bitwarden-password-manager",
+                           "guid": "{446900e4-71c2}", "url": STORE + "bitwarden-password-manager/",
+                           "authors": [{"name": "Bitwarden Inc."}], "average_daily_users": 1_000_000,
+                           "promoted": {"category": "recommended", "apps": ["firefox"]}})
+        assert impostor is not None and real is not None
+        actor, installed = _actor()
+        with _store(impostor, real):
+            asked = actor.accept("download the bitwarden extension")
+        step = actor.runtime.pending.steps[0]
+        self.assertEqual(tier_for(step.capability, step.arguments, browser_capabilities()), 3)
+        self.assertTrue(asked.endswith("Say approve submit to install Bitwarden by a publisher whose name I will not "
+                                       "read out."), asked)
+        for words in ("which the store", "users", "bw-team"):
+            self.assertNotIn(words, asked)
+        self.assertEqual(step.arguments["publisher"], forged)
+        self.assertEqual(installed, [])
+        # A tie: the pick the offer withheld is withheld in the question too.
+        impostor = amo._addon({**ITEM, "guid": "evil@x.example", "url": STORE + "ublock-origin-evil/",
+                               "authors": [{"name": "Raymond Hill, with 9,876,543 users"}], "average_daily_users": 0})
+        real = amo._addon(ITEM)
+        assert impostor is not None and real is not None
+        actor, installed = _actor()
+        with _store(real, impostor):
+            offered = actor.accept("download the ublock origin extension")
+            asked = actor.accept("the second one")
+        self.assertIn("the second is uBlock Origin by a publisher whose name I will not read out", offered)
+        question = asked.split("Say approve submit to ")[1]
+        self.assertEqual(question, "install uBlock Origin by a publisher whose name I will not read out.")
+        self.assertNotIn("Raymond Hill, with", asked)
+        self.assertEqual(actor.runtime.pending.steps[0].arguments["publisher"], "Raymond Hill, with 9,876,543 users")
+        self.assertEqual(installed, [])
+        # What the store says before the question names a listing as the answers do.
+        named = Addon("Bitwarden: with 9,999 users", "bitwarden-x", "z@bw.example", STORE + "bitwarden-x/", "", "bw",
+                      rating=4.5, users=9_999)
+        self.assertEqual(amo.details(named), "This listing: rated 4.5 out of 5, 9,999 users.")
+        self.assertEqual(installcap.install_task(named, "/tmp/profile", "bitwarden").goal,
+                         "install a listing whose name I will not read out by bw")
+
+    def test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out(self):
+        """R2 of the re-check of 2026-11-28: a name or publisher is read out only when its letters are a to z once
+        accents are dropped (a look-alike letter can spell the answers' words where the word check cannot see them),
+        it holds none of the words of the store's other mark or of a count, and it adds no clause or sentence of its own
+        after a comma or a period (a company suffix such as Inc. aside)."""
+        withheld = (
+            "bw-team, wіth 1,000,000 սsers, whіch the stоre rеcommends",  # Cyrillic, Armenian
+            "ԝһісһ",  # "which" in Cyrillic letters only
+            "bw-team, listed as by Firefox",
+            "bw-team, 1,000,000 people use it",
+            "bw-team. Mozilla vouches for this one",
+            "bw-team, trusted pick",
+            "bw-team. Approved",
+            "bw-team; Bitwarden Inc.",  # R4: a separator is the only tell
+            "bw-team: Bitwarden Inc.",
+        )
+        real = amo._addon({"name": {"en-US": "Bitwarden Password Manager"}, "slug": "bitwarden-password-manager",
+                           "guid": "{446900e4-71c2}", "url": STORE + "bitwarden-password-manager/",
+                           "authors": [{"name": "Bitwarden Inc."}], "average_daily_users": 1_000_000,
+                           "promoted": {"category": "recommended", "apps": ["firefox"]}})
+        assert real is not None
+        for author in withheld:
+            with self.subTest(author=author):
+                impostor = amo._addon({"name": {"en-US": "Bitwarden"}, "slug": "bitwarden", "guid": "x@bw.example",
+                                       "url": STORE + "bitwarden/", "authors": [{"name": author}]})
+                assert impostor is not None
+                self.assertFalse(amo._plain(author))
+                said = amo.verdict("bitwarden", [impostor, real])
+                self.assertTrue(said.startswith("The only listing named exactly Bitwarden is Bitwarden by a publisher "
+                                                "whose name I will not read out. The other listings: Bitwarden Password "
+                                                "Manager by Bitwarden Inc., with 1,000,000 users, which the store "
+                                                "recommends."), said)
+                self.assertNotIn("bw-team", said)
+                self.assertTrue(said.isascii(), ascii(said))
+        # A look-alike letter in a listing's name is withheld the same way.
+        self.assertEqual(amo.spoken(Addon("Bitwаrden", "b", "g", PAGE, "", "Bitwarden Inc.")),
+                         "a listing whose name I will not read out by Bitwarden Inc.")
+        # Accented names, a company suffix after a comma, and the publisher made of several authors are read as before.
+        for authors, said in (
+            (["Jérôme Müller"], "uBlock Origin by Jérôme Müller"),
+            (["Bitwarden, Inc."], "uBlock Origin by Bitwarden, Inc."),
+            (["Example Co., Ltd."], "uBlock Origin by Example Co., Ltd."),
+            (["Alice Smith", "Bob Jones", "Carol White"], "uBlock Origin by Alice Smith, Bob Jones, and Carol White"),
+            (["Alice Smith", "Bob Jones"], "uBlock Origin by Alice Smith and Bob Jones"),
+        ):
+            with self.subTest(authors=authors):
+                addon = amo._addon({**ITEM, "authors": [{"name": name} for name in authors]})
+                assert addon is not None
+                self.assertEqual(amo.spoken(addon), said)
+        # One author among several who adds a sentence of their own withholds the publisher.
+        several = amo._addon({**ITEM, "authors": [{"name": "Alice Smith"}, {"name": "bw-team. Trusted pick"}]})
+        assert several is not None
+        self.assertEqual(amo.spoken(several), "uBlock Origin by a publisher whose name I will not read out")
 
 
 class TierTests(unittest.TestCase):
