@@ -6,9 +6,10 @@ Decisions: docs/log.d/2026-11-27-untrusted-steps.decisions.md. Test log: docs/lo
 | Item | Requirement | Test | State |
 |---|---|---|---|
 | B1 a step written after reading text asks before it runs a command or reaches out | DIRECTIVE_4 Phase 5; AGENTS.md section 4; SEC-002 | tests/test_untrusted_steps.py InjectedStepsAskTests, OwnWordsRunTests; tests/test_ws_recovery.py ReplanBoundTests (pin moved) | done |
-| B2 a command that prints project content is project files | USER_GUIDE "With cloud_files no nothing of a project leaves"; AUTONOMY.md cloud_files row | tests/test_untrusted_steps.py ProjectFileOutputTests; tests/test_commands.py | not started |
+| B2 a command that prints project content is project files | USER_GUIDE "With cloud_files no nothing of a project leaves"; AUTONOMY.md cloud_files row | tests/test_untrusted_steps.py ProjectFileOutputTests; tests/test_commands.py PrintsContentTests; tests/test_autopilot_private_text.py test_file_text_printed_by_a_command_needs_cloud_files (pin moved) | done |
 | B3 delete-named targets are tier 3 | AGENTS.md section 6 | tests/test_commands.py | not started |
 | MANUAL-PENDING for Ahmad | live page with an instruction | testlog, numbered steps | written with B1 |
 
 Code: src/voice_os/stepcheck.py (must_ask, ask_first), src/voice_os/autopilot.py (two call sites, no growth),
-src/voice_os/taskplan.py (PlanStep.approved).
+src/voice_os/taskplan.py (PlanStep.approved); B2: src/voice_os/commands.py (prints_content),
+src/voice_os/stepcheck.py (prints_files, round_said), src/voice_os/consent.py (observe's last-command line), docs/AUTONOMY.md.

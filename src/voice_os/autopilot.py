@@ -55,11 +55,11 @@ from typing import Any
 
 from voice_os.consent import (HALTED, WORDS, Part, Prompt, answer_kinds, block, goal_words, halted, joined, kinds_of,
                               label_plan, labelled, observed_lines, own, plan_request, progress_lines, request,
-                              restored_kinds, saved_kinds, step_kinds, steps_kinds, widened)
+                              restored_kinds, saved_kinds, step_kinds)
 from voice_os.contracts import ActionSpec
 from voice_os.llm import for_purpose, scrub
 # A model's step checked into its phrase, tier, tool and ActionSpec; imported from here by older callers and tests.
-from voice_os.stepcheck import Checked, ask_first, check_step, must_ask
+from voice_os.stepcheck import Checked, ask_first, check_step, must_ask, round_said
 from voice_os.taskplan import (CHECK_SYSTEM, DECIDE_SYSTEM, PLAN_SYSTEM, REPLAN_SYSTEM, PlanStep, TaskPlan, build_plan,
                                checker_words, depends_on, goal_problems, parse_json, read_steps, summary_file_problems)
 from voice_os.paths import write_private
@@ -617,7 +617,7 @@ class Autopilot:
         segment = session.plan.steps[first : first + count]
         known = result if status else Prompt([result, own(" I have no record of what that run did.")])  # unknown
         # What the round said after approve, with what its records and its steps' own words reveal (N-1, N-3, D6).
-        known = widened(known, steps_kinds(segment))
+        known = round_said(known, segment)
         stop = self._absorb(session, segment, first, known, status, states)
         return stop if stop is not None else self._run(session)
 
@@ -645,7 +645,7 @@ class Autopilot:
             segment: list[PlanStep] = []
             for later in plan.steps[session.position :]:
                 if later.kind == "decide" or later.id in session.blocked or len(segment) >= SEGMENT or must_ask(
-                        session.goal, later):
+                        session.goal, later, self.model):
                     break
                 segment.append(later)
             if session.steps_run + len(segment) > MAX_TOTAL_STEPS:
@@ -660,7 +660,7 @@ class Autopilot:
             self.save(session)
             said, status = self.hooks.run_round(session.goal, [item.phrase for item in segment],
                                                 [item.tier for item in segment], run_id)
-            said = widened(said, steps_kinds(segment))  # each step's reply's kinds and its steps' (N-3, D6)
+            said = round_said(said, segment)  # each step's reply's kinds and its steps' (N-3, D6; B2 files)
             if status == "awaiting_approval":
                 session.waiting = (run_id, first, len(segment))
                 session.results.append(said)

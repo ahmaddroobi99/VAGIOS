@@ -180,6 +180,37 @@ class NamedEffectTests(_Project):
         self.assertTrue((self.root / "deployed").exists())
 
 
+class PrintsContentTests(unittest.TestCase):
+    """W5-S B2: which allowlisted lines print project content (commands.prints_content). Their reply and the
+    autopilot's "last command" line count as project files as well as command output
+    (docs/log.d/2026-11-27-untrusted-steps.decisions.md D2; tests/test_untrusted_steps.py ProjectFileOutputTests)."""
+
+    PRINTS = ("cat notes.txt", "cat -n src/main.py", "head plans.txt", "head -n 5 plans.txt", "tail -20 log.txt",
+              "grep -rn TODO src", "grep -l week", "rg week", "rg -n plan docs", "git show", "git show HEAD",
+              "git diff", "git diff --stat", "git blame main.py", "git log -p", "git log --patch -n 3",
+              "python3 tools/run_sim.py", "python tools/report.py", "npm run build")
+    # Listings, counts, questions about this computer and test or build reports: command output only.
+    KEPT = ("ls", "ls -la src", "tree -L 2", "find . -name *.py", "wc -l notes.txt", "du -sh src", "stat notes.txt",
+            "file notes.txt", "git status", "git log --oneline", "git branch", "git remote -v", "pwd", "df -h",
+            "uname -a", "python3 -m pytest -q", "pytest -x", "make test", "npm test", "cargo test", "go test")
+
+    def test_a_line_that_prints_a_files_text_is_content(self) -> None:
+        for line in self.PRINTS:
+            with self.subTest(line=line):
+                self.assertNotIsInstance(parse_line(line), str, parse_line(line))
+                self.assertTrue(commands.prints_content(line))
+
+    def test_listings_counts_and_reports_are_command_output_only(self) -> None:
+        for line in self.KEPT:
+            with self.subTest(line=line):
+                self.assertNotIsInstance(parse_line(line), str, parse_line(line))
+                self.assertFalse(commands.prints_content(line))
+
+    def test_a_refused_line_counts_as_content(self) -> None:
+        """Fail closed: a line the allowlist refuses never runs, and if asked about it reads as content."""
+        self.assertTrue(commands.prints_content("cat ../secrets.txt"))
+
+
 class RevisionPathTests(_Project):
     """s2-git-show-revision-path-secret: the file in git's <revision>:<path> gets the checks a file name gets."""
 

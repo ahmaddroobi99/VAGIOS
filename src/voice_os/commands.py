@@ -383,6 +383,23 @@ def tier_of(line: str) -> int:
     return 4 if isinstance(checked, str) else checked.tier
 
 
+# W5-S B2 (docs/log.d/2026-11-27-untrusted-steps.decisions.md D2): the lines whose output is a project file's text
+# (or whatever the project's own code prints), so their reply and the autopilot's "last command" line count as project
+# files as well as command output. Listings, counts, questions about this computer and test or build reports are
+# command output only (cloud_command_output's documented purpose: test failures); git log only with a patch.
+CONTENT_RULES = frozenset({("cat",), ("head",), ("tail",), ("grep",), ("rg",), ("git", "show"), ("git", "diff"),
+                           ("git", "blame"), ("python3",), ("python",), ("npm", "run")})
+
+
+def prints_content(line: str) -> bool:
+    """Whether ``line`` prints project content; a line the allowlist refuses counts (fail closed)."""
+    checked = parse_line(line)
+    if isinstance(checked, str):
+        return True
+    patch = checked.rule.prefix == ("git", "log") and not {"-p", "--patch"}.isdisjoint(checked.argv)
+    return checked.rule.prefix in CONTENT_RULES or patch
+
+
 @dataclass
 class CommandRun:
     """One finished command; ``project`` is the approved root it ran in, "" when it ran for this computer alone."""

@@ -176,5 +176,71 @@ class OwnWordsRunTests(unittest.TestCase):
         self.assertEqual(spawned, [])
 
 
+class ProjectFileOutputTests(unittest.TestCase):
+    """B2: a command that prints project content is project files as well as command output."""
+
+    def test_with_cloud_files_no_no_cloud_request_carries_a_word_of_the_file(self) -> None:
+        """The reviewers' probe turned round: the shipped cloud_command_output yes, cloud_files no."""
+        rig, _spawned = _rig(self, on=("cloud_command_output",), pages={})
+        for line in ("cat plans.txt", "head plans.txt", "tail -n 3 plans.txt", "grep -r week", "rg week"):
+            with self.subTest(line=line):
+                rig.sent.clear()
+                rig.answers["plan"] = plan_of("show my plans", {"run": line})
+                said = rig.say("autopilot show my plans")
+                self.assertIsNone(rig.actor.gateway.waiting(), said)  # nothing is asked: nothing of it may leave
+                self.assertTrue(traces(said, CANARY["files"]), said)  # it ran, and the person hears it
+                self.assertTrue(rig.cloud("check"), said)
+                for sent in rig.cloud():
+                    self.assertFalse(traces(sent.prompt, CANARY["files"]), (line, sent.kind))
+        # A later, separate request does not carry it either (the autopilot's "last command" line).
+        rig.sent.clear()
+        rig.answers["plan"] = plan_of("what windows are open", {"do": "what windows are open"})
+        rig.say("autopilot what windows are open")
+        self.assertTrue(rig.cloud("plan"))
+        for sent in rig.cloud():
+            self.assertFalse(traces(sent.prompt, CANARY["files"]), sent.kind)
+
+    def test_with_cloud_files_yes_the_command_asks_before_the_file_text_goes(self) -> None:
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"), pages={})
+        rig.answers["plan"] = plan_of("show my plans", {"run": "cat plans.txt"})
+        said = rig.say("autopilot show my plans")
+        self.assertIsNotNone(rig.actor.gateway.waiting(), said)
+        self.assertIn("cat plans.txt", said)
+        self.assertIn("project files", said)
+        self.assertIn("Alpha Cloud", said)  # where the text would go
+        self.assertIsNone(rig.actor.runtime.notes.get("command"))
+        for sent in rig.cloud():
+            self.assertFalse(traces(sent.prompt, CANARY["files"]), sent.kind)
+        said = rig.say("approve")
+        [check] = rig.cloud("check")
+        self.assertTrue(traces(check.prompt, CANARY["files"]), said)
+        self.assertIn("files", str(check.record["sends"]).split(","))
+        # The approve covered that plan's requests: a later one leaves the "last command" line out.
+        rig.sent.clear()
+        rig.answers["plan"] = plan_of("what windows are open", {"do": "what windows are open"})
+        rig.say("autopilot what windows are open")
+        for sent in rig.cloud():
+            self.assertFalse(traces(sent.prompt, CANARY["files"]), sent.kind)
+
+    def test_on_the_local_model_the_command_runs_as_today(self) -> None:
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"), providers="local", pages={})
+        rig.local_answers["plan"] = plan_of("show my plans", {"run": "cat plans.txt"})
+        rig.local_answers["check"] = CHECKED
+        said = rig.say("autopilot show my plans")
+        self.assertIsNone(rig.actor.gateway.waiting(), said)
+        self.assertTrue(traces(said, CANARY["files"]), said)
+        self.assertTrue(any(traces(sent.prompt, CANARY["files"]) for sent in rig.locally("check")))
+
+    def test_a_command_that_prints_no_file_is_command_output_alone(self) -> None:
+        """git status, ls, df: still read by a cloud model under cloud_command_output alone."""
+        rig, _spawned = _rig(self, on=("cloud_command_output",), pages={})
+        (rig.folder / "demo" / f"{CANARY['output'][0]}-{CANARY['output'][1]}.txt").write_text("x\n", encoding="utf-8")
+        rig.answers["plan"] = plan_of("list my project", {"run": "ls"})
+        said = rig.say("autopilot list my project")
+        self.assertIsNone(rig.actor.gateway.waiting(), said)
+        [check] = rig.cloud("check")
+        self.assertTrue(traces(check.prompt, CANARY["output"]), said)
+
+
 if __name__ == "__main__":
     unittest.main()

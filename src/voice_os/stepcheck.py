@@ -14,12 +14,15 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from voice_os.commands import RUN_COMMAND, parse_line
+from voice_os.commands import RUN_COMMAND, parse_line, prints_content
 from voice_os.contracts import ActionSpec
 from voice_os.llm import scrub
 from voice_os.registry import CAPABILITIES, tier_for, validate
+
+if TYPE_CHECKING:
+    from voice_os.consent import Part
 
 MAX_PHRASE = 160
 
@@ -137,14 +140,13 @@ def _reaches(step: Any) -> bool:
     return step.capability == RUN_COMMAND or (capability is not None and not _REACHES.isdisjoint(capability.effects))
 
 
-def must_ask(goal: str, step: Any) -> str:
-    """Why ``step`` must wait for the person's approve before it runs, or "" (D1): a step below tier 2 (tiers 2 and 3
-    ask already, in the step's words) that runs a command line or reaches out, which a model wrote after it was shown
-    text Voice OS read, and whose own words the person did not all say."""
+def _from_reading(goal: str, step: Any) -> str:
+    """D1: a step that runs a command line or reaches out, which a model wrote after it was shown text Voice OS read,
+    and whose own words the person did not all say."""
     from voice_os.consent import SPOKEN
     from voice_os.taskplan import words
 
-    if step.kind == "decide" or step.approved or step.tier >= 2 or not _reaches(step):
+    if not _reaches(step):
         return ""
     read = _read(step)
     if not read or _stems(_free_words(step)) <= _stems(words(goal)):
@@ -155,13 +157,63 @@ def must_ask(goal: str, step: Any) -> str:
     return f"the model wrote it after reading {named}, and you did not ask for it in your own words"
 
 
+def prints_files(step: Any) -> bool:
+    """B2 (D2): a command step whose line prints project content (voice_os.commands.prints_content)."""
+    return bool(step.capability == RUN_COMMAND and prints_content(_line(step)))
+
+
+def _sends_files(step: Any, model: Any) -> str:
+    """B2 (D2): a command that prints project content, while config/agent.txt lets that text go to a cloud model
+    (cloud_files and cloud_command_output yes) and the plan's next requests (its check, a decision or a replan) go to
+    one: where it would go. On a local route, or with either switch off (the text is then withheld), ""."""
+    from voice_os.controls import route_phrase
+    from voice_os.llm import LOCAL_ROUTE, route_label
+    from voice_os.report import load_settings
+
+    if model is None or not prints_files(step):
+        return ""
+    settings = load_settings()
+    if not (settings.cloud_files and settings.cloud_command_output):
+        return ""
+    inner = getattr(model, "inner", model)  # a gated model's own chain (voice_os.consent.Gated)
+    routes = [route for route in dict.fromkeys(route_label(inner, purpose) for purpose in ("check", "plan"))
+              if route != LOCAL_ROUTE]
+    return f"it prints project files, and the plan's next requests send that text to {route_phrase(routes[0])}" \
+        if routes else ""
+
+
+def must_ask(goal: str, step: Any, model: Any = None) -> str:
+    """Why ``step`` must wait for the person's approve before it runs, or "": a step below tier 2 (tiers 2 and 3 ask
+    already, in the step's words) that a page's words may have written (D1), or whose printed project files the
+    plan's next requests would send to a cloud model (D2; ``model`` is the autopilot's)."""
+    if step.kind == "decide" or step.approved or step.tier >= 2:
+        return ""
+    return "; and ".join(reason for reason in (_from_reading(goal, step), _sends_files(step, model)) if reason)
+
+
+def round_said(text: Any, segment: list[Any]) -> Part:
+    """A round's reply with its steps' own words' kinds (voice_os.consent.widened, N-3, D6) and, in a round with a line
+    that prints project content (B2, D2), project files on each part that holds command output: with cloud_files no,
+    nothing of it reaches a cloud model."""
+    from voice_os.consent import FILES, OUTPUT, Part, Prompt, steps_kinds, widened
+
+    said = widened(text, steps_kinds(segment))
+    if not any(prints_files(step) for step in segment):
+        return said
+
+    def grown(part: Part) -> Part:
+        return Part(part, part.kinds | {FILES}) if OUTPUT in part.kinds else part
+
+    return Prompt([grown(part) for part in said.parts]) if isinstance(said, Prompt) else grown(said)
+
+
 def ask_first(self: Any, session: Any, step: Any) -> str | None:
     """None when ``step`` may run now; else the plan waits and the person is asked, in the step's own words, through
     the actor's plan question (Hooks.ask, decided and recorded by the gateway). Approve runs that step at its own tier
     and the plan goes on; reject runs nothing. With no way to ask, the step is not run and the plan ends (fail
     closed). ``self`` is the Autopilot: this is its own step, moved out of voice_os.autopilot, which must not
     grow, and its question is the hooks' (tests/test_consent_fixes.QUESTION_ASKS: a question, never a model)."""
-    reason = must_ask(session.goal, step)
+    reason = must_ask(session.goal, step, self.model)
     if not reason:
         return None
     steps = session.plan.steps

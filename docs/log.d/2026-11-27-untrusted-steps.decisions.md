@@ -100,9 +100,11 @@ can quote a few source lines in a traceback or a compiler error. That last choic
 
 **Where the kind is set.** `consent.REPLY_KINDS` is by capability, and a round's replies are labelled from the
 capability names of its records (`consent.by_step`), which do not hold the line. So the line-dependent kind is added
-where the line is known: the autopilot widens a round's reply with its steps' kinds, now also `files` for a round
-with a content-printing command (`stepcheck.round_kinds`, the whole round's reply: conservative), and
-`consent.observe` labels the "last command" line. `REPLY_KINDS["run_command"]` stays `command_output`, so `git status`
+where the line is known: the autopilot widens a round's reply with its steps' kinds (`stepcheck.round_said`, which
+calls `consent.widened` as before), and in a round with a content-printing command it adds `files` to every part of
+the reply that holds command output (the page reply of the same round keeps its own kinds; a reply that cannot be
+told apart already holds every kind its records reveal), and `consent.observe` labels the "last command" line
+`command_output` and `files`, and leaves it out on a cloud route. `REPLY_KINDS["run_command"]` stays `command_output`, so `git status`
 and `df` still reach a model under `cloud_command_output` alone.
 
 **Pin moved** (towards sending less): `tests/test_autopilot_private_text.py`
@@ -151,3 +153,15 @@ the step's own words: a search's words can be a file's words. That record is the
 and authz.py, which are not this batch's files, so it is named in the result's findings. After "reject" the plan
 does not go on, but its record stays "waiting" until a new plan or "continue the plan" (which asks again), as after
 the restart question of `_settle_unknown`.
+
+## D6. B2 as built (2026-11-28), and what is left for later
+
+- `commands.CONTENT_RULES` / `commands.prints_content(line)`: the lines of D2 (a refused line counts, fail closed).
+- `stepcheck.prints_files(step)`, `stepcheck._sends_files(step, model)`: the cloud_files-yes question is a second
+  reason of `must_ask`, asked by the same `ask_first` as D1 (one question names both reasons when both hold). It
+  applies below tier 2 only: a project script (`python3 tools/x.py`, `npm run build`) is tier 2 and asks its own
+  approve already, whose words do not say that its output may go to a cloud model (named in the result's findings).
+- Residual, not this batch's line: `cli_answer` ("show the first lines of read me dot md") runs `head` of a project
+  file and its reply is labelled command output by `consent.REPLY_KINDS` (a line outside this batch's consent lines).
+  Its "last command" line is now labelled files, but its round reply is not. The smallest next step: add `files`
+  to `REPLY_KINDS["cli_answer"]` (one line in consent.py), with a test like ProjectFileOutputTests.

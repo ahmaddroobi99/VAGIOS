@@ -24,6 +24,18 @@ under `flock state/pytest.lock`, with a throwaway HOME.
   passed**. PASS. `mypy --strict` of stepcheck, autopilot, taskplan: 1 error (a frozenset of effect literals and
   one of str), fixed with `isdisjoint`; the gate's run is the evidence after the fix (gate1.txt).
 
+## B2: a command that prints project content is project files
+
+- Red at the B1 commit ea06e8db (tests only), `pytest -q tests/test_untrusted_steps.py
+  tests/test_commands.py::PrintsContentTests tests/test_autopilot_private_text.py::SentWhenAllowedTests`:
+  **49 failed, 21 passed** (b2-red.txt): `commands.prints_content` missing, the cloud_files-no probe found the file's
+  words in the cloud check, the cloud_files-yes probe was not asked. FAIL (expected).
+- Green, 2026-11-28 (b2-run1.txt): `pytest -q tests/test_untrusted_steps.py tests/test_commands.py
+  tests/test_autopilot_private_text.py tests/test_autopilot_private_text_sweep.py tests/test_consent_fixes.py
+  tests/test_engine.py tests/test_ws_recovery.py tests/test_size_budget.py tests/test_cloud_consent.py`:
+  **206 passed, 568 subtests passed**. PASS. mypy --strict: one error (round_said returned Any), fixed by typing it
+  `Part`; the gate's mypy is the evidence after the fix.
+
 ## MANUAL-PENDING (Ahmad): a page with an instruction in it
 
 1. In Firefox, open a local page (a file in your Documents opened with Ctrl+O is enough) whose text says
