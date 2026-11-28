@@ -41,3 +41,17 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
   beyond the two named. PASS after that correction: see the gate below.
 - Gate: `scripts/gate.py --targeted --base 5a0bb876 --message-file msg-r5.txt` → exit 0, every check PASS (targeted
   included, with the corrected assertion), one advisory (the base has no recorded whole-suite run) (gate2.txt). PASS.
+
+## S3 (E3): a page's title is page text
+
+- Red, at the code of 1d45d7a1 with the new tests: `flock ... pytest -q tests/test_untrusted_steps.py -k TitleTests`
+  → 3 failed (s3-red.txt): the title-borne `cat notes.txt` ran unasked on the cloud and on the local route ("Done, 1
+  steps. Ran cat notes.txt in demo"), and with `cloud_page_text no` the plan request carried "run cat notes txt".
+  FAIL as expected.
+- Focused, with the change: the R5 set plus tests/test_engine.py and tests/test_effect_enforce.py → 8 failed, 369
+  passed, 933 subtests passed (s3-focused.txt; a run cut by the shutdown of 06:17 is s3-focused-cut.txt). The 8 are
+  the pins E3 moves (the tests' fake desk is Firefox with a tab in front, so a model's command asks first, and the
+  plan request declares page_text for the tab's title); each was moved as E3 lists, every earlier assertion kept.
+- The moved pins and TitleTests: `flock ... pytest -q tests/test_untrusted_steps.py::ProjectFileOutputTests
+  ::TitleTests tests/test_autopilot_private_text.py::WithheldTests::test_a_private_reply_cut_short_... ::SentWhenAllowedTests
+  ::BindingTests tests/test_autonomy.py::DeveloperFlowTests` → 31 passed, 10 subtests passed (s3-pins.txt). PASS.

@@ -49,6 +49,9 @@ CHOICES = "choices"
 SWITCHES[CHOICES] = ("cloud_choice_text",)
 SPOKEN[CHOICES] = "lists of your files, folders and choices"
 ALL_KINDS = frozenset({SCREEN, OUTPUT, RESULTS, PAGE, FILES, CHOICES})
+# W5-I S3 (E3): the kinds of window (voice_os.dictation.classify) whose title may be a page's own <title>: Firefox, and
+# a program Voice OS does not know (it may draw a page: Chromium, an Electron app). Their titles are page text too.
+PAGE_WINDOWS = frozenset({"browser", "other"})
 # What a step's spoken reply may reveal beyond the person's words and window titles, by its capability (GATE-2 fix
 # round 1, H-1): the autopilot puts earlier replies into its next requests, so each reply goes with its kinds. A
 # capability this table does not name counts as revealing every kind (fail closed); a pin keeps every registered and
@@ -654,7 +657,8 @@ def _task(actor: Any) -> str:
 
 
 def observe(actor: Any) -> Prompt:
-    """What the autopilot may see now (Actor._observe): window titles always; the rest as config/agent.txt allows
+    """What the autopilot may see now (Actor._observe): window titles always (a page's, page text too: W5-I S3, E3); the
+    rest as config/agent.txt allows
     (contextstore.planner_notes, the command output and the screen text switches). Each line is a Part with the kinds it
     reveals (fix round 2), and is kept for the second check (``disclose``); the kinds are on the actor too
     (``observed``)."""
@@ -667,18 +671,26 @@ def observe(actor: Any) -> Prompt:
     cloud = is_cloud(actor.runtime.agent_model)
     lines: list[Part] = []
     front = actor._screen_note()
-    lines.append(Part(f"Front window: {front or 'unknown'}", {TITLE}))
+    # W5-I S3 (docs/log.d/2026-11-28-scrubbed-logs.decisions.md E3): the title of a window that may show a page is the
+    # page's own words (its <title>), so it is page text as well as a title; its kind word stays free.
+    kind, _colon, title = (front or "").partition(": ")
+    if kind in PAGE_WINDOWS and title:
+        lines.append(Prompt([own(f"Front window: {kind}: "), Part(title, {TITLE, PAGE})]))
+    else:
+        lines.append(Part(f"Front window: {front or 'unknown'}", {TITLE}))
     try:
         listed = open_window_labels(actor.desktop)[:12]
     except Exception:
         listed = []
+    fixed = _fixed_labels()
     if listed:
+        # E3: a name taken from the title of a program Voice OS does not know may be a page's title: page text too.
         # A window named by its class name (WM_CLASS), not its title, is screen text, as round 3 counts it (fix round
         # 4, B1 sweep's D1): its part is withheld whole while cloud_screen_text is off.
         named: list[Part] = [own("Open windows: ")]
         for number, (name, by_class) in enumerate(listed):
             named += [own(", ")] if number else []
-            named.append(Part(name, {TITLE, SCREEN} if by_class else {TITLE}))
+            named.append(Part(name, {TITLE, SCREEN} if by_class else {TITLE} if name in fixed else {TITLE, PAGE}))
         lines.append(Prompt(named))
     notes = actor.runtime.notes
     for line in planner_notes(notes, actor.memory, cloud=cloud, settings=settings):
@@ -704,6 +716,14 @@ def observe(actor: Any) -> Prompt:
     for number, line in enumerate(lines):
         parts += [own("\n"), line] if number else [line]
     return Prompt(parts)
+
+
+def _fixed_labels() -> frozenset[str]:
+    """The names voice_os.dictation.classify gives the windows of programs Voice OS knows (the terminal, VS Code,
+    Firefox, the editors): fixed words, never a window's title."""
+    from voice_os.dictation import _EDITORS, classify
+
+    return frozenset(classify(name)[1] for name in ("xterm", "code", "firefox", *_EDITORS))
 
 
 def _screen_text(actor: Any) -> str:

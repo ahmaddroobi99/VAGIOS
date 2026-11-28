@@ -415,7 +415,9 @@ class WithheldTests(PrivateTextTestCase):
             rig.answers["plan"] = plan_of("show my notes then read the page", {"run": "cat notes.txt"},
                                           {"decide": "choose what to read next", "needs": ["s1"]})
             rig.answers["decide"] = decision({"do": "read this page"})
-            rig.say("autopilot show my notes then read the page")
+            # W5-I S3 (E3): the tab's title is page text, so "cat" (not the person's word) asks first.
+            self.assertIn("after reading page text", rig.say("autopilot show my notes then read the page"))
+            rig.say("approve")
             for sent in rig.cloud("check"):
                 checked += 1
                 found = traces(sent.prompt, CANARY["output"])
@@ -475,7 +477,12 @@ class SentWhenAllowedTests(PrivateTextTestCase):
                       and event["correlation_id"] == check.record["correlation_id"]]
         self.assertEqual([(event["route"], event["sends"]) for event in authorized],
                          [(check.record["route"], check.record["sends"])])
-        self.assertDeclares(rig.cloud("plan")[0], "page_text", declared=False)  # the plan came before the page
+        # The plan came before the page was read: none of its text, but its title (W5-I S3, E3: a tab's title is the
+        # page's own words, so the plan declares page_text for it).
+        [plan] = rig.cloud("plan")
+        self.assertFalse(traces(plan.prompt, CANARY["page"]), plan.prompt)
+        self.assertIn("Install notes", plan.prompt)
+        self.assertDeclares(plan, "page_text")
 
     def test_command_output_is_sent_and_declared_when_cloud_command_output_is_on(self):
         """Approved data reaches the cloud: with cloud_command_output yes the check carries the output, declared as
@@ -547,7 +554,9 @@ class SentWhenAllowedTests(PrivateTextTestCase):
         rig = Rig(self, on=("cloud_page_text",), project=True, pages={"Install notes": PAGE_TEXT})
         rig.answers["plan"] = plan_of("show my notes and read this page", {"run": "cat notes.txt"},
                                       {"do": "read this page"})
-        rig.say("autopilot show my notes and read this page")
+        # W5-I S3 (E3): the tab's title is page text, so "cat" (not the person's word) asks first.
+        self.assertIn("after reading page text", rig.say("autopilot show my notes and read this page"))
+        rig.say("approve")
         self.assertTrue(rig.cloud("check"))
         self.assertNoTrace(rig, "output")
         for sent in rig.cloud():
@@ -560,7 +569,9 @@ class SentWhenAllowedTests(PrivateTextTestCase):
         rig = Rig(self, on=("cloud_page_text",), project=True, pages={"Install notes": PAGE_TEXT})
         rig.answers["plan"] = plan_of("show my notes and read this page", {"run": "cat notes.txt"},
                                       {"do": "read this page"})
-        rig.say("autopilot show my notes and read this page")
+        # W5-I S3 (E3): the tab's title is page text, so "cat" (not the person's word) asks first.
+        self.assertIn("after reading page text", rig.say("autopilot show my notes and read this page"))
+        rig.say("approve")
         [check] = rig.cloud("check")
         self.assertCarries(check, "page")
         self.assertDeclares(check, "page_text")
@@ -766,7 +777,8 @@ class BindingTests(PrivateTextTestCase):
                                 and event["correlation_id"] == record["correlation_id"]]
                 self.assertEqual((authorized["route"], authorized["sends"]), (record["route"], record["sends"]))
                 self.assertIn(f"{item.model} at {LABELS[item.host]}", str(record["route"]).split(", "))
-                carried = bool(traces(item.prompt, CANARY["page"]))
+                # The page's title is page text too (W5-I S3, E3): the observation of every request shows it.
+                carried = bool(traces(item.prompt, CANARY["page"])) or "Install notes" in item.prompt
                 self.assertEqual("page_text" in str(record["sends"]).split(","), carried, item.prompt)
         self.assertFalse(traces(sent[0].prompt, CANARY["page"]))  # the plan came before the page was read
 
