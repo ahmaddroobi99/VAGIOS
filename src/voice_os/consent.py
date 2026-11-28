@@ -65,15 +65,16 @@ PAGE_WINDOWS = frozenset({"browser", "other"})
 # (tests/test_consent_fixes.DelegationTests) keeps every capability whose handler runs another's at least as wide.
 _CONFIRMS = """focus_application hide_details hide_hints media_seek nudge_pointer open_coding_agent open_editor_settings
 open_library open_readme open_section open_site page_control search_github search_maps search_research search_site
-search_web search_web_site set_volume show_details switch_tab volume_status""".split()
+search_web search_web_site set_volume show_details volume_status""".split()
 REPLY_KINDS: dict[str, frozenset[str]] = {name: frozenset() for name in _CONFIRMS}
 for _kind, _names in ((SCREEN, """copy_selection describe_screen inspect_active_window list_controls locate_control
 read_explorer read_options read_status_bar read_window_tabs screen_report where_am_i click_control click_hint
 click_pointer close_window install_option key_action launch_application list_windows media_control media_status
 menu_key move_pointer open_own_repository open_repository open_web_place press_keys scroll_pointer send_message
 show_hints submit_form use_option window_control"""),
+                      # switch_tab says a tab's title back, a page's own words (W5-I E8).
                       (PAGE, "find_on_page read_page read_selection summarize_page summarize_it click_control open_again "
-                             "open_web_place"),
+                             "open_web_place switch_tab"),
                       (OUTPUT, """cli_answer run_command run_tests test_results app_status force_stop_app restart_app
 stop_app system_status open_console install_extension forget_context set_editor_setting set_os_setting start_agent_job
 start_agent_pipeline undo_editor_setting undo_os_setting"""),

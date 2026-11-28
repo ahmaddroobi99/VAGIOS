@@ -24,5 +24,9 @@ Review round 1 (reviews r1 correctness and security of 1e2e2c02; the coordinator
 - [x] C1, C2, S2, C4, C3, S6 M11, S5 (E7): a log holds no secret, its header and paths are kept →
   tests/test_scrubbed_logs.py CommandLogTests (2 new), FixLoopLogTests, CliAnswerLogTests (2), TestRunLogTests (2 new),
   PruneFolderTests, ProviderKeyTests::test_csk_inside_a_word_is_not_a_cerebras_key; docs/KNOWN_LIMITS.md (S5)
+- [x] S3, S6 M8 (E8): a tab's title said back by switch_tab is page text →
+  tests/test_untrusted_steps.py TitleTests::test_a_tab_title_said_back_by_switch_tab_is_page_text,
+  ::test_an_unknown_programs_window_title_in_the_open_windows_line_is_page_text;
+  tests/test_consent_fixes.py::RevealsNothingTests (pin moved)
 
 Blockers: none. Every item of the section is done; next step: the coordinator's merge. Resource use: no new process, thread or file; tests only.
