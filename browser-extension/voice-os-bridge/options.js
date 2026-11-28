@@ -2,9 +2,11 @@
 
 const state = document.getElementById("state");
 
+// The pairing line, then what the add-on last found on the port (background.js writes "status").
 async function show() {
-  const { port, token } = await browser.storage.local.get(["port", "token"]);
-  state.textContent = port && token ? `Paired with Voice OS on port ${port}.` : "Not paired.";
+  const { port, token, status } = await browser.storage.local.get(["port", "token", "status"]);
+  const paired = port && token ? `Paired with Voice OS on port ${port}.` : "Not paired.";
+  state.textContent = port && token && status ? `${paired} ${status}` : paired;
 }
 
 document.getElementById("save").addEventListener("click", async () => {
@@ -15,14 +17,20 @@ document.getElementById("save").addEventListener("click", async () => {
     state.textContent = "That is not a pairing line: a port, a space, and the token.";
     return;
   }
+  // A new line starts without the old line's state.
+  await browser.storage.local.remove(["status"]);
   await browser.storage.local.set({ port, token });
   document.getElementById("pairing").value = "";
   show();
 });
 
 document.getElementById("forget").addEventListener("click", async () => {
-  await browser.storage.local.remove(["port", "token"]);
+  await browser.storage.local.remove(["port", "token", "status"]);
   show();
+});
+
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local") show();
 });
 
 show();

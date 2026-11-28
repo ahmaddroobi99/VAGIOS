@@ -17,6 +17,7 @@ in config/agent.txt, one "<name> <value>" per line:
     cloud_files yes            project files for explanations, code changes and new tests, each after approve
     providers openrouter groq gemini devdigest cerebras openrouter-free   ("providers local": the local model only)
     route plan groq gemini     one kind of request (plan, check, summary, code) asks these providers in this order
+    spend_cap openrouter 0.5   at most this much a day at one provider (dollars; credits for devdigest); no line, no cap
 
 A route reorders or narrows the providers line and never adds a provider to it, so what may leave this
 computer is still decided by that line; "providers local" keeps every route local too. The local model is
@@ -32,6 +33,7 @@ false, on or off reads no, a bare providers line reads local, and a file that ca
 
 from __future__ import annotations
 
+import math
 import os
 import time
 from dataclasses import dataclass
@@ -39,6 +41,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.paths import ROOT, STATE, open_private, private_dir
+from voice_os.authgate import require
 
 AGENT_FILE = ROOT / "config" / "agent.txt"
 REPORTS = STATE / "reports"
@@ -47,6 +50,8 @@ REPORTS = STATE / "reports"
 # "change" route they ask the "code" route). The usage log records one of these words.
 PURPOSES = ("plan", "check", "summary", "code", "change")
 READ_REPORT = "read_report"
+# "spend_cap <provider> <amount>" (detailed-b LLM-004): at most this much a day at one provider; no line, no cap.
+SPEND_CAP = "spend_cap"
 SAVE_REPORT = "save_report"
 
 
@@ -63,6 +68,9 @@ class AgentSettings:
     providers: tuple[str, ...] = ("openrouter", "groq", "gemini", "devdigest", "cerebras", "openrouter-free", "openrouter-pro")
     # (purpose, providers) from "route <purpose> <provider> ..." lines, in the order of PURPOSES.
     routes: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    # (provider, amount) from "spend_cap <provider> <amount>" lines (detailed-b LLM-004): what the provider may cost in
+    # a day, in dollars of its own reported cost (credits for devdigest); voice_os.llm.CloudModel.capped checks it.
+    spend_caps: tuple[tuple[str, float], ...] = ()
 
 
 # The switches that say what may go to a cloud model (voice_os.consent reads them for every request).
@@ -76,9 +84,11 @@ CLOSED = AgentSettings(cloud_page_text=False, cloud_command_output=False, cloud_
 # sharing settings and autonomy here (load_settings), the motion settings in voice_os.motion.load_motion, page_fetch in
 # voice_os.webresults.fetch_allowed. The file is read strictly: a line whose first word is none of them, once "-" is
 # read as "_" and a ":" or "=" after the name as the space it stands for, reads CLOSED; so does a route line whose
-# purpose is not one of PURPOSES (a plural, a colon), or that names no provider. settings_problem names the line.
+# purpose is not one of PURPOSES (a plural, a colon), or that names no provider; so does a spend_cap line that is not
+# "spend_cap <provider> <amount>" (_spend_cap). settings_problem names the line.
 KNOWN_SETTINGS = frozenset({*SWITCHES, "providers", "route", "autonomy", "animate", "glide_ms", "typing_delay_ms",
-                            "scroll_delay_ms", "page_fetch"})
+                            "scroll_delay_ms", "page_fetch", "effect_guard",
+                            "spend_cap"})  # one line per provider, read into AgentSettings.spend_caps (_spend_cap)
 
 
 def setting_line(line: str) -> list[str]:
@@ -104,8 +114,10 @@ def _unreadable(words: list[str]) -> bool:
     <provider> …" with a purpose from PURPOSES and nothing else in it but provider names."""
     if not words:
         return False
+    if words[0] == "effect_guard":  # its one value, or the line is said (SEC-3: a typo never turns the guard off)
+        return words[1:] not in (["off"], ["observe"], ["enforce"])
     if words[0] != "route":
-        return words[0] not in KNOWN_SETTINGS
+        return words[0] not in KNOWN_SETTINGS or (words[0] == SPEND_CAP and _spend_cap(words) is None)
     return len(words) < 3 or words[1] not in PURPOSES or any(mark in word for word in words for mark in ":=")
 
 
@@ -125,6 +137,21 @@ def load_settings(path: Path = AGENT_FILE) -> AgentSettings:
     return _read(path)[0]
 
 
+def _spend_cap(words: list[str]) -> tuple[str, float] | None:
+    """A "spend_cap <provider> <amount>" line as (provider, amount): the name of one of voice_os.llm.PROVIDERS and a
+    finite amount of 0 or more; None for any other line, which the strict reader refuses (``_unreadable``: CLOSED).
+    A mistyped provider is refused, not dropped: it would leave the provider meant without its cap."""
+    from voice_os.llm import PROVIDERS  # here: voice_os.llm imports this module
+
+    if len(words) != 3 or words[1] not in {provider.name for provider in PROVIDERS}:
+        return None
+    try:
+        amount = float(words[2])
+    except ValueError:
+        return None
+    return (words[1], amount) if math.isfinite(amount) and amount >= 0 else None
+
+
 def _read(path: Path) -> tuple[AgentSettings, str]:
     name = "config/agent.txt" if path == AGENT_FILE else str(path)
     try:
@@ -135,12 +162,16 @@ def _read(path: Path) -> tuple[AgentSettings, str]:
         return CLOSED, f"{name} cannot be read, so nothing leaves this computer."
     values: dict[str, list[str]] = {}
     routes: dict[str, tuple[str, ...]] = {}
+    caps: dict[str, float] = {}
     for number, line in enumerate(lines, 1):
         parts = setting_line(line)
         if _unreadable(parts):
             return CLOSED, (f"{name} line {number} ({line.strip()[:60]!r}) is not a setting I can read, so nothing "
                             "leaves this computer.")
-        if len(parts) >= 3 and parts[0] == "route" and parts[1] in PURPOSES:
+        cap = _spend_cap(parts) if parts and parts[0] == SPEND_CAP else None
+        if cap is not None:
+            caps[cap[0]] = cap[1]  # one per provider; a later line for the same provider replaces an earlier one
+        elif len(parts) >= 3 and parts[0] == "route" and parts[1] in PURPOSES:
             # A later line for the same purpose replaces an earlier one, like every other setting.
             routes[parts[1]] = tuple(parts[2:])
         elif parts == ["providers"]:
@@ -166,7 +197,31 @@ def _read(path: Path) -> tuple[AgentSettings, str]:
         cloud_files=flag("cloud_files", base.cloud_files),
         providers=tuple(values.get("providers", list(base.providers))),
         routes=tuple((purpose, routes[purpose]) for purpose in PURPOSES if purpose in routes),
+        spend_caps=tuple(caps.items()),
     ), ""
+
+
+def guard_setting(path: Path = AGENT_FILE) -> str:
+    """What the effect guard may do in this process (voice_os.authgate.limit), as config/agent.txt says it
+    (``read_guard``): what each composition root passes on."""
+    return read_guard(path)
+
+
+def read_guard(path: Path) -> str:
+    """config/agent.txt's "effect_guard off|observe|enforce" (GATE-3). "off" when the line is missing or the file cannot
+    be read: the guard is turned on only by the person's own setting. A value that is not exactly one of the three
+    reads "off" and is a line the strict reader refuses, so ``settings_problem`` names it; a refused line elsewhere
+    closes sharing and does not lower a valid guard line (SEC-3 of the security review of 2026-11-25)."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError):
+        return "off"
+    found = "off"
+    for line in lines:
+        words = setting_line(line)
+        if words and words[0] == "effect_guard":
+            found = words[1] if not _unreadable(words) else "off"
+    return found
 
 
 def is_cloud(model: Any) -> bool:
@@ -235,6 +290,7 @@ def verify_read_report(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
 
 
 def run_save_report(_arguments: dict[str, str], ctx: Any) -> str:
+    require("file_write", "report.run_save_report")
     reports = report_entries(ctx.notes.get("reports"))
     if not reports:
         return "The report is empty, so nothing was saved."

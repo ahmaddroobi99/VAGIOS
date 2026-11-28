@@ -5,6 +5,7 @@ Every model here is scripted or a CloudModel with a fake opener; nothing reaches
 
 from __future__ import annotations
 
+import http.client
 import json
 import tempfile
 import unittest
@@ -15,11 +16,13 @@ from unittest import mock
 from tests.test_autonomy import _plan, _Response, Scripted
 from tests.test_browse import NOTES, BrowserDesk, BrowserScreen
 from tests.test_engine import Runs
+from voice_os.assistant import LocalModel
 from voice_os.autopilot import Autopilot
 from voice_os.cancel import CancelToken
 from voice_os.codehelp import run_summarize_page
 from voice_os.llm import PROVIDERS, CloudModel, ModelChain, agent_chain, default_chain, for_purpose, purpose_word
 from voice_os.report import PURPOSES, AgentSettings, load_settings
+from tests.grants import with_grant
 
 GOAL = "open youtube and play the second kalman filter tutorial"
 FULL = _plan(["open youtube", "play the second kalman filter tutorial"],
@@ -161,6 +164,7 @@ class PurposeTests(unittest.TestCase):
             self.assertIn("sending page text to a cloud model is off", said)
             self.assertEqual((seen, local.prompts), ([], []))
 
+    @with_grant("cloud_send")
     def test_the_usage_log_names_the_purpose_as_one_word_and_never_the_prompt(self):
         with tempfile.TemporaryDirectory() as folder:
             log = Path(folder) / "usage.jsonl"
@@ -179,6 +183,107 @@ class PurposeTests(unittest.TestCase):
         self.assertEqual((purpose_word("summary"), purpose_word("Summary of my bank"), purpose_word("")),
                          ("summary", "other", "other"))
 
+
+class _CutReply(_Response):
+    """A reply whose body ends before it is whole: http.client's read() raises IncompleteRead."""
+
+    def read(self, *_args: object) -> bytes:
+        raise http.client.IncompleteRead(b'{"choices": [{"mess', 200)
+
+
+# What a connection lost part way through an answer, or a captive portal, raises: each is an
+# http.client.HTTPException and no OSError (None: the reply's read() raises it).
+CUTS: dict[str, BaseException | None] = {
+    "a bad status line": http.client.BadStatusLine("<html>"),
+    "a header line too long": http.client.LineTooLong("header line"),
+    "a body cut short": None,
+}
+
+
+def _cut(name: str, log: Path, seen: list[str], error: BaseException | None) -> CloudModel:
+    """Provider ``name`` behind a stand-in opener whose reply is cut (``error`` raised, or a body that ends early)."""
+    provider = next(provider for provider in PROVIDERS if provider.name == name)
+
+    def opener(request, timeout):
+        seen.append(name)
+        if error is not None:
+            raise error
+        return _CutReply()
+
+    return CloudModel(provider, environ={provider.key_env: "k"}, key_file=Path("/nonexistent"), opener=opener,
+                      usage=log)
+
+
+# What the local model's fetch (voice_os.models.http_fetch, over http.client) raises for the same cuts.
+LOCAL_CUTS: dict[str, BaseException] = {
+    "a bad status line": http.client.BadStatusLine("<html>"),
+    "a body cut short": http.client.IncompleteRead(b'{"message": {"cont', 200),
+}
+
+
+def _local_cut(error: BaseException) -> LocalModel:
+    """The local model over a stand-in Ollama (no server) that lists one small model and whose chat reply is cut."""
+
+    def fetch(_url, path, _body, _timeout):
+        if path == "/api/tags":
+            return {"models": [{"name": "qwen3:0.6b", "size": 522_000_000, "capabilities": ["completion"]}]}
+        if path in {"/api/ps", "/api/show"}:
+            return {"models": []}
+        raise error
+
+    return LocalModel(settings=lambda: ("qwen3:0.6b", "http://127.0.0.1:11434"), available_mib=lambda: 4000,
+                      fetch=fetch, metrics=None)
+
+
+class CutAnswerTests(unittest.TestCase):
+    """The architecture and reliability review's R2 (2026-11-25): a reply cut short, or a status line that is no HTTP,
+    raised out of ModelChain.ask (http.client.HTTPException is no OSError), so the spoken question ended in an
+    exception and the next provider was never asked. It is a provider that could not be reached, whose request may
+    have left, and the chain moves on."""
+
+    @with_grant("cloud_send")
+    def test_a_cut_reply_is_unreachable_in_the_usage_log_and_the_next_provider_answers(self):
+        for first in ("groq", "devdigest"):  # an OpenAI-style provider (_ask_model) and the prompt-only one (_ask_prompt)
+            for what, error in CUTS.items():
+                with self.subTest(provider=first, cut=what), tempfile.TemporaryDirectory() as folder:
+                    log = Path(folder) / "usage.jsonl"
+                    seen: list[str] = []
+                    broken, gemini = _cut(first, log, seen, error), _cloud("gemini", log, seen)
+                    chain = ModelChain([broken, gemini])
+                    answer = chain.ask("a question")
+                    self.assertEqual((answer.text, answer.problem), ("OK", ""))
+                    self.assertEqual(seen, [first, "gemini"])
+                    self.assertEqual(chain.attempts, [(broken.label, True, False), (gemini.label, True, True)])
+                    entries = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+                    self.assertEqual([(entry["provider"], entry["ok"], entry["problem"]) for entry in entries],
+                                     [(first, False, "unreachable"), ("gemini", True, "")])
+
+    @with_grant("cloud_send")
+    def test_alone_it_is_a_problem_whose_request_may_have_reached_the_provider(self):
+        for first in ("groq", "devdigest"):
+            for what, error in CUTS.items():
+                with self.subTest(provider=first, cut=what), tempfile.TemporaryDirectory() as folder:
+                    model = _cut(first, Path(folder) / "usage.jsonl", [], error)
+                    answer = model.ask("a question")
+                    self.assertEqual((answer.text, answer.problem),
+                                     ("", f"I could not reach {model.provider.label}. Check the network."))
+                    self.assertTrue(answer.sent)
+                    said = ModelChain([model]).ask("a question")
+                    self.assertEqual((said.problem, said.sent), (answer.problem, True))
+
+    def test_the_local_model_alone_answers_with_the_problem_and_the_chain_moves_on(self):
+        """The bare LocalModel (what llm.files_model hands the window when cloud_files is "no") contains the cut
+        itself, as every member of a chain does; asked through a chain, the next model answers."""
+        for what, error in LOCAL_CUTS.items():
+            with self.subTest(cut=what):
+                alone = _local_cut(error).ask("a question")
+                self.assertEqual((alone.text, alone.problem, alone.sent),
+                                 ("", "The local model server stopped answering.", True))
+                after = Labeled("after", "From the next model.")
+                chain = ModelChain([_local_cut(error), after])
+                answer = chain.ask("a question")
+                self.assertEqual((answer.text, answer.problem), ("From the next model.", ""))
+                self.assertEqual(chain.attempts, [("the local model", False, False), ("after", False, True)])
 
 if __name__ == "__main__":
     unittest.main()

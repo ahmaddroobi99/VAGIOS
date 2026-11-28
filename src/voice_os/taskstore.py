@@ -310,12 +310,17 @@ class TaskStore:
                 db.close()
 
     def _connect(self) -> sqlite3.Connection:
+        # Per connection, as voice_os.contextstore does: a deleted row's bytes (a forgotten goal) are overwritten with
+        # zeros in the file, also where SQLite was built without SQLITE_SECURE_DELETE (WS06 O-4).
         if self.path is None:
             if self._memory is None:
                 self._memory = sqlite3.connect(":memory:", check_same_thread=False)
+                self._memory.execute("PRAGMA secure_delete=ON")
             return self._memory
         private_dir(self.path.parent)
-        return sqlite3.connect(self.path, timeout=5)
+        db = sqlite3.connect(self.path, timeout=5)
+        db.execute("PRAGMA secure_delete=ON")  # reads nothing from the file: a damaged one fails later, as before
+        return db
 
     @contextmanager
     def _transaction(self) -> Iterator[sqlite3.Connection]:

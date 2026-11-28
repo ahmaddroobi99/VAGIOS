@@ -54,7 +54,7 @@ from voice_os import apps, authgate, authz, filejournal, paths
 from voice_os.appcatalog import REMOTE
 from voice_os.assistant import Answer
 from voice_os.audit import AuditLog, redact
-from voice_os.cancel import CancelToken
+from voice_os.cancel import CancelToken, Cancelled
 from voice_os.engine import Engine
 from voice_os.ptt import Actor
 from voice_os.session import Session
@@ -543,6 +543,146 @@ class Scenario02VoiceDrivenEditorOperation(ScenarioCase):
             self.assertNotIn("NASA", (self.box.state / name).read_text(encoding="utf-8"))
 
 
+class FindingF1NeverAskedDecisionTests(ScenarioCase):
+    """The e2e findings' F1: a decision that asks but is never asked (its caller found nothing to ask about) ends with
+    ``denied``, reason ``released``, instead of a ``requested`` read as a question still waiting."""
+
+    def test_a_proofread_that_finds_nothing_to_change_ends_its_decision(self) -> None:
+        desk = Editor()
+        actor = self.actor(desk)
+        self.assertEqual(self.say(actor, "open mousepad"), "Mousepad is open.")
+        wid = desk.active.id
+        desk.body[wid] = "Hello world."
+        self.assertEqual(self.say(actor, "proofread that"),
+                         "No matching correction found. Offline cleanup only adjusts typography.")
+        self.assertEqual(desk.body[wid], "Hello world.")
+        events = self.events()
+        self.check_log(events)
+        replaced, names = self.only_action(events, "replace_text", owner="writer")
+        self.assertEqual(names, ["requested", "denied"])
+        denied = self.event(events, replaced, "denied")
+        self.assertEqual((denied["reason"], denied["authorization"]), ("released", "refused"))
+        self.assertNotEqual(authz.event_state(events[-1]), "waiting_approval")
+        self.assertEqual(self.outcome(events, replaced), "not_attempted")
+        # The approval still works afterwards: a draft that needs a correction is asked about and replaced.
+        desk.body[wid] = "hello  world . again"
+        self.assertTrue(self.say(actor, "proofread that").startswith("Revision preview: Hello world. Again"))
+        self.assertIn("Replaced", self.say(actor, "approve"))
+        events = self.events()
+        self.check_log(events)
+        self.assertEqual([names for names in _by_action(events, "replace_text", "writer").values()],
+                         [["requested", "denied"], FULL])
+
+    def test_a_runtime_step_with_nothing_to_do_ends_its_decision(self) -> None:
+        desk = FileDesk()
+        desk.add("voice-os voice-os", "Voice OS")
+        actor = self.actor(desk)
+        # A tier-2 step that asks ("quit firefox", stop_app), whose preview finds nothing to do: before the fix its
+        # decision stayed ``requested``.
+        with mock.patch.object(actor.runtime, "_preview", return_value=("Firefox is not running.", False)):
+            self.assertEqual(self.say(actor, "quit firefox"), "Firefox is not running.")
+        events = self.events()
+        self.check_log(events)
+        actions = _by_action(events, "stop_app")
+        self.assertEqual(list(actions.values()), [["requested", "denied"]])
+        [action] = actions
+        denied = self.event(events, action, "denied")
+        self.assertEqual((denied["reason"], denied["authorization"]), ("released", "refused"))
+        self.assertEqual(self.say(actor, "approve"), "There is nothing to approve.")
+        # Without the stand-in the same step is asked as before, and its decision waits for the answer.
+        self.assertEqual(self.say(actor, "quit firefox"), "Say approve to quit Firefox; unsaved work in it may be lost.")
+        self.assertEqual(list(_by_action(self.events(), "stop_app").values())[1], ["requested"])
+
+    def test_withdraw_ends_only_a_never_asked_decision_and_only_once(self) -> None:
+        from voice_os.approvals import Broker
+        from voice_os.authz import AuthorisationRequest, Verdict
+
+        gateway = authgate.Gateway(Broker(), registry_tier={"replace_text": 2, "type_text": 1}.get,
+                                   effects=authgate.EffectLog(self.effects_file))
+
+        def request(read_only: bool = False) -> AuthorisationRequest:
+            return AuthorisationRequest(owner="writer", capability="replace_text", tier=2, tier_source="code",
+                                        arguments={}, summary="replace", seconds=15.0, read_only=read_only,
+                                        dry_run=False, ask_now=False)
+
+        decision = gateway.authorise(request())
+        self.assertIn(decision.verdict, {Verdict.ASK, Verdict.ASK_NAMED})
+        gateway.withdraw(decision)
+        gateway.withdraw(decision)  # once only
+        later = gateway.ask(decision, arguments={"x": "1"}, summary="replace")  # and never asked after it
+        self.assertIsNone(later.request)
+        self.assertIsNone(later.grant)
+        events = self.events()
+        self.assertEqual(_by_action(events)[decision.decision_id], ["requested", "denied", "denied"])
+        self.assertEqual([event["reason"] for event in events if event["event"] == "denied"], ["released", "used"])
+        # A question that was put is left alone: it still waits for its answer.
+        asked = gateway.ask(gateway.authorise(request()), arguments={"x": "2"}, summary="replace")
+        self.assertIsNotNone(asked.request)
+        before = len(self.events())
+        gateway.withdraw(asked)
+        self.assertEqual(len(self.events()), before)
+        self.assertIs(gateway.waiting("writer"), asked.request)
+        # The decision object from before ``ask`` (no request on it) is not ended either: it was asked.
+        pre_ask = gateway.authorise(request())
+        put = gateway.ask(pre_ask, arguments={"x": "3"}, summary="replace")
+        self.assertIsNotNone(put.request)
+        before = len(self.events())
+        gateway.withdraw(pre_ask)
+        self.assertEqual(len(self.events()), before)
+        self.assertIs(gateway.waiting("writer"), put.request)
+        # A refusal already recorded (read-only) is not ended twice.
+        blocked = gateway.authorise(request(read_only=True))
+        before = len(self.events())
+        gateway.withdraw(blocked)
+        self.assertEqual(len(self.events()), before)
+        # An allowed decision keeps its grant: withdraw writes nothing, and the grant is still live to be released.
+        allowed = gateway.authorise(AuthorisationRequest(
+            owner="writer", capability="type_text", tier=1, tier_source="code", arguments={}, summary="type",
+            seconds=15.0, read_only=False, dry_run=False))
+        self.assertIsNotNone(allowed.grant)
+        before = len(self.events())
+        gateway.withdraw(allowed)
+        self.assertEqual(len(self.events()), before)
+        gateway.release(allowed.grant)
+        released = [event for event in self.events()[before:] if event["correlation_id"] == allowed.decision_id]
+        self.assertEqual([(event["event"], event["reason"]) for event in released], [("denied", "released")])
+
+    def test_a_stop_during_a_model_rewrite_ends_the_writers_decision_as_stopped(self) -> None:
+        desk = Editor()
+        actor = self.actor(desk)
+        self.assertEqual(self.say(actor, "open mousepad"), "Mousepad is open.")
+        desk.body[desk.active.id] = "Hello world."
+
+        def stopped(_text: str) -> tuple[str, str]:
+            raise Cancelled()
+
+        with self.assertRaises(Cancelled):
+            actor.writer.propose_revision(rewrite=stopped)
+        events = self.events()
+        self.check_log(events)
+        replaced, names = self.only_action(events, "replace_text", owner="writer")
+        self.assertEqual(names, ["requested", "denied"])
+        self.assertEqual(self.event(events, replaced, "denied")["reason"], "stopped")
+
+    def test_an_exception_before_a_runtime_steps_question_ends_its_decision(self) -> None:
+        desk = FileDesk()
+        desk.add("voice-os voice-os", "Voice OS")
+        actor = self.actor(desk)
+        for raised, reason in ((RuntimeError("no snapshot"), "error"), (Cancelled(), "stopped")):
+            with self.subTest(reason=reason):
+                before = len(self.events())
+                with mock.patch.object(actor.runtime, "_prepared_spec", side_effect=raised):
+                    with contextlib.suppress(RuntimeError, Cancelled):
+                        self.say(actor, "quit firefox")
+                events = self.events()
+                self.check_log(events)
+                actions = _by_action(events[before:], "stop_app")
+                self.assertEqual(list(actions.values()), [["requested", "denied"]])
+                [action] = actions
+                self.assertEqual(self.event(events, action, "denied")["reason"], reason)
+                self.assertEqual(self.say(actor, "approve"), "There is nothing to approve.")
+
+
 class Scenario03BrowserNavigationAndVerification(ScenarioCase):
     def test_open_github_scroll_and_an_honest_failure_to_go_back(self) -> None:
         """Scenario 3, browser navigation and verification. AUTOMATED (fakes): a fake Firefox window with tabs and an
@@ -611,9 +751,15 @@ class Scenario04PersistentMemorySaveAndRecall(ScenarioCase):
                                             "Downloads"), recalled)
         self.assertEqual(self.say(later, "open it again"), "Resume_2026.pdf is open again.")
         self.assertEqual(self.spawned, [("xdg-open", str(newest))] * 2)
-        self.assertEqual(self.say(later, "forget that"), "Forgotten: the file Resume_2026.pdf you opened, in "
-                                                         "Downloads; also Resume_2026.pdf as the file in use. The "
-                                                         "log of past actions is kept.")
+        # It asks first (I-8, tier 2): the question names what goes, and nothing is deleted before "approve".
+        self.assertEqual(self.say(later, "forget that"),
+                         "I will forget the file Resume_2026.pdf you opened, in Downloads; also Resume_2026.pdf as the "
+                         "file in use. Say approve to Forget the last thing I remembered.")
+        self.assertIn(b"Resume_2026.pdf", store.read_bytes())
+        self.assertEqual(list(_by_action(self.events(), "forget_last").values()), [["requested"]])
+        self.assertEqual(self.say(later, "approve"), "Forgotten: the file Resume_2026.pdf you opened, in "
+                                                     "Downloads; also Resume_2026.pdf as the file in use. The "
+                                                     "log of past actions is kept.")
         self.assertNotIn(b"Resume_2026", store.read_bytes())
         self.assertEqual(self.say(later, "open it again"), "I remember no page or file that I opened, so there is "
                                                            "nothing to open again.")
@@ -630,6 +776,13 @@ class Scenario04PersistentMemorySaveAndRecall(ScenarioCase):
                     self.assertEqual(names, FULL)
                     self.assertEqual(self.outcome(events, correlation), "verified")
         self.assertEqual(self.event(events, self.only_action(events, "open_again")[0], "authorized")["tier"], 1)
+        # The forget's events are the gated ones: asked at tier 2, run under the spoken approval.
+        forgot = self.only_action(events, "forget_last")[0]
+        requested, authorized = self.event(events, forgot, "requested"), self.event(events, forgot, "authorized")
+        self.assertEqual((requested["tier"], requested["verdict"]), (2, "confirm"))
+        self.assertEqual(authorized["tier"], 2)
+        # The grant names the question that was approved (a step that asks nothing says "auto").
+        self.assertRegex(authorized["approval"], r"\A[0-9a-f]{12}\Z")
 
 
 class Scenario05ApprovalGatedFilesystemOperation(ScenarioCase):

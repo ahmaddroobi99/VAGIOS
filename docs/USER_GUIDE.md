@@ -7,42 +7,28 @@ older commands are all in [README.md](../README.md); the morning setup is in [MO
 
 ## Status
 
-- **Code described:** branch `integrate/voice-to-action` at `663e4fa` (2026-11-02), on this laptop only. Nothing
-  is pushed and nothing is merged into `main`. `main` is 4 local commits ahead of `origin/main`. Landing and
-  pushing wait for your approval.
-- **Until it lands,** a Voice OS started from the main tree (`/home/ahmad/Desktop/OS`, `main` at `1ed2498`) does
-  not have the new work described here. The live test build of `663e4fa` runs from its own checkout,
-  `.claude/worktrees/live-test`.
-- **Automated checks:** at `main` `1ed2498` (2026-11-02 19:36): pytest 756 passed, 228 subtests; mypy clean
-  (85 files); ruff clean. At `663e4fa`: pytest 1216 passed, 7 failed, 3282 subtests; mypy clean (98 files); ruff
-  clean. The 7 failures are phrase meanings that two work streams disagree on, and they are being reconciled now.
-  The integrator adds the final counts.
-- **Live:** a live test build of `663e4fa` was started for you on 2026-11-02 at 20:04. Its results are not in
-  yet. Every live, microphone, browser and human check of the new work is MANUAL-PENDING: the orb, numbers, keys
-  and the pointer, "where am I", sites and apps by name, programs, computer questions, results lists, crash-safe
-  plans and the plan's final reply.
-- **Phrases:** every phrase in this guide was checked on `663e4fa` with a read-only planning probe: the fixed
-  planner (`runtime.plan`), or the actor's own phrase lists for the phrases it takes first, with process starts
-  and network connections blocked. The probe shows what a phrase would run and at which tier. It runs nothing,
-  so it is not live evidence.
+- **Code described:** version 1.0.0 ([CHANGELOG.md](../CHANGELOG.md)), checked on 2026-11-27 against the
+  integration branch `integrate/finish-2026-11-22` at `820742e3`, a local branch of this laptop. Merging it into
+  `main` and pushing wait for your word.
+- **Automated checks** run on fakes, never on the real desktop. This guide keeps no counts, because they go stale:
+  each run, with its command, commit and result, is in [TESTLOG.md](TESTLOG.md) and, until the integrator collects
+  them there, in `docs/log.d/*.testlog.md`. Passing tests do not prove anything said by voice, shown on the screen or
+  done in the real browser.
+- **Live:** every check that needs you, the microphone, the speakers, the screen or the real Firefox is listed in
+  [HARDWARE_ACCEPTANCE_CHECKLIST.md](HARDWARE_ACCEPTANCE_CHECKLIST.md); each of its rows is still "pending (not
+  run)". What is missing or limited, and what was never tried live, is in [KNOWN_LIMITS.md](KNOWN_LIMITS.md).
+- **History:** what was tried live before (MIC-01 to MIC-05 confirmed by you at the microphone on 2026-10-31, the
+  typed live tests of 2026-11-01) and every earlier branch's state are in [TESTLOG.md](TESTLOG.md) and
+  [STATUS.md](STATUS.md).
 
-What was tried live before this work:
+## Layla
 
-| What | Result | Source |
-|---|---|---|
-| MIC-01 to MIC-05: "what can I say", opening Firefox, opening GitHub, scrolling, dictation | Confirmed by you at the microphone | docs/TESTLOG.md, 2026-10-31 13:14 |
-| MIC-06 to MIC-12, Stop during a multi-step command among them | MANUAL-PENDING | docs/MANUAL-ACCEPTANCE.md |
-| The hands-free lamp and line in the big window | Read live through accessibility; nothing was spoken | docs/TESTLOG.md, 2026-10-30 and 2026-10-31 10:04 |
-| Conversation mode (30 seconds without the name) | The window started; it was not spoken to: MANUAL-PENDING | docs/TESTLOG.md, 2026-11-01 15:40 |
-| Typed live tests B, C, D and E on the real desktop | PASS, typed phrases, no microphone | docs/TESTLOG.md, 2026-11-01 14:58 and 16:40–19:22 |
+The assistant is called **Layla** (since 2026-11-10). The program, its folder and the `./voice-os` command keep the
+name Voice OS.
 
-## Layla (2026-11-10, branch `feat/layla`)
-
-The assistant is called **Layla** now. The program, its folder and the `./voice-os` command keep their names.
-
-**The one sentence for the morning.** Your saved setting has hands-free off (`"hands_free": false` in
-`state/settings.json`, read on 2026-11-10 23:30). Start Layla, then either left-click the orb once, or hold Space in
-the details window and say:
+**Listening.** Hands-free listening is on unless you turned it off: a missing `hands_free` in
+`state/settings.json` counts as on (`lifecycle.hands_free_wanted`). If you turned it off, start Layla, then either
+left-click the orb once, or hold Space in the details window and say:
 
 ```text
 Layla, hands free on
@@ -81,22 +67,29 @@ female variant (`en-us+f3`).
 **The listening indicator** stays as it was: the orb's lamp is red whenever the microphone is open, hands-free or
 not, and the orb is always on screen while Layla runs.
 
-**Pending gate (AGENTS.md §3): your menu and login entries.** Start-at-login is already on: Voice OS wrote
-`~/.config/autostart/voice-os.desktop` and `~/.local/share/applications/voice-os.desktop` earlier, both named
-"Voice OS" and starting `/home/ahmad/Desktop/OS/voice-os`. Nothing in this branch touches them. After you land
-this branch in `main`, this rewrites both with the name Layla (it changes only those two files, which Voice OS
-marks as its own):
+**Your menu and login entries.** Entries written before 2026-11-10 are named "Voice OS"; the ones Voice OS writes now
+are named **Layla** (`lifecycle.entry_text`). Starting Layla does not rewrite them. To give them the new name, run
+this in the checkout they start (with `--autostart` only when start at login is on; leave it out otherwise):
 
 ```bash
-cd /home/ahmad/Desktop/OS && ./voice-os install --autostart
+./voice-os install --autostart
 ```
+
+It rewrites only `~/.local/share/applications/voice-os.desktop` and `~/.config/autostart/voice-os.desktop`, and only
+when Voice OS wrote them (they carry its mark); an entry it did not write is left alone.
 
 ## 1. Start
 
-The orb and the hidden details window are new at `663e4fa`. This section says what the code does; none of it was
-tried live yet (MANUAL-PENDING).
+**First time on this computer?** Follow README.md
+["From a clean checkout to a running Layla"](../README.md#from-a-clean-checkout-to-a-running-layla): the system
+packages, the `.venv`, the speech models, `./voice-os check`, `./voice-os install`, the first start, the first spoken
+command and quitting, in order. It has not been tried on a clean machine (MANUAL-PENDING).
 
-**Start it** from the applications menu (**Voice OS**), or from a terminal:
+This section says what the code does. The orb and the details window have not been checked on the screen
+(MANUAL-PENDING, [HARDWARE_ACCEPTANCE_CHECKLIST.md](HARDWARE_ACCEPTANCE_CHECKLIST.md)).
+
+**Start it** from the applications menu (**Layla**; an entry written before 2026-11-10 still says Voice OS, see
+[Layla](#layla)), or from a terminal:
 
 ```bash
 cd /home/ahmad/Desktop/OS && ./voice-os
@@ -134,11 +127,23 @@ Last, Screen and Next lines, the Stop and Pause buttons, and Settings.
 | Open this window when Layla starts | Shows the details window at every start, not only the orb. Kept as `"ui": "window"` (or `"orb"`) in `state/settings.json`. |
 | Quit Layla | Turns the microphone off and closes the orb and the details window. |
 
-The first start asks "Start Voice OS when you log in?" inside the details window. That window is hidden by
+The first start asks "Start Layla when you log in?" (**Yes** or **Not now**) inside the details window. That window is hidden by
 default, so right-click the orb once to answer, or use `./voice-os install`.
 
-**Quitting.** Settings → **Quit Voice OS**. A Voice OS started in a terminal also quits on Ctrl+C there. Started
+**Quitting.** Settings → **Quit Layla**. A Voice OS started in a terminal also quits on Ctrl+C there. Started
 from the menu, each start and stop is written with its reason to `state/logs/panel.log`.
+
+### Supported desktop
+
+Voice OS needs an **X11** session: it is developed and run on Ubuntu 26.04
+with the Xfce desktop (Xubuntu) under X11. **Wayland is not supported**: Voice OS reads and drives windows with `xdotool` (keys, typing, clicks,
+the window in front), `wmctrl` (listing and activating windows) and `xprop` (window properties), which work only with
+an X server, so under Wayland it cannot see or act on other programs' windows. To check your session, run
+`echo $XDG_SESSION_TYPE` (it should print `x11`); if it prints `wayland`, log out and choose an X11 (Xfce) session at
+the login screen. `./voice-os check` lists the tools, the speech models and the microphone Voice OS needs (README
+"Prerequisites"), and its `Desktop session:` line reads `XDG_SESSION_TYPE`: it warns on Wayland or when the type is not
+set, without changing the exit code (`sysinfo.desktop_session_line`). When it reports a failure, the fix is in
+[runbooks/](runbooks/README.md).
 
 ## 2. Speak
 
@@ -661,13 +666,27 @@ Known limits:
   a model out of credit), nothing is sent: "The cloud models changed since I asked, so I sent nothing. Say it
   again." OpenRouter's free router and Developers Digest's default model, which pick the model themselves, never
   get them. A schedule of one of these commands says it will ask each time.
+- An autopilot step that prints project content asks first too: a command (`cat`, `head`, `tail`, `grep`, `rg`,
+  `git show`, `git diff`, `git blame`, `git log -p`, a project script) or a plain question such as "show the first
+  lines of plans dot txt". It asks "Step N, …: it prints project files, and the plan's next requests send that text
+  to … Say approve to run it, or reject.", and names every cloud route the text will reach. A project script then
+  asks its own approve to run, as before. One path does not ask yet: the text an autopilot step read from a document
+  goes to the cloud model that checks the step with no question (an open defect; its fix is being built).
+- A step the model wrote after it read a page, the screen, a file, command output or search results, and that you
+  did not ask for in your own words, waits for you before it runs a command, searches, opens an address or starts
+  a program: "Step N, …: the model wrote it after reading …, and you did not ask for it in your own words. Say
+  approve to run it, or reject." This holds with a local model too.
 - A name such as "DeepSeek … through OpenRouter" is the model's maker, not necessarily who runs it: OpenRouter can
   serve one model id from several inference hosts, and Voice OS sets no host preference, so
   `deepseek/deepseek-v4.1-flash` may be run by a company other than DeepSeek. Pinning hosts (OpenRouter's
   `provider` preferences) is an open choice for Ahmad; nothing pins them today.
 - While a rewrite's question waits, `show the plan` lists every model the draft may go to, in order. When the local model would answer, they run as before, on this
   computer, and never fall through to a cloud provider. A model's plan cannot choose the route; it is read from
-  `config/agent.txt` and the keys present when the step starts. With `cloud_files no` nothing of a project leaves.
+  `config/agent.txt` and the keys present when the step starts. With `cloud_files no` no project file is sent, and
+  neither is the output of an autopilot command or question that prints a project file: that output needs
+  `cloud_files` as well as `cloud_command_output`. The report of a build or a test run (`pytest`, `make`, …) is
+  command output only: with `cloud_command_output yes` it can reach a cloud model, and a failing test quotes source
+  lines.
 - Each cloud request adds one line to `state/logs/model-usage.jsonl`: provider, model, purpose, seconds, tokens
   and the reported cost; never the prompt or the answer.
 - With no model ready, the fixed commands still work. Plans say "Complex task planning is unavailable: … Fixed
@@ -693,7 +712,7 @@ Known limits:
 The reply is: "I cannot read the browser's player from here: a security rule blocks it when Voice OS was started
 inside VS Code. Start Voice OS from the applications menu for playback control." A process started inside VS Code
 carries VS Code's AppArmor label, and snap Firefox refuses its player (MPRIS) calls (docs/TESTLOG.md, 2026-11-01
-14:58, test A). Quit Voice OS (Settings → Quit Voice OS) and start it from the menu. Started from VS Code's
+14:58, test A). Quit it (Settings → **Quit Layla**) and start it from the menu. Started from VS Code's
 terminal, Voice OS also refuses to quit VS Code: "I will not stop Visual Studio Code: Voice OS itself runs inside
 Visual Studio Code."
 
@@ -705,7 +724,7 @@ Visual Studio Code."
   its own lock. Its Voice OS runs beside the one from the menu: two orbs, both trying to use the microphone, and
   each writes its own audit log.
 - `./voice-os memory` lists every Voice OS process ("2 Voice OS processes are running; one window is expected.").
-  Quit the one you do not want with Settings → Quit Voice OS in its details window.
+  Quit the one you do not want with Settings → **Quit Layla** in its details window.
 
 ### Where the logs are
 
@@ -829,6 +848,7 @@ comes from OCR, so a misread word on a button can be clicked at tier 1.
 |---|---|---|
 | `open reddit` (also `go to stack overflow`, `navigate to hacker news`) | Opens one of 166 popular sites at its fixed https address in Firefox, checked by the page title. The verb is needed: `slack` alone is not a command, `open slack` is. | nothing |
 | `search reddit for kalman filter` (also `search google scholar for model predictive control`, `search amazon for usb microphone`) | The site's own search, or a DuckDuckGo search limited to the site, in a new tab. Up to 10 plain words. | nothing |
+| `Layla, search the ros docs for launch files` (also `Layla, open ros docs`) | Workflow 02, "search ROS 2 documentation": a DuckDuckGo search limited to docs.ros.org, in a new tab; the open goes to https://docs.ros.org/en/rolling/. Both need her name. Say "docs", not "documentation": "search ros documentation for nodes" is not taken as this search. Planned by tests (`tests/test_acceptance_procedures.py::WorkflowTests`), not tried by voice (MANUAL-PENDING). | nothing |
 | `search facebook for cats` | Refused: "I cannot search Facebook by voice. Say open facebook." | never |
 | `open calculator` (also `open gimp`, `open document viewer`) | An installed app of that name first; on this laptop calculator is MATE Calculator. With no app of that name, a web search, as for `open lichess`. | nothing |
 | `open the calculator` (also `open calculator app`) | Looks for an installed app only, never on the web: "There is no app called … on this computer." | nothing |

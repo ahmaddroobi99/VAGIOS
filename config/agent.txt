@@ -25,6 +25,11 @@ route check openrouter groq gemini openrouter-free
 route summary openrouter groq gemini openrouter-free
 route code openrouter groq gemini devdigest
 route change openrouter-pro openrouter groq gemini devdigest
+# Spend caps (none is set; the amounts are yours): "spend_cap <provider> <amount>" caps what one provider may cost in a
+# day, in dollars of the cost it reports (credits for devdigest), counted from state/logs/model-usage.jsonl. When it
+# is reached, Voice OS says so once and asks the next provider until the next day. No line, no cap. A provider that
+# reports no cost (the free tiers) never reaches a cap above 0. A spend_cap line it cannot read keeps everything on
+# this computer.
 # What may be sent to a cloud model. With a local model nothing leaves this computer.
 cloud_page_text yes
 cloud_command_output yes

@@ -25,6 +25,7 @@ from voice_os.screen import (
     find_phrase,
     find_phrases,
 )
+from voice_os.authgate import require
 
 HOME = "https://addons.mozilla.org/en-US/firefox/extensions/"
 SEARCH = "https://addons.mozilla.org/en-US/firefox/search/?q="
@@ -38,6 +39,18 @@ _DAILY_CMDLINE = "stage-desk/index.html"
 
 class ActionError(RuntimeError):
     pass
+
+
+# Said when a stage of the install stops on what the page showed (SPEC-7.7): the step is the person's now, in the
+# throwaway window, which is left open for it.
+HAND_OVER = "You can press Add to Firefox yourself in the throwaway window."
+
+
+class StageFailed(ActionError):
+    """A stage of the install that stopped because the store's page did not show what it waits for (its title, its
+    search results, its Add to Firefox button, the add-on in extensions.json). The person can finish it by hand in the
+    throwaway window (HAND_OVER). A refusal (a page off the store, a profile or window that is not the throwaway one)
+    is an ActionError, never this, and its window is closed."""
 
 
 class ExtensionInstaller:
@@ -76,6 +89,9 @@ class ExtensionInstaller:
             self._search(addon)
             self._download(addon)
             self._settle(addon)
+        except StageFailed as stage:
+            # Handed over (SPEC-7.7): the throwaway window stays open, as after an install, and nothing more is pressed.
+            raise ActionError(f"{stage} {HAND_OVER}") from stage
         except Exception:
             self._stop_ours()
             raise
@@ -100,6 +116,7 @@ class ExtensionInstaller:
             raise ActionError("The throwaway Firefox window did not take focus.")
 
     def _open(self) -> None:
+        require("spawn", "extension.ExtensionInstaller._open")
         safe = safe_profile(self.profile)
         if safe is None:
             raise ActionError(profile_refusal(self.profile))
@@ -132,7 +149,7 @@ class ExtensionInstaller:
             self._go(HOME)
             if not self._wait_title("add-ons for firefox", timeout=20):
                 self._note("open failed")
-                raise ActionError(f"The extensions page did not open. The window said: {self.desktop.title(self.wid)}")
+                raise StageFailed(f"The extensions page did not open. The window said: {self.desktop.title(self.wid)}")
 
     def _search(self, addon: Addon) -> None:
         self._check()
@@ -156,7 +173,7 @@ class ExtensionInstaller:
             self._go(SEARCH + _query(addon.name))
         if not self._wait_title(addon.name, timeout=20):
             self._note("search failed")
-            raise ActionError(f"The search for {addon.name} did not show up.")
+            raise StageFailed(f"The search for {addon.name} did not show up.")
 
     def _download(self, addon: Addon) -> None:
         self._check()
@@ -172,7 +189,7 @@ class ExtensionInstaller:
         self._go(addon.page_url)
         if not self._wait_addon_page(addon):
             self._note("download failed")
-            raise ActionError(f"The page for {addon.name} did not open.")
+            raise StageFailed(f"The page for {addon.name} did not open.")
         # The button is white on blue. Give the page a few paints before falling back. The address is read again
         # before each try: the page may move off the site while it paints.
         for _ in range(4):
@@ -184,7 +201,7 @@ class ExtensionInstaller:
             self._go(addon.download_url)
             return
         self._note("download failed")
-        raise ActionError(f"Could not find the download for {addon.name}.")
+        raise StageFailed(f"Could not find the download for {addon.name}.")
 
     def _settle(self, addon: Addon) -> None:
         """Click Add on the install prompt that names this add-on, then wait for extensions.json to show it.
@@ -224,7 +241,7 @@ class ExtensionInstaller:
             self._dismiss_done()
             return
         self._note("settle failed")
-        raise ActionError(f"{addon.name} was not installed.")
+        raise StageFailed(f"{addon.name} was not installed.")
 
     def _require_amo_address(self, addon: Addon) -> bool:
         """The page's final address, read from the address bar, is still on addons.mozilla.org; else ActionError.

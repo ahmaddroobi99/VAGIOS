@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -216,34 +217,45 @@ class _Amy:
 _ENGINE = _Amy()
 
 
-def speak(text: str, token: CancelToken | None = None) -> None:
-    """Speak ``text``. A cancel token stops playback and leaves the voice loaded."""
+def speak(text: str, token: CancelToken | None = None) -> bool:
+    """Speak ``text``. A cancel token stops playback and leaves the voice loaded.
+
+    True when the words played to the end (or there were none to play); False when Stop came first, or when neither
+    Piper nor espeak could play them, which is logged as "could not speak" (base SPEC-6.12). The log never holds the
+    words. Callers that ignore the answer work as before."""
     if token is not None and token.cancelled:
-        return
+        return False
     words = text.strip()
     if not words:
-        return
+        return True
     argv = speak_argv(words)
     if argv and Path(argv[0]).name == "piper" and shutil.which("aplay"):
         wav = _ENGINE.wav(words)
         if token is not None and token.cancelled:
-            return
+            return False
         if wav and _play(wav, token):
-            return
+            return True
         if token is not None and token.cancelled:
-            return
-    if shutil.which("espeak"):
-        _speak_direct(_espeak(words), token)
+            return False
+    if shutil.which("espeak") and _speak_direct(_espeak(words), token):
+        return True
+    if token is not None and token.cancelled:
+        return False
+    print("speech: could not speak: neither Piper nor espeak played the reply", file=sys.stderr, flush=True)
+    return False
 
 
 def _play(wav: bytes, token: CancelToken | None) -> bool:
-    player = subprocess.Popen(
-        ["aplay", "-q", "-"],
-        stdin=subprocess.PIPE,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+    try:
+        player = subprocess.Popen(
+            ["aplay", "-q", "-"],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        return False
     if player.stdin is not None:
         try:
             player.stdin.write(wav)
@@ -254,14 +266,18 @@ def _play(wav: bytes, token: CancelToken | None) -> bool:
     return player.returncode == 0
 
 
-def _speak_direct(argv: list[str], token: CancelToken | None) -> None:
-    process = subprocess.Popen(
-        argv,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-    )
+def _speak_direct(argv: list[str], token: CancelToken | None) -> bool:
+    try:
+        process = subprocess.Popen(
+            argv,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except OSError:
+        return False
     _wait([process], token)
+    return process.returncode == 0 and not (token is not None and token.cancelled)
 
 
 def _wait(processes: list[subprocess.Popen[bytes]], token: CancelToken | None) -> None:

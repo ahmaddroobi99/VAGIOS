@@ -479,13 +479,31 @@ class SentWhenAllowedTests(PrivateTextTestCase):
 
     def test_command_output_is_sent_and_declared_when_cloud_command_output_is_on(self):
         """Approved data reaches the cloud: with cloud_command_output yes the check carries the output, declared as
-        command_output."""
+        command_output. W5-S B2 moved this pin (towards sending less): it was "cat notes.txt", whose output is a
+        project file's text and now needs cloud_files too (test_file_text_printed_by_a_command_needs_cloud_files);
+        a listing prints no file's text, so "ls" of a project whose file names are the canary words stands for it."""
         rig = Rig(self, on=("cloud_command_output",), project=True)
-        rig.answers["plan"] = plan_of("show my notes", {"run": "cat notes.txt"})
-        rig.say("autopilot show my notes")
+        (rig.folder / "demo" / f"{CANARY['output'][0]}-{CANARY['output'][1]}.txt").write_text("x\n", encoding="utf-8")
+        rig.answers["plan"] = plan_of("list my project", {"run": "ls"})
+        rig.say("autopilot list my project")
         [check] = rig.cloud("check")
         self.assertCarries(check, "output")
         self.assertDeclares(check, "command_output")
+
+    def test_file_text_printed_by_a_command_needs_cloud_files(self):
+        """W5-S B2: "cat notes.txt" prints a project file, so with cloud_command_output yes and cloud_files no its
+        output (the reply and the "last command" line of the next request) reaches no cloud provider, and no record
+        declares files; the person still hears it."""
+        rig = Rig(self, on=("cloud_command_output",), project=True)
+        rig.answers["plan"] = plan_of("show my notes", {"run": "cat notes.txt"})
+        said = rig.say("autopilot show my notes")
+        self.assertIn(CANARY["output"][0], said)
+        self.assertEqual([sent.kind for sent in rig.cloud()], ["plan", "check"])
+        rig.answers["plan"] = plan_of("what windows are open", {"do": "what windows are open"})
+        rig.say("autopilot what windows are open")
+        self.assertNoTrace(rig, "output")
+        for sent in rig.cloud():
+            self.assertDeclares(sent, "files", declared=False)
 
     def test_project_files_are_sent_and_declared_when_cloud_files_is_on(self):
         """Approved data reaches the cloud: with cloud_files yes the check carries the file's text, declared as files."""
@@ -570,6 +588,10 @@ class LocalOnlyTests(PrivateTextTestCase):
                                             {"do": "read this page"})
         rig.local_answers["check"] = CHECKED
         said = rig.say("autopilot show my notes and read this page")
+        # W5-S B1: the local model planned the command after reading the screen's words, and "cat" is not the
+        # person's word, so it waits for approve first (tests/test_untrusted_steps.py); then the plan runs as before.
+        self.assertIn("Say approve to run it", said)
+        said = rig.say("approve")
         self.assertIn(EVERY_PART, said)
         self.assertEqual(rig.cloud(), [])
         self.assertEqual([sent.kind for sent in rig.locally()], ["plan", "check"])

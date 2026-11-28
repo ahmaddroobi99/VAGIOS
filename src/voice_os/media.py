@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from voice_os.controls import MAX_VOLUME
+from voice_os.authgate import require
 
 Runner = Callable[[list[str]], "str | None"]
 
@@ -34,6 +35,12 @@ BLOCKED = ("I cannot read the browser's player from here: a security rule blocks
 
 def run_tool(argv: list[str]) -> str | None:
     """Standard output of one local program, or None when it failed."""
+    require("spawn", "media.run_tool")
+    return _output(argv)
+
+
+def _output(argv: list[str]) -> str | None:
+    """The program call itself, for ``run_tool`` (after the guard) and ``read_tool`` (for a read only)."""
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=3, check=False)
     except (OSError, subprocess.SubprocessError):
@@ -41,6 +48,32 @@ def run_tool(argv: list[str]) -> str | None:
     if result.returncode != 0:
         return None
     return result.stdout
+
+
+# The reads: the bus's list of names, a player's property, the output's volume. Each is one fixed program call that
+# changes nothing (RFC-01 §4.6: a read is tier 0 and the effect guard does not govern it), so "what is playing", the
+# volume asked, the actor's "is a video playing" and a capability's check after its grant's block read the same with
+# the guard enforced (the GATE-3 review's finding 4). Anything else goes through ``run_tool``, the guarded primitive.
+_READ_METHODS = frozenset({"org.freedesktop.DBus.ListNames", "org.freedesktop.DBus.Properties.Get"})
+
+
+def is_read(argv: list[str]) -> bool:
+    """True for a read only: ``gdbus call --session … --method`` ListNames or Properties.Get (one method, nothing
+    after its arguments), or ``wpctl get-volume`` of the default output."""
+    if argv == ["wpctl", "get-volume", _SINK]:
+        return True
+    if argv[: len(_BUS)] != _BUS or argv.count("--method") != 1 or "--" in argv:
+        return False
+    method = argv[argv.index("--method") + 1] if argv.index("--method") + 1 < len(argv) else ""
+    return method in _READ_METHODS
+
+
+def read_tool(argv: list[str]) -> str | None:
+    """Standard output of one read (``is_read``), or None when it failed; anything that is not a read is handed to
+    ``run_tool``, which the effect guard governs."""
+    if not is_read(argv):
+        return run_tool(argv)
+    return _output(argv)
 
 
 def metadata_title(text: str) -> str:
@@ -61,12 +94,15 @@ class Player:
 class Media:
     """MPRIS players on the session bus."""
 
-    def __init__(self, run: Runner = run_tool, sleep: Callable[[float], None] = time.sleep) -> None:
+    def __init__(self, run: Runner = run_tool, sleep: Callable[[float], None] = time.sleep,
+                 read: Runner | None = None) -> None:
         self._run = run
         self._sleep = sleep
+        # Its reads (read_tool) with the real programs; a given runner (a test's) answers both.
+        self._read = read if read is not None else read_tool if run is run_tool else run
 
     def players(self) -> list[str]:
-        out = self._run(
+        out = self._read(
             [
                 *_BUS,
                 "--dest",
@@ -80,7 +116,7 @@ class Media:
         return sorted(set(re.findall(r"'(org\.mpris\.MediaPlayer2\.[A-Za-z0-9_.\-]+)'", out or "")))
 
     def _get(self, name: str, prop: str) -> str:
-        out = self._run(
+        out = self._read(
             [
                 *_BUS,
                 "--dest",
@@ -162,11 +198,13 @@ class Level:
 class Volume:
     """The default PipeWire output, through wpctl."""
 
-    def __init__(self, run: Runner = run_tool) -> None:
+    def __init__(self, run: Runner = run_tool, read: Runner | None = None) -> None:
         self._run = run
+        # Its read (read_tool) with the real program; a given runner (a test's) answers both.
+        self._read = read if read is not None else read_tool if run is run_tool else run
 
     def read(self) -> Level | None:
-        out = self._run(["wpctl", "get-volume", _SINK])
+        out = self._read(["wpctl", "get-volume", _SINK])
         found = re.search(r"Volume:\s*([0-9]+(?:\.[0-9]+)?)(\s*\[MUTED\])?", out or "")
         if found is None:
             return None

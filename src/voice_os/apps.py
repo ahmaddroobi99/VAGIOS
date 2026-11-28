@@ -10,6 +10,7 @@ from typing import Any
 from voice_os.cancel import CancelToken
 from voice_os.desktop import Window
 from voice_os.text import normalize
+from voice_os.authgate import require
 
 
 @dataclass(frozen=True)
@@ -124,7 +125,8 @@ def focus_or_launch(
         cancel.check()
         # Not on the cancel token: the program is yours once started, and Stop, a timeout or quitting Voice OS
         # never ends it (voice_os.cancel). Stop still keeps its window from being brought forward.
-        _spawn(app, spawn)
+        if not _spawn(app, spawn):
+            return f"{app.label} could not be started."
         deadline = time.monotonic() + app.start_seconds
         while time.monotonic() < deadline:
             cancel.check()
@@ -139,13 +141,19 @@ def focus_or_launch(
     return _focus(desktop, app, found, cancel)
 
 
-def _spawn(app: App, spawn: Any) -> subprocess.Popen[bytes] | None:
+def _spawn(app: App, spawn: Any) -> bool:
+    """Start the app's program. False when it could not be started (not installed, not executable: an OSError), so
+    the person hears "Firefox could not be started." instead of a step that did not finish (spec-milestones T14.5)."""
     launcher = spawn or _default_spawn
-    process: subprocess.Popen[bytes] | None = launcher(app.launch)
-    return process
+    try:
+        launcher(app.launch)
+    except OSError:
+        return False
+    return True
 
 
 def _default_spawn(argv: tuple[str, ...]) -> subprocess.Popen[bytes]:
+    require("spawn", "apps._default_spawn")
     return subprocess.Popen(
         list(argv),
         start_new_session=True,

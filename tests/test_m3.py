@@ -28,6 +28,7 @@ from voice_os.runtime import Runtime
 from voice_os.screen import Word
 from tests.test_m1 import Desk
 from tests.test_pagedraft import SitePages
+from tests.grants import with_grant
 
 ROOT = Path(__file__).resolve().parents[1]
 PAGE = "https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
@@ -91,6 +92,7 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse(allowed_page("https://example.com/addon"))
         self.assertFalse(allowed_page("file:///tmp/addon.xpi"))
 
+    @with_grant("spawn")
     def test_open_refuses_the_daily_profile_before_launch(self):
         import voice_os.extension as extension
 
@@ -110,6 +112,7 @@ class ProfileTests(unittest.TestCase):
             extension.subprocess.Popen = original
         self.assertEqual(launched, [])
 
+    @with_grant("spawn")
     def test_throwaway_launch_starts_a_new_process_group(self):
         import voice_os.extension as extension
 

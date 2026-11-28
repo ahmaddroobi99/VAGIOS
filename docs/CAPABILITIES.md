@@ -20,7 +20,7 @@ its category; its effects (what it does to the world: keys, pointer, type, clipb
 cloud_send, memory, network; "none" when it only reads or computes on this computer); whether it can be undone
 (yes, partial, no); and the capability that undoes it. Each audit record of its steps carries them (`Runtime._log`).
 
-159 capabilities, 84 of them from capability packs.
+160 capabilities, 85 of them from capability packs.
 
 | Capability | Base tier | Category | Effects | Reversible | Rollback | Repeat-safe | Timeout | Target | Method | Verification | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -28,13 +28,10 @@ cloud_send, memory, network; "none" when it only reads or computes on this compu
 | `agent_board` | 0 | agent-orchestration | none | yes |  | yes | 8 s | none | read | self_reported | none | coding-agent pipelines and the board of agent jobs | what are the agents doing (0) |
 | `app_status` | 0 | desktop-app-control | none | yes |  | yes | 13 s | app | read | self_reported | app | process control | is firefox responding (0); is mousepad responding (0); is vs code responding (0) |
 | `choose_option` | 0 | desktop-app-control | cloud_send, pointer | partial |  | yes | 60 s | window | read | self_reported | want | choose in apps | choose for me (0); prefer light themes (0); pick the best one for me (0); which one is about robots (0) |
-| `clear_task_context` | 0 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | clear this task context (0) |
 | `cli_answer` | 0 | search-information | spawn | yes |  | yes | 40 s | project | subprocess | self_reported | line, project | plain words to command lines | how long has the computer been on (0); list the files here (0); list the processes (0); show disk usage (0) |
 | `compare_agent_answers` | 0 | agent-orchestration | none | yes |  | yes | 8 s | job | read | self_reported | none | coding-agent pipelines and the board of agent jobs | compare the answers (0) |
 | `correct_remembered_place` | 0 | persistent-memory | memory | partial |  | yes | 5 s | none | file | effect | phrase | remembered context | no recorded phrase |
-| `correct_wrong_memory` | 0 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
 | `describe_editor_extension` | 0 | search-information | none | yes |  | yes | 30 s | none | read | self_reported | editor, name | editor extensions | describe extension python (0) |
-| `discard_change` | 0 | approval-cancellation | file_write | no |  | yes | 5 s | none | file | effect | none |  | discard the change (0) |
 | `editor_extension_commands` | 0 | search-information | none | yes |  | yes | 30 s | none | read | self_reported | editor, name | editor extensions | show the commands of extension python (0) |
 | `editor_extension_settings` | 0 | system-configuration | none | yes |  | yes | 30 s | none | read | self_reported | editor, name | editor extensions | show the settings of extension python (0) |
 | `explain_failures` | 0 | search-information | cloud_send | partial |  | no | 170 s | none | model | self_reported | none |  | why did the tests fail (0) |
@@ -44,9 +41,6 @@ cloud_send, memory, network; "none" when it only reads or computes on this compu
 | `find_folder` | 0 | filesystem | cloud_send | partial |  | yes | 60 s | none | read | self_reported | want | folders by meaning | where do i keep my notes (0); which folder has my projects (0) |
 | `find_home_file` | 0 | filesystem | none | yes |  | yes | 15 s | none | read | self_reported | file |  | where is the file read me dot md (0) |
 | `find_in_files` | 0 | filesystem | none | yes |  | yes | 30 s | project | read | self_reported | words | files by meaning | which project contains my lidar code (0) |
-| `forget_context` | 0 | persistent-memory | memory | no |  | yes | 5 s | none | file | self_reported | none | files by meaning | forget the context (0) |
-| `forget_last` | 0 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | forget that (0) |
-| `forget_project_context` | 0 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
 | `hide_details` | 0 | desktop-app-control | none | yes | `show_details` | yes | 5 s | none | speech | effect | none | details window | hide the details (0) |
 | `hide_hints` | 0 | desktop-app-control | none | yes | `show_hints` | yes | 5 s | none | speech | effect | none | numbers on the screen | hide numbers (0) |
 | `inspect_active_window` | 0 | desktop-app-control | none | yes |  | yes | 2 s | window | read | effect | none |  | read the screen (0) |
@@ -105,6 +99,7 @@ cloud_send, memory, network; "none" when it only reads or computes on this compu
 | `create_folder` | 1 | filesystem | file_write | yes |  | no | 5 s | folder | file | effect | name, where |  | create a folder called notes in my home folder (1) |
 | `describe_screen` | 1 | desktop-app-control | cloud_send | partial |  | yes | 170 s | window | model | self_reported | none |  | describe my screen (1) |
 | `explain_architecture` | 1 | search-information | cloud_send | partial |  | yes | 170 s | project | model | self_reported | project |  | examine its architecture (1); explain the architecture (1); explain the project architecture (1) |
+| `export_task_history` | 1 | filesystem | file_write | yes |  | no | 10 s | none | file | effect | none | task history export | no recorded phrase |
 | `find_on_page` | 1 | browser-interaction | keys, pointer, type | yes |  | no | 20 s | tab | keys | self_reported | text |  | find installation on the page (1) |
 | `find_repository` | 1 | browser-navigation | clipboard, keys, network, pointer, type | yes | `page_control` | yes | 45 s | tab | keys | effect | name |  | no recorded phrase |
 | `focus_application` | 1 | desktop-app-control | pointer, spawn | yes | `key_action` | yes | 8 s | app | subprocess | effect | app |  | focus browser (1); focus file manager (1); focus files (1); focus fire folks (1) |
@@ -159,8 +154,14 @@ cloud_send, memory, network; "none" when it only reads or computes on this compu
 | `switch_tab` | 1 | browser-navigation | keys, pointer | yes | `page_control` | yes | 40 s | tab | keys | effect | name |  | go back to you tube (1); return to git hub (1) |
 | `window_control` | 1 | desktop-app-control | pointer | yes | `window_control` | no | 10 s | window | subprocess | effect | action, window |  | maximize it (1); maximize the window (1); minimize it (1); minimize the window (1) |
 | `apply_change` | 2 | filesystem | file_write, spawn | partial | `undo_change` | no | 640 s | file | file | effect | none |  | apply the change (2) |
+| `clear_task_context` | 2 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | clear this task context (2) |
 | `close_window` | 2 | desktop-app-control | pointer | no |  | no | 12 s | window | subprocess | effect | class, title, wid, window |  | close this window (2) |
+| `correct_wrong_memory` | 2 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
+| `discard_change` | 2 | approval-cancellation | file_write | no |  | yes | 5 s | none | file | effect | none |  | discard the change (2) |
 | `explain_with_claude` | 2 | search-information | cloud_send | no |  | no | 130 s | project | model | self_reported | project |  | ask claude to explain the architecture (2) |
+| `forget_context` | 2 | persistent-memory | memory | no |  | yes | 5 s | none | file | effect | none | files by meaning | forget the context (2) |
+| `forget_last` | 2 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | forget that (2) |
+| `forget_project_context` | 2 | persistent-memory | memory | no |  | no | 5 s | none | file | effect | none | remembered context | no recorded phrase |
 | `move_back` | 2 | recovery-rollback | file_write | yes |  | no | 10 s | file | file | effect | none |  | move it back (2) |
 | `move_download` | 2 | filesystem | file_write | yes | `move_back` | no | 10 s | file | file | effect | file, to |  | move my newest download to my documents folder (2) |
 | `move_files` | 2 | filesystem | file_write | yes | `undo_files` | no | 120 s | folder | file | effect | digest, folder, kind, plan, where | file changes | move these documents into a folder called reports (2) |

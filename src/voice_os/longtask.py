@@ -242,6 +242,10 @@ class LongTasks:
     def __init__(self, actor: Any, wall: Callable[[], float] = time.time) -> None:
         self.actor = actor
         self.wall = wall
+        # The task store, for "export my task history" (voice_os.taskexport, a pack: its run is given the runtime).
+        runtime = getattr(actor, "runtime", None)
+        if runtime is not None:
+            runtime.task_store = actor.tasks
 
     def budget(self, task: StoredTask, _index: int) -> str | None:
         """Hooks.budget: None for a task with no budget, "" while it has room, or why it stops (kept with it)."""

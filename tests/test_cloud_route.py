@@ -24,6 +24,7 @@ from voice_os.assistant import Answer
 from voice_os.llm import ModelChain
 from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.report import AgentSettings
+from tests.grants import with_grant
 
 FLASH = "OpenRouter deepseek/deepseek-v4.1-flash"
 GROQ = "Groq llama-3.3-70b"
@@ -401,6 +402,7 @@ class ShippedChainTests(unittest.TestCase):
                          "The cloud models changed since I asked, so I sent nothing. Say it again.")
         self.assertEqual(transport.seen, [])
 
+    @with_grant("cloud_send")
     def test_a_router_that_picks_any_model_never_gets_routed_text(self):
         from dataclasses import replace
 

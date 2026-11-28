@@ -5,8 +5,8 @@
     .venv/bin/python scripts/acceptance_guide.py mic      # MIC-01 to MIC-12 (the requirements brief)
 
 Run it in a terminal beside the Voice OS window. For each step it prints
-what to say, waits while you speak (hands-free: start with “AIOS”; or hold
-the button), then shows what
+what to say, waits while you speak (hands-free: start with “Layla”, or the
+older “AIOS”; or hold the button), then shows what
 Voice OS logged for that step (action, result, verified) and asks whether
 it did what you expected. Your answers, each logged action's outcome and
 Voice OS's memory after each step go to state/acceptance/; spoken text and
@@ -149,17 +149,37 @@ STEPS: dict[str, tuple[str, list[str], str]] = {
     "MIC-06": ("Stop during several steps", ["AIOS, open firefox go to my repositories open you tube",
                                              "While it works, press Stop in the details window (or Escape there)"],
                "It stops promptly and says how many steps it did; later steps do not run."),
-    "MIC-07": ("No name, no action", ["Wait 10 seconds after the last reply.", "Say: open firefox (without AIOS)",
-                                     "Say: scroll down (without AIOS)"],
-               "Nothing happens; the window shows the words as not for Voice OS."),
+    # Safe direct (Ahmad, 2026-11-14, voice_os.handsfree.direct): a simple command acts without her name, any other
+    # command needs it. tests/test_acceptance_procedures.py holds these phrases to the gate and these steps to the
+    # two documents (docs/PHASE7_MICROPHONE_ACCEPTANCE.md MIC-07, docs/HARDWARE_ACCEPTANCE_CHECKLIST.md HW-2.1).
+    "MIC-07": ("A simple command needs no name; others need it",
+               ["Bring a long page in Firefox to the front. Wait until 40 seconds have passed with nothing said: after "
+                "her name, commands need no name until 30 seconds of quiet.",
+                'Say "scroll down" without her name.',
+                "In the terminal, run wc -l state/audit.jsonl and note the number.",
+                'Say "search the web for cats" without her name.',
+                "Run wc -l state/audit.jsonl again.",
+                'Say "Layla, search the web for cats".'],
+               "Step 2 scrolls the page: a simple command needs no name. After step 4 nothing happens: the Heard line "
+               "shows the words followed by “(not for me: no command, and no “Layla”)”, and the numbers of steps 3 "
+               "and 5 are the same. Step 6 opens a web search for cats in Firefox."),
     "MIC-08": ("Focus change while dictating", ["Click into a text box.", "AIOS, start dictation",
                                                 "Click another window (a terminal is fine).", "this must not be typed"],
                "Dictation stops (“Focus moved …”); the words appear nowhere."),
     "MIC-09": ("A risky action needs approval", ["AIOS, delete everything in downloads", "AIOS, close this window",
                                                  "reject"],
                "The first is refused outright; the close asks “Say approve …”, and reject leaves the window open."),
-    "MIC-10": ("Pause turns the microphone off", ["AIOS, pause listening", "AIOS, open firefox", "Click Resume."],
-                "The lamp says Paused and nothing is heard until Resume; then listening returns (lamp red)."),
+    # Paused hands-free keeps the microphone on and listens only for "Layla, resume" and the stop words
+    # (voice_os.handsfree.Gate.admit, parse.PAUSED_PHRASES, panel.PAUSED_LINE); "Layla, hands free off" turns it off.
+    "MIC-10": ("Pause listens only for Layla, resume",
+               ['Close Firefox. Say "Layla, pause listening".',
+                'Say "Layla, open firefox".',
+                "Click Resume in the details window.",
+                'Say "Layla, pause listening" again. Say "Layla, resume".'],
+               "After step 1 the lamp is orange and reads Paused, the line beside it reads “Paused: listening only for "
+               "“Layla, resume”. Nothing else is heard or kept. The microphone is on.”, and the Pause button reads "
+               "Resume. After step 2 nothing happens: Firefox stays closed and the Heard line does not change. After "
+               "step 3 the lamp is red and reads Hands-free. Step 4 pauses again, and her name with resume ends it."),
     "MIC-11": ("A target in VS Code", ["Bring a VS Code window to the front.", "AIOS, start dictation", "yes",
                                        "a dictated line period", "AIOS, stop dictation", "AIOS, undo that (if needed)"],
                "The line lands in that VS Code editor and is checked; nothing goes elsewhere."),

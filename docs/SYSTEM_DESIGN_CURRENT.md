@@ -237,12 +237,13 @@ The desktop adapter uses X11/window-manager information, `xdotool`, `wmctrl`, cl
 
 Targets are bound to appropriate evidence: window identifiers and process lifetimes, browser tab/URL identity, file metadata, repository roots, app-process sets, jobs or output directories. Revalidation happens after waiting for approval and immediately before acting. Missing or ambiguous identity can cause refusal. Same-title browser tabs remain weaker to distinguish without the Bridge.
 
-The Firefox companion is a **reader**, not an action executor. Current add-on version is 0.2.2, using Manifest V2. It reads the active tab of the last-focused browser window and reports structured page observations; a private tab yields no report. Password fields/private windows are excluded; control names are derived from labels rather than current field values.
+The Firefox companion is a **reader**, not an action executor. Current add-on version is 0.3.0 (since b1741c3b; 0.2.2 before), using Manifest V2. It reads the active tab of the last-focused browser window and reports structured page observations; a private tab yields no report. Password fields/private windows are excluded; control names are derived from labels rather than current field values.
 
 | Bridge property | Contract |
 |---|---|
 | Transport | Loopback HTTP, normally port 47863 |
 | Pairing | Private token in `state/browser-bridge.token`, paired explicitly in the add-on |
+| Challenge | `POST /v1/challenge`, asked without the token: the server proves it holds the pairing token (HMAC-SHA256 over nonce, context and port) before the add-on sends anything (add-on 0.3.0) |
 | Poll | `GET /v1/poll`, long-poll for `snapshot` or `text` jobs |
 | Reply | `POST /v1/result`, validated job result |
 | Limits | 512,000-byte body, 400 controls, 200 headings, 40,000 page-text characters |

@@ -19,6 +19,7 @@ from voice_os import authgate, authz, consent
 from voice_os.assistant import Answer
 from voice_os.installcap import browser_capabilities
 from voice_os.report import AgentSettings
+from tests.grants import with_grant
 
 
 class Cloud:
@@ -441,6 +442,7 @@ class StopTests(unittest.TestCase):
                 ends = [event["event"] for event in actor.gateway.effects.events if event["capability"] == sender]
                 self.assertEqual(ends[-1], "cancelled")
 
+    @with_grant("cloud_send")
     def test_a_runtime_send_is_bounded_by_its_step_s_token(self):
         from types import SimpleNamespace
 
@@ -674,7 +676,8 @@ ASK_SITES = {("assistant", "_explain"): 2,  # Claude with the step's token (N-4)
 # these sends are pinned too: the Claude SDK's messages.create and messages.stream, a cloud model's _ask_model and
 # _ask_prompt, and every direct urlopen (a model's HTTP request, and the network reads that are no model's).
 LOW_SENDS = {
-    ("assistant", "Assistant.ask", "messages.create"): 1,  # the Claude SDK's send, inside the step's decided route
+    # the Claude SDK's send, inside the step's decided route: since GATE-3 through the guarded assistant._create
+    ("assistant", "_create", "messages.create"): 1,
     ("llm", "CloudModel.ask", "_ask_model"): 2,  # a provider's model, then its fallback model
     ("llm", "CloudModel._ask_model", "_ask_model"): 1,  # its one retry with fewer tokens
     ("llm", "CloudModel._ask_model", "_ask_prompt"): 1,  # the one request a model's ask makes
@@ -700,7 +703,7 @@ COMPUTED_GETATTRS = {
     ("agentpipes", "Pipeline.load"): 1, ("bridge", "BridgedScreen.__getattr__"): 1, ("consent", "decide"): 1,
     ("consent", "_allowed"): 1, ("consent", "Gated.__getattr__"): 1, ("console/catalog", "entry"): 2,
     ("console/server", "ConsoleHandler._info"): 1, ("contracts", "ActionSpec.__post_init__"): 1,
-    ("forms", "_hidden_page"): 1, ("theater/scenes", "Director.editor"): 1,
+    ("forms", "_page_roles"): 1, ("theater/scenes", "Director.editor"): 1,
 }
 # The receivers whose ``ask`` is a question, never a model: the broker, the hooks, the questions module, the gateway.
 QUESTION_ASKS = frozenset({"self.broker", "self.hooks", "questions", "self.gateway"})
@@ -1347,10 +1350,12 @@ class ClosedFileTests(unittest.TestCase):
         from voice_os import motion, report, webresults
 
         self.assertEqual(report.KNOWN_SETTINGS - {*report.SWITCHES, "providers", "route", "autonomy"},
-                         {"animate", "glide_ms", "typing_delay_ms", "scroll_delay_ms", "page_fetch"})
+                         {"animate", "glide_ms", "typing_delay_ms", "scroll_delay_ms", "page_fetch", "effect_guard",
+                          "spend_cap"})
         path = Path(tempfile.mkdtemp()) / "agent.txt"
-        path.write_text("glide-ms: 100\nanimate=no\npage-fetch no\n")
+        path.write_text("glide-ms: 100\nanimate=no\npage-fetch no\neffect-guard: observe\n")
         self.assertEqual((motion.load_motion(path).glide_ms, motion.load_motion(path).animate), (100, False))
+        self.assertEqual(report.read_guard(path), "observe")  # GATE-3: the effect guard's setting, read the same way
         with mock.patch.object(report, "AGENT_FILE", path):
             self.assertFalse(webresults.fetch_allowed())
         self.assertEqual(report.settings_problem(path), "")
@@ -1541,6 +1546,7 @@ class RetrySentTests(unittest.TestCase):
         return CloudModel(provider, environ={provider.key_env: "test-key"}, key_file=Path("/nonexistent"),  # type: ignore[attr-defined]
                           opener=opener, usage=None)
 
+    @with_grant("cloud_send")
     def test_a_retry_that_never_left_does_not_unsay_a_request_that_did(self):
         import socket
         import urllib.error
@@ -1582,6 +1588,7 @@ class RetrySentTests(unittest.TestCase):
             answer = consent.gated(actor, ModelChain([self._model(alpha, [refused])]), "answer_question").ask("q")
         self.assertFalse(answer.sent)
 
+    @with_grant("cloud_send")
     def test_claude_s_own_retry_keeps_a_request_that_left(self):
         from pathlib import Path
 
@@ -1612,6 +1619,7 @@ class RetrySentTests(unittest.TestCase):
 class ClaudeStopTests(unittest.TestCase):
     """GATE-2 fix round 2, the consent re-check's N-4: nothing goes to the Claude API after Stop."""
 
+    @with_grant("cloud_send")
     def test_the_sdk_retries_nothing_and_an_answer_after_stop_is_not_used(self):
         from pathlib import Path
         from types import SimpleNamespace

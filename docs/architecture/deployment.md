@@ -4,7 +4,7 @@
 
 | Command | What it does |
 |---|---|
-| `./voice-os` | Opens the push-to-talk window (one at a time; a second start brings it forward) |
+| `./voice-os` | Shows the orb and listens hands-free, unless you turned listening off (one at a time; a second start brings it forward) |
 | `./voice-os run "phrase"` | One phrase through the same actor, then exit; `--dry-run`, `--read-only` |
 | `./voice-os check` | Speech models, desktop tools, capture devices, accessibility, GTK |
 | `./voice-os hear` | Records about 4 s after Enter; level, clipping, what each pass heard. Saves nothing |

@@ -11,6 +11,7 @@ the project's files are sent as data and the system prompt says so.
 
 from __future__ import annotations
 
+import http.client
 import importlib.util
 import os
 import re
@@ -25,6 +26,7 @@ from voice_os.files import WITHHELD, Bundle, project_bundle, scrub_text
 from voice_os.models import METRICS, Choice, Fetch, ModelManager, available_mib, http_fetch
 from voice_os.projects import resolve
 from voice_os.paths import ROOT
+from voice_os.authgate import require
 
 MODEL = "claude-opus-5-5"
 LABEL = "Claude Opus 5.5"
@@ -131,6 +133,7 @@ class Assistant:
         """One request to Claude. ``cancel`` (the step's token): no request is sent after Stop (the SDK's own retry is
         off; Voice OS's checks Stop first), and an answer that comes after it is not used ("Stopped."; the consent
         re-check's N-4)."""
+        require("cloud_send", "assistant.Assistant.ask")
         problem = self.ready()
         if problem:
             return Answer(problem=problem, sent=False)
@@ -144,7 +147,8 @@ class Assistant:
             if _stopped(cancel):
                 return Answer(problem="Stopped.")
             try:
-                response = sender.beta.messages.create(
+                response = _create(
+                    sender,
                     model=MODEL,
                     max_tokens=MAX_TOKENS,
                     betas=[FALLBACK_BETA],
@@ -178,6 +182,12 @@ class Assistant:
         if not text:
             return replace(meta, problem="Claude returned no answer.")
         return replace(meta, text=" ".join(text.split()))
+
+
+def _create(sender: Any, **request: Any) -> Any:
+    """One request through the Anthropic SDK (its ``messages.create``): each attempt checked by the effect guard."""
+    require("cloud_send", "assistant._create")
+    return sender.beta.messages.create(**request)
 
 
 def _stopped(cancel: Any) -> bool:
@@ -316,15 +326,21 @@ class LocalModel:
             problem = "The local model did not answer in time."
         except urllib.error.HTTPError as error:
             problem = f"The local model server had an error, status {error.code}."
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, http.client.HTTPException) as error:  # a reply cut short (llm CUT)
             problem = "The local model server stopped answering."
             from voice_os.llm import may_have_left
 
             sent = may_have_left(error)
-        if reply is None:
+        if problem:
             self.manager.record(choice, None, time.monotonic() - began, problem)
             return Answer(problem=problem, sent=sent)
-        text = speakable(str((reply.get("message") or {}).get("content") or ""))
+        if not isinstance(reply, dict):
+            # It answered, with JSON that is no chat reply (a list, null): no answer, never an error (WS07-D1).
+            problem = "The local model sent an answer I could not read."
+            self.manager.record(choice, None, time.monotonic() - began, problem)
+            return Answer(problem=problem)
+        message = reply.get("message")
+        text = speakable(str((message if isinstance(message, dict) else {}).get("content") or ""))
         meta = Answer(
             model=str(reply.get("model") or choice.model),
             asked=f"local:{choice.model}",

@@ -29,6 +29,7 @@ from voice_os.controls import Control, control_command
 from voice_os.desktop import Desktop
 from voice_os.parse import parse
 from voice_os.registry import CAPABILITIES, tier_for
+from tests.grants import with_grant
 
 SRC = Path(__file__).resolve().parents[1] / "src"
 
@@ -661,11 +662,13 @@ class SenderTests(unittest.TestCase):
             return False
         return True
 
+    @with_grant("signal")
     def test_the_signal_goes_through_the_pidfd_of_the_same_process(self):
         self.assertEqual(procctl.send_signal(4242, signal.SIGTERM, 5000), "")
         self.assertEqual(self.sent, [(self.opened[0], signal.SIGTERM)])
         self.assertTrue(self._closed())
 
+    @with_grant("signal")
     def test_a_number_that_a_newer_process_took_is_never_signalled(self):
         # The process asked to quit ended and a new one took its number: the start time differs.
         self.proc.end(4242)
@@ -676,6 +679,7 @@ class SenderTests(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertTrue(self._closed())
 
+    @with_grant("signal")
     def test_an_ended_process_is_not_signalled(self):
         self.proc.end(4242, zombie=True)
         self.assertEqual(procctl.send_signal(4242, signal.SIGTERM, 5000), "gone")
@@ -684,6 +688,7 @@ class SenderTests(unittest.TestCase):
         self.assertEqual(self.sent, [])
         self.assertTrue(self._closed())
 
+    @with_grant("signal")
     def test_a_refused_signal_says_why_and_the_pidfd_is_closed(self):
         self.send_error = PermissionError(1, "Operation not permitted")
         self.assertEqual(procctl.send_signal(4242, signal.SIGTERM, 5000), "it is not permitted")

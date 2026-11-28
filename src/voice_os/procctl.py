@@ -48,6 +48,7 @@ from typing import Any
 from voice_os.apps import _ALIASES, APPS, _candidates, focus_or_launch
 from voice_os.desktop import Desktop
 from voice_os.packs import Match, Pack, PackCapability
+from voice_os.authgate import require
 
 PROC = Path("/proc")
 # How long a quit may take before Voice OS says the app is still running; tests shorten these.
@@ -164,7 +165,9 @@ Sender = Callable[[int, int, int], str]
 
 
 def send_signal(pid: int, number: int, start: int) -> str:
-    """The signal to the process (pid, start) through a pidfd, so a PID reused in between is never signalled."""
+    """The signal to the process (pid, start) through a pidfd, so a PID reused in between is never signalled: the
+    signal of stop_app, restart_app and force_stop_app, under their grant (the effect guard's signal primitive)."""
+    require("signal", "procctl.send_signal")
     try:
         handle = os.pidfd_open(pid)
     except ProcessLookupError:

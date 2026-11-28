@@ -27,6 +27,7 @@ from voice_os.cancel import CancelToken
 from voice_os.controls import control_command
 from voice_os.parse import command_phrases
 from voice_os.registry import CAPABILITIES, tier_for
+from tests.grants import with_grant
 
 
 def _touch(path: Path, text: str = "x", age: float = 0.0) -> Path:
@@ -700,6 +701,7 @@ class CrashRecoveryTests(FileOpsCase):
             filejournal.execute(plan, self.state, CancelToken())
         return plan
 
+    @with_grant("file_write")
     def test_a_crash_after_a_move_is_resolved_by_where_the_file_is(self):
         files = self.robotics()
         self.remember()
@@ -717,6 +719,7 @@ class CrashRecoveryTests(FileOpsCase):
                                               "Documents/Robotics.")
         self.assertTrue(all(path.exists() for path in files.values()))
 
+    @with_grant("file_write")
     def test_a_crash_before_a_move_counts_it_as_not_done(self):
         files = self.robotics()
         self.remember()
@@ -730,6 +733,7 @@ class CrashRecoveryTests(FileOpsCase):
         self.say("approve")
         self.assertTrue(all(path.exists() for path in files.values()))
 
+    @with_grant("file_write")
     def test_a_new_request_after_a_crash_first_says_what_happened(self):
         self.robotics()
         self.remember()
@@ -743,6 +747,7 @@ class CrashRecoveryTests(FileOpsCase):
         self.assertTrue(self.say("organize my robotics notes").startswith("Say approve to move 2 files into "
                                                                           "Documents/Robotics. "))
 
+    @with_grant("file_write")
     def test_an_interrupted_undo_goes_on_after_a_restart(self):
         files = self.robotics()
         self.remember()
@@ -921,6 +926,7 @@ class ReviewFindingTests(FileOpsCase):
         with mock.patch.object(filejournal, "move_noreplace", crashing), self.assertRaises(_Crash):
             filejournal.execute(plan, self.state, CancelToken())
 
+    @with_grant("file_write")
     def test_an_undo_planned_while_another_process_held_the_batch_is_refused_when_the_batch_moved_on(self):
         files = self.robotics()
         self.remember()

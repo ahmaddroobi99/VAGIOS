@@ -31,9 +31,13 @@ from voice_os.authz import NEVER, owner_tier as owner_tier, verdict_for
 # (voice_os.authgate.EffectLog: every decision and effect of the gateway, C2), moved to effects.jsonl.1 at its limit,
 # with the lock its writers share (effects.jsonl.lock), is the same kind of sink (C2 audit completeness, the owner's
 # approval of 2026-11-18). The trail's writers share a lock too since GATE-2 fix round 1 (approvals.jsonl.lock, the C2
-# review's L3): it holds nothing, and it is the trail's own.
+# review's L3): it holds nothing, and it is the trail's own. The effect guard's own record (voice_os.authgate.OBSERVED:
+# each effect reached without a live grant, written only when config/agent.txt turns the guard on), moved to
+# effect_guard.old.jsonl at its limit, and its lock, are the same kind of sink: until GATE-3 step 2 its lines were in
+# the approvals trail, which keeps its retention now that they have a file of their own (for Ahmad to confirm).
 AUDIT_SINKS = ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl", "effects.jsonl", "effects.jsonl.1",
-               "effects.jsonl.lock", "approvals.jsonl.lock")
+               "effects.jsonl.lock", "approvals.jsonl.lock", "effect_guard.jsonl", "effect_guard.old.jsonl",
+               "effect_guard.jsonl.lock")
 
 # Also written in every mode, outside voice commands, allowed by the owner (2026-11-14) as named exceptions because
 # they keep the app working or are the person's own choice in the window, not a voice operation: the single-instance

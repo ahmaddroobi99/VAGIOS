@@ -10,14 +10,19 @@ More to read:
 
 - [docs/USER_GUIDE.md](docs/USER_GUIDE.md): start, speak, dictate, stop, approve, resume, and what to do when something goes wrong.
 - [docs/CAPABILITIES.md](docs/CAPABILITIES.md): every capability, its tier, and phrases that reach it. `scripts/capability_catalog.py` writes it from the code; do not edit it by hand.
-- [docs/TRACEABILITY.md](docs/TRACEABILITY.md): each requirement, the code that meets it, and its test.
+- [docs/TRACEABILITY.md](docs/TRACEABILITY.md): each requirement, the code that meets it, and its test, as of 2026-11-03.
+  It is superseded by `docs/aios/FINAL_REQUIREMENTS_TRACEABILITY.md` and its tables under `docs/aios/requirements/`
+  (from branch `docs/requirements-final`, merged into `integrate/finish-2026-11-22` after `250b2449`).
 - [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md): what is missing, what is limited, and what was never tried live.
+- [CHANGELOG.md](CHANGELOG.md): version 1.0.0, what each merge brought, and what an upgrade changes in `state/`.
+- [docs/runbooks/](docs/runbooks/README.md): what to do when `./voice-os check` reports a failure.
 
-**Where this work stands (2026-11-08).** M8.1 part 2 passed automated verification on `feat/p8-contract` in the existing
-`p8-contract` worktree. It unifies capability contracts and binds approvals to observed targets and prepared
-steps. Results, remaining work and live acceptance are recorded in [docs/STATUS.md](docs/STATUS.md) and
-[docs/TESTLOG.md](docs/TESTLOG.md). This branch has not replaced the running application. Live browser,
-microphone and desktop acceptance remains MANUAL-PENDING.
+**Where this work stands (2026-11-22).** Version 1.0.0 ([CHANGELOG.md](CHANGELOG.md)). The code this README
+describes is the integration branch `integrate/finish-2026-11-22` at `250b2449`, a local branch: merging it into
+`main` and pushing wait for Ahmad's word. Automated tests run on fakes; results are in [docs/TESTLOG.md](docs/TESTLOG.md)
+and the entries not yet collected into it, `docs/log.d/*.testlog.md`. Live browser, microphone and desktop acceptance
+remains MANUAL-PENDING ([docs/HARDWARE_ACCEPTANCE_CHECKLIST.md](docs/HARDWARE_ACCEPTANCE_CHECKLIST.md)); what is
+missing or limited is in [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md).
 
 An approval now covers the prepared command, its target and its preview. If the window, tab, process, file,
 repository or proposed summary content changes, ask for the command again to review a fresh approval.
@@ -27,6 +32,126 @@ commands. Older stored action-spec formats are refused and require a fresh plan.
 
 ## Run
 
+### Prerequisites
+
+What Voice OS needs. `./voice-os check` (`src/voice_os/__main__.py`, `_check`) checks the speech models, the tools,
+the microphone and GTK of this list:
+
+- An X11 desktop session (see [Supported desktop](#supported-desktop)).
+- Python 3.14 (`pyproject.toml`: `requires-python = ">=3.14"`) in this repository's `.venv`, made with
+  `--system-site-packages` so it sees GTK and accessibility from the system, holding `vosk==0.3.45` and
+  `anthropic==1.15.0` (`requirements.txt`). Run Voice OS with `./voice-os`, which uses that `.venv`.
+- The programs `check` looks up on `PATH`: `arecord` (package `alsa-utils`), `xdotool`, `tesseract`
+  (`tesseract-ocr`), `xclip`, `espeak`, `firefox` and `import` (`imagemagick`). Window reads also use `wmctrl`
+  (package `wmctrl`) and `xprop` (`x11-utils`), which `check` does not look up.
+- GTK 3 for Python (`python3-gi`, `gir1.2-gtk-3.0`): `check` exits 1 without it. Accessibility (`pyatspi`, package
+  `python3-pyatspi`) is optional: without it, field resume uses the keyboard.
+- The offline speech models in `models/`, which are not in git: `models/vosk-model-small-en-us-0.15` for commands
+  (required) and `models/vosk-model-en-us-0.22-lgraph` for dictation (optional; the small one is used without it).
+- A microphone that `arecord -l` lists.
+- Optional: the Piper voice Amy (espeak speaks when Piper or the voice file is missing), a model for open requests (an
+  Ollama server on this computer, or provider keys in `~/.config/voice-os/.env`, mode 600; see `config/agent.txt`),
+  and the Firefox Bridge add-on (`browser-extension/voice-os-bridge`).
+
+`./voice-os check` prints a line for each speech model, each tool it looks up, the voice, the microphone, the
+speaker, the desktop session, the host (CPU, memory, graphics and a tier), accessibility and GTK, and exits 1 when a
+speech model, a tool, the microphone or GTK is missing, or when the CPU model or the memory total cannot be read
+(`Tier: none (…)`). Its other lines (no speaker, the desktop session, accessibility, the approved projects, the model
+chain, what may go to a cloud model, the Claude key, hands-free listening and start at login) never change the exit
+code. [docs/runbooks/](docs/runbooks/README.md) has the fix for each failure. Installing
+a package or downloading a model is Ahmad's decision: Voice OS does neither (AGENTS.md section 3).
+
+### Supported desktop
+
+Voice OS supports an **X11** session; it is developed and run on Ubuntu 26.04 with the **Xfce** desktop (Xubuntu)
+under X11 (`docs/ENV.md`: `XDG_SESSION_TYPE=x11`, `XDG_CURRENT_DESKTOP=XFCE`). **Wayland is not supported.** Voice OS
+reads windows and acts on them with `xdotool` (keys, typing, clicks, the window in front), `wmctrl` (listing and
+activating windows) and `xprop` (window properties), and its orb is an X11 override-redirect window. These talk to the
+X server: under Wayland they cannot see or drive other applications' windows, so window reads, typing, clicks and
+their checks fail. There is no Wayland layer (`docs/ARCHITECTURE.md` section 14; detailed-a DES-010).
+`./voice-os check` prints a `Desktop session:` line from `XDG_SESSION_TYPE` (`sysinfo.desktop_session_line`), which
+warns on Wayland or when the type is not set; it is a warning and does not change the exit code. On a Wayland login,
+choose an X11 (Xfce) session at the login screen instead.
+
+### From a clean checkout to a running Layla
+
+One procedure, in order. It was written on 2026-11-27 from the code at `820742e3` (each step names the file that
+runs it) and from this laptop, where everything was already installed. **It has never been tried on a clean machine
+(MANUAL-PENDING).** Steps 1 to 4 install or download things: each is Ahmad's decision (AGENTS.md section 3), and
+Voice OS never does any of them itself.
+
+1. **System packages** (Ubuntu 26.04 names; each is installed on this laptop, `dpkg-query -W`, 2026-11-27). Needs
+   Ahmad's word:
+
+   ```bash
+   sudo apt install python3-venv python3-gi gir1.2-gtk-3.0 python3-pyatspi \
+     alsa-utils xdotool wmctrl x11-utils tesseract-ocr xclip espeak imagemagick firefox
+   ```
+
+   Python itself is the system `python3` (3.14 on Ubuntu 26.04, `docs/ENV.md`). What each package is for is under
+   [Prerequisites](#prerequisites) and in [docs/runbooks/tool-missing.md](docs/runbooks/tool-missing.md).
+2. **The `.venv`**, with the command the launcher itself prints when it is missing (`voice-os`, the shell script at
+   the top of the checkout). Run in the checkout; `pip` downloads `vosk` and `anthropic`, so it needs Ahmad's word:
+
+   ```bash
+   python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt
+   ```
+
+   Without `.venv/bin/python`, every `./voice-os` command prints `Missing <checkout>/.venv. Create it with: …` and
+   exits 1. Without `--system-site-packages` the venv cannot see GTK, and `check` prints `GTK: MISSING`.
+3. **The speech models** go in `models/` in the checkout (not in git: `.gitignore` lists `/models`), one folder per
+   model, unpacked so that its `conf` folder is directly inside (`src/voice_os/paths.py`):
+   - `models/vosk-model-small-en-us-0.15/` — required: every command is heard with it.
+   - `models/vosk-model-en-us-0.22-lgraph/` — optional: dictation uses it when it is there, the small one otherwise.
+
+   Downloading them is Ahmad's step; Voice OS never downloads a model (`stt.ensure_model`). Where they come from and
+   the commands are in [docs/runbooks/speech-model-missing.md](docs/runbooks/speech-model-missing.md). In a worktree,
+   link the main checkout's `models/` instead.
+4. **Optional:** a model for open requests (an Ollama server on this computer, or your provider keys in
+   `~/.config/voice-os/.env`, mode 600; `config/agent.txt` says which); without one, the fixed commands still work.
+   The Firefox Bridge add-on (`browser-extension/voice-os-bridge`, see its README). The Piper voice: its paths are
+   fixed in `src/voice_os/speech.py` to a folder of this laptop (`/home/ahmad/Projects/ClassroomOS/…`), so on any
+   other machine espeak speaks.
+5. **Check:**
+
+   ```bash
+   ./voice-os check
+   ```
+
+   It must exit 0. A failing line (`MISSING`, `missing at`, `Microphone: none listed`, `Tier: none (…)`) has its fix
+   in [docs/runbooks/](docs/runbooks/README.md); the `Desktop session:` line must say `X11`. To hear what the
+   microphone gives, `./voice-os hear` records about 4 seconds after Enter and prints what it heard; nothing is saved.
+6. **Menu entry (optional):**
+
+   ```bash
+   ./voice-os install               # or: ./voice-os install --autostart
+   ```
+
+   It writes `~/.local/share/applications/voice-os.desktop`, shown in the applications menu as **Layla**, which starts
+   this checkout's `./voice-os`; `--autostart` also writes `~/.config/autostart/voice-os.desktop`
+   (`src/voice_os/lifecycle.py`). It prints `Layla is in the applications menu.`, and leaves alone (exit 1) an entry
+   there that Voice OS did not write. `./voice-os uninstall` removes both.
+7. **First start**, from a terminal in an X11 session (or from the menu entry **Layla**):
+
+   ```bash
+   ./voice-os
+   ```
+
+   The orb appears at the bottom of the window in front; the details window stays hidden (right-click the orb to show
+   it). Listening is on from the first start (`lifecycle.hands_free_wanted`), so the orb's lamp is red: the microphone
+   is on. Without a display it prints `The status window needs a graphical session.`; when one Voice OS already runs it
+   prints `Voice OS is already running.` and shows that one's details window. The first time the details window
+   shows, it asks **Start Layla when you log in?** (**Yes** or **Not now**).
+8. **First spoken command:** say `what can I say`. It is a simple command, so it needs no name: Layla speaks a short
+   overview, who she is, what she can do, and then “Say help with, then a topic: sites, video, writing, windows, code,
+   files, or everyday.” `help with sites` speaks one topic's commands, `Layla, list every command` (it needs her
+   name) speaks them all, and the details window lists every phrase. Then try one with her name:
+   `Layla, search the web for cats`. When nothing happens, see [docs/USER_GUIDE.md](docs/USER_GUIDE.md) section 7, "Nothing happens".
+9. **Quit:** right-click the orb, then Settings → **Quit Layla** in the details window. Started from a terminal,
+   Ctrl+C there quits too (`panel.py` handles SIGINT, SIGTERM and SIGHUP). Closing the details window only hides it.
+
+### Start
+
 ```bash
 ./voice-os
 ```
@@ -35,7 +160,7 @@ What shows is the **orb**: a small dark pill 16 pixels above the bottom centre o
 
 The orb's circle has the colour of the lamp: grey while the microphone is off, red while it is on, orange while Voice OS works or is paused, blue while it speaks, purple while an approval waits, and for a few seconds after an action green (Done), dark red (Failed, Refused) or orange (Stopped, Unconfirmed). It pulses only while Voice OS listens, speaks or works. When the microphone is on while the circle has another colour, a red dot on the circle says so.
 
-The **details window** is the big window from before: the transcript, the plan, a waiting approval, the Pause and Stop buttons, the phrase list and Settings. It is hidden at start. A right click on the orb, `show the details`, or starting `./voice-os` again shows it; only one Voice OS runs at a time. `hide the details`, another right click, or the window's close button hides it, and Voice OS keeps running. To end Voice OS, use Settings → **Quit Voice OS** in the details window. Settings → **Open this window when Voice OS starts** opens it together with the orb; it is kept as `"ui": "window"` in `state/settings.json`.
+The **details window** is the big window from before: the transcript, the plan, a waiting approval, the Pause and Stop buttons, the phrase list and Settings. It is hidden at start. A right click on the orb, `show the details`, or starting `./voice-os` again shows it; only one Voice OS runs at a time. `hide the details`, another right click, or the window's close button hides it, and Voice OS keeps running. To end Voice OS, use Settings → **Quit Layla** in the details window. Settings → **Open this window when Layla starts** opens it together with the orb; it is kept as `"ui": "window"` in `state/settings.json`.
 
 The assistant is called **Layla** (2026-11-10; the program and its folder keep the name Voice OS). Listening is on unless you turned it off: Settings → **Hands-free: listen for commands** is the same switch as the orb's left click, and “hands free on” or “off” turns it by voice. Simple commands need no name (Ahmad, 2026-11-14): one fixed command that needs no approval and changes no data, such as “open Firefox”, “scroll down” or “what can I say”, acts as you say it, while other talk around you is ignored. Anything else starts with her name (“Layla”, “hey Layla”, “hi Layla”, “hello Layla”, “ok Layla”; the older “AIOS” and “computer” still work): a command with your own words (“Layla, search for robotics”), several at once, anything that asks for approval, writing, autopilot and a question for the model; and “Layla, approve submit” (or the button) for tier 3. After a named command, more commands need no name until 30 seconds of quiet, and “that's all” ends the conversation; see [Hands-free listening](#hands-free-listening). “Layla, pause listening” or **Pause** pauses her: in hands-free she then listens only for “Layla, resume” (the orb says so) and drops every other word; **Resume** or that phrase goes on. “Layla, hands free off” turns the microphone off. Holding Space while the details window has the keyboard still records one phrase; then the name is optional, and “stop AIOS” stops. New here? Read [docs/USER_GUIDE.md](docs/USER_GUIDE.md) or [docs/MORNING.md](docs/MORNING.md) first. Layla speaks with Amy, the female Piper voice `en_US-amy-medium`, using the voice file already on this computer. Say `ryan voice` (or `sound cloud voice`) to use Ryan, and `female voice` or `amy voice` for Layla's voice again. If the voice file or Piper is missing, espeak speaks instead, with its female variant for Layla.
 
@@ -413,6 +538,8 @@ open the second result
 
 166 popular sites open by name with `open`, `go to` or `navigate to`: search engines, AI tools, developer sites and documentation, learning, research, news, video and music, shopping, social sites, productivity, maps and weather; no banks, no government sites, nothing for adults. Each address is fixed in `src/voice_os/webcatalog.py`, and a spoken name only picks one. These sites need the verb: `open slack` opens Slack, while `slack` alone stays a word. The older sites (`you tube`) still open by name alone. `search <site> for <words>` takes up to 10 plain words and opens the site's own search page, or a DuckDuckGo search limited to that site, in a new tab; after a DuckDuckGo-based one, `open the first result` works. A site where a search would be a message answers, for example, “I cannot search Facebook by voice. Say open facebook.” `search reddit for` with no words asks for the words. `search reddit` alone still searches the approved project in view for “reddit”, as it did before the catalog; it does not open Reddit.
 
+The ROS 2 documentation (workflow 02, “search ROS 2 documentation”): `Layla, search the ros docs for launch files` opens a DuckDuckGo search limited to docs.ros.org in a new tab, and `Layla, open ros docs` opens https://docs.ros.org/en/rolling/. Both need her name, since they carry your words or a site name. Say “docs”, not “documentation”: “search ros documentation for nodes” is not taken as this search. The words after “for” are your own, up to 10 plain words. These phrases are planned by tests (`tests/test_acceptance_procedures.py::WorkflowTests`) and have not been tried by voice (MANUAL-PENDING).
+
 Any other name of one to four plain words goes through these, in order. A program that is never started is refused with its reason. An app installed on this computer opens: `open calculator` opens MATE Calculator, and `open gimp`, `open document viewer` and `open libre office writer` open those apps. Otherwise Firefox opens a DuckDuckGo search for the name, Voice OS reads the results Firefox shows, skips advertisements, and clicks the result whose own address names the place (`open lichess` clicks lichess.org), or else the first title that names it. The new page's title must name the place. When no result names it, Voice OS says the first three titles and opens nothing (“Say open the first result to open one.”); `open the second result` then works on that search. A robot check is never answered. `open the calculator` and `open calculator app` look only for an installed app, never on the web.
 
 An app starts as `gtk-launch <desktop id>` and nothing else, and counts as open only when its own window class is in front; a window of it that is already open is brought forward instead. A new start is refused while memory and swap are both nearly used up. Never started by voice, each with its reason: remote access (AnyDesk, VNC, Remmina), peer-to-peer file sharing (`open transmission`), system and settings tools, the session (log out, shut down), disc burning, terminals other than `open terminal`, entries that run in a terminal or ask for administrator rights, shells, interpreters and scripts, and programs in your home folder. Sentences keep their older meaning: `open your mind to new ideas` and `open the door for me please` are still refused, and a spoken file name (`open parse dot py`) or a part of a page (`go to the comments`) is never searched for. A name Voice OS does not know never splits a sentence: say `open lichess`, then `scroll down`.
@@ -714,21 +841,20 @@ job-specific tailoring and browser resume upload are not implemented.
 
 ## Configure, disable, update, and uninstall
 
-- M8.1 setup: no new packages, models, services or settings are required. Run from this checkout with
-  `./voice-os` after integration, only after the existing instance has been closed by its owner. The isolated
-  worktree uses the main checkout's single environment: `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os`.
-  Use the existing controls below
-  to configure, stop or uninstall; this change adds no separate installation.
+- Setup: what Voice OS needs is under [Prerequisites](#prerequisites); 1.0.0 adds no package, model, service or
+  setting ([CHANGELOG.md](CHANGELOG.md), "Upgrading"). Run from this checkout with `./voice-os`, only after the
+  existing instance has been closed by its owner. A worktree has no `.venv` of its own and uses the main checkout's:
+  `PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os`, with `models/` linked from the main checkout.
 - Configuration: approved file roots are in `config/approved-roots.txt`; speech
   model paths are in `src/voice_os/paths.py`. Use `./voice-os --read-only` to
   prohibit writes and launches. The model providers, their order and the routes
   per kind of request are in `config/agent.txt`; provider keys are your keys in
   `~/.config/voice-os/.env` (mode 600), never in the repository.
 - Settings: `state/settings.json` holds what you chose. `hands_free` is
-  listening (on unless you turned it off; Settings → **Listen …** and the orb's
+  listening (on unless you turned it off; Settings → **Hands-free: listen for commands** and the orb's
   left click are the same switch). `ui` is how Voice OS starts: `"orb"`, the
   default, shows only the orb; `"window"` also opens the details window
-  (Settings → **Open this window when Voice OS starts**). `browser_bridge` is
+  (Settings → **Open this window when Layla starts**). `browser_bridge` is
   the optional Firefox add-on (`./voice-os bridge on` or `off`), and
   `asked_autostart` records that the start-at-login question was answered. The
   file is replaced whole on each save, mode 600.
@@ -739,22 +865,23 @@ job-specific tailoring and browser resume upload are not implemented.
   repository folder. Files written by `scripts/` keep the default modes.
 - Start at login and the menu entry: the first time the details window is shown
   (it is hidden at start) it asks
-  “Start Voice OS when you log in?”. Yes writes `~/.config/autostart/voice-os.desktop`
-  and `~/.local/share/applications/voice-os.desktop`; Not now writes nothing.
-  Settings → “Start Voice OS when I log in” turns it on or off later. From a
+  “Start Layla when you log in?”. **Yes** writes `~/.config/autostart/voice-os.desktop`
+  and `~/.local/share/applications/voice-os.desktop` (the menu entry **Layla**); **Not now** writes nothing.
+  Settings → **Start Layla when I log in** turns it on or off later. From a
   terminal: `./voice-os install [--autostart]`, `./voice-os autostart on|off|status`,
   `./voice-os uninstall` (or `scripts/install.sh`, `scripts/uninstall.sh`,
   `scripts/diagnose.sh`). An entry that Voice OS did not write is left alone.
   When started without a terminal, errors go to `state/logs/panel.log`; what you
   said is not written there.
-- Disable/shutdown: say `stop` or press Stop, then use Settings → **Quit Voice
-  OS** in the details window. Closing the details window only hides it: the orb
+- Disable/shutdown: say `stop` or press Stop, then use Settings → **Quit Layla**
+  in the details window. Closing the details window only hides it: the orb
   stays, and so does the microphone when listening is on. There is no background
   service. Quitting cancels its worker. Schedules stop with Voice OS; `cancel all
   reminders` removes them, and so does deleting `state/schedules.json` while
   Voice OS is closed.
 - Update: close Voice OS, review and commit/back up your local changes, then
-  review upstream changes before pulling and rerun `.venv/bin/python -m pytest -q`.
+  review upstream changes before pulling. A developer then reruns the tests
+  (`.venv/bin/python -m pytest -q`, which needs the developer tools below).
   Install changed dependencies only after approval. The checked-in configuration
   pins the observed Vosk version. GTK and desktop tools come from the OS.
 - Uninstall: close Voice OS, run `./voice-os uninstall` to remove the menu and
@@ -771,7 +898,14 @@ python3 -m venv --system-site-packages .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-Engineering checks:
+Engineering checks (developer-only: running Voice OS does not need them). They need pytest, mypy and ruff, which
+`requirements.txt`, and so the setup above, does not install: they are the `dev` extra of `pyproject.toml`
+(`pytest==9.0.3`, `mypy==1.19.1`, `ruff==0.16.10`; the main checkout's `.venv` has exactly these, `pip list`,
+2026-11-27). Adding them to a `.venv` downloads them, so it needs Ahmad's word:
+
+```bash
+.venv/bin/pip install pytest==9.0.3 mypy==1.19.1 ruff==0.16.10   # needs Ahmad's word
+```
 
 ```bash
 .venv/bin/python -m pytest -q -p no:cacheprovider
@@ -780,13 +914,12 @@ Engineering checks:
 ./voice-os check
 ```
 
-Run them with the project's `.venv`, as written. mypy reads its strict settings
-and the `src` folder from `pyproject.toml`. On `main`
-at 1ed2498 (2026-11-02 19:36): pytest 756 passed, 228 subtests; mypy clean (85
-files); Ruff clean. On `integrate/voice-to-action` at 663e4fa: pytest 1216
-passed, 7 failed, 3282 subtests; mypy clean (98 files); Ruff clean. The 7
-failures are phrase meanings that two slices set differently, being reconciled.
-See `docs/STATUS.md` and `docs/TESTLOG.md` for the evidence and the remaining
-manual acceptance. Passing unit tests does not certify live dictation, browser
-insertion, the orb on the screen or anything said by voice. Full-spec readiness
-is not claimed.
+Run them with the project's `.venv`, as written; the first three need the developer tools, `./voice-os check` does
+not. mypy reads its strict settings and the `src` folder from `pyproject.toml`. `scripts/test_all.sh` runs every
+automated check in one go, and `scripts/gate.py` is the development gate run before each commit; both run pytest,
+mypy and ruff, so they are developer-only too. This README keeps no test counts, because they go stale: the
+results of each run, with its command and commit, are in `docs/TESTLOG.md` and,
+until the integrator collects them there, in `docs/log.d/*.testlog.md` (the
+newest file is the latest run). Passing unit tests does not certify live
+dictation, browser insertion, the orb on the screen or anything said by voice.
+Full-spec readiness is not claimed.

@@ -22,6 +22,7 @@ from voice_os.paths import (
     write_private,
 )
 from voice_os.taskstore import TaskStore
+from tests.grants import with_grant
 
 
 def _mode(path: Path) -> int:
@@ -136,6 +137,7 @@ class WriterTests(unittest.TestCase):
         self.assertEqual(made[0], 0o600)
         self.assertPrivate(self.state / "tasks.sqlite3")
 
+    @with_grant("file_write")
     def test_settings_lock_token_reports_and_summaries(self):
         from voice_os import report
         from voice_os.bridge import ensure_token
@@ -162,6 +164,7 @@ class WriterTests(unittest.TestCase):
         self.assertEqual((_mode(self.state / "summaries"), _mode(summary.parent), _mode(summary)),
                          (0o700, 0o700, 0o600))
 
+    @with_grant("file_write")
     def test_two_reports_saved_in_the_same_second_are_two_files(self):
         from voice_os import report
 
@@ -177,6 +180,7 @@ class WriterTests(unittest.TestCase):
         self.assertIn("Second.", files[0].read_text())
         self.assertEqual({_mode(path) for path in files}, {0o600})
 
+    @with_grant("file_write")
     def test_a_link_at_the_report_name_is_never_followed(self):
         from voice_os import report
 
@@ -190,6 +194,7 @@ class WriterTests(unittest.TestCase):
         self.assertTrue(said.endswith("report-20261111-054100-2.md."), said)
         self.assertEqual(outside.read_text(encoding="utf-8"), "mine")
 
+    @with_grant("spawn")
     def test_a_command_log_is_600_from_the_moment_it_exists(self):
         from voice_os import commands
         from voice_os.cancel import CancelToken

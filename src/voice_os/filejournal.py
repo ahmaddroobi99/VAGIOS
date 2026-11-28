@@ -41,6 +41,7 @@ from typing import Any
 from voice_os.cancel import CancelToken, Cancelled
 from voice_os.fileplan import Operation, Plan, identity, lookup, opened
 from voice_os.paths import private_dir
+from voice_os.authgate import require
 
 RENAME_NOREPLACE = 1
 # How many of the newest batches recovery looks at: only a batch that was running when Voice OS stopped can be cut off.
@@ -65,6 +66,7 @@ def _renameat2() -> Any:
 
 def move_noreplace(source_dir: int, source: str, target_dir: int, target: str) -> None:
     """Give the file ``source`` the name ``target`` in one step, never over an existing name; OSError otherwise."""
+    require("file_write", "filejournal.move_noreplace")
     function = _renameat2()
     if function is None:
         raise OSError(errno.ENOSYS, "renameat2 is not available")
@@ -331,6 +333,7 @@ def execute(plan: Plan, folder: Path, cancel: CancelToken) -> Outcome:
 
 def _make_folder(home: Path, operation: Operation, index: int, journal: Journal,
                  made: dict[str, tuple[int, int]]) -> str:
+    require("file_write", "filejournal._make_folder")
     target = PurePosixPath(operation.destination)
     intended = False
     try:
@@ -641,6 +644,7 @@ def _move_back(home: Path, operation: Operation, journal: Journal) -> str:
 
 def _remove_folder(home: Path, operation: Operation, journal: Journal) -> str:
     """Remove the folder the batch made, only while it is that folder and empty."""
+    require("file_write", "filejournal._remove_folder")
     folder = PurePosixPath(operation.source)
     try:
         with opened(home, folder.parent) as parent:

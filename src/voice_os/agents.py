@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from voice_os.apps import APPS, focus_or_launch
+from voice_os.authgate import require
 
 
 @dataclass(frozen=True)
@@ -68,6 +69,7 @@ def agent_named(phrase: str) -> Agent | None:
 
 
 def _spawn(argv: tuple[str, ...]) -> Any:
+    require("spawn", "agents._spawn")
     return subprocess.Popen(list(argv), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 

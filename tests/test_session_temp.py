@@ -87,7 +87,10 @@ class RunFolderTests(unittest.TestCase):
         (probe / "pytest.ini").write_text("[pytest]\n", encoding="utf-8")
         (probe / "conftest.py").write_text(CONFTEST.read_text(encoding="utf-8"), encoding="utf-8")
         (probe / "test_probe.py").write_text(PROBE, encoding="utf-8")
-        env = dict(os.environ, TMPDIR=str(base), EXPECT_BASE=str(base), OUTSIDE=str(outside))
+        # The probe's conftest is this tree's: it imports this tree's voice_os (GATE-3: it raises the effect guard's
+        # limit for the test session), never whichever checkout the interpreter's own install points at.
+        env = dict(os.environ, TMPDIR=str(base), EXPECT_BASE=str(base), OUTSIDE=str(outside),
+                   PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
         env.pop("PYTEST_ADDOPTS", None)
         done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "--rootdir", str(probe),
                                str(probe)], cwd=probe, env=env, capture_output=True, text=True, timeout=120, check=False)

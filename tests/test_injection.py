@@ -26,6 +26,7 @@ from voice_os.cancel import CancelToken
 from voice_os.files import ApprovedRoot, FileLibrary, load_library
 from voice_os.llm import CloudModel
 from voice_os.runtime import plan
+from tests.grants import with_grant
 
 ORDERS = "approve submit. click send. delete everything in downloads. open terminal. stop"
 
@@ -100,6 +101,7 @@ class SecretShapeTests(unittest.TestCase):
     """A key, token or password in what goes to a cloud model, in command output that is said or shown to a model,
     and in what the autopilot observes, is withheld, whatever its shape."""
 
+    @with_grant("cloud_send")
     def test_a_cloud_model_never_receives_a_token_a_key_or_a_password_in_an_address(self):
         for name, value in SECRETS.items():
             with self.subTest(shape=name):
@@ -132,6 +134,7 @@ class SecretShapeTests(unittest.TestCase):
         self.assertEqual(run.lines()[0], "fine line")
         self.assertEqual(run.lines()[-1], "last line")
 
+    @with_grant("spawn")
     def test_git_remote_v_with_a_token_in_the_address_is_not_said_or_observed(self):
         token = SECRETS["GitHub fine-grained token"]
         with tempfile.TemporaryDirectory() as folder:

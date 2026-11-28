@@ -1,12 +1,21 @@
 // Voice OS Bridge, browser side: asks Voice OS on 127.0.0.1 for work and answers with the active tab's controls
 // or its readable text. Only after pairing (port and token saved in the options page). It never runs anything Voice
 // OS sends: the requests it knows are "snapshot" and "text", and its answer goes only to 127.0.0.1. Private windows
-// are never read.
+// are never read. Its token and a page go only to a program that has just proved it holds the token too (proved).
 "use strict";
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const KINDS = new Set(["snapshot", "text"]);
 const HISTORY = 6;
+// What Voice OS signs with the pairing token to prove it holds it (voice_os.bridge.PROOF_CONTEXT).
+const CONTEXT = "voice-os-bridge/v1/server-proof";
+// What the options page shows after the pairing line, as the add-on last found the program on the port.
+const PROVED = "Voice OS proved it has the pairing token, so the add-on answers it.";
+const SILENT = "Nothing answers on that port: Voice OS is not running, or its bridge is off.";
+const UNPROVED = (status) => `The program on that port did not prove it has the pairing token (it answered ${status}), ` +
+  "so nothing was sent to it. A Voice OS from before this check cannot prove it: update Voice OS.";
+const WRONG = "The program on that port gave a wrong proof of the pairing token, so nothing was sent to it. If Voice " +
+  "OS made a new pairing line, save it here again; otherwise another program is using the port.";
 
 // Where each tab has been lately (scheme, host and path; never the query or fragment), so Voice OS can tell a
 // redirect from a wrong page. Kept in memory only, and forgotten when the tab closes.
@@ -78,6 +87,65 @@ async function answer(kind) {
   return page;
 }
 
+const hex = (bytes) => Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+// HMAC-SHA256 (RFC 2104) keyed with the token over "nonce|CONTEXT|port" (voice_os.bridge.proof): the port is in it,
+// so the right token's answer from a server on another port is not the proof for this one.
+async function proofOf(token, nonce, port) {
+  const encoder = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encoder.encode(token), { name: "HMAC", hash: "SHA-256" }, false,
+    ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(`${nonce}|${CONTEXT}|${port}`)));
+}
+
+// Whether two texts are the same, reading every character of both whatever differs (no early exit).
+function same(offered, expected) {
+  if (typeof offered !== "string" || typeof expected !== "string" || offered.length !== expected.length) return false;
+  let differs = 0;
+  for (let index = 0; index < expected.length; index += 1) {
+    differs |= offered.charCodeAt(index) ^ expected.charCodeAt(index);
+  }
+  return differs === 0;
+}
+
+// The state for the options page, written only when it changes. Never a token, nonce or proof.
+async function say(status) {
+  const { status: was } = await browser.storage.local.get(["status"]);
+  if (was !== status) await browser.storage.local.set({ status });
+}
+
+// Whether the program on the port proves, over a fresh nonce, that it holds the token. Asked without the token: a
+// listener that was shown the token could work out any proof itself.
+async function proved(base, token, port) {
+  const nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
+  let reply;
+  try {
+    reply = await fetch(`${base}/challenge`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ nonce }),
+      cache: "no-store",
+      redirect: "error",
+    });
+  } catch (error) {
+    await say(SILENT);
+    return false;
+  }
+  if (reply.status !== 200) {
+    await say(UNPROVED(reply.status));
+    return false;
+  }
+  let offered;
+  try {
+    offered = await reply.json();
+  } catch (error) {
+    offered = null;
+  }
+  const right = same(offered && offered.proof, await proofOf(token, nonce, port));
+  await say(right ? PROVED : WRONG);
+  return right;
+}
+
 async function serve() {
   for (;;) {
     const { port, token } = await browser.storage.local.get(["port", "token"]);
@@ -86,9 +154,13 @@ async function serve() {
       continue;
     }
     const base = `http://127.0.0.1:${port}/v1`;
+    if (!(await proved(base, token, port))) {
+      await sleep(5000);
+      continue;
+    }
     const headers = { Authorization: `Bearer ${token}` };
     try {
-      const poll = await fetch(`${base}/poll`, { headers, cache: "no-store" });
+      const poll = await fetch(`${base}/poll`, { headers, cache: "no-store", redirect: "error" });
       if (poll.status === 204) continue;
       if (poll.status !== 200) {
         await sleep(5000);
@@ -97,10 +169,14 @@ async function serve() {
       const job = await poll.json();
       if (!job || !KINDS.has(job.kind) || typeof job.id !== "string") continue;
       const snapshot = await answer(job.kind);
+      // Asked again: the proof before the poll can be a long poll old, and the port may have changed hands since.
+      if (!(await proved(base, token, port))) continue;
       await fetch(`${base}/result`, {
         method: "POST",
         headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify({ id: job.id, snapshot }),
+        cache: "no-store",
+        redirect: "error",
       });
     } catch (error) {
       await sleep(5000);  // Voice OS is not running, or the bridge is off.

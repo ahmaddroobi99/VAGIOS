@@ -24,6 +24,7 @@ from voice_os.audit import AuditLog
 from voice_os.contracts import Outcome
 from voice_os.lifecycle_states import State
 from voice_os.recall import recent_actions
+from tests.grants import with_grant
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "voice_os"
 
@@ -553,6 +554,7 @@ class ConformanceTests(unittest.TestCase):
         self.assertEqual(len(cases) - len(kept), len(self.LEFT_OUT))
         return unittest.TestSuite(kept)
 
+    @with_grant("cloud_send", "spawn")
     def test_every_transition_the_code_makes_is_allowed(self):
         recorder = _Recorder()
         suite = self._suite()

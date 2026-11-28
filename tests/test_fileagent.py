@@ -108,12 +108,30 @@ class FileAgentTests(unittest.TestCase):
         actor, spawned, home = _actor()
         self.assertTrue(actor.accept("show me its python files").startswith("I do not know which folder you mean."))
         actor.accept("which folder has my robotics simulation project")
-        # This actor keeps its memory in memory only (as the command line does): no file is changed.
+        # It asks first (I-8, tier 2): the question says how much goes, and nothing is forgotten before "approve".
+        sim = home / "Desktop" / "Projects" / "Robotics-Sim"
         self.assertEqual(actor.accept("forget the context"),
+                         "I will forget everything I keep about the work in hand: 1 remembered item, and this "
+                         "session's folder, file, options and likes. Say approve to Forget the task's context.")
+        self.assertEqual(place(actor.runtime.notes)[0], sim)
+        self.assertEqual(sorted(actor.memory.entries), ["place"])
+        asked = actor.runtime.audit.records[-1]
+        self.assertEqual((asked["capability"], asked["tier"], asked["approval"]), ("forget_context", 2, "pending"))
+        # This actor keeps its memory in memory only (as the command line does): no file is changed.
+        self.assertEqual(actor.accept("approve"),
                          "Forgotten for this run only: the folder, file, options and likes I was keeping for this "
                          "task, and the pages, summaries and files I remembered. The memory file is not changed. The "
                          "log of past actions is kept.")
         self.assertEqual(place(actor.runtime.notes), (None, None))
+        done = actor.runtime.audit.records[-1]
+        self.assertEqual((done["capability"], done["tier"], done["approval"], done["verified"]),
+                         ("forget_context", 2, "spoken", True))
+        events = [event for event in actor.gateway.effects.events if event.get("capability") == "forget_context"]
+        self.assertEqual([event["event"] for event in events],
+                         ["requested", "authorized", "attempted", "completed", "verified"])
+        self.assertEqual((events[0]["tier"], events[0]["verdict"]), (2, "confirm"))
+        # The grant names the question that was approved (a step that asks nothing says "auto").
+        self.assertRegex(events[1]["approval"], r"\A[0-9a-f]{12}\Z")
 
     def test_walk_skips_hidden_links_and_tool_folders(self):
         home = _home()
@@ -123,8 +141,10 @@ class FileAgentTests(unittest.TestCase):
         self.assertIn("python", KINDS)
 
     def test_reading_is_tier_0_and_opening_tier_1(self):
-        for name in ("list_files", "main_file", "latest_file", "find_in_files", "forget_context"):
+        for name in ("list_files", "main_file", "latest_file", "find_in_files"):
             self.assertEqual(CAPABILITIES[name].tier, 0, name)
+        # Forgetting everything asks first (tier 2 since I-8; it was tier 0 in this list).
+        self.assertEqual(CAPABILITIES["forget_context"].tier, 2)
         self.assertEqual(tier_for("open_file_here", {}, CAPABILITIES), 1)
 
 

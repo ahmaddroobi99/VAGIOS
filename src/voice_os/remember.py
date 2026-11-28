@@ -9,14 +9,21 @@ through to state/context.sqlite3 by the window. Capabilities, each tier computed
   holds is read from it), what the session alone holds (options read, what you like, a move to undo), and, for the
   whole memory, the last actions from the audit log (voice_os.recall). An item last changed more than a day ago says
   its day ("from Sunday"). Private: the reply names titles and folders, so the audit log keeps only its length.
-- forget_last (0): the newest remembered item, from the session and the file, and the same file or folder wherever
+- forget_last (2): the newest remembered item, from the session and the file, and the same file or folder wherever
   another item names it (the file opened is also the file in use). For the page summaries, only the newest summary:
   the rest of the report stays.
-- correct_wrong_memory (0), "that is wrong": forget_last, then asks what to remember instead.
-- clear_task_context (0): the items of this task (contextstore.ContextStore.current_task), from both.
+- correct_wrong_memory (2), "that is wrong": forget_last, then asks what to remember instead.
+- clear_task_context (2): the items of this task (contextstore.ContextStore.current_task), from both.
   "forget the context" (voice_os.fileagent) forgets everything, both too.
-- forget_project_context (0), "forget this project": every item of the project in use (its scope, Phase 8
+- forget_project_context (2), "forget this project": every item of the project in use (its scope, Phase 8
   REQ-P8-005.4), from both; another project's are left. With no project in use nothing is forgotten.
+
+  These four ask first (tier 2 since I-8 of C1 §5.3; Ahmad, 2026-11-16: an irreversible forget requires explicit
+  authorization). Each says what it will forget (its preview: the items as "what do you remember" names them, an
+  item the sanitizer refused by its label only) and waits for "approve"; with nothing to forget it asks nothing.
+  The approval is bound to the items previewed: their fingerprint (contextstore.fingerprint) is bound as the step's
+  ``items`` argument before the question, and a forget whose items changed since, or that carries none, forgets
+  nothing (contextstore.FORGET_CHANGED).
 - correct_remembered_place (0), "no the folder is …", "use the … folder": the folder in use becomes the one visible
   folder of that spoken name (voice_os.folderpick.correction_folder); with none or several, nothing changes.
 - open_again (1): the page or the file opened last, opened again through the paths that opened it: the page by its
@@ -40,7 +47,17 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from voice_os.contextstore import BY_NAME, OPENED_FILE, OPENED_PAGE, RETENTION_SAID
+from voice_os.contextstore import (
+    BY_NAME,
+    FORGET_BOUND,
+    FORGET_CHANGED,
+    OPENED_FILE,
+    OPENED_PAGE,
+    RETENTION_SAID,
+    fingerprint,
+    forget_arguments_ok,
+    forget_changed,
+)
 from voice_os.options import remember_place
 from voice_os.cloudsend import BOUND as SENDS_BOUND, route_tier, sends_binder
 from voice_os.packs import Match, Pack, PackCapability
@@ -261,8 +278,78 @@ def _forgotten(memory: Any) -> str:
     return "Forgotten for this run only" if memory.run_only() else "Forgotten"
 
 
-def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
+def _things(count: int) -> str:
+    return f"{count} thing{'' if count == 1 else 's'}"
+
+
+def _held(ctx: Any) -> list[Any]:
+    """What the forgets of the scope in use are bound to: every item remembered for it, as it is now."""
+    memory = _memory(ctx)
+    return [] if memory is None else memory.ordered()
+
+
+def _held_project(ctx: Any) -> list[Any]:
+    """What "forget this project" is bound to: every item of the project the notes name."""
+    memory = _memory(ctx)
+    return [] if memory is None else memory.ordered(scope=memory.scope_of(ctx.notes))
+
+
+def bind_forget(arguments: dict[str, str], ctx: Any) -> str:
+    """Before a forget is asked about: the fingerprint of what it would forget from becomes its ``items`` argument,
+    so "approve" covers those items as they were previewed and nothing that changed since. Always ""."""
+    arguments[FORGET_BOUND] = fingerprint(_held(ctx))
+    return ""
+
+
+def bind_forget_project(arguments: dict[str, str], ctx: Any) -> str:
+    arguments[FORGET_BOUND] = fingerprint(_held_project(ctx))
+    return ""
+
+
+def preview_forget_last(_arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+    """What "forget that" will forget, said before its approval; nothing remembered is said and not asked about."""
+    memory = _memory(ctx)
+    newest = None if memory is None else memory.newest()
+    if newest is None:
+        return "I remember nothing, so there is nothing to forget.", False
+    said = (memory.would_forget_summary(ctx.notes) if newest.item == "summaries"
+            else memory.would_forget([newest.item], ctx.notes))
+    return f"I will forget {'; '.join(said)}.", True
+
+
+def preview_clear_task(_arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+    memory = _memory(ctx)
+    if memory is None:
+        return "I keep no memory here.", False
+    entries = memory.ordered(memory.current_task())
+    if not entries:
+        return "I remember nothing about this task, so there is nothing to clear.", False
+    said = memory.would_forget([entry.item for entry in entries], ctx.notes)
+    return f"I will forget {_things(len(entries))} I remembered for this task: {'; '.join(said)}.", True
+
+
+def preview_forget_project(_arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+    memory = _memory(ctx)
+    if memory is None:
+        return "I keep no memory here.", False
+    if not str(ctx.notes.get("project", "")).strip():
+        return "I do not know which project is current, so nothing was forgotten.", False
+    scope = memory.scope_of(ctx.notes)
+    entries = memory.ordered(scope=scope)
+    if entries:
+        return (f"I will forget {_things(len(entries))} I remember for the project {scope}: "
+                f"{'; '.join(entry.said() for entry in entries)}."), True
+    if memory.expired:
+        # Nothing is remembered, but what expired is still known by name ("open it again" says it): that goes.
+        return (f"I remember nothing for the project {scope} now. I will forget the names of "
+                f"{_things(len(memory.expired))} whose time was up."), True
+    return "I remember nothing for this project, so there is nothing to forget.", False
+
+
+def run_forget_last(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(DONE_NOTE, None)
+    if forget_changed(arguments, _held(ctx)):
+        return FORGET_CHANGED
     memory = _memory(ctx)
     newest = None if memory is None else memory.newest()
     if newest is None:
@@ -281,8 +368,8 @@ def run_forget_last(_arguments: dict[str, str], ctx: Any) -> str:
     return f"{_forgotten(memory)}: {'; '.join(said)}. {KEPT_LOG}"
 
 
-def run_correct_wrong(_arguments: dict[str, str], ctx: Any) -> str:
-    said = run_forget_last({}, ctx)
+def run_correct_wrong(arguments: dict[str, str], ctx: Any) -> str:
+    said = run_forget_last(arguments, ctx)
     # "Forgotten:" or "Forgotten for this run only:"; not a forget the file refused ("I forgot … here, but").
     if said.startswith("Forgotten"):
         return said.replace(f". {KEPT_LOG}", f". What should I remember instead? {KEPT_LOG}")
@@ -309,8 +396,10 @@ def verify_forget_last(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     return True, f"{name} is in neither the session nor the file"
 
 
-def run_clear_task(_arguments: dict[str, str], ctx: Any) -> str:
+def run_clear_task(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(DONE_NOTE, None)
+    if forget_changed(arguments, _held(ctx)):
+        return FORGET_CHANGED
     memory = _memory(ctx)
     if memory is None:
         return "I keep no memory here."
@@ -333,8 +422,10 @@ def verify_clear_task(_arguments: dict[str, str], ctx: Any, said: str) -> tuple[
     return True, f"{names} in neither the session nor the file"
 
 
-def run_forget_project(_arguments: dict[str, str], ctx: Any) -> str:
+def run_forget_project(arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(DONE_NOTE, None)
+    if forget_changed(arguments, _held_project(ctx)):
+        return FORGET_CHANGED
     memory = _memory(ctx)
     if memory is None:
         return "I keep no memory here."
@@ -419,11 +510,25 @@ def run_open_again(arguments: dict[str, str], ctx: Any) -> str:
         return "Say open the page again, or open the file again."
     if arguments["what"] == "file":
         file = _file(ctx.notes)
-        return "I remember no file that I opened." if file is None else _open_file(ctx, file)
+        if file is None:
+            return "I remember no file that I opened."
+        if file.is_file():
+            # A file that is gone is not opened, so it is not a use (review r1 C5).
+            _used(ctx, "file")
+        return _open_file(ctx, file)
     page = _page(ctx.notes)
     if page is None or not page["url"]:
         return "I remember no page address to open again."
+    _used(ctx, "page")
     return _open_page(ctx, page)
+
+
+def _used(ctx: Any, name: str) -> None:
+    """The remembered item this step read to act on counts its retention again from now (REQ-P8-005.8,
+    voice_os.contextstore.ContextStore.use)."""
+    memory = _memory(ctx)
+    if memory is not None:
+        memory.use([name], ctx.notes)
 
 
 def _open_file(ctx: Any, file: Path) -> str:
@@ -593,11 +698,15 @@ PACK = Pack(
         ),
         PackCapability(
             name=FORGET_LAST,
-            tier=0,
+            # Tier 2 since I-8: it says what it will forget and waits for "approve".
+            tier=2,
             arguments=frozenset(),
             run=run_forget_last,
             verify=verify_forget_last,
-            valid=lambda arguments: not arguments,
+            valid=forget_arguments_ok,
+            preview=preview_forget_last,
+            bind=bind_forget,
+            bound_arguments=frozenset({FORGET_BOUND}),
             goal=lambda _arguments: "Forget the last thing I remembered.",
             timeout_s=5.0,
             # What was forgotten is named in the reply: the audit log keeps its length only.
@@ -613,11 +722,15 @@ PACK = Pack(
         ),
         PackCapability(
             name=CLEAR_TASK,
-            tier=0,
+            # Tier 2 since I-8: it says what it will forget and waits for "approve".
+            tier=2,
             arguments=frozenset(),
             run=run_clear_task,
             verify=verify_clear_task,
-            valid=lambda arguments: not arguments,
+            valid=forget_arguments_ok,
+            preview=preview_clear_task,
+            bind=bind_forget,
+            bound_arguments=frozenset({FORGET_BOUND}),
             goal=lambda _arguments: "Forget what I remembered for this task.",
             timeout_s=5.0,
             # What was forgotten is named in the reply: the audit log keeps its length only.
@@ -633,11 +746,15 @@ PACK = Pack(
         ),
         PackCapability(
             name=CORRECT_WRONG,
-            tier=0,
+            # Tier 2 since I-8: it says what it will forget and waits for "approve".
+            tier=2,
             arguments=frozenset(),
             run=run_correct_wrong,
             verify=verify_correct_wrong,
-            valid=lambda arguments: not arguments,
+            valid=forget_arguments_ok,
+            preview=preview_forget_last,
+            bind=bind_forget,
+            bound_arguments=frozenset({FORGET_BOUND}),
             goal=lambda _arguments: "Correct the last thing I remembered.",
             timeout_s=5.0,
             # What was forgotten is named in the reply: the audit log keeps its length only.
@@ -653,11 +770,15 @@ PACK = Pack(
         ),
         PackCapability(
             name=FORGET_PROJECT,
-            tier=0,
+            # Tier 2 since I-8: it says what it will forget and waits for "approve".
+            tier=2,
             arguments=frozenset(),
             run=run_forget_project,
             verify=verify_forget_project,
-            valid=lambda arguments: not arguments,
+            valid=forget_arguments_ok,
+            preview=preview_forget_project,
+            bind=bind_forget_project,
+            bound_arguments=frozenset({FORGET_BOUND}),
             goal=lambda _arguments: "Forget what I remember for this project.",
             timeout_s=5.0,
             # What was forgotten is named in the reply: the audit log keeps its length only.

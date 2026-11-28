@@ -14,6 +14,7 @@ import pytest
 
 from voice_os import __main__ as voice_main
 from voice_os.console import cli
+from tests.grants import with_grant
 
 
 def test_the_arguments_parse() -> None:
@@ -97,6 +98,7 @@ def test_a_taken_port_is_said_and_nothing_serves(tmp_path: Path, capsys: pytest.
     assert cli.run(argparse.Namespace(port=70000, no_open=True, state=tmp_path)) == 2
 
 
+@with_grant("spawn")
 def test_the_opener_uses_xdg_open_then_firefox(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     started: list[list[str]] = []
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))

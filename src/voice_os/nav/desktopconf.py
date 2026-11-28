@@ -38,6 +38,7 @@ from pathlib import Path
 
 from voice_os.cancel import CancelToken, end_group
 from voice_os.nav.spoken import pick, words
+from voice_os.authgate import require
 
 # (exit status, output) of one program run; 124 when it ran past its time limit.
 Runner = Callable[[tuple[str, ...], float, CancelToken], tuple[int, str]]
@@ -433,6 +434,7 @@ def said_value(setting: Setting, value: str, present: bool = True) -> str:
 
 def write(setting: Setting, value: str, present: bool, run: Runner, cancel: CancelToken) -> str:
     """Set the value; "" when the tool said it did, else why not. A value starting with "-" is never passed on."""
+    require("file_write", "nav.desktopconf.write")
     if not value or value.startswith("-") or "\n" in value or "\x00" in value:
         return "That value cannot be passed to the setting tool."
     argv: tuple[str, ...]

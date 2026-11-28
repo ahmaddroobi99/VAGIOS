@@ -18,10 +18,11 @@ _LISTING = re.compile(r"card (\d+): \S+ \[([^\]]+)\], device (\d+): (.+)")
 
 
 def capture_devices() -> list[tuple[str, str]]:
-    """Return (plughw id, label) with the better microphones first."""
+    """Return (plughw id, label) with the better microphones first; none when `arecord -l` is missing or does not
+    answer within 5 s (as playback_devices)."""
     try:
-        listing = subprocess.run(["arecord", "-l"], capture_output=True, text=True, check=False).stdout
-    except OSError:
+        listing = subprocess.run(["arecord", "-l"], capture_output=True, text=True, timeout=5, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
         return []
     return devices_from_listing(listing)
 
@@ -38,6 +39,36 @@ def devices_from_listing(listing: str) -> list[tuple[str, str]]:
         found.append((_mic_score(label), f"plughw:{card},{device}", label))
     found.sort(key=lambda item: item[0])
     return [(device_id, label) for _score, device_id, label in found]
+
+
+# What `voice-os check` says when nothing can play a reply (base SPEC-4.3.1): the window still shows every reply.
+NO_SPEAKER = "No speaker is available; replies are shown only."
+# The sink PipeWire and PulseAudio show when there is no real output.
+_DUMMY_SINKS = frozenset({"auto_null"})
+
+
+def playback_devices() -> list[str]:
+    """The speakers replies can play on: the sound server's sinks (`pactl list short sinks`), or, when there is no
+    pactl or no server answers, ALSA's playback devices (`aplay -l`). Both only list: nothing is opened or played."""
+    try:
+        sinks = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True, timeout=5,
+                               check=False)
+    except (OSError, subprocess.SubprocessError):
+        sinks = None
+    if sinks is not None and sinks.returncode == 0:
+        names = [line.split("\t")[1].strip() for line in sinks.stdout.splitlines() if line.count("\t") >= 1]
+        return [name for name in names if name and name not in _DUMMY_SINKS]
+    try:
+        listing = subprocess.run(["aplay", "-l"], capture_output=True, text=True, timeout=5, check=False).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found: list[str] = []
+    for line in listing.splitlines():
+        match = _LISTING.search(line)
+        if match is not None:
+            _card, card_name, _device, rest = match.groups()
+            found.append(f"{card_name} {_device_name(rest)}".strip())
+    return found
 
 
 def select_device(
@@ -118,23 +149,47 @@ def segment(
     return b"".join(frames) if started else b""
 
 
+class _NoSound(bytes):
+    """The type of NO_SOUND: a recording of no bytes that is told apart by identity."""
+
+
+# What a recording gives when the recorder started but delivered no sound at all: arecord ended before its first tenth
+# of a second, as it does when its device is unplugged or another program holds it ("audio open error"; panel findings
+# C1 and A1, 2026-11-25). It is empty bytes, so a caller that only measures the audio reads it as before; the window
+# tells it apart (``audio is NO_SOUND``) from silence and from a recorder that could not start (None).
+NO_SOUND: bytes = _NoSound()
+# A running arecord never ends by itself, so one that ends with no speech before it delivered this much (one second at
+# 16 kHz, 16-bit, mono) is a device that went away or gave out, not a quiet room (review r1 F3, 2026-11-27).
+_ALIVE_BYTES = 32000
+
+
 def record_utterance(
     device: str, threshold: float, max_seconds: float = 14, keep_going: Callable[[], bool] = lambda: True
-) -> bytes:
-    """Wait for speech and return it. ``keep_going`` lets the window take the microphone back."""
+) -> bytes | None:
+    """Wait for speech and return it. ``keep_going`` lets the window take the microphone back.
+
+    b"" is silence, or the window took the microphone back; NO_SOUND is a recorder that ended with no speech before it
+    delivered a second of sound (_ALIVE_BYTES); None is a recorder that could not start (no arecord)."""
     process = _arecord(device)
     if process is None or process.stdout is None:
-        return b""
+        return None
     stream = process.stdout
+    delivered = [0]
+    ended: list[bool] = []
 
     def chunks() -> Iterator[bytes]:
         while True:
-            yield stream.read(3200)  # 0.1 s at 16 kHz, 16-bit, mono
+            data = stream.read(3200)  # 0.1 s at 16 kHz, 16-bit, mono
+            delivered[0] += len(data)
+            if not data and delivered[0] < _ALIVE_BYTES:
+                ended.append(True)
+            yield data
 
     try:
-        return segment(chunks(), threshold, keep_going, max_chunks=int(max_seconds / 0.1))
+        audio = segment(chunks(), threshold, keep_going, max_chunks=int(max_seconds / 0.1))
     finally:
         _stop(process)
+    return NO_SOUND if ended and not audio else audio
 
 
 def rms(data: bytes) -> float:
@@ -193,7 +248,7 @@ def run_voice(engine: Engine, transcriber: Any, speaker: Callable[[str], Any]) -
     while True:
         time.sleep(0.2)
         audio = record_utterance(device, threshold)
-        if len(audio) < 8000:
+        if audio is None or len(audio) < 8000:
             continue
         heard = transcriber.transcribe(audio)
         if not heard:
@@ -219,7 +274,8 @@ def _report(outcome: Outcome, speaker: Callable[[str], Any]) -> None:
 
 
 def record_held(device: str, still_held: Callable[[], bool], cancel: Any, max_seconds: float = 14) -> bytes | None:
-    """Record only while still_held() is true. None means the device did not open."""
+    """Record only while still_held() is true. None means the recorder could not start; NO_SOUND that it started and
+    ended before delivering anything (the device is gone or busy); b"" that the hold ended before it began."""
     if cancel.cancelled or not still_held():
         return b""
     process = _arecord(device, new_session=True)
@@ -235,6 +291,8 @@ def record_held(device: str, still_held: Callable[[], bool], cancel: Any, max_se
                 break
             data = process.stdout.read(chunk)
             if not data:
+                if not frames:
+                    return NO_SOUND
                 break
             frames.append(data)
             if cancel.cancelled or not still_held():

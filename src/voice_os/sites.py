@@ -28,6 +28,7 @@ from voice_os.webcatalog import CATALOG as WEB_SITES
 from voice_os.webcatalog import hosts as web_hosts
 from voice_os.phrases import Phrases, phrase
 from voice_os.writing import WriteResult
+from voice_os.authgate import require
 
 _QUERY = re.compile(r"[A-Za-z0-9]+(?: [A-Za-z0-9]+)*")
 _WEB = re.compile(r"^(?:please\s+)?search\s+the\s+web(?:\s+for\s+(?P<query>.+))?$")
@@ -1989,6 +1990,7 @@ def open_https(
 
 
 def _spawn(argv: tuple[str, ...]) -> subprocess.Popen[bytes]:
+    require("spawn", "sites._spawn")
     return subprocess.Popen(
         list(argv),
         start_new_session=True,

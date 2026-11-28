@@ -96,6 +96,7 @@ discard_change search_docs undo_change""")):
 for _name in "clear_task_context correct_wrong_memory forget_last forget_project_context".split():
     REPLY_KINDS[_name] = ALL_KINDS
 REPLY_KINDS["explain_failures"] = frozenset({OUTPUT, FILES})
+REPLY_KINDS["export_task_history"] = frozenset({CHOICES})  # the file's name and a count (voice_os.taskexport)
 Planned = TypeVar("Planned")
 # What stands in a request for a reply whose content the switches keep on this computer (never spoken).
 PRIVATE = "[checked on this computer; the details stay private]"
@@ -633,6 +634,7 @@ def observe(actor: Any) -> Prompt:
     reveals (fix round 2), and is kept for the second check (``disclose``); the kinds are on the actor too
     (``observed``)."""
     from voice_os.awareness import open_window_labels
+    from voice_os.commands import prints_content
     from voice_os.contextstore import planner_notes
     from voice_os.report import is_cloud, load_settings
 
@@ -657,9 +659,13 @@ def observe(actor: Any) -> Prompt:
     for line in planner_notes(notes, actor.memory, cloud=cloud, settings=settings):
         lines.append(Part(line, {PAGE} if "summary" in line.split(":")[0].lower() else {RESULTS}))
     command = notes.get("command")
-    if command is not None and hasattr(command, "observed") and (not cloud or settings.cloud_command_output):
+    # W5-S B2 (docs/log.d/2026-11-27-untrusted-steps.decisions.md D2): a line that printed project content is project
+    # files too, and on a cloud route it is left out (an approve that let its text go covered only that plan's rounds).
+    printed = command is not None and prints_content(str(getattr(command, "command", "")))
+    if command is not None and hasattr(command, "observed") and (not cloud or settings.cloud_command_output) and not (
+            cloud and printed):
         lines.append(Part(f"Last command, {command.command}, exit code {command.exit_code}:\n{command.observed()}",
-                          {OUTPUT}))
+                          {OUTPUT, FILES} if printed else {OUTPUT}))
     if (not cloud or settings.cloud_screen_text) and actor.runtime.screen is not None:
         text = _screen_text(actor)
         if text:

@@ -3,10 +3,29 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
 from voice_os.paths import private_dir
+
+# The folder beside the other state files that save() keeps its versions in (voice_os.ptt: state/resume-drafts).
+FOLDER = 'resume-drafts'
+_VERSION = re.compile(r'^resume-\d{4}\.txt$')
+
+
+def latest_version(directory: Path | None) -> str:
+    """The newest version save() kept in ``directory`` (its file name, resume-NNNN.txt), or '' when there is none.
+
+    Only the names are listed; no draft is read, so no resume fact leaves this module."""
+    if directory is None or directory.is_symlink() or not directory.is_dir():
+        return ''
+    try:
+        names = [path.name for path in directory.iterdir() if _VERSION.match(path.name)]
+    except OSError:
+        return ''
+    # Zero-padded to four digits, so the last name in order is the highest version.
+    return max(names, default='')
 
 
 @dataclass

@@ -9,6 +9,7 @@ and a scripted model. No browser, desktop, network or real home folder; every st
 from __future__ import annotations
 
 import contextlib
+import json
 import sqlite3
 import tempfile
 import time
@@ -35,6 +36,7 @@ from voice_os.pagecontrol import web_results_from
 from voice_os.ptt import Actor
 from voice_os.registry import CAPABILITIES, tier_for
 from voice_os.runtime import Runtime
+from tests.grants import with_grant
 
 WIKI_TITLE = "Kalman filter - Wikipedia — Mozilla Firefox"
 SUMMARY = "It explains how the filter estimates a state from noisy measurements."
@@ -89,6 +91,16 @@ class MemoryTestCase(unittest.TestCase):
 
     def raw(self) -> bytes:
         return (self.state / "context.sqlite3").read_bytes()
+
+    def approved(self, actor: Actor, phrase: str) -> str:
+        """A forget asks first (I-8, tier 2): its question, with everything still remembered, then what "approve"
+        said. tests/test_confirm_forgets.py holds the tests of the question itself."""
+        asked = actor.accept(phrase)
+        self.assertIn("Say approve to ", asked)
+        self.assertNotIn("Forgotten", asked)
+        self.assertTrue(actor.memory.entries, "nothing is forgotten before approve")
+        self.assertEqual(actor.runtime.audit.records[-1]["approval"], "pending")
+        return actor.accept("approve")
 
 
 class RestartTests(MemoryTestCase):
@@ -226,11 +238,12 @@ class ReferenceTests(MemoryTestCase):
 
     def test_opening_again_is_tier_1_and_the_rest_tier_0(self):
         self.assertEqual(tier_for("open_again", {"what": "page"}, CAPABILITIES), 1)
-        for name, arguments in (("recall_context", {"scope": "all"}), ("forget_last", {}),
-                                ("clear_task_context", {}), ("summarize_it", {}), ("correct_wrong_memory", {}),
-                                ("forget_project_context", {}),
+        for name, arguments in (("recall_context", {"scope": "all"}), ("summarize_it", {}),
                                 ("correct_remembered_place", {"phrase": "use the documents folder"})):
             self.assertEqual(tier_for(name, arguments, CAPABILITIES), 0, name)
+        # The forgets ask first (tier 2 since I-8; they were tier 0 here).
+        for name in ("forget_last", "clear_task_context", "correct_wrong_memory", "forget_project_context"):
+            self.assertEqual(tier_for(name, {}, CAPABILITIES), 2, name)
 
 
 class ForgetTests(MemoryTestCase):
@@ -239,7 +252,7 @@ class ForgetTests(MemoryTestCase):
         actor.accept("find the latest version of my resume")
         actor.accept("open the second result")
         self.assertIn(WIKI.encode(), self.raw())
-        self.assertEqual(actor.accept("forget that"),
+        self.assertEqual(self.approved(actor, "forget that"),
                          "Forgotten: the page Kalman filter - Wikipedia, at en.wikipedia.org. The log of past actions is "
                          "kept.")
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
@@ -257,7 +270,7 @@ class ForgetTests(MemoryTestCase):
         actor = self.actor()
         actor.accept("find the latest version of my resume")
         self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
-        said = actor.accept("forget that")
+        said = self.approved(actor, "forget that")
         self.assertNotIn(b"Resume_2026", self.raw())
         self.assertEqual(said, "Forgotten: the file Resume_2026.pdf you opened, in Downloads; also Resume_2026.pdf as "
                                "the file in use. The log of past actions is kept.")
@@ -272,7 +285,7 @@ class ForgetTests(MemoryTestCase):
         actor.runtime.notes["reports"] = [("Kalman Filter Tutorial", "An earlier summary.", "https://example.org/k")]
         actor.accept("open the second result")
         self.assertEqual(actor.accept("summarize it"), f"Kalman filter - Wikipedia. {SUMMARY}")
-        self.assertEqual(actor.accept("forget that"),
+        self.assertEqual(self.approved(actor, "forget that"),
                          "Forgotten: the summary of Kalman filter - Wikipedia. The log of past actions is kept.")
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
         self.assertNotIn(SUMMARY.encode(), self.raw())
@@ -281,7 +294,7 @@ class ForgetTests(MemoryTestCase):
         self.assertEqual(actor.accept("read the report"), earlier)
         self.assertEqual(self.actor().accept("read the report"), earlier)
         # Then the earlier one, and the item is gone.
-        self.assertEqual(actor.accept("forget that"),
+        self.assertEqual(self.approved(actor, "forget that"),
                          "Forgotten: the summary of Kalman Filter Tutorial. The log of past actions is kept.")
         self.assertTrue(actor.runtime.audit.records[-1]["verified"])
         self.assertNotIn(b"An earlier summary.", self.raw())
@@ -312,7 +325,7 @@ class ForgetTests(MemoryTestCase):
                          "About this task I remember, newest first: the folder Downloads and the file "
                          "Resume_2026.pdf in use; the page Kalman filter - Wikipedia, at en.wikipedia.org. I keep "
                          "them for 7 days. For this session only: the options I read last, from Downloads.")
-        self.assertEqual(actor.accept("clear this task context"),
+        self.assertEqual(self.approved(actor, "clear this task context"),
                          "Cleared what I remembered for this task: the folder Downloads and the file Resume_2026.pdf "
                          "in use; the page Kalman filter - Wikipedia, at en.wikipedia.org. The log of past actions is "
                          "kept.")
@@ -329,7 +342,7 @@ class ForgetTests(MemoryTestCase):
         actor = self.actor()
         actor.accept("open the second result")
         actor.accept("find the latest version of my resume")
-        self.assertEqual(actor.accept("forget the context"),
+        self.assertEqual(self.approved(actor, "forget the context"),
                          "Forgotten: the folder, file, options and likes I was keeping for this task, and the pages, "
                          "summaries and files I remembered. The log of past actions is kept.")
         self.assertNotIn(WIKI.encode(), self.raw())
@@ -374,7 +387,7 @@ class ProjectScopeTests(MemoryTestCase):
         actor.runtime.notes["project"] = "other"
         actor.accept("what do you remember")
         actor.runtime.notes["project"] = "voice-os"
-        said = actor.accept("forget this project")
+        said = self.approved(actor, "forget this project")
         for gone in (WIKI.encode(), b"Kalman filter - Wikipedia", b"Resume_2026", b"voice-os"):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, self.raw())
@@ -408,6 +421,7 @@ class ProjectScopeTests(MemoryTestCase):
 
     # Codex's tests of 887215c, ported: the scope is the project in use, "forget this project", "that is wrong",
     # the folder corrections and the weekday in recall.
+    @with_grant("memory")
     def test_scope_is_current_project_and_forget_this_project_removes_only_that_scope(self):
         store = ContextStore(self.state / "context.sqlite3")
         notes = {"project": "voice-os", "place": {"folder": str(self.home)}}
@@ -430,7 +444,7 @@ class ProjectScopeTests(MemoryTestCase):
         actor.memory.sync({"project": "other", "place": {"folder": str(self.home / "Documents")}})
         actor.memory.restore(actor.runtime.notes)
 
-        self.assertIn("Forgotten for this project:", actor.accept("forget this project"))
+        self.assertIn("Forgotten for this project:", self.approved(actor, "forget this project"))
         self.assertEqual(actor.memory.ordered(scope="voice-os"), [])
         self.assertEqual([entry.item for entry in actor.memory.ordered(scope="other")], ["place"])
         self.assertEqual(actor.memory.stored(scope="voice-os"), {})
@@ -442,7 +456,7 @@ class ProjectScopeTests(MemoryTestCase):
         actor.runtime.notes["place"] = {"folder": str(self.home / "Downloads")}
         actor.memory.sync(actor.runtime.notes)
 
-        reply = actor.accept("that is wrong")
+        reply = self.approved(actor, "that is wrong")
         self.assertIn("What should I remember instead?", reply)
         self.assertEqual(actor.memory.ordered(scope="voice-os"), [])
 
@@ -582,7 +596,10 @@ class ProjectScopeTests(MemoryTestCase):
         memory = ContextStore(self.state / "context.sqlite3", roots=lambda: ())
         capabilities = {**CAPABILITIES,
                         "recall_context": replace(CAPABILITIES["recall_context"], run=slow, timeout_s=0.2),
-                        "clear_task_context": replace(CAPABILITIES["clear_task_context"], run=switch,
+                        # A stand-in step that brings another project into use; it is no forget, so it runs as a
+                        # plain step, without the forget's question (I-8) or binding.
+                        "clear_task_context": replace(CAPABILITIES["clear_task_context"], run=switch, tier=0,
+                                                      preview=None, bind=None,
                                                       verify=lambda arguments, ctx, said: (True, "switched"))}
         runtime = Runtime(ClickDesk(), CancelToken(), memory=memory, capabilities=capabilities, gateway=memory_gateway())
         runtime.home = self.home
@@ -605,7 +622,7 @@ class ProjectScopeTests(MemoryTestCase):
         actor.accept("find the latest version of my resume")
         self.assertEqual(actor.accept("open it"), "Resume_2026.pdf is open.")
         self.assertEqual({scope for scope, _item in self.rows()}, {"one", "two"})
-        said = actor.accept("forget that")
+        said = self.approved(actor, "forget that")
         self.assertTrue(said.startswith("Forgotten: the file Resume_2026.pdf you opened, in Downloads"), said)
         self.assertNotIn(b"Resume_2026", self.raw())
         actor.runtime.notes["project"] = "two"
@@ -757,7 +774,7 @@ class HonestForgetTests(MemoryTestCase):
         actor.accept("find the latest version of my resume")
         actor.accept("open it")
         with _locked(self.state / "context.sqlite3"):
-            said = actor.accept("forget that")
+            said = self.approved(actor, "forget that")
         self.assertIn(b"Resume_2026", self.raw())
         self.assertFalse(said.startswith("Forgotten"), said)
         self.assertTrue(said.startswith("I forgot the file Resume_2026.pdf you opened, in Downloads; also "
@@ -773,7 +790,7 @@ class HonestForgetTests(MemoryTestCase):
         actor = self.actor()
         actor.accept("open the second result and find the latest version of my resume")
         with _locked(self.state / "context.sqlite3"):
-            said = actor.accept("clear this task context")
+            said = self.approved(actor, "clear this task context")
         self.assertFalse(said.startswith("Cleared"), said)
         self.assertIn("but I could not remove them from context.sqlite3", said)
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
@@ -785,7 +802,7 @@ class HonestForgetTests(MemoryTestCase):
         actor.accept("find the latest version of my resume")
         actor.accept("open it")
         with _locked(self.state / "context.sqlite3"):
-            said = actor.accept("forget this project")
+            said = self.approved(actor, "forget this project")
         self.assertTrue(said.startswith("I forgot for this project the file Resume_2026.pdf you opened"), said)
         self.assertIn("but I could not remove them from context.sqlite3 (OperationalError: database is locked)", said)
         self.assertFalse(actor.runtime.audit.records[-1]["verified"])
@@ -801,7 +818,11 @@ class HonestForgetTests(MemoryTestCase):
                 actor = self.actor()
                 actor.accept("find the latest version of my resume")
                 actor.accept("open it")
-                said = actor.accept(command)
+                asked = actor.accept(command)
+                # The question names what goes; its audit row keeps the preview's length, not its words.
+                self.assertIn("Resume_2026.pdf", asked)
+                self.assertNotIn("Resume_2026", json.dumps(actor.runtime.audit.records[-1]))
+                said = actor.accept("approve")
                 self.assertIn("Resume_2026.pdf", said)
                 record = actor.runtime.audit.records[-1]
                 self.assertTrue(record["verified"], record)
@@ -817,7 +838,7 @@ class HonestForgetTests(MemoryTestCase):
         cli.runtime.home = self.home
         cli.accept("find the latest version of my resume")
         self.assertIn("I keep it for this run only, not in the memory file.", cli.accept("what do you remember"))
-        said = cli.accept("forget the context")
+        said = self.approved(cli, "forget the context")
         self.assertEqual(said, "Forgotten for this run only: the folder, file, options and likes I was keeping for "
                                "this task, and the pages, summaries and files I remembered. The memory file is not "
                                "changed. The log of past actions is kept.")

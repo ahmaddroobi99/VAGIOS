@@ -17,6 +17,7 @@ from pathlib import Path
 
 from voice_os.cancel import CancelToken
 from voice_os.files import SKIP_DIRS
+from voice_os.authgate import require
 
 MAX_BYTES = 12_000
 Identity = tuple[int, int]
@@ -103,6 +104,7 @@ def check(snapshot: Snapshot) -> None:
 
 def replace(snapshot: Snapshot, data: bytes, cancel: CancelToken) -> Snapshot:
     """Replace only the captured file, returning its new identity for safe undo."""
+    require("file_write", "patchfiles.replace")
     if len(data) > MAX_BYTES:
         raise FileChanged("The proposed file is too large for a safe patch.")
     cancel.check()
@@ -169,6 +171,7 @@ def absent(snapshot: Snapshot) -> None:
 
 def create(snapshot: Snapshot, data: bytes, cancel: CancelToken) -> Snapshot:
     """Create the captured absent file with ``data``; never replaces anything (O_EXCL, no links followed)."""
+    require("file_write", "patchfiles.create")
     if len(data) > MAX_BYTES:
         raise FileChanged("The proposed file is too large for a safe patch.")
     cancel.check()
@@ -188,6 +191,7 @@ def create(snapshot: Snapshot, data: bytes, cancel: CancelToken) -> Snapshot:
 
 def remove(snapshot: Snapshot, cancel: CancelToken) -> Snapshot:
     """Delete a file this change created, only while it is exactly as created; its absent snapshot."""
+    require("file_write", "patchfiles.remove")
     cancel.check()
     with _parent(snapshot.root, snapshot.relative) as (parent, directories):
         if directories != snapshot.directories:

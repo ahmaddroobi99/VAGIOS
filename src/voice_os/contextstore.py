@@ -8,8 +8,9 @@ Three kinds of memory, kept apart:
   and file in use, the last web search and its result titles, the page and the file last opened, the page summaries,
   and the file or folder last made. After every step the runtime runs, each item whose notes changed is cleaned by
   one sanitizer and written through to ``state/context.sqlite3`` with the task it belongs to, when it was remembered
-  and when it expires (RETENTION_SECONDS after its last change; each page summary RETENTION_SECONDS after it was
-  made, by a time kept with it in the file only). The window restores them at start (a search made
+  and when it expires (RETENTION_SECONDS after its last change or its last use by a step that read it, READS; each
+  page summary RETENTION_SECONDS after it was made or last read, by a time kept with it in the file only). While a
+  task of several steps runs, nothing a step of it read expires. The window restores them at start (a search made
   before the restart only as information, which never chooses a pick); the command line keeps them in memory, as it
   keeps tasks.
 - Execution history: ``state/audit.jsonl`` (voice_os.audit, voice_os.recall). It is read, never copied here.
@@ -32,6 +33,7 @@ started; ``problem`` says so, and the actor says it once.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -46,12 +48,13 @@ from typing import TYPE_CHECKING, Any
 
 from voice_os.paths import SET_ASIDE_SECONDS, open_private, prune_set_aside, set_aside, set_aside_copies, write_private
 from voice_os.sessiononly import session_copy
+from voice_os.authgate import require
 
 if TYPE_CHECKING:
     from voice_os.files import ApprovedRoot
     from voice_os.report import AgentSettings
 
-# How long a remembered item is kept after its last change. A week covers "yesterday's task" and the weekend.
+# How long a remembered item is kept after its last change or use. A week covers "yesterday's task" and the weekend.
 RETENTION_SECONDS = 7 * 24 * 3600.0
 RETENTION_SAID = "7 days"
 SCHEMA = 2
@@ -65,6 +68,14 @@ MAX_TITLES = 20
 MAX_REPORTS = 20
 # Steps that open a search result: a page whose title (and, when read, address) the step confirmed.
 PAGE_PICKS = frozenset({"pick_result", "open_option"})
+# The steps that read a remembered item to act on it, by item (REQ-P8-005.8): when one runs, the item's retention
+# counts again from then, and while a task of several steps runs nothing a step of it read expires (ContextStore.use).
+# Only steps that read the item whatever their arguments are here (each checked in its code); one whose item depends
+# on its arguments says itself what it read (voice_os.remember.run_open_again).
+READS: dict[str, frozenset[str]] = {
+    "place": frozenset({"main_file", "open_file_here", "project_tech", "search_docs"}),
+    "summaries": frozenset({"read_report", "save_report", "save_summary_file"}),
+}
 
 # Shapes of secrets beyond voice_os.llm.scrub's key shapes: a named secret with a value ("password: …", "token is
 # …"), a cookie or bearer header, a user name and password inside an address, a private key block, a JSON web token,
@@ -323,6 +334,22 @@ def _fresh(values: dict[str, Any], since: float) -> dict[str, Any] | None:
     return kept if _without_times(kept) else None
 
 
+def _renewed(values: dict[str, Any], now: float, since: float | None) -> dict[str, Any]:
+    """The summaries item's values with each page summary's time made ``now`` (none later is moved back): all of them
+    were read (ContextStore.use), so each counts its retention again from now. A summary whose own time was up by
+    then (its time not after ``since``, as _fresh counts it) keeps its time, so expiry takes it (review r1 C1);
+    ``since`` None renews every one (the running task read them before: _spared)."""
+    def renew(stamp: Any) -> Any:
+        return max(float(stamp), now) if since is None or float(stamp) > since else stamp
+
+    renewed = dict(values)
+    if isinstance(renewed.get("report_times"), list):
+        renewed["report_times"] = [renew(stamp) for stamp in renewed["report_times"]]
+    if "summary_time" in renewed:
+        renewed["summary_time"] = renew(renewed["summary_time"])
+    return renewed
+
+
 def _load_summaries(values: dict[str, Any]) -> dict[str, Any]:
     loaded: dict[str, Any] = {}
     if "summary" in values:
@@ -341,6 +368,20 @@ def _said_summaries(values: dict[str, Any]) -> str:
         return f"the summary of {reports[-1][0]}"
     host = _host(str(values.get("summary_url") or ""))
     return "a page summary" + (f" of {host}" if host else "")
+
+
+def _newest_summary(notes: dict[str, Any]) -> tuple[dict[str, Any] | None, bool]:
+    """The newest page summary the session holds, as the part of the summaries item it is, and whether it is the
+    report's last entry: the summary said last when the report does not hold it (key sentences, said without a
+    model), else the report's last entry. (None, False) when there is neither. Nothing is changed."""
+    summary = notes.get("summary")
+    reports = notes["reports"] if isinstance(notes.get("reports"), list) else []
+    last = reports[-1] if reports and isinstance(reports[-1], (tuple, list)) and len(reports[-1]) >= 2 else None
+    if summary and (last is None or summary != last[1]):
+        return {"summary": summary, "summary_url": notes.get("summary_url")}, False
+    if last is not None:
+        return {"reports": [last]}, True
+    return None, False
 
 
 def _clean_made(raw: dict[str, Any]) -> dict[str, Any] | None:
@@ -468,6 +509,49 @@ def named_paths(name: str, notes: dict[str, Any]) -> set[str]:
             found.add(_path_key(made[1]))
         found.add(_path_key(notes.get("made_folder")))
     return found - {""}
+
+
+def _as(path: str, role: str) -> str:
+    """An "also ..." part of a forget: the file or folder by its name and role, or by its role alone when the sanitizer
+    refuses to keep it (clean_path: hidden, or named like a secret), so no reply says a name never kept (review r1
+    C2)."""
+    return f"{Path(path).name} as {role}" if clean_path(path) else role
+
+
+def _taken(paths: set[str], notes: dict[str, Any]) -> tuple[list[str], list[str]]:
+    """These files and folders taken out of every item in ``notes`` that still names one (the folder or file in use,
+    the file opened, the file or folder made): what was taken, as said, and the items that changed. Only ``notes``
+    itself is changed (its keys; never a value it holds), so a copy shows what would be taken."""
+    taken: list[str] = []
+    changed: list[str] = []
+    current = notes.get("place")
+    if isinstance(current, dict):
+        kept = dict(current)
+        for key, role in (("file", "the file in use"), ("folder", "the folder in use")):
+            if _path_key(kept.get(key)) in paths:
+                taken.append(_as(str(kept.pop(key)), role))
+        if kept != current:
+            if kept:
+                notes["place"] = kept
+            else:
+                notes.pop("place", None)
+            changed.append("place")
+    if _path_key(notes.get(OPENED_FILE)) in paths:
+        taken.append(_as(str(notes.pop(OPENED_FILE)), "the file I opened"))
+        changed.append("file")
+    made = notes.get("made")
+    made_path = _path_key(made[1]) if isinstance(made, (tuple, list)) and len(made) >= 2 else ""
+    if made_path in paths and isinstance(made, (tuple, list)):
+        notes.pop("made", None)
+        taken.append(_as(made_path, f"the {made[0]} you made"))
+        changed.append("made")
+    folder = _path_key(notes.get("made_folder"))
+    if folder in paths:
+        notes.pop("made_folder", None)
+        if folder != made_path:
+            taken.append(_as(folder, "the folder you made"))
+        changed.append("made")
+    return taken, changed
 
 
 def _legacy_scope(name: str, value: str, roots: list[tuple[str, Path]]) -> str:
@@ -643,6 +727,10 @@ class ContextStore:
         # holds that, it is remembered, not seen in this session (planner_notes).
         self._loaded: dict[tuple[str, str], str] = {}
         self._order = 0
+        # The items, by (scope, item), a step of the task now running read (use), and that task's id: none of them
+        # expires until another task, or none, runs (_spared).
+        self._reads_task = ""
+        self._reads: set[tuple[str, str]] = set()
         self._memory: sqlite3.Connection | None = None
         if path is not None and not persist:
             self._read_only_copy(path)
@@ -1112,6 +1200,7 @@ class ContextStore:
             page = opened_page(capability, verified, said, notes, before)
             if page is not None:
                 notes[OPENED_PAGE] = page
+            self.use([name for name, readers in READS.items() if capability in readers], notes)
             self.sync(notes, capability=capability, verified=verified, audit_task_id=audit_task_id,
                       action_id=action_id)
         except Exception as error:  # the step's own result must reach the person whatever happens here
@@ -1160,17 +1249,58 @@ class ContextStore:
         self._apply(writes, deletes, scope=scope)
         return len(writes) + len(deletes)
 
+    def use(self, names: Iterable[str], notes: dict[str, Any]) -> None:
+        """A step read these items of the scope in use to act on them (REQ-P8-005.8): each one the session holds counts
+        its retention again from now (the page summaries each by its own time, _renewed), and while a task of several
+        steps or a plan runs none of them expires (_spared). The renewal waits for the step's own write-through (after,
+        sync), so a step still changes the file in one transaction. What the file does not keep (refused) is renewed in
+        the session only. An item whose time was up before this use, and that no step of the running task read before,
+        is not renewed: expiry takes it (review r1 C1; no step had expired it yet, as on a window left open for days)."""
+        now = self.clock()
+        task = self.current_task(active_only=True)
+        if task != self._reads_task:
+            self._reads_task, self._reads = task, set()
+        spared = {name for scope, name in self._reads if scope == self._active_scope} if task else set()
+        renewed: list[Entry] = []
+        for name in dict.fromkeys(names):
+            entry = self.entries.get(name)
+            if entry is None or not _raw(BY_NAME[name], notes):
+                continue
+            if entry.expires <= now and name not in spared:
+                continue
+            if task:
+                self._reads.add((self._active_scope, name))
+            entry.expires = max(entry.expires, now + self.retention)
+            if entry.values is not None:
+                if name == "summaries":
+                    entry.values = _renewed(entry.values, now, None if name in spared else now - self.retention)
+                renewed.append(entry)
+        if renewed:
+            self._merge([(self._active_scope, renewed, [])])
+
+    def _spared(self) -> set[str]:
+        """The items of the scope in use a step of the task now running read (use): none of them expires while it
+        runs. With no task running, or another one, none is spared."""
+        task = self.current_task(active_only=True)
+        if not task or task != self._reads_task:
+            self._reads_task, self._reads = task, set()
+            return set()
+        return {name for scope, name in self._reads if scope == self._active_scope}
+
     def expire(self, notes: dict[str, Any], now: float | None = None) -> list[str]:
-        """Items whose time is up leave the session and the file; their names."""
+        """Items whose time is up leave the session and the file, but not one the running task read (_spared); their
+        names."""
         moment = self.clock() if now is None else now
-        gone = [entry for entry in self.entries.values() if entry.expires <= moment]
+        spared = self._spared()
+        gone = [entry for entry in self.entries.values() if entry.expires <= moment and entry.item not in spared]
         for entry in gone:
             self.expired[entry.item] = entry.said()
             values = entry.values
             self._expired_paths[(self._active_scope, entry.item)] = (
                 named_paths(entry.item, BY_NAME[entry.item].load(values)) if values is not None else set())
         self._drop([entry.item for entry in gone], notes)
-        self._expire_reports(notes, moment)
+        if "summaries" not in spared:
+            self._expire_reports(notes, moment)
         return [entry.item for entry in gone]
 
     def _expire_reports(self, notes: dict[str, Any], moment: float) -> None:
@@ -1237,42 +1367,39 @@ class ContextStore:
         """These files and folders taken out of every item that still names one (the folder or file in use, the file
         opened, the file or folder made): what was taken, as said, and the rows to write and delete. What is left of
         an item keeps its task and times: nothing is remembered anew."""
-        taken: list[str] = []
-        changed: list[str] = []
-        current = notes.get("place")
-        if isinstance(current, dict):
-            kept = dict(current)
-            for key, role in (("file", "the file in use"), ("folder", "the folder in use")):
-                if _path_key(kept.get(key)) in paths:
-                    taken.append(f"{Path(str(kept.pop(key))).name} as {role}")
-            if kept != current:
-                if kept:
-                    notes["place"] = kept
-                else:
-                    notes.pop("place", None)
-                changed.append("place")
-        if _path_key(notes.get(OPENED_FILE)) in paths:
-            taken.append(f"{Path(str(notes.pop(OPENED_FILE))).name} as the file I opened")
-            changed.append("file")
-        made = notes.get("made")
-        made_path = _path_key(made[1]) if isinstance(made, (tuple, list)) and len(made) >= 2 else ""
-        if made_path in paths and isinstance(made, (tuple, list)):
-            notes.pop("made", None)
-            taken.append(f"{Path(made_path).name} as the {made[0]} you made")
-            changed.append("made")
-        folder = _path_key(notes.get("made_folder"))
-        if folder in paths:
-            notes.pop("made_folder", None)
-            if folder != made_path:
-                taken.append(f"{Path(folder).name} as the folder you made")
-            changed.append("made")
+        taken, changed = _taken(paths, notes)
         writes, deletes = self._rewritten(changed, notes)
         return taken, writes, deletes
+
+    def would_forget(self, names: list[str], notes: dict[str, Any]) -> list[str]:
+        """What ``forget`` would say for these items, changing nothing (the preview of a forget, I-8): what they are,
+        then "also …" for a file or folder one of them names that another item names too."""
+        said = [self.entries[name].said() for name in names if name in self.entries]
+        known = [name for name in names if name in BY_NAME]
+        paths = {path for name in known for path in named_paths(name, notes)}
+        let_go = {key for name in known for key in BY_NAME[name].keys}
+        taken, _changed = _taken(paths, {key: value for key, value in notes.items() if key not in let_go})
+        return said + [f"also {part}" for part in taken]
+
+    def would_forget_summary(self, notes: dict[str, Any]) -> list[str]:
+        """What ``forget_summary`` would say, changing nothing."""
+        if "summaries" not in self.entries:
+            return []
+        part, _in_report = _newest_summary(notes)
+        if part is None:
+            return self.would_forget(["summaries"], notes)
+        kept = _clean_summaries(part)
+        return [_said_summaries(kept) if kept else "the last page summary"]
+
+    def everything(self) -> list[Entry]:
+        """Every remembered item, of every scope: what ``forget_all`` forgets."""
+        return [entry for remembered in self._scoped.values() for entry in remembered.values()]
 
     def forget(self, names: list[str], notes: dict[str, Any]) -> list[str]:
         """Forget these items in the session and in the file, in one transaction; what they were, as said. A file or
         folder one of them names is forgotten with it wherever another item names it too (the file opened is also the
         file in use): said after them, as "also …"."""
+        require("memory", "contextstore.ContextStore.forget")
         said = [self.entries[name].said() for name in names if name in self.entries]
         known = [name for name in names if name in BY_NAME]
         paths = {path for name in known for path in named_paths(name, notes)}
@@ -1312,23 +1439,18 @@ class ContextStore:
         """The newest page summary only, in the session and in the file: the summary said last when the report does
         not hold it (key sentences, said without a model), else the report's last entry, with the summary said last
         when it is that entry's. The rest of the report stays, with its task and times. What was forgotten, as said."""
+        require("memory", "contextstore.ContextStore.forget_summary")
         if "summaries" not in self.entries:
             return []
-        summary = notes.get("summary")
-        reports = list(notes["reports"]) if isinstance(notes.get("reports"), list) else []
-        last = reports[-1] if reports and isinstance(reports[-1], (tuple, list)) and len(reports[-1]) >= 2 else None
-        part: dict[str, Any]
-        if summary and (last is None or summary != last[1]):
-            part = {"summary": summary, "summary_url": notes.get("summary_url")}
-        elif last is not None:
-            part = {"reports": [last]}
-            reports.pop()
+        part, in_report = _newest_summary(notes)
+        if part is None:
+            return self.forget(["summaries"], notes)
+        if in_report:
+            reports = list(notes["reports"])[:-1]
             if reports:
                 notes["reports"] = reports
             else:
                 notes.pop("reports", None)
-        else:
-            return self.forget(["summaries"], notes)
         # The summary said last goes with it: its own, or the entry's.
         notes.pop("summary", None)
         notes.pop("summary_url", None)
@@ -1350,6 +1472,7 @@ class ContextStore:
 
     def forget_all(self, notes: dict[str, Any]) -> list[str]:
         """Forget every item, in the session and in the file (rows of any item, known or not)."""
+        require("memory", "contextstore.ContextStore.forget_all")
         said = [entry.said() for entry in self.ordered()]
         names = [item.name for item in ITEMS]
         for name in names:
@@ -1367,6 +1490,11 @@ class ContextStore:
         # The copies of a damaged memory file set aside hold remembered items too: they go with the rest.
         self.copies_removed = sum(prune_set_aside(copied, keep=0) for copied in self._copied())
         return said
+
+    def age(self, name: str) -> float | None:
+        """How long ago this item of the scope in use was last changed, in seconds; None when it is not held."""
+        entry = self.entries.get(name)
+        return None if entry is None else max(0.0, self.clock() - entry.updated)
 
     def remembered_only(self, name: str, notes: dict[str, Any]) -> bool:
         """True while the session holds an item exactly as it was loaded from the file: it was remembered, not seen
@@ -1432,6 +1560,7 @@ class ContextStore:
         """Forget every item of one scope (REQ-P8-005.4), in the session when it is the current one and in the file
         (every row of that scope, known item or not), and the names of its expired items; other scopes are left as
         they are. What was forgotten, as said, newest first."""
+        require("memory", "contextstore.ContextStore.forget_scope")
         remembered = self._scoped.get(scope, {})
         said = [entry.said() for entry in self.ordered(scope=scope)]
         for name in list(remembered):
@@ -1457,10 +1586,101 @@ class ContextStore:
         return newest.task if newest is not None else ""
 
 
+# ---------------------------------------------------------------------------------------------------------------
+# A forget asks first (I-8 of C1 §5.3; Ahmad's Q6, 2026-11-16). Its approval is bound to the items as they were
+# previewed: the capability's binder writes their fingerprint as the step's FORGET_BOUND argument before the question,
+# and the forget compares it again when it runs (voice_os.remember, voice_os.fileagent).
+
+FORGET_BOUND = "items"
+FORGET_CHANGED = "What I remember changed since I asked, so I forgot nothing. Say it again."
+_FINGERPRINT = re.compile(r"[0-9a-f]{16}")
+
+
+def fingerprint(entries: Iterable[Entry]) -> str:
+    """These items as they are now, as 16 hex characters of the SHA-256 of each one's scope, name, task, times and
+    kept values. Never the words: it is a step's argument, which the audit log and the effect log keep."""
+    rows = sorted((entry.scope, entry.item, entry.task, entry.created, entry.updated,
+                   json.dumps(entry.values, sort_keys=True)) for entry in entries)
+    return hashlib.sha256(json.dumps(rows).encode("utf-8")).hexdigest()[:16]
+
+
+def forget_arguments_ok(arguments: dict[str, str]) -> bool:
+    """A forget takes no spoken argument; the one its binder adds is a fingerprint."""
+    return set(arguments) <= {FORGET_BOUND} and all(_FINGERPRINT.fullmatch(value) for value in arguments.values())
+
+
+def forget_changed(arguments: dict[str, str], entries: Iterable[Entry]) -> bool:
+    """True when a forget may not run: it carries no fingerprint (never bound), or the items are no longer the ones
+    its question previewed."""
+    return arguments.get(FORGET_BOUND) != fingerprint(entries)
+
+
+def _everything(ctx: Any) -> list[Entry]:
+    memory = getattr(ctx, "memory", None)
+    return memory.everything() if memory is not None else []
+
+
+def _set_aside_left(ctx: Any) -> list[Path]:
+    """The damaged copies of the memory file still on disk, which "forget the context" deletes with the rest."""
+    left = getattr(getattr(ctx, "memory", None), "set_aside_left", None)
+    return list(left()) if callable(left) else []
+
+
+def preview_forget_all(_arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+    """What "forget the context" will forget, said before its approval: a count, never a name (its replies name no
+    item), and the damaged copies set aside when there are any, in its reply's words (review r1 S2)."""
+    count = len(_everything(ctx))
+    copies = ", and the damaged copies of the memory file I had set aside" if _set_aside_left(ctx) else ""
+    return (f"I will forget everything I keep about the work in hand: {count} remembered item"
+            f"{'' if count == 1 else 's'}, and this session's folder, file, options and likes{copies}."), True
+
+
+def _all_bound(ctx: Any) -> str:
+    """The fingerprint "forget the context" is bound to: every item's, and with damaged copies on disk, their names
+    and sizes too (review r1 S2); with none, exactly the items' fingerprint."""
+    bound = fingerprint(_everything(ctx))
+    copies: list[tuple[str, int]] = []
+    for copy in _set_aside_left(ctx):
+        try:
+            size = copy.stat().st_size
+        except OSError:
+            size = -1
+        copies.append((copy.name, size))
+    if not copies:
+        return bound
+    return hashlib.sha256(json.dumps([bound, sorted(copies)]).encode("utf-8")).hexdigest()[:16]
+
+
+def bind_forget_all(arguments: dict[str, str], ctx: Any) -> str:
+    arguments[FORGET_BOUND] = _all_bound(ctx)
+    return ""
+
+
+def forget_all_changed(arguments: dict[str, str], ctx: Any) -> bool:
+    return arguments.get(FORGET_BOUND) != _all_bound(ctx)
+
+
+def age_said(seconds: float) -> str:
+    """An item's age as the planner is told it (REQ-P8-005.2): "under a minute old", "5 minutes old", "1 day old"."""
+    for unit, size in (("day", 24 * 3600), ("hour", 3600), ("minute", 60)):
+        if seconds >= size:
+            count = int(seconds // size)
+            return f"{count} {unit}{'' if count == 1 else 's'} old"
+    return "under a minute old"
+
+
+def _aged(memory: ContextStore, name: str) -> str:
+    """The age said after an item the planner is given from memory, such as " (3 days old)"; "" when the store does
+    not hold it. No colon: a line's kind is read from what comes before its first one (voice_os.consent)."""
+    age = memory.age(name)
+    return "" if age is None else f" ({age_said(age)})"
+
+
 def planner_notes(notes: dict[str, Any], memory: ContextStore | None, *, cloud: bool,
                   settings: AgentSettings) -> list[str]:
     """The result titles and the page summary as the autopilot's observation gives them (voice_os.ptt Actor._observe):
-    what was loaded from the file and not seen again is labelled remembered, not on the screen (it may be a week old).
+    what was loaded from the file and not seen again is labelled remembered, not on the screen, with its age (it may be
+    a week old; REQ-P8-005.2).
     For a ``cloud`` planner, the titles only with cloud_choice_text or cloud_page_text (as voice_os.choose gives search
     results to a cloud model) and the summary, derived from page text, only with cloud_page_text."""
     titles = not cloud or settings.cloud_choice_text or settings.cloud_page_text
@@ -1469,12 +1689,15 @@ def planner_notes(notes: dict[str, Any], memory: ContextStore | None, *, cloud: 
     results = notes.get("results")
     if titles and isinstance(results, list) and results:
         listed = " | ".join(f"{number}. {title}" for number, title in enumerate(results[:10], 1))
-        old = memory is not None and memory.remembered_only("search", notes)
-        lines.append(("Results remembered from earlier, not on the screen: " if old else "Video results seen: ")
-                     + listed)
+        if memory is not None and memory.remembered_only("search", notes):
+            lines.append(f"Results remembered from earlier{_aged(memory, 'search')}, not on the screen: {listed}")
+        else:
+            lines.append(f"Video results seen: {listed}")
     summary = notes.get("summary")
     if page_text and isinstance(summary, str) and summary:
-        old = memory is not None and memory.remembered_only("summaries", notes)
-        lines.append(("Page summary remembered from earlier, not on the screen: " if old else "Last page summary: ")
-                     + summary)
+        if memory is not None and memory.remembered_only("summaries", notes):
+            lines.append(f"Page summary remembered from earlier{_aged(memory, 'summaries')}, not on the screen: "
+                         f"{summary}")
+        else:
+            lines.append(f"Last page summary: {summary}")
     return lines

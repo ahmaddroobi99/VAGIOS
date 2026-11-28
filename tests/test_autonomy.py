@@ -45,6 +45,7 @@ from voice_os.registry import CAPABILITIES, tier_for, validate
 from voice_os.codehelp import run_summarize_page
 from voice_os.report import AgentSettings, load_settings, run_read_report
 from voice_os.runtime import plan
+from tests.grants import with_grant
 
 
 class Scripted:
@@ -100,6 +101,7 @@ class CloudModelTests(unittest.TestCase):
         self.assertEqual(model.ask("hi").problem, "GROQ_API_KEY is not set.")
         self.assertEqual(seen, [])
 
+    @with_grant("cloud_send")
     def test_the_request_is_openai_compatible_and_the_prompt_is_scrubbed(self):
         seen: list = []
         reply = {"model": "llama", "choices": [{"message": {"content": '{"steps": []}'}, "finish_reason": "stop"}],
@@ -115,6 +117,7 @@ class CloudModelTests(unittest.TestCase):
         self.assertNotIn("abc123", body["messages"][1]["content"])
         self.assertNotIn("sk-ABCDEFGHIJ", body["messages"][1]["content"])
 
+    @with_grant("cloud_send")
     def test_rate_limits_and_bad_keys_are_said_plainly(self):
         limited = CloudModel(GROQ, environ={"GROQ_API_KEY": "k"}, opener=_opener(error=429))
         self.assertEqual(limited.ask("x").problem, "Groq is rate limited right now.")
@@ -131,6 +134,7 @@ class CloudModelTests(unittest.TestCase):
             path.chmod(0o600)
             self.assertEqual(model.ready(), "")
 
+    @with_grant("cloud_send")
     def test_the_chain_falls_through_a_rate_limit_to_the_next_model(self):
         limited = CloudModel(GROQ, environ={"GROQ_API_KEY": "k"}, opener=_opener(error=429))
         local = Scripted("local answer")
@@ -236,6 +240,7 @@ class CommandTests(unittest.TestCase):
         self.assertEqual((task.steps[0].capability, task.steps[0].arguments["line"]), ("run_command", "git status"))
         self.assertEqual(plan("run command sudo reboot", FileLibrary(())), "sudo is never run by Voice OS.")
 
+    @with_grant("spawn")
     def test_a_command_runs_in_the_approved_folder_with_secrets_out_of_its_environment(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -258,6 +263,7 @@ class CommandTests(unittest.TestCase):
             self.assertIn("finished", said)
             self.assertIn("a.txt", ctx.notes["command"].observed())
 
+    @with_grant("spawn")
     def test_a_command_that_fails_is_not_verified_and_a_search_that_finds_nothing_is(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
@@ -352,6 +358,7 @@ class CommandTests(unittest.TestCase):
                 self.assertIn(why, str(checked))
                 self.assertEqual(tier_of(line), 4)
 
+    @with_grant("spawn")
     def test_only_questions_about_this_computer_run_without_an_approved_project(self):
         from unittest import mock
 
@@ -862,6 +869,7 @@ class UsageTests(unittest.TestCase):
         provider = replace(next(p for p in PROVIDERS if p.name == "openrouter"), fallbacks=())
         return CloudModel(provider, environ={"OPENROUTER_API_KEY": "sk-or-test"}, usage=usage_path, **kwargs)
 
+    @with_grant("cloud_send")
     def test_each_request_logs_seconds_tokens_and_the_reported_cost_but_no_text(self):
         from voice_os.llm import usage_summary
 
@@ -884,6 +892,7 @@ class UsageTests(unittest.TestCase):
             self.assertEqual(usage_summary(log, day), "Today: 2 cloud requests, 1 failed, about $0.0000, median 1.0 s.")
             self.assertEqual(usage_summary(log, "1999-01-01"), "")
 
+    @with_grant("cloud_send")
     def test_answer_tokens_raise_the_limit_and_openrouter_gets_a_title(self):
         with tempfile.TemporaryDirectory() as folder:
             seen: list = []
@@ -923,6 +932,7 @@ class UsageTests(unittest.TestCase):
 
 
 class FallbackModelTests(unittest.TestCase):
+    @with_grant("cloud_send")
     def test_no_credit_moves_to_the_providers_next_model_and_both_are_logged(self):
         from voice_os.llm import Provider, model_fallbacks
 
@@ -965,6 +975,7 @@ class ProviderOrderTests(unittest.TestCase):
         self.assertEqual([m.provider.name for m in chain.models], ["openrouter", "groq", "openrouter-free"])
         self.assertEqual(chain.models[1].ready(), "GROQ_API_KEY is not set.")
 
+    @with_grant("cloud_send")
     def test_only_free_openrouter_models_get_low_reasoning_effort(self):
         seen: list = []
         paid = next(p for p in PROVIDERS if p.name == "openrouter")
@@ -975,6 +986,7 @@ class ProviderOrderTests(unittest.TestCase):
         self.assertNotIn("reasoning", bodies[0])
         self.assertEqual((bodies[1]["reasoning"], bodies[1]["max_tokens"]), ({"effort": "low"}, 4000))
 
+    @with_grant("cloud_send")
     def test_a_model_without_credit_is_skipped_for_a_while_so_the_chain_moves_on_at_once(self):
         now = [100.0]
         paid = next(p for p in PROVIDERS if p.name == "openrouter")
@@ -987,6 +999,7 @@ class ProviderOrderTests(unittest.TestCase):
         now[0] += 601
         self.assertEqual(broke.ready(), "")
 
+    @with_grant("cloud_send")
     def test_groq_gpt_oss_models_reason_at_low_effort(self):
         seen: list = []
         groq = next(p for p in PROVIDERS if p.name == "groq")
@@ -1002,6 +1015,7 @@ class DevDigestTests(unittest.TestCase):
         provider = next(p for p in PROVIDERS if p.name == "devdigest")
         return CloudModel(provider, environ={"DEVDIGEST_API_KEY": "dd_live_test"}, opener=opener, usage=usage)
 
+    @with_grant("cloud_send")
     def test_the_prompt_api_its_answer_and_the_credits_are_logged_without_text(self):
         from voice_os.llm import usage_summary
 
@@ -1020,6 +1034,7 @@ class DevDigestTests(unittest.TestCase):
             self.assertNotIn("my request", log.read_text())
             self.assertIn("1 credit spent (21 left)", usage_summary(log, entry["ts"][:10]))
 
+    @with_grant("cloud_send")
     def test_limits_and_errors_are_said_and_a_long_prompt_is_not_sent(self):
         busy = self._model(_opener(error=429)).ask("x")
         self.assertIn("20 requests per 5 minutes", busy.problem)
@@ -1036,6 +1051,7 @@ class DevDigestTests(unittest.TestCase):
 
 
 class GeminiTests(unittest.TestCase):
+    @with_grant("cloud_send")
     def test_gemini_reasons_low_and_an_overloaded_model_hands_over_to_the_next(self):
         from voice_os.llm import Provider
         from voice_os.report import AgentSettings

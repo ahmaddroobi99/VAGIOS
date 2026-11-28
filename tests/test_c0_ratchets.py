@@ -218,7 +218,6 @@ NOT_EFFECT_VERIFIED = {
     "explain_with_claude": (2, "self_reported"),
     "find_folder": (0, "self_reported"),
     "find_on_page": (1, "self_reported"),
-    "forget_context": (0, "self_reported"),
     "install_option": (3, "self_reported"),
     "key_action": (1, "delivered"),
     "menu_key": (1, "delivered"),
@@ -560,7 +559,8 @@ class PolicyTableTests(unittest.TestCase):
     def test_the_audit_sinks_are_the_trail_files(self):
         self.assertEqual(policy.AUDIT_SINKS, ("audit.jsonl", "approvals.jsonl", "approvals.old.jsonl",
                                              "effects.jsonl", "effects.jsonl.1", "effects.jsonl.lock",
-                                             "approvals.jsonl.lock"))
+                                             "approvals.jsonl.lock", "effect_guard.jsonl", "effect_guard.old.jsonl",
+                                             "effect_guard.jsonl.lock"))
 
     def test_the_actor_questions_and_their_classes_are_as_at_the_baseline(self):
         self.assertEqual(policy.ACTOR_QUESTIONS, {

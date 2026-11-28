@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import shutil
 import sys
 from pathlib import Path
@@ -13,15 +14,18 @@ from voice_os.audit import AuditLog
 from voice_os.autopilot import Autopilot
 from voice_os.console import cli as console_cli
 from voice_os.engine import Engine
-from voice_os.listen import capture_devices, run_voice
+from voice_os.listen import NO_SPEAKER, capture_devices, playback_devices, run_voice
 from voice_os.paths import AUDIT, COMMAND_MODEL, MODEL, SESSION
 from voice_os.speech import speak, voice_label
 from voice_os.stt import Transcriber, ensure_model
+from voice_os.sysinfo import desktop_session_line, host_lines, inspect_host
 from voice_os.theater import cli as theater_cli
 
 # "continue the plan" on the command line while the window keeps a plan.
 WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue the plan there; the command line "
                "does not run or change it.")
+# install or "autostart on" in a tree whose launcher cannot start (no .venv/bin/python).
+NOT_INSTALLED = "Nothing was added to the menu or to start at login. Run this again after that."
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -31,7 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", help="Throwaway Firefox profile: a folder named state/firefox-<name> in this project. Any other folder is refused.")
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("panel", help="Show the push-to-talk window. This is the default.")
+    sub.add_parser("panel", help="Show the orb and listen hands-free, unless you turned listening off. "
+                                 "This is the default.")
     sub.add_parser("listen", help="Open-microphone mode from the prototype. Say computer, then the request.")
     sub.add_parser("check", help="Check the microphone, speech model, and desktop tools.")
     sub.add_parser("memory", help="Summarize the memory log and show memory free now.")
@@ -171,6 +176,14 @@ def _lifecycle(command: str, args: argparse.Namespace) -> int:
         state = "on" if autostart_enabled() else "off"
         print(f"Start at login is {state}. Entry: {autostart_path()}")
         return 0
+    # The launcher runs ROOT/.venv/bin/python and stops at once without it: no entry for one that cannot start (D1).
+    python = ROOT / ".venv" / "bin" / "python"
+    adding = command == "install" or (command == "autostart" and args.choice == "on")
+    if adding and not (python.is_file() and os.access(python, os.X_OK)):
+        print(f"Missing {ROOT}/.venv. Create it with: python3 -m venv --system-site-packages .venv && "
+              ".venv/bin/pip install -r requirements.txt")
+        print(NOT_INSTALLED)
+        return 1
     if command == "autostart":
         lines = [set_autostart(args.choice == "on", launcher)]
     elif command == "install":
@@ -284,6 +297,11 @@ def build_actor(
     from voice_os.screen import Screen
     from voice_os.sysinfo import SystemInfo
 
+    # What the effect guard may do here is the person's setting (config/agent.txt effect_guard; "off" by default).
+    from voice_os import authgate
+    from voice_os.report import guard_setting
+
+    authgate.limit(guard_setting())
     # Called only after the actor below exists.
     planner = browser_planner(profile, here=lambda: actor.runtime.project_here())
     real = desktop is None
@@ -352,6 +370,15 @@ def _run(phrase: str, *, dry_run: bool, read_only: bool, profile: str | None) ->
 
 
 def _check() -> int:
+    import importlib.util
+
+    def importable(package: str) -> bool:
+        """Whether this interpreter can import ``package``, found without importing it."""
+        try:
+            return importlib.util.find_spec(package) is not None
+        except (ImportError, ValueError):
+            return False
+
     ok = True
     print(f"Session file: {SESSION}")
     if (COMMAND_MODEL / "conf").is_dir():
@@ -377,6 +404,20 @@ def _check() -> int:
     else:
         print("Microphone: none listed")
         ok = False
+    # Replies still show in the window without a speaker, so none does not fail the check (base SPEC-4.3.1).
+    speakers = playback_devices()
+    for name in speakers:
+        print(f"Speaker: {name}")
+    if not speakers:
+        print(f"Speaker: {NO_SPEAKER}")
+    # A warning only: on Wayland the desktop tools cannot act, which the person needs to know (next-steps I-5).
+    print(desktop_session_line(os.environ))
+    # CPU, RAM, graphics and one tier (aios-spec CAP-0001); a CPU or memory that cannot be read assigns none.
+    host = inspect_host()
+    for line in host_lines(host):
+        print(line)
+    if host.tier is None:
+        ok = False
     try:
         import pyatspi  # noqa: F401
 
@@ -393,6 +434,18 @@ def _check() -> int:
     except Exception:
         print("GTK: MISSING")
         ok = False
+    # Found by its import spec: nothing is imported and no model loaded. The window cannot hear without vosk (D2).
+    if importable("vosk"):
+        print("Speech recognizer (vosk): available")
+    else:
+        print("Speech recognizer (vosk): MISSING. Run: .venv/bin/pip install -r requirements.txt")
+        ok = False
+    # Only "ask claude" answers need it, so it never changes the exit code.
+    if importable("anthropic"):
+        print("Claude library (anthropic): available")
+    else:
+        print("Claude library (anthropic): MISSING; “ask claude” answers need it. Run: .venv/bin/pip install -r "
+              "requirements.txt")
     _check_optional()
     return 0 if ok else 1
 
@@ -409,9 +462,10 @@ def _check_optional() -> None:
     print("Approved projects: " + ("; ".join(f"{root.name} ({root.path})" for root in roots) or "none"))
     print(f"Model (config/agent.txt, config/cloud-models.txt): {agent_chain().status()}")
     print(f"Project files may go to a cloud model (cloud_files): {'yes' if agent_settings().cloud_files else 'no'}")
-    from voice_os.report import settings_problem
+    from voice_os.report import guard_setting, settings_problem
 
     print(f"Sharing (config/agent.txt): {settings_problem() or 'as written'}")
+    print(f"Effect guard (config/agent.txt): {guard_setting()}")  # SEC-3: what the guard may do, never unsaid
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
     hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))

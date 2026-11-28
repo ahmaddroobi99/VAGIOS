@@ -30,7 +30,15 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from voice_os.contextstore import OPENED_FILE
+from voice_os.contextstore import (
+    FORGET_BOUND,
+    FORGET_CHANGED,
+    OPENED_FILE,
+    bind_forget_all,
+    forget_all_changed,
+    forget_arguments_ok,
+    preview_forget_all,
+)
 from voice_os.options import (
     KIND_HOMEFILE, Option, OptionSet, forget_place, place, plain_want, remember_place,
 )
@@ -593,9 +601,13 @@ def run_open_file_here(_arguments: dict[str, str], ctx: Any) -> str:
     return problem or f"{file.name} is open."
 
 
-def run_forget_context(_arguments: dict[str, str], ctx: Any) -> str:
+def run_forget_context(arguments: dict[str, str], ctx: Any) -> str:
     """Everything kept about the work in hand: the session's options and likes, and every remembered item, in the
     session and in state/context.sqlite3 (voice_os.contextstore). The audit log of past actions is kept."""
+    if forget_all_changed(arguments, ctx):
+        # I-8: the approval covers the items as they were previewed (its bound ``items``), and nothing else.
+        ctx.notes.pop(DONE_NOTE, None)
+        return FORGET_CHANGED
     forget_place(ctx.notes)
     for key in (NOTE, CHOICE, "likes", "choice_why", "results", "options_said"):
         ctx.notes.pop(key, None)
@@ -806,15 +818,21 @@ PACK = Pack(
         ),
         PackCapability(
             name="forget_context",
-            tier=0,
+            # Tier 2 since I-8 (C1 §5.3; Ahmad, 2026-11-16): it says how much it will forget (a count, no names),
+            # waits for "approve", and is bound to the items previewed (voice_os.contextstore: its ``items``).
+            tier=2,
             arguments=frozenset(),
             run=run_forget_context,
             verify=verify_forget_context,
-            valid=lambda arguments: not arguments,
+            valid=forget_arguments_ok,
+            preview=preview_forget_all,
+            bind=bind_forget_all,
+            bound_arguments=frozenset({FORGET_BOUND}),
             goal=lambda _arguments: "Forget the task's context.",
             timeout_s=5.0,
             idempotent=True,
-            verify_level="self_reported",
+            # verify_forget_context reads the store itself: no row in the file, nothing held or waiting.
+            verify_level="effect",
             method="file",
             target_kind="none",
             expects="The files and folders found earlier are forgotten.",

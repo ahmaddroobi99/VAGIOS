@@ -4,7 +4,7 @@ Only projects in config/approved-roots.txt, and only commands the project
 itself declares and that Voice OS knows: pytest (pyproject.toml, pytest.ini,
 setup.cfg, setup.py or tox.ini with a tests folder), `npm test` (a "test"
 script in package.json), `cargo test` (Cargo.toml) and `go test ./...`
-(go.mod). Never a command from a model, a web page or a README. Tests run
+(go.mod), as voice_os.files.declared_tests reads them. Never a command from a model, a web page or a README. Tests run
 the project's code on this computer, so the step is tier 2 and waits for
 “approve”. No shell: an argument list in the project folder, its own
 process group (Stop ends it), a time limit, and secret-looking environment
@@ -18,7 +18,6 @@ change, since applying a change runs the tests at once.
 
 from __future__ import annotations
 
-import json
 import os
 import re
 import subprocess
@@ -27,10 +26,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from voice_os.cancel import end_group
-from voice_os.files import ApprovedRoot
+from voice_os.cancel import CancelToken, end_group
+from voice_os.files import SKIP_DIRS, ApprovedRoot, confined_file, safe_text, safe_text_from_file
+# What a project declares is read in voice_os.files; these two are asked of this module too (voice_os.patches).
+from voice_os.files import TestCommand as TestCommand, declared_tests as declared_tests
 from voice_os.paths import STATE, open_private, private_dir
 from voice_os.projects import resolve
+from voice_os.authgate import require
 
 RUNS = STATE / "test-runs"
 TEST_SECONDS = 600.0
@@ -70,15 +72,6 @@ def is_runner_file(relative: str | Path) -> bool:
 
 
 @dataclass
-class TestCommand:
-    argv: list[str]
-    kind: str
-
-    def shown(self) -> str:
-        return " ".join(self.argv)
-
-
-@dataclass
 class TestRun:
     project: str
     command: str
@@ -103,28 +96,117 @@ class TestRun:
         return head
 
 
-def declared_tests(root: Path) -> TestCommand | None:
-    """The project's own test command, when it declares one Voice OS knows; None otherwise."""
-    if (root / "pyproject.toml").is_file() or (root / "pytest.ini").is_file() or (root / "setup.cfg").is_file() \
-            or (root / "setup.py").is_file() or (root / "tox.ini").is_file():
-        if (root / "tests").is_dir() or (root / "test").is_dir() or (root / "pytest.ini").is_file():
-            python = next((str(path) for path in (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python")
-                           if path.is_file()), "python3")
-            return TestCommand([python, "-m", "pytest", "-q"], "pytest")
-    package = root / "package.json"
-    if package.is_file():
-        try:
-            scripts = json.loads(package.read_text(encoding="utf-8")).get("scripts") or {}
-        except (OSError, ValueError, AttributeError):
-            scripts = {}
-        test = str(scripts.get("test") or "") if isinstance(scripts, dict) else ""
-        if test and "no test specified" not in test:
-            return TestCommand(["npm", "test", "--silent"], "npm")
-    if (root / "Cargo.toml").is_file():
-        return TestCommand(["cargo", "test", "--quiet"], "cargo")
-    if (root / "go.mod").is_file():
-        return TestCommand(["go", "test", "./..."], "go")
-    return None
+# What counts as a test file when asking which changed files the tests import, and how many are read at most.
+_TEST_FILE = re.compile(r"^(?:test_.+\.py|.+_test\.py|conftest\.py|.+_test\.go|.+\.(?:test|spec)\.[cm]?[jt]sx?)$")
+_TEST_DIRS = frozenset({"tests", "test", "__tests__"})
+_IMPORTABLE = (".py", ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".go", ".rs")
+MAX_TEST_FILES = 400
+# The search for test files looks at this many files and folders at most, tests or not, and looks at Stop every
+# _CHECK_EVERY of them: an approved folder can be a whole home project tree, and the search runs inside a reply.
+MAX_FILES_SEEN = 20_000
+_CHECK_EVERY = 200
+_PY_IMPORT = re.compile(r"^[ \t]*(?:from[ \t]+(\.*[\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n#;]+)|import[ \t]+([^\n#;]+))",
+                        re.MULTILINE)
+_JS_IMPORT = re.compile(r"""(?:\bfrom\s+|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']""")
+
+
+def _is_test_file(relative: Path) -> bool:
+    name = relative.name
+    return bool(_TEST_FILE.match(name)) or (name.endswith(_IMPORTABLE) and bool(_TEST_DIRS & set(relative.parts[:-1])))
+
+
+def _imported_names(text: str) -> set[str]:
+    """What a test file imports: Python modules as dotted names (and each name imported from one), JavaScript module
+    specifiers by their last part without its extension."""
+    names: set[str] = set()
+    for source, imported, plain in _PY_IMPORT.findall(text):
+        if plain:
+            names.update(part.split(" as ")[0].strip() for part in plain.split(","))
+            continue
+        base = source.lstrip(".")
+        for part in imported.replace("(", " ").replace(")", " ").split(","):
+            item = part.strip().split(" as ")[0].strip()
+            if item and item != "*":
+                names.add(f"{base}.{item}" if base else item)
+        if base:
+            names.add(base)
+    for specifier in _JS_IMPORT.findall(text):
+        last = specifier.rstrip("/").rsplit("/", 1)[-1]
+        names.add(last.split(".")[0] if "." in last else last)
+    return {name for name in names if re.fullmatch(r"[\w.@-]+", name)}
+
+
+def _module_names(relative: Path) -> set[str]:
+    """The names an import of this file can use: every dotted tail of its path ("src/calc/ops.py": src.calc.ops,
+    calc.ops, ops; a package's __init__.py by its folder), and a JavaScript file's own name."""
+    parts = list(relative.with_suffix("").parts)
+    if parts and parts[-1] in {"__init__", "index"} and len(parts) > 1:
+        parts = parts[:-1]
+    return {".".join(parts[start:]) for start in range(len(parts))}
+
+
+def untested_files(root: Path, changed: list[str], cancel: CancelToken | None = None) -> list[str]:
+    """Changed code files no test file of the project imports (``changed`` are paths inside ``root``).
+
+    Read only: test files are found by name (test_*.py, *_test.py, conftest.py, *_test.go, *.test.js, *.spec.ts,
+    ... or any code file in a tests, test or __tests__ folder), outside SKIP_DIRS and hidden folders, links not
+    followed, at most MAX_TEST_FILES, each read through voice_os.files (inside the project, its first 64 KiB). A
+    Python or JavaScript file counts as imported when a test imports one of its module names; a Go file when its
+    folder has a _test.go file; a Rust file when it holds its own #[test] or #[cfg(test)], or a test names it.
+    Changed test files themselves and files that are not code are never listed. A heuristic: it under-counts what
+    the tests reach, never invents a test.
+
+    Bounded: the search ends after MAX_FILES_SEEN files and folders, whatever they are (tests past that are not
+    found, so more is listed, never less). ``cancel`` is the step's token: Stop ends the search (Cancelled), looked
+    at before it starts and every _CHECK_EVERY files."""
+    targets = [Path(name) for name in changed if name.endswith(_IMPORTABLE) and not _is_test_file(Path(name))]
+    if not targets:
+        return []
+    if cancel is not None:
+        cancel.check()
+    real = root.resolve()
+    imported: set[str] = set()
+    texts: list[str] = []
+    go_folders: set[Path] = set()
+    seen = 0
+    looked = 0
+    for folder, folders, names in os.walk(real, followlinks=False):
+        folders[:] = sorted(name for name in folders if name not in SKIP_DIRS and not name.startswith("."))
+        looked += 1
+        for name in sorted(names):
+            looked += 1
+            if looked > MAX_FILES_SEEN:
+                break
+            if cancel is not None and looked % _CHECK_EVERY == 0:
+                cancel.check()
+            relative = Path(folder, name).relative_to(real)
+            if not _is_test_file(relative):
+                continue
+            seen += 1
+            if name.endswith("_test.go"):
+                go_folders.add(relative.parent)
+            path = confined_file(real, Path(folder, name))
+            text = safe_text_from_file(path) if path is not None else None
+            if text is not None:
+                imported |= _imported_names(text)
+                texts.append(text)
+            if seen >= MAX_TEST_FILES:
+                break
+        if seen >= MAX_TEST_FILES or looked > MAX_FILES_SEEN:
+            break
+    left: list[str] = []
+    for target in targets:
+        if target.suffix == ".go":
+            covered = target.parent in go_folders
+        elif target.suffix == ".rs":
+            own = safe_text(real, str(target)) or ""
+            covered = "#[test]" in own or "#[cfg(test)]" in own or any(
+                re.search(rf"\b{re.escape(target.stem)}\b", text) for text in texts)
+        else:
+            covered = bool(_module_names(target) & imported)
+        if not covered:
+            left.append(str(target))
+    return left
 
 
 def _environment() -> dict[str, str]:
@@ -180,6 +262,7 @@ def run_tests(arguments: dict[str, str], ctx: Any) -> str:
 
 def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun | str:
     """Run ``command`` in ``root``: the run (also kept in ctx.notes["tests"]), or why it could not start."""
+    require("spawn", "devtools.execute_tests")
     ctx.cancel.check()
     private_dir(RUNS)
     started = time.monotonic()
