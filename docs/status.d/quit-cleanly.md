@@ -9,7 +9,8 @@
     `tests/test_quit_cleanly.py::RecognizerTests` (four tests)
   - [x] D1 rest (the window's first-run question writes entries that cannot start) ->
     `tests/test_quit_cleanly.py::FirstRunEntryTests` (two tests)
-  - [ ] FC-1 (a refused start is seen nowhere after a start from the menu)
+  - [x] FC-1 (a refused start is seen nowhere after a start from the menu) ->
+    `tests/test_quit_cleanly.py::RefusalTests` (three tests)
   - [ ] C5 (`./voice-os listen` takes no single-instance lock)
   - [ ] C6 (the audit log is read whole at every start)
   - [ ] C1 of W5-A's review (the launcher's dated line has no `T`)

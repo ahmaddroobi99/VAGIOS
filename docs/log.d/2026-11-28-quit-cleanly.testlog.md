@@ -38,3 +38,13 @@ Raw outputs are in `state/verification/mission-2026-11-25/quit-cleanly/` of the 
   (`PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os`) with `asked_autostart` unset in a copy of
   the settings; 2. answer yes to "Start Layla at login?"; 3. the window shows "Missing …/.venv. …"; 4.
   `ls ~/.config/autostart ~/.local/share/applications | grep -i voice` shows no new entry.
+
+## FC-1: a refused start is written where a person finds it
+
+- Before the change (at 765a116a with the new tests): `pytest -q tests/test_quit_cleanly.py -k Refusal` -> 3 sub
+  failures, one per refusal: panel.log is empty (FAIL, as expected, `fc1-red.txt`); the terminal and normal-start
+  tests pass.
+- With the change: `pytest -q tests/test_quit_cleanly.py tests/test_first_run.py tests/test_effect_guard.py` -> 51
+  passed, 116 subtests passed (PASS, `fc1-green.txt`).
+- MANUAL-PENDING (needs the desktop): 1. with Voice OS running, start it again from the applications menu; 2.
+  `tail -2 state/logs/panel.log` shows `… Voice OS did not start: Voice OS is already running. …`.

@@ -262,8 +262,29 @@ def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], 
 
 
 def run_panel(read_only: bool = False) -> int:
+    def refuse(sentence: str) -> None:
+        print(sentence, file=sys.stderr, flush=True)
+        if sys.stdout.isatty():
+            return
+        # Started from the menu or at login no terminal shows it: a dated start/stop line (the form of _life) in the
+        # log the window keeps its errors in (FC-1). Not through quiet_output: this start must not rotate the log a
+        # running Voice OS writes. A log that cannot be written changes nothing else.
+        from voice_os.paths import private_dir
+
+        log = STATE / "logs" / "panel.log"
+        line = f"{time.strftime('%Y-%m-%dT%H:%M:%S')} Voice OS did not start: {sentence}\n"
+        try:
+            private_dir(log.parent)
+            descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                os.write(descriptor, line.encode())
+            finally:
+                os.close(descriptor)
+        except OSError:
+            pass
+
     if not os.environ.get("DISPLAY"):
-        print("The status window needs a graphical session.", file=sys.stderr)
+        refuse("The status window needs a graphical session.")
         return 1
     try:
         import gi
@@ -272,13 +293,13 @@ def run_panel(read_only: bool = False) -> int:
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gtk  # noqa: F401 - imported only to prove GTK 3 loads
     except Exception as exc:
-        print(f"The status window needs GTK 3, which did not load: {exc}", file=sys.stderr)
+        refuse(f"The status window needs GTK 3, which did not load: {exc}")
         return 1
     lock = SingleInstance(STATE / "panel.lock")
     if not lock.acquire():
         # The running Voice OS shows its details window; one from before the orb is raised by its title.
         raised = ask_running_window(DETAILS_REQUEST) or raise_window()
-        print("Voice OS is already running." + (" Its window is in front." if raised else ""), file=sys.stderr)
+        refuse("Voice OS is already running." + (" Its window is in front." if raised else ""))
         return 0
     if not sys.stdout.isatty():
         # Started from the menu or at login: errors go to state/logs, heard words go nowhere.

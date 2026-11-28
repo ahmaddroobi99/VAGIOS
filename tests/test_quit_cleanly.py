@@ -251,5 +251,81 @@ class FirstRunEntryTests(unittest.TestCase):
         self.assertEqual(written, ["autostart True"])
 
 
+class RefusalTests(unittest.TestCase):
+    """FC-1: run_panel's three refusals to start reach state/logs/panel.log as a dated start/stop line (the form of
+    panel._life) as well as the terminal, so a start from the menu or at login that is refused is seen somewhere."""
+
+    LINE = r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d Voice OS did not start: "
+
+    def _start(self, case: str, tty: bool = False) -> tuple[int, str, str, list[str]]:
+        """run_panel's exit code, its stderr, panel.log and the calls of quiet_output, for one way of starting."""
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+
+        from voice_os import panel
+
+        gi = SimpleNamespace(require_version=lambda *_a: None)
+        if case == "no gtk":
+            def refuse(*_a: object) -> None:
+                raise ValueError("Namespace Gtk not available")
+
+            gi = SimpleNamespace(require_version=refuse)
+        repository = SimpleNamespace(Gtk=object())
+        lock = SimpleNamespace(acquire=lambda: case != "running", release=lambda: None)
+        quiet: list[str] = []
+        stdout = SimpleNamespace(isatty=lambda: tty, write=lambda _s: 0, flush=lambda: None)
+        errors = io.StringIO()
+        environ = {} if case == "no display" else {"DISPLAY": ":0"}
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / "state"
+            fake_window = SimpleNamespace(run=lambda: None, exit_reason="")
+            with mock.patch.dict(os.environ, environ, clear=True), \
+                    mock.patch.dict(sys.modules, {"gi": gi, "gi.repository": repository}), \
+                    mock.patch.object(panel, "STATE", state), \
+                    mock.patch.object(panel, "SingleInstance", lambda _path: lock), \
+                    mock.patch.object(panel, "ask_running_window", lambda _path: False), \
+                    mock.patch.object(panel, "raise_window", lambda: False), \
+                    mock.patch.object(panel, "quiet_output", lambda log: quiet.append(str(log))), \
+                    mock.patch.object(panel, "Panel", lambda read_only=False: fake_window), \
+                    mock.patch("voice_os.report.settings_problem", lambda: ""), \
+                    mock.patch.object(sys, "stdout", stdout), contextlib.redirect_stderr(errors):
+                code = panel.run_panel()
+            log = state / "logs" / "panel.log"
+            text = log.read_text(encoding="utf-8") if log.exists() else ""
+            if log.exists():
+                self.assertEqual(log.stat().st_mode & 0o777, 0o600)
+        return code, errors.getvalue(), text, quiet
+
+    def test_a_refused_start_is_written_where_a_person_finds_it(self):
+        import re
+
+        for case, code, sentence in (
+            ("no display", 1, "The status window needs a graphical session."),
+            ("no gtk", 1, "The status window needs GTK 3, which did not load: Namespace Gtk not available"),
+            ("running", 0, "Voice OS is already running."),
+        ):
+            with self.subTest(case):
+                got, stderr, log, quiet = self._start(case)
+                self.assertEqual(got, code)
+                self.assertIn(sentence, stderr)  # the terminal, as before
+                self.assertRegex(log, self.LINE + re.escape(sentence) + r"\n\Z")
+                self.assertEqual(quiet, [])  # a refused start does not take over (or rotate) the running one's log
+
+    def test_from_a_terminal_a_refusal_stays_on_the_terminal(self):
+        got, stderr, log, _ = self._start("no display", tty=True)
+        self.assertEqual((got, log), (1, ""))
+        self.assertIn("The status window needs a graphical session.", stderr)
+
+    def test_a_normal_start_is_unchanged(self):
+        got, stderr, log, quiet = self._start("start")
+        self.assertEqual(got, 0)
+        self.assertEqual(len(quiet), 1)
+        self.assertTrue(quiet[0].endswith("logs/panel.log"))
+        self.assertNotIn("did not start", stderr + log)
+        self.assertIn("Voice OS started, pid", stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -53,3 +53,18 @@
   `lifecycle.py` would remove the copy (not this batch's file: a finding). Importing `voice_os.__main__` from the
   window was rejected: when run as `python -m voice_os` that module is `__main__`, so the import loads a second copy.
 - Evidence: `tests/test_quit_cleanly.py::FirstRunEntryTests` (testlog).
+
+## D4. A refused start leaves a dated line in the window's log (FC-1)
+
+- Old: `run_panel`'s three refusals ("The status window needs a graphical session.", "The status window needs GTK
+  3, which did not load: …", "Voice OS is already running.") were printed to stderr before `quiet_output` sends it
+  to `state/logs/panel.log`; started from the menu or at login (no terminal) they went nowhere.
+- New: each refusal is still printed to stderr, and when stdout is no terminal (the condition `quiet_output` is
+  opened on) it is also appended to `state/logs/panel.log` as one start/stop line in `_life`'s form:
+  `<YYYY-MM-DDTHH:MM:SS> Voice OS did not start: <sentence>`, the file made 0600 in a private folder as
+  `quiet_output` makes it. A start from a terminal, and a normal start, are unchanged.
+- Alternatives: call `quiet_output` before the checks (a refused second start would rotate the log the running
+  Voice OS writes, and would drop the terminal's stdout); a separate log file (one more place to look). The
+  launcher `voice-os` already does the same for a missing `.venv` (only without a terminal).
+- Evidence: `tests/test_quit_cleanly.py::RefusalTests` (testlog). `docs/VOICE_OS_KNOWN_LIMITATIONS.md` FC-1 still
+  says "Fix: none started"; it is not this batch's file (a finding for the integrator).
