@@ -36,6 +36,14 @@ under `flock state/pytest.lock`, with a throwaway HOME.
   **206 passed, 568 subtests passed**. PASS. mypy --strict: one error (round_said returned Any), fixed by typing it
   `Part`; the gate's mypy is the evidence after the fix.
 
+## B3: a target or script whose name says it deletes is tier 3
+
+- Red at the B2 commit 0babc281 (tests only), `pytest -q tests/test_commands.py`: **14 failed, 34 passed**
+  (b3-red.txt): each of the eleven words at tier 2, and `make clean` ran after a plain approve. FAIL (expected).
+- Green (b3-run1.txt): `pytest -q tests/test_commands.py tests/test_c1_contracts.py tests/test_c0_ratchets.py
+  tests/test_capability_contract.py tests/test_equivalent_tiers.py`: **104 passed, 2141 subtests passed**; mypy
+  --strict commands.py: no issues. PASS.
+
 ## MANUAL-PENDING (Ahmad): a page with an instruction in it
 
 1. In Firefox, open a local page (a file in your Documents opened with Ctrl+O is enough) whose text says

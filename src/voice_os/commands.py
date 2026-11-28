@@ -111,6 +111,8 @@ _NAMED_RUNS: dict[tuple[str, ...], str | None] = {("make",): None, ("npm", "run"
                                                   ("python",): None, ("cmake",): "--target"}
 # A name holding one of these may publish beyond this computer: tier 3. One holding "install" is refused.
 _PUBLISHES = ("publish", "push", "deploy", "release", "upload")
+# W5-S B3 (AGENTS.md section 6: no delete without a tier-3 confirmation): a name holding one of these may delete files.
+_DELETES = ("clean", "purge", "delete", "remove", "drop", "flush", "wipe", "reset", "destroy", "prune")
 # Flags left off because they follow links out of the project, and the flag that does not.
 _LINK_FLAGS = {("grep", "-R"): "-r"}
 
@@ -254,15 +256,17 @@ RULES: tuple[Rule, ...] = (
 
 @dataclass(frozen=True)
 class CommandLine:
-    """A checked line; ``publishes`` is the target or script name that says it may publish (tier 3), else ""."""
+    """A checked line; ``publishes`` is the target or script name that says it may publish (tier 3), else "";
+    ``deletes`` the one that says it may delete files (tier 3, W5-S B3), else ""."""
 
     argv: tuple[str, ...]
     rule: Rule
     publishes: str = ""
+    deletes: str = ""
 
     @property
     def tier(self) -> int:
-        return max(self.rule.tier, 3) if self.publishes else self.rule.tier
+        return max(self.rule.tier, 3) if self.publishes or self.deletes else self.rule.tier
 
     def shown(self) -> str:
         return " ".join(self.argv)
@@ -270,7 +274,9 @@ class CommandLine:
     def goal(self) -> str:
         """What the step does, read inside "Say approve to ...", so it stays lower case."""
         said = f"run {self.shown()}"
-        return f"{said}, which may publish or push outside this computer" if self.publishes else said
+        if self.publishes:
+            return f"{said}, which may publish or push outside this computer"
+        return f"{said}, which may delete files" if self.deletes else said
 
 
 def _match(words: list[str]) -> Rule | None:
@@ -284,7 +290,7 @@ def _match(words: list[str]) -> Rule | None:
 
 
 def _named_effect(words: list[str], rule: Rule) -> tuple[str, str]:
-    """("install" or "publish", the word) when a target or script name says so; ("", "") otherwise."""
+    """("install", "publish" or "delete", the word) when a target or script name says so; ("", "") otherwise."""
     if rule.prefix not in _NAMED_RUNS:
         return "", ""
     after = _NAMED_RUNS[rule.prefix]
@@ -293,7 +299,7 @@ def _named_effect(words: list[str], rule: Rule) -> tuple[str, str]:
         names = [word for word in rest if not word.startswith("-")]
     else:
         names = [word for before, word in zip(rest, rest[1:], strict=False) if before == after]
-    for kind, found in (("install", ("install",)), ("publish", _PUBLISHES)):
+    for kind, found in (("install", ("install",)), ("publish", _PUBLISHES), ("delete", _DELETES)):
         for word in names:
             if any(name in word.casefold() for name in found):
                 return kind, word
@@ -374,7 +380,7 @@ def parse_line(line: str) -> CommandLine | str:
         script = next((word for word in words[1:] if not word.startswith("-")), "")
         if not script.endswith(".py"):
             return "Python runs only a .py file from the project."
-    return CommandLine(tuple(words), rule, named if effect == "publish" else "")
+    return CommandLine(tuple(words), rule, named if effect == "publish" else "", named if effect == "delete" else "")
 
 
 def tier_of(line: str) -> int:
