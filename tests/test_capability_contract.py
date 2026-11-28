@@ -100,7 +100,7 @@ class ContractTests(unittest.TestCase):
 
     def test_every_capability_states_its_whole_contract(self):
         capabilities = _all()
-        self.assertEqual(len(capabilities), 160, "the registry's 75, the packs' 84 and the add-on install")
+        self.assertEqual(len(capabilities), 161, "the registry's 75, the packs' 85 and the add-on install")
         for name, capability in capabilities.items():
             with self.subTest(capability=name):
                 self.assertIsInstance(capability.idempotent, bool)
