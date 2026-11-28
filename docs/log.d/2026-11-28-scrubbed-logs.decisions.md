@@ -341,3 +341,26 @@ RevealsNothingTests checks that `switch_tab` carries page text.
 **Regression tests.** tests/test_untrusted_steps.py TitleTests `test_a_tab_title_said_back_by_switch_tab_is_page_text`
 (the reviewer's probe, turned round); `test_an_unknown_programs_window_title_in_the_open_windows_line_is_page_text`
 (review r1 S6, M8: a pin of E3's open-windows rule, which no test held).
+
+
+## E9. Review r1 S4: an autopilot request is sent only on the route it was screened for (written before the code)
+
+**Today (at the E8 commit).** `consent.Gated.ask` screens an autopilot request for the route `route_label` gives at
+that moment (`_files_bound`, then `_screened`: which parts may leave, project files only to models an approve named),
+and the gateway then computes the consent's route again; the send is bound to that second route
+(`llm.bound_model`). Review r1 S4 (probe `ScreenThenSendRace`): Alpha's no-credit pause ended between the two, and the
+check request screened for "beta-1 at Beta Cloud" (which the approve named) was sent on a route led by Alpha, with
+the file text. The same gap would let a request screened for this computer leave it whole.
+
+**After.** In the autopilot's branch, when the consent's route is not the route the request was screened for, the
+grant is released "changed" and nothing is sent; the reply is `llm.ROUTE_CHANGED` ("The cloud models changed since I
+asked, so I sent nothing. Say it again."), as a file explanation's send whose route changed already says.
+
+**Not changed.** No tier, no question. A request whose route did not change is sent as before. The window is the time
+between two calls on one thread, so the person meets this refusal only when a provider's state changes in that
+moment.
+
+**Regression tests.** tests/test_untrusted_steps.py RouteBindingTests
+`test_a_cloud_that_comes_back_between_the_screening_and_the_send_gets_none_of_the_file_text` (the reviewer's probe);
+`test_two_approves_bind_only_the_models_both_named` (review r1 S6, M10: a pin of E2's intersection of two approves,
+which no test held).

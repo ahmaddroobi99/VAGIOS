@@ -28,5 +28,9 @@ Review round 1 (reviews r1 correctness and security of 1e2e2c02; the coordinator
   tests/test_untrusted_steps.py TitleTests::test_a_tab_title_said_back_by_switch_tab_is_page_text,
   ::test_an_unknown_programs_window_title_in_the_open_windows_line_is_page_text;
   tests/test_consent_fixes.py::RevealsNothingTests (pin moved)
+- [x] S4, S6 M10 (E9): an autopilot request is sent only on the route it was screened for →
+  tests/test_untrusted_steps.py RouteBindingTests::
+  test_a_cloud_that_comes_back_between_the_screening_and_the_send_gets_none_of_the_file_text,
+  ::test_two_approves_bind_only_the_models_both_named
 
 Blockers: none. Every item of the section is done; next step: the coordinator's merge. Resource use: no new process, thread or file; tests only.

@@ -113,3 +113,14 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
   tests/test_autopilot_private_text.py tests/test_autopilot_private_text_sweep.py tests/test_browse.py
   tests/test_c1_contracts.py tests/test_autonomy.py tests/test_capability_coverage.py` → 252 passed, 1755 subtests
   passed (r1-e8-focused.txt). PASS.
+
+## Review r1, S4 and S6 (M10) (E9): an autopilot request is sent only on the route it was screened for
+
+- Red, at 0a521800 with the new tests: `flock ... pytest -q tests/test_untrusted_steps.py -k "screening_and_the_send
+  or two_approves"` → 1 failed, 1 passed (r1-e9-red.txt): the check request screened for Beta Cloud alone went to
+  alpha.invalid with the file text (S4). The M10 pin passes at 0a521800, and fails with bind_files' intersection
+  turned into a union (r1-e9-red.txt, m10-mutation.py: "MUTATION M10 CAUGHT"). FAIL as expected.
+- Focused, with the change: `flock ... pytest -q tests/test_untrusted_steps.py tests/test_consent_fixes.py
+  tests/test_cloud_consent.py tests/test_gateway_concurrency.py tests/test_effect_enforce.py
+  tests/test_autopilot_private_text.py tests/test_autopilot_private_text_sweep.py tests/test_autonomy.py
+  tests/test_cloud_route.py` → 254 passed, 625 subtests passed (r1-e9-focused.txt). PASS.

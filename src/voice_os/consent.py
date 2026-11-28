@@ -560,6 +560,7 @@ class Gated:
 
         actor = self.actor
         kinds = self.kinds
+        screened = ""  # the route an autopilot request was screened for (W5-I E9)
         if kinds is None:
             # The autopilot's: what the prompt really carries (H-1), with what the switches keep here taken out.
             from voice_os.llm import LOCAL_ROUTE, route_label
@@ -567,7 +568,7 @@ class Gated:
 
             # The autopilot's (fix round 2): a request built from parts, each with the kinds of where its text came
             # from; on a cloud route a part a switch keeps here is left out whole, and what it carries is declared.
-            route = route_label(self.inner, self.purpose)
+            screened = route = route_label(self.inner, self.purpose)
             cloud = route != LOCAL_ROUTE
             prompt, kinds = _screened(actor, prompt, cloud, _files_bound(actor, route, load_settings()))
         # The gateway computes the consent with the policy it was given, and accepts only that one (M-1).
@@ -580,6 +581,10 @@ class Gated:
             consent=consent, task_id=_task(actor) if self.kinds is None else ""))
         if decision.grant is None:
             return Answer(problem=refusal(decision, consent))
+        if screened and consent.route != screened:
+            # Screened for one route, decided on another (review r1 S4): it was never screened for this one.
+            actor.gateway.release(decision.grant, "changed")
+            return Answer(problem=ROUTE_CHANGED)
         bound, problem = bound_model(self.inner, {"route": consent.route}, self.purpose)
         if bound is None:
             # Nothing ready on this computer when nothing may leave it: the reply and the record say so (I-5).

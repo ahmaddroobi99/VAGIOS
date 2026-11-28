@@ -619,6 +619,50 @@ class RouteBindingTests(unittest.TestCase):
         self.assertEqual(self._hosts_with_file_text(rig), {"beta.invalid"})  # what the approve named
         self.assertTrue([sent for sent in rig.cloud() if sent.host == "alpha.invalid"], said)  # the decide went there
 
+    def test_a_cloud_that_comes_back_between_the_screening_and_the_send_gets_none_of_the_file_text(self) -> None:
+        """Review r1 S4 (the reviewer's probe ScreenThenSendRace): a request is screened for the route ready then; when
+        the consent's route differs (Alpha's pause ended in between), nothing is sent (ROUTE_CHANGED)."""
+        from unittest import mock
+
+        from voice_os import consent
+
+        rig, down = self._rig()
+        asked = rig.say("autopilot " + self.GOAL)
+        self.assertIn("Beta Cloud", asked)
+        self.assertNotIn("Alpha Cloud", asked)
+        real = consent._files_bound
+
+        def racing(actor: Any, route: str, settings: Any) -> Any:
+            result = real(actor, route, settings)
+            if "beta" in route and "alpha" not in route and getattr(result, "cloud_files", False):
+                down["alpha"] = False  # Alpha's pause ends just after this request was screened for Beta alone
+            return result
+
+        with mock.patch.object(consent, "_files_bound", racing):
+            said = rig.say("approve")
+        self.assertTrue(_ran_a_command(rig), said)
+        self.assertLessEqual(self._hosts_with_file_text(rig), {"beta.invalid"}, said)
+
+    def test_two_approves_bind_only_the_models_both_named(self) -> None:
+        """Review r1 S6 (M10): when two destination approves of one plan named different cloud models, project files
+        go only to a route whose every model both named (consent.bind_files keeps the models both named, not either)."""
+        from dataclasses import replace
+        from types import SimpleNamespace
+
+        from voice_os import consent
+        from voice_os.report import AgentSettings
+
+        plan = SimpleNamespace()
+        consent.bind_files(plan, ["alpha-large at Alpha Cloud, beta-1 at Beta Cloud"])
+        consent.bind_files(plan, ["beta-1 at Beta Cloud"])
+        self.assertEqual(plan.files_bound, frozenset({"beta-1 at Beta Cloud"}))
+        actor = SimpleNamespace(autopilot=SimpleNamespace(last=plan))
+        on = replace(AgentSettings(), cloud_files=True)
+        for route in ("alpha-large at Alpha Cloud", "alpha-large at Alpha Cloud, beta-1 at Beta Cloud"):
+            with self.subTest(route=route):
+                self.assertFalse(consent._files_bound(actor, route, on).cloud_files)
+        self.assertTrue(consent._files_bound(actor, "beta-1 at Beta Cloud", on).cloud_files)
+
 
 class AskFirstGuardTests(unittest.TestCase):
     """Review r1 C4: the two guards of stepcheck.ask_first, each failing closed."""
