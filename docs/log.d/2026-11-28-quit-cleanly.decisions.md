@@ -18,3 +18,20 @@
   new caller of a pinned one. The INTERNAL reason of `_kill` says "from its timer"; it is now also from Quit
   (authgate.py is not this batch's file: a finding for the integrator).
 - Evidence: `tests/test_quit_cleanly.py::ClosingTests` fail at BASE, pass here (testlog).
+
+## D2. The window names the missing recognizer, not the model (D2 rest, handed over by W5-A)
+
+- Old: when `vosk` cannot be imported, `Panel._load_model` showed and push-to-talk said "The speech model did not
+  load." although the model folders are in place.
+- New: on an `ImportError` whose module is `vosk` (only), the window shows "The speech recognizer (vosk) is not
+  installed. Run ./voice-os check. The microphone is off." and push-to-talk says (and then shows) "The speech
+  recognizer is not installed. Run voice OS check." Every other failure keeps "The speech model did not load."
+- Spoken form: "vosk" is not a word of the small speech model (checked with `vosk_model_find_word` on
+  `models/vosk-model-small-en-us-0.15`) and "./voice-os" is no word at all, so the spoken sentence leaves them out
+  and says "voice OS check"; every one of its words is in the model
+  (`RecognizerTests::test_every_spoken_word_is_in_the_small_speech_model`).
+- Alternatives: a new exception class in `stt.py` (not this batch's file); matching the message text (fragile).
+- Runbook index: `docs/runbooks/README.md` lists the window's sentence beside `speech-recognizer-missing.md`. That
+  page itself (line 14) still says the window shows "The speech model did not load." and is not this batch's file:
+  a finding for the integrator (one sentence to change).
+- Evidence: `tests/test_quit_cleanly.py::RecognizerTests` (2 fail at the C2 commit, all pass here).

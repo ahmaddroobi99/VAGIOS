@@ -5,7 +5,8 @@
 - Checklist (requirement or finding -> test):
   - [x] C2 (panel/C reliability lens: a helper that ignores SIGTERM outlives Quit) ->
     `tests/test_quit_cleanly.py::ClosingTests` (three tests)
-  - [ ] D2 rest (the window blames the model when vosk is not installed)
+  - [x] D2 rest (the window blames the model when vosk is not installed) ->
+    `tests/test_quit_cleanly.py::RecognizerTests` (four tests)
   - [ ] D1 rest (the window's first-run question writes entries that cannot start)
   - [ ] FC-1 (a refused start is seen nowhere after a start from the menu)
   - [ ] C5 (`./voice-os listen` takes no single-instance lock)

@@ -1120,8 +1120,15 @@ class Panel:
 
             self.transcriber = Transcriber(path)
         except Exception as exc:
-            self.model_error = "The speech model did not load."
             print(str(exc), file=sys.stderr)
+            if isinstance(exc, ImportError) and (exc.name or "").split(".")[0] == "vosk":
+                # The model is there; the library that reads it is not (D2, ./voice-os check says the same). "vosk"
+                # and "./voice-os" are no words of the small speech model, so push-to-talk says a shorter sentence.
+                self.model_error = "The speech recognizer is not installed. Run voice OS check."
+                self._idle_show("Idle", "The speech recognizer (vosk) is not installed. Run ./voice-os check. "
+                                        "The microphone is off.")
+                return
+            self.model_error = "The speech model did not load."
             self._idle_show("Idle", self.model_error + " The microphone is off.")
             return
         self.device = pick_device()

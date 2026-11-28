@@ -128,5 +128,67 @@ class ClosingTests(unittest.TestCase):
             _end(process)
 
 
+class RecognizerTests(unittest.TestCase):
+    """D2 rest: when vosk cannot be imported the window names the recognizer, not the model (handed over by W5-A)."""
+
+    SHOWN = "The speech recognizer (vosk) is not installed. Run ./voice-os check."
+    # "vosk" and "./voice-os" are not words of the small speech model: the spoken form leaves them out.
+    SPOKEN = "The speech recognizer is not installed. Run voice OS check."
+
+    def _load(self, error: BaseException) -> tuple[SimpleNamespace, list[tuple[str, str]]]:
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        from voice_os import panel, stt
+
+        shown: list[tuple[str, str]] = []
+        window = SimpleNamespace(model_error="", transcriber=None, _idle_show=lambda *line: shown.append(line))
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "conf").mkdir()
+
+            def refuse(*_args: object, **_kwargs: object) -> None:
+                raise error
+
+            with mock.patch.object(panel, "COMMAND_MODEL", Path(folder)), mock.patch.object(stt, "Transcriber", refuse):
+                panel.Panel._load_model(window)
+        return window, shown
+
+    def test_a_missing_recognizer_is_named_and_points_to_the_check(self):
+        window, shown = self._load(ModuleNotFoundError("No module named 'vosk'", name="vosk"))
+        self.assertEqual(shown, [("Idle", f"{self.SHOWN} The microphone is off.")])
+        # What push-to-talk says and shows from then on.
+        self.assertEqual(window.model_error, self.SPOKEN)
+        self.assertIsNone(window.transcriber)
+
+    def test_any_other_failure_still_says_the_model_did_not_load(self):
+        for error in (RuntimeError("Not enough available memory"), ModuleNotFoundError("No module named 'numpy'", name="numpy")):
+            with self.subTest(error=error):
+                window, shown = self._load(error)
+                self.assertEqual(window.model_error, "The speech model did not load.")
+                self.assertEqual(shown, [("Idle", "The speech model did not load. The microphone is off.")])
+
+    def test_the_runbook_index_lists_the_windows_sentence(self):
+        from pathlib import Path
+
+        index = (Path(__file__).resolve().parents[1] / "docs" / "runbooks" / "README.md").read_text(encoding="utf-8")
+        row = next((line for line in index.splitlines() if self.SHOWN in line), "")
+        self.assertIn("speech-recognizer-missing.md", row)
+
+    def test_every_spoken_word_is_in_the_small_speech_model(self):
+        try:
+            import vosk
+        except ImportError:
+            self.skipTest("vosk is not installed")
+        from voice_os.paths import COMMAND_MODEL
+
+        if not (COMMAND_MODEL / "conf").is_dir():
+            self.skipTest("the small command model is not present")
+        vosk.SetLogLevel(-1)
+        model = vosk.Model(str(COMMAND_MODEL))
+        words = "".join(ch if ch.isalpha() or ch == " " else " " for ch in self.SPOKEN.lower()).split()
+        self.assertEqual([word for word in words if model.vosk_model_find_word(word) < 0], [])
+
+
 if __name__ == "__main__":
     unittest.main()

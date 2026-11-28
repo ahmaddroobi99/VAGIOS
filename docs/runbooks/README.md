@@ -14,6 +14,7 @@ the Claude key, hands-free listening, start at login) never change the exit code
 |---|---|
 | `Command model: missing at …`, `Speech model: missing. …` | [speech-model-missing.md](speech-model-missing.md) |
 | `Speech recognizer (vosk): MISSING. Run: .venv/bin/pip install -r requirements.txt` | [speech-recognizer-missing.md](speech-recognizer-missing.md) |
+| The window: `The speech recognizer (vosk) is not installed. Run ./voice-os check.` | [speech-recognizer-missing.md](speech-recognizer-missing.md) |
 | `Microphone: none listed` | [no-microphone.md](no-microphone.md) |
 | `arecord: MISSING` (or `xdotool`, `tesseract`, `xclip`, `espeak`, `firefox`, `import`), `GTK: MISSING` | [tool-missing.md](tool-missing.md) |
 | `Tier: none (the CPU model could not be read)`, `Tier: none (the memory total could not be read)` | [host-not-read.md](host-not-read.md) |
