@@ -266,6 +266,14 @@ class HandsFreeTests(unittest.TestCase):
         finally:
             stack.stop()
         self.assertEqual(clock.sleeps, [handsfree.LOST_FIRST_PAUSE])
+        # And the next loss is said too, once it has lasted as long (review r2 R2).
+        stack = sound.patched()
+        try:
+            for _ in range(handsfree.LOST_SAY_AFTER - 1):
+                self.assertEqual(loop.once(), "lost")
+        finally:
+            stack.stop()
+        self.assertEqual(fake.spoken, [panel.MIC_LOST_SAID, panel.MIC_LOST_SAID])
 
     def test_the_lamp_says_the_microphone_is_on_before_a_device_found_again_is_recorded(self) -> None:
         """Review r1 F1: the first recording after the microphone came back, which is acted on, is made with the lamp

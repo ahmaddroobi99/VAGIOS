@@ -34,6 +34,7 @@
   - [x] R1 a device a hold chose is measured before hands-free records from it (the threshold goes with its device) →
     `HandsFreeTests::test_hands_free_started_with_no_device_measures_the_room_once_a_hold_chose_it`,
     `::test_a_device_a_hold_chose_after_a_loss_is_measured_before_hands_free_records_from_it`
+  - [x] R2 a second loss is said again → `HandsFreeTests::test_sound_coming_back_resumes_listening`
   - [x] R3 no rewrite of 2fd50c8d; R1 is a commit of its own. R4 no change (D7)
 - Resources: no new thread or process; a lost microphone costs about 3 short `arecord` starts every 8 s instead of
   about 1800 a second (decisions D2).
