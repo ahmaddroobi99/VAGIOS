@@ -237,3 +237,17 @@ Authorisation-visible: it changes when the microphone records.
   `::test_the_request_is_never_written_through_a_link_or_over_a_file_it_did_not_make`; the four tests of S2 keep
   their assertions ("Stopped." with exit 0 when the window's Stop was done; exit 1 and nothing changed with none
   running; 700 folder, 600 file, removed once taken).
+
+## S10. Every stop word is heard while a hands-free command runs (finding C2 of review r1)
+
+- **Found:** the loop decoded with the paused grammar (`parse.PAUSED_PHRASES`), which has stop, stop layla, layla
+  stop and cancel only: "cancel everything", "cancel layla", "stop listening", "stop dictation" and "stop writing",
+  stop words `Gate.admit` takes and the guide lists, were not heard while a command ran.
+- **Decision:** a grammar of its own, `decode_hold(..., "stops")`: `handsfree.stop_phrases()` (every `_STOP` phrase,
+  alone or after her name) plus `[unk]`, one pass, nothing logged; only a whole phrase counts. Every word is already in
+  the command grammar, whose words the vocabulary test checks against the small model
+  (`tests/test_voice_regression.py::GrammarTests`). What is recorded and when is unchanged (decision S4); only which
+  stop words are recognised widens, and each one can only stop.
+- **Regression test:** `tests/test_stop_anywhere.py::SpokenStopTests::test_every_stop_word_is_heard_while_a_command_runs`
+  (a recognizer that hears a phrase only when it is in the grammar it is given); the pin in
+  `::test_the_lamp_and_the_orb_say_the_microphone_is_on_meanwhile` now names the "stops" decoding.

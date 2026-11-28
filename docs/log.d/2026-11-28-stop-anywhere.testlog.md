@@ -120,3 +120,18 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   subtests passed in 31.36 s; `mypy --strict` of panel.py, orb.py, __main__.py, handsfree.py → no issues
   (r1-green3.txt, all round-1 changes together; each commit's own state is then checked by its gate). PASS.
 - Live: HW-4.11 (MANUAL-PENDING), now with "Stopped." only after the step ended.
+
+## S10. Review r1 C2: every stop word is heard while a hands-free command runs
+
+- Red (r1-red.txt): `SpokenStopTests::test_every_stop_word_is_heard_while_a_command_runs` → 14 phrases not heard
+  (no "stops" decoding yet; the paused grammar of round 0 missed cancel everything, cancel layla, stop listening, stop
+  dictation and stop writing, the reviewer's probe StopWordsWhileRunningProbe), and the pin in
+  `::test_the_lamp_and_the_orb_say_the_microphone_is_on_meanwhile` (`"stops"` not in `_start_hands_free`). FAIL as
+  expected.
+- Green: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_orb.py tests/test_handsfree.py
+  tests/test_mic_lost.py tests/test_layla.py tests/test_approvals.py tests/test_reliability.py
+  tests/test_voice_regression.py tests/test_cli_flags.py tests/test_listening_pins.py tests/test_ws_voice.py
+  tests/test_controls.py tests/test_c0_ratchets.py tests/test_effect_guard.py tests/test_voice_os.py` → 310 passed, 586
+  subtests passed in 31.36 s; `mypy --strict` of panel.py, orb.py, __main__.py, handsfree.py → no issues
+  (r1-green3.txt, all round-1 changes together; each commit's own state is then checked by its gate). PASS. With `tests/test_voice_regression.py` (every grammar word in the small model).
+- Live: HW-4.13 step 1 may be repeated with "cancel everything" (MANUAL-PENDING).

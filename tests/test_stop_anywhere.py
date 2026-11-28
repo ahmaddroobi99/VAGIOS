@@ -589,7 +589,29 @@ class SpokenStopTests(unittest.TestCase):
         built = inspect.getsource(panel.Panel._hands_free_act) + inspect.getsource(panel.Panel._idle_plan)
         self.assertEqual(built.count("working_line(self.hands_free, "), 2)
         built = inspect.getsource(panel.Panel._start_hands_free)
-        self.assertIn('decode_hold(transcriber, audio, "paused")', built)
+        self.assertIn('decode_hold(transcriber, audio, "stops")', built)
+
+    def test_every_stop_word_is_heard_while_a_command_runs(self):
+        """C2 of review r1: every stop word the gate takes without her name (handsfree._STOP), alone or after her name,
+        is heard by the decoding _start_hands_free gives the loop for a command's duration; anything else said then is
+        nothing. The recognizer is a fake that hears a phrase only when it is in the grammar it is given, as Vosk does."""
+        import json
+
+        from voice_os.handsfree import _STOP
+
+        class Grammar:
+            def __init__(self, words: str) -> None:
+                self.words = words
+
+            def transcribe(self, _audio, grammar=None):
+                return self.words if grammar is not None and self.words in json.loads(grammar) else ""
+
+        said = sorted(_STOP) + [f"layla {word}" for word in sorted(_STOP) if "layla" not in word]
+        missed = [word for word in said if panel.decode_hold(Grammar(word), SPEECH, "stops") != word]
+        self.assertEqual(missed, [], "stop words not heard while a command runs")
+        for other in ("open firefox", "approve", "reject", "layla resume", "delete my files"):
+            with self.subTest(other=other):
+                self.assertEqual(panel.decode_hold(Grammar(other), SPEECH, "stops"), "")
 
 
 

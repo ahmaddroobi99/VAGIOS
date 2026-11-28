@@ -9,6 +9,7 @@ step and waiting approval goes to both.
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import sys
@@ -42,7 +43,7 @@ from voice_os.lifecycle import (
 )
 from voice_os.context import desktop_line
 from voice_os.dictation import PANEL_TITLE
-from voice_os.handsfree import LOST_SAY_AFTER, HandsFree
+from voice_os.handsfree import LOST_SAY_AFTER, HandsFree, stop_phrases
 from voice_os.layla import NAME, OFF_SAID, ON_SAID
 from voice_os.listen import NO_SOUND, calibrate, pick_device, record_held, record_utterance
 from voice_os.media import Media, Volume
@@ -324,9 +325,15 @@ def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], 
     2026-10-30 synthetic baseline heard "pause" as "has" and "mute" as "this" without it.
     ``free``: free speech only, for drafts, typing into a page, and add-on names; among equally likely
     readings the one with spoken punctuation wins (stt.pick_dictation).
+    ``stops``: while a hands-free command runs, the stop words alone (handsfree.stop_phrases), one pass with
+    nothing logged; anything else is "" (decision S4 of 2026-11-28, C2 of its review r1).
     """
     if not audio:
         return ""
+    if mode == "stops":
+        phrases = stop_phrases()
+        grammar = json.dumps([*sorted(phrases), "[unk]"])
+        return _whole(_readings(transcriber, audio, grammar), phrases.__contains__) or ""
     if mode == "paused":
         # Paused: one pass with the tiny grammar and nothing logged; only a whole phrase of it counts.
         return _whole(_readings(transcriber, audio, paused_grammar()), PAUSED_PHRASES.__contains__) or ""
@@ -1381,10 +1388,11 @@ class Panel:
             say=self._hands_free_hint,
             lost=self._hands_free_lost,
             back=self._hands_free_back,
-            # While a command it heard runs, the stop words alone, decoded with the paused grammar, which logs nothing
-            # (decision S4 of 2026-11-28). Called on the class: the window's stand-ins carry only the state they read.
+            # While a command it heard runs, the stop words alone, decoded with their own grammar, which logs nothing
+            # (decision S4 of 2026-11-28; every stop word, C2 of its review r1). Called on the class: the window's
+            # stand-ins carry only the state they read.
             stop_ready=lambda: Panel._stop_ready(self),
-            hear_stop=lambda audio: decode_hold(transcriber, audio, "paused"),
+            hear_stop=lambda audio: decode_hold(transcriber, audio, "stops"),
             on_stop=lambda: Panel._stop_heard(self),
         )
         if self.device is None:

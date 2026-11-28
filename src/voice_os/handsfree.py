@@ -71,6 +71,14 @@ LOST_MAX_PAUSE = 8.0
 LOST_SAY_AFTER = 3
 _STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing",
                    "stop layla", "cancel layla"})
+
+
+def stop_phrases() -> frozenset[str]:
+    """The stop words Gate.admit takes without her name, alone or after it, as whole phrases: the grammar the loop
+    listens with while a command runs (decision S4 of 2026-11-28; every one of them, C2 of its review r1)."""
+    return _STOP | {f"layla {word}" for word in _STOP if "layla" not in word}
+
+
 # Heard for "AIOS" and never the first word of an ordinary sentence, so one of them is enough.
 _DISTINCT = frozenset({"ios", "aios"})
 # A question for the local model: "Layla, what is a kalman filter".
