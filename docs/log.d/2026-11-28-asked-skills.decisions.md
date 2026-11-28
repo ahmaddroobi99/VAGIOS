@@ -81,9 +81,8 @@ person will meet.
   the branch and whether anything changed, so "is … clean" and "what branch is … on" need no new capability.
 - **Old → new for the person:** before, these wordings went to the model (an answer, or a plan; live: a cloud
   question to find the folder). Now they are answered from git locally, or, for a name that is no approved project,
-  with the existing sentence "<name> is not an approved project. Approved projects are …". "what changed in <any
-  words>" is now always this project question (it was a question for the model): a general question in that form
-  gets the not-approved sentence. No tier moves (tier 0, read only); no new refusal wording.
+  with the existing sentence "<name> is not an approved project. Approved projects are …". (Superseded after review round 1: "what changed in <any words>" is a project question only when
+  the words name an approved project or say they mean a project; see "Review round 1" below.) No tier moves (tier 0, read only); no new refusal wording.
 - **Grammar words:** the phrases with "voice os" and each name of `config/spoken-names.txt` enter the command
   grammar (`parse.command_phrases`, one line in its spoken-names loop: the file answer 1 allows for "making a phrase
   heard"), so the small model can hear the name inside them.
@@ -197,3 +196,52 @@ person will meet.
 - **Alternatives:** a fake git (a mocked subprocess) was not chosen: the directive asks for controlled
   repositories, and the neighbouring tests of this file and of `tests/test_codehelp.py` already run the real git,
   read only, on scratch folders. A staged-only state was left out: the section names three states.
+
+## Review round 1 (review-r1-full.json; the coordinator's answer 7): the name must not be free words
+
+- **Findings F1 and F2, one mistake.** `_asked` took any 60 characters after "in" / "of" as a project's name, so
+  "what changed in the project and run the tests" (two steps at the base) became one step for a project named "the
+  project and run the tests", and "what changed in my files" (`file_changes`, the fileops pack, at the base) became
+  `project_changes` for "my files". This broke limit 1 of the coordinator's answer 1.
+- **The rule (answer 7), as built:**
+  1. *The words resolve to an approved project* by its whole normalised name or a name the owner gave it: the
+     project question for that project. Two places do this. The grammar (`controls._asked`) takes the names it
+     holds itself: "voice os" (this repository's own root) and those of `config/spoken-names.txt`
+     (`parse.spoken_names`; "classroom os" is shipped), so those phrases stay fixed grammar phrases (the 18 direct
+     phrases stay, and "what changed in voice os and run the tests" splits). Any other approved name ("what
+     changed in lab seven", an owner name such as "my work") plans nothing in the grammar and is taken by the
+     claim of `voice_os.projectask` (`_named`), which looks the words up in the library (`projects.spoken_roots`,
+     whole names only) and only when the phrase planned nothing (`parse(...).kind == "dictation"`): a phrase that
+     planned a capability keeps it whatever the owner's names.
+  2. *The words say they mean a project* but resolve to none: "the X project", "the project X", "the X repository",
+     "my X repo", and every "git status of X": `project_changes` for X, and `projects.resolve` says "X is not an
+     approved project. Approved projects are …". No model is asked.
+  3. *Every other case is planned as at the base*: "what changed in my files" is `file_changes` again; "what
+     changed in python", "… in the last commit", "… in my code", "is it clean", "what branch is it on" are
+     dictation again (the model's path, as at 1f8a62e1).
+  4. *The name never takes "and …" or "then …"*: `_asked` returns nothing when the words hold "and" or "then"
+     (`_JOINED`, as `_OPEN_PROJECT` already did), and so does the claim, so the sentence splits as at the base.
+- **What stays from round 1:** the phrases with "the project", "this project", "my repository", "the current
+  project" mean the project in view; the 18 direct phrases (tier-0 reads, 434 to 452) are unchanged.
+- **Old → new for the person (against the round-1 head 42d70599):** general questions of the form "what changed in
+  <words>" / "is <words> clean" / "what branch is <words> on" go to the model path again, as at the base, instead
+  of "<words> is not an approved project"; a sentence with a project question and another command runs both steps.
+  Against the base 1f8a62e1 nothing that planned a capability plans another (the review's parse differential over
+  1020 phrases, re-run on the fix: `asked-skills/fix-r1-parse-diff.txt`).
+- **Alternatives:** (a) let the grammar take every bare name and drop the joined ones only: still turns "what
+  changed in python" into a refusal, against case 3. (b) Read the approved-roots file from the parse: the parse
+  holds no library (`projects.resolve` does), and a parse that reads the owner's allowlist would make every grammar
+  test depend on it. (c) Let the claim take every bare name, the grammar none: "what changed in voice os" would
+  leave the grammar and the direct list, and "what changed in voice os and run the tests" would not split.
+- **Finding F6:** "… could be A or B. Say which project." now keeps the same pending-question note as "Say which
+  project. Approved projects are …" (`projects.resolve`, one call to `projectask.note` on the ambiguity branch), so
+  the name said next answers it, through the same claim with the same checks (one use, one minute, Stop, the
+  asking step's audit row). No capability, tier or wording changes.
+- **Regression tests:** `tests/test_asked_skills.py::WordingTests::test_a_project_question_then_another_command_is_still_two_steps`,
+  `::test_the_phrases_of_these_forms_that_planned_a_capability_at_the_base_still_do`,
+  `::test_what_changed_in_my_files_is_still_the_file_changes_report`,
+  `::ProjectNameTests::test_a_part_of_a_name_matches_nothing`, `::test_no_match_says_so_and_asks_no_model`,
+  `::test_an_approved_projects_name_the_grammar_does_not_hold_is_found_too`, `::test_other_words_are_planned_as_at_the_base`,
+  `::test_a_project_question_and_another_command_run_both`,
+  `::AliasTests::test_a_phrase_that_planned_another_capability_keeps_it_whatever_the_names`,
+  `::AliasTests::test_the_name_said_next_answers_which_of_two_projects`.

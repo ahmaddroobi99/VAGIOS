@@ -16,6 +16,10 @@
     tells the states apart; scratch repositories in a temporary folder, never the person's own)
   - [x] MANUAL-PENDING steps for the owner in the testlog (22 numbered steps, one or more per phrase of
     `docs/USER_GUIDE.md` this batch added; not run: they need the desktop and the microphone)
+- Review round 1 (`asked-skills/review-r1-full.json`, coordinator's answer 7):
+  - [x] F1, F2: a project's name is never free words -> ::WordingTests::test_a_project_question_then_another_command_is_still_two_steps,
+    ::WordingTests::test_what_changed_in_my_files_is_still_the_file_changes_report, ::ProjectNameTests::test_other_words_are_planned_as_at_the_base
+  - [x] F6: the name said next answers "… could be A or B" -> ::AliasTests::test_the_name_said_next_answers_which_of_two_projects
 - Out of this batch since the re-scope: the terminal in a folder, the file copy, the single-file rename.
 - Notes and checkpoints: `state/verification/mission-2026-11-25/asked-skills/`.
 - Blockers: none. Not pushed, not merged.

@@ -84,6 +84,54 @@ class WordingTests(unittest.TestCase):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, phrases)
 
+    def test_a_project_question_then_another_command_is_still_two_steps(self) -> None:
+        # The review of round 1, F1: the name never takes "and …" or "then …" with it (the coordinator's answer 7).
+        from voice_os.agent import split_steps
+
+        sentences = {
+            "what changed in the project and run the tests": ["what changed in the project", "run the tests"],
+            "what changed in the project then run the tests": ["what changed in the project", "run the tests"],
+            "what changed in the project, then run the tests": ["what changed in the project", "run the tests"],
+            "what changed in this project and explain the test results": ["what changed in this project",
+                                                                          "explain the test results"],
+            "what changed in the project and open it in vs code": ["what changed in the project", "open it in vs code"],
+            "what changed in the project and summarize this page": ["what changed in the project", "summarize this page"],
+            "what changed in the project and close the editor": ["what changed in the project", "close the editor"],
+            "what changed in voice os and run the tests": ["what changed in voice os", "run the tests"],
+            "what changed in voice os then run the tests": ["what changed in voice os", "run the tests"],
+            "is my voice os repository clean and run the tests": ["is my voice os repository clean", "run the tests"],
+            "show the git status of voice os and run the tests": ["show the git status of voice os", "run the tests"],
+        }
+        for sentence, steps in sentences.items():
+            with self.subTest(sentence=sentence):
+                self.assertEqual(split_steps(sentence), steps)
+        for phrase in ("the project and run the tests", "voice os and run the tests", "voice os and classroom os"):
+            with self.subTest(phrase=phrase):
+                self.assertNotEqual(parse(f"what changed in {phrase}").name, "project_changes")
+                self.assertNotEqual(parse(f"show the git status of {phrase}").name, "project_changes")
+
+    def test_the_phrases_of_these_forms_that_planned_a_capability_at_the_base_still_do(self) -> None:
+        # The coordinator's answer 7: every phrase of the question forms that planned something at 1f8a62e1 (the
+        # review's parse differential over 1020 phrases, review-r1-full/out-base.json) plans the same now.
+        at_base = {
+            "git status": ("project_changes", {"project": "this"}),
+            "show the git status": ("project_changes", {"project": "this"}),
+            "what changed in the project": ("project_changes", {"project": "this"}),
+            "what changed in this project": ("project_changes", {"project": "this"}),
+            "what changed in my files": ("file_changes", {}),
+            "open my project in vs code and check the git status": ("open_app", {"mode": "launch"}),
+        }
+        for phrase, plan in at_base.items():
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual((command.name, command.extra), plan)
+
+    def test_what_changed_in_my_files_is_still_the_file_changes_report(self) -> None:
+        # The review of round 1, F2: an existing phrase keeps its owner (voice_os.fileops).
+        command = parse("what changed in my files")
+        self.assertEqual((command.name, command.extra), ("file_changes", {}))
+        self.assertEqual(_planned("what changed in my files"), [("file_changes", 0)])
+
 
 
 def _repository(root: Path) -> Path:
@@ -146,21 +194,71 @@ class ProjectNameTests(_Projects):
                 self.assertEqual((said, [name for name, _ in ran], models), ([f"In voice-os. {clean}"], ["project_changes"], 0))
 
     def test_a_part_of_a_name_matches_nothing(self) -> None:
-        for phrase, shown in (("what changed in os", "os"), ("what changed in voice", "voice"),
-                              ("is my os repository clean", "os"), ("what changed in classroom", "classroom")):
+        # Words that say they mean a project: told it is none (the coordinator's answer 7).
+        for phrase, shown in (("what changed in the os project", "os"), ("what changed in the voice project", "voice"),
+                              ("is my os repository clean", "os"), ("what changed in the classroom repo", "classroom"),
+                              ("show the git status of classroom", "classroom")):
             with self.subTest(phrase=phrase):
                 said, _ran, models = self.say(phrase)
                 self.assertEqual(said, [f"{shown} is not an approved project. Approved projects are voice-os, classroomos."])
                 self.assertEqual(models, 0)
+        # Other words: no project is found by a part of its name, and the phrase goes where it went before.
+        for phrase in ("what changed in os", "what changed in voice", "what changed in classroom"):
+            with self.subTest(phrase=phrase):
+                said, ran, _models = self.say(phrase)
+                self.assertEqual(parse(phrase).name, "")
+                self.assertNotIn("project_changes", [name for name, _arguments in ran])
+                self.assertFalse(said[0].startswith("In "))
 
     def test_no_match_says_so_and_asks_no_model(self) -> None:
-        for phrase in ("what changed in robotics lab", "is my robotics lab repository clean",
-                       "what branch is robotics lab on", "show the git status of robotics lab"):
+        for phrase in ("what changed in the robotics lab project", "what changed in the project robotics lab",
+                       "is my robotics lab repository clean", "what branch is the robotics lab repo on",
+                       "show the git status of robotics lab"):
             with self.subTest(phrase=phrase):
                 said, _ran, models = self.say(phrase)
                 self.assertEqual(said, ["robotics lab is not an approved project. Approved projects are voice-os, classroomos."])
                 self.assertEqual(models, 0)
                 self.assertNotIn("Say approve", said[0])
+
+    def test_an_approved_projects_name_the_grammar_does_not_hold_is_found_too(self) -> None:
+        # The first case of the coordinator's answer 7: the words resolve to an approved project, so it is a question
+        # about that project, whatever the grammar's names (voice_os.projectask resolves them with the library).
+        spare = _repository(self.base / "spare-one")
+        self.roots.write_text(f"voice-os\t{self.voice}\nlab-seven\t{spare}\n", encoding="utf-8")
+        for phrase in ("what changed in lab seven", "what branch is lab seven on", "what changed in Lab-Seven"):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(parse(phrase).name, "")
+                said, ran, models = self.say(phrase)
+                self.assertEqual(said, ["In lab-seven. On branch main: nothing has changed since the last commit."])
+                self.assertEqual([name for name, _arguments in ran], ["project_changes"])
+                self.assertEqual(models, 0)
+        # Joined to more words it is no name.
+        said, ran, _models = self.say("what changed in lab seven and classroom os")
+        self.assertNotIn("project_changes", [name for name, _arguments in ran])
+
+    def test_other_words_are_planned_as_at_the_base(self) -> None:
+        # The third case of the coordinator's answer 7: words that neither name an approved project nor say they mean
+        # one are planned as before this batch (each of these was dictation at 1f8a62e1; the review's parse
+        # differential, review-r1-full/out-base.json).
+        for phrase in ("what changed in python", "what changed in the last commit", "what changed in my code",
+                       "what changed in the code", "what changed in my email", "what changed in the news today",
+                       "what changed in the document", "what changed in this file", "what changed in this page",
+                       "what changed in the page", "what changed in it", "what changed in here", "what changed in there",
+                       "is it clean", "is my code clean", "is the build clean", "what branch is it on",
+                       "what branch is this on", "what changed in voice os and classroom os", "what changed in robotics lab"):
+            with self.subTest(phrase=phrase):
+                command = parse(phrase)
+                self.assertEqual((command.kind, command.name), ("dictation", ""))
+                _said, ran, _models = self.say(phrase)
+                self.assertNotIn("project_changes", [name for name, _arguments in ran])
+
+    def test_a_project_question_and_another_command_run_both(self) -> None:
+        # The review of round 1, F1, through the actor: both steps are planned, and no "not an approved project".
+        self.in_view("app.py - voice-os - Visual Studio Code")
+        said, ran, models = self.say("what changed in the project and run the tests")
+        self.assertEqual([name for name, _arguments in ran], ["project_changes", "run_tests"])
+        self.assertNotIn("not an approved project", " ".join(said))
+        self.assertEqual(models, 0)
 
     def test_two_projects_that_answer_to_one_name_are_asked_about(self) -> None:
         # Two approved projects in folders of the same name, neither listed by it: neither is guessed, nothing runs.
@@ -192,8 +290,18 @@ class AliasTests(_Projects):
                 self.assertEqual(said, ["In voice-os. On branch main: nothing has changed since the last commit."])
                 self.assertEqual(models, 0)
         # A part of a name the owner gave is no name either.
-        said, _ran, _models = self.say("what changed in lab")
+        said, _ran, _models = self.say("what changed in the lab project")
         self.assertEqual(said, ["lab is not an approved project. Approved projects are voice-os, classroomos."])
+        said, ran, _models = self.say("what changed in lab")
+        self.assertNotIn("project_changes", [name for name, _arguments in ran])
+
+    def test_a_phrase_that_planned_another_capability_keeps_it_whatever_the_names(self) -> None:
+        # The coordinator's answer 7: only words that planned nothing are looked up among the approved projects.
+        self.roots.write_text(f"voice-os\t{self.voice}\nclassroomos\t{self.classroom}\nvoice-os: my files\n",
+                              encoding="utf-8")
+        _said, ran, models = self.say("what changed in my files")
+        self.assertEqual([name for name, _arguments in ran], ["file_changes"])
+        self.assertEqual(models, 0)
 
     def test_a_name_given_to_two_projects_is_asked_about(self) -> None:
         self.roots.write_text(f"voice-os\t{self.voice}\nclassroomos\t{self.classroom}\n"
@@ -207,13 +315,27 @@ class AliasTests(_Projects):
         said, _ran, _models = self.say("what changed in voice os")
         self.assertEqual(said, ["voice os could be voice-os or classroomos. Say which project."])
 
+    def test_the_name_said_next_answers_which_of_two_projects(self) -> None:
+        # The review of round 1, F6: "… could be A or B. Say which project." is answered by the name said next.
+        self.roots.write_text(f"voice-os\t{self.voice}\nclassroomos\t{self.classroom}\n"
+                              "voice-os: my work\nclassroomos: my work\n", encoding="utf-8")
+        actor = _actor(self.desk, files=load_library(self.roots))
+        said, ran, models = self.say("what changed in my work", "classroom os", actor=actor)
+        self.assertEqual(said, ["my work could be voice-os or classroomos. Say which project.",
+                                "In classroomos. On branch main: nothing has changed since the last commit."])
+        self.assertEqual([arguments for _name, arguments in ran], [{"project": "my work"}, {"project": "classroom os"}])
+        self.assertEqual(models, 0)
+        # Once: the same name said again is not an answer to anything.
+        said, ran, _models = self.say("classroom os", actor=actor)
+        self.assertEqual([name for name, _arguments in ran].count("project_changes"), 2)
+
     def test_a_name_for_no_listed_project_or_of_odd_words_is_ignored(self) -> None:
         self.roots.write_text(f"voice-os\t{self.voice}\nclassroomos\t{self.classroom}\n"
                               "robotics: my robot\nvoice-os: rm -rf /, five words are far too many, ok name\n",
                               encoding="utf-8")
         library = load_library(self.roots)
         self.assertEqual([root.spoken_names for root in library.roots], [("ok name",), ()])
-        said, _ran, _models = self.say("what changed in my robot")
+        said, _ran, _models = self.say("what changed in my robot project")
         self.assertEqual(said, ["robot is not an approved project. Approved projects are voice-os, classroomos."])
 
     def test_the_shipped_config_gives_no_project_another_name(self) -> None:

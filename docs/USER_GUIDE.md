@@ -935,11 +935,15 @@ Ask about an approved project by its name (since 2026-11-28, tried on fakes only
 `show the git status of voice os`, `is my voice os repository clean`, `what branch is voice os on`, and the same
 with `classroom os`. With the project in view, `what changed in the project` and `what changed since the last
 commit`. The name is looked up on this computer in `config/approved-roots.txt` by the whole name (capitals, spaces
-and hyphens do not matter: `voice os` is `voice-os`); no model is asked and nothing is sent anywhere. A name that is
-no approved project is answered with "… is not an approved project. Approved projects are voice-os, classroomos."
-A part of a name is no name: `what changed in classroom` or `… in os` matches nothing. When a name fits two
-approved projects (two folders of that name, neither listed by it), Layla asks: "… could be spare or extra. Say
-which project."
+and hyphens do not matter: `voice os` is `voice-os`); no model is asked and nothing is sent anywhere. Words that
+say they mean a project but name no approved one (`what changed in the robotics project`, `the git status of
+robotics`) are answered with "… is not an approved project. Approved projects are voice-os, classroomos." Other
+words are not taken for a project's name and go where they went before: `what changed in my files` is still what
+Voice OS did to your files, and `what changed in python` is a question like any other. A part of a name is no
+name: `what changed in the classroom project` or `… in the os project` matches nothing. The name never takes the
+next command with it: `what changed in voice os and run the tests` is two steps. When a name fits two approved
+projects (two folders of that name, neither listed by it), Layla asks: "… could be spare or extra. Say which
+project." Say the one you mean next.
 
 When no approved project is in view, `what changed in the project` asks "Say which project. Approved projects are
 voice-os, classroomos."; say the project's name next (`voice os`) and the question runs for it, with its own

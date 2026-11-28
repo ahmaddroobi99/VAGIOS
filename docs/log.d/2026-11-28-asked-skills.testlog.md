@@ -103,6 +103,23 @@ or shown on the desktop.
   changed file "In voice-os. On branch main: 1 file changed. app.py modified, 1 added and 1 removed."; one new file
   "In voice-os. On branch main: 1 file changed. notes.txt new." PASS.
 
+## Review round 1: F1, F2 (the name is never free words) and F6 (the name answers "… could be A or B")
+
+- Red (`asked-skills/fix-r1-red.txt`; the round-1 tests an engineer before this pass had written, against
+  42d70599's code): `flock … pytest -q tests/test_asked_skills.py` -> 47 failed (subtests counted), 24 passed.
+  Among them `WordingTests::test_what_changed_in_my_files_is_still_the_file_changes_report`,
+  `ProjectNameTests::test_a_project_question_and_another_command_run_both`,
+  `::test_an_approved_projects_name_the_grammar_does_not_hold_is_found_too`,
+  `AliasTests::test_the_name_said_next_answers_which_of_two_projects`. FAIL as expected.
+- Focused after the fix (`asked-skills/fix-r1-focused-1.txt`): 1 failed, 30 passed: the sound-alike test of F4 used
+  "voice o s", which is the name itself with spaces (files._key), not a sound-alike; it now uses "close resume o s"
+  (a sound-alike `projects.sounds_like_root` takes for classroomos). PASS after.
+- Parse differential over the review's 1020 phrases (`asked-skills/fix-r1-parse-diff.txt`): against the base
+  1f8a62e1 no phrase that planned a capability plans another; "what changed in my files" is `file_changes` again;
+  "what changed in python", "… in the last commit", "is it clean" and 14 more are dictation again, as at the base.
+- Focused and mutation results: see `asked-skills/fix-r1-focused-2.txt` and `asked-skills/fix-r1-mutations.txt`
+  (recorded with the commit of the test findings, below).
+
 ## MANUAL-PENDING: the phrases of this batch, said at the desktop by the owner
 
 Nothing above was said, heard or shown on the desktop: every row is on fakes. These steps are for Ahmad, with
@@ -141,9 +158,11 @@ An approved project found by its own name (`::ProjectNameTests`):
 12. Say "what changed in classroom os". Expect "In classroomos. On branch …".
 13. Put the VS Code window of voice-os in front. Say "what changed in the project", then "what changed since the
     last commit". Expect "In voice-os. On branch …" for each.
-14. Say "what changed in classroom". Expect "classroom is not an approved project. Approved projects are voice-os,
-    classroomos." Say "what changed in os". Expect "os is not an approved project. Approved projects are voice-os,
-    classroomos." Nothing runs and no model is asked.
+14. Say "what changed in the classroom project". Expect "classroom is not an approved project. Approved projects
+    are voice-os, classroomos." Say "show the git status of os". Expect "os is not an approved project. Approved
+    projects are voice-os, classroomos." Nothing runs and no model is asked. Then say "what changed in voice os and
+    run the tests". Expect the git answer of voice-os, then the question to approve the tests (say "reject"). Say
+    "what changed in my files". Expect the report of what Voice OS did to your files, as before this batch.
 
 The answer to "Say which project" (`::WhichProjectTests`):
 

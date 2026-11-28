@@ -223,6 +223,10 @@ def resolve(arguments: dict[str, str], ctx: Any) -> tuple[ApprovedRoot | None, s
         return None, unknown_line(here, library)
     found = spoken_roots(library, wanted)
     if len(found) > 1:
+        # "… Say which project.": the project's name said next answers this too (voice_os.projectask).
+        from voice_os.projectask import note
+
+        note(ctx, arguments)
         listed = [item.name for item in found]
         return None, f"{wanted} could be {', '.join(listed[:-1])} or {listed[-1]}. Say which project."
     root = found[0] if found else sounds_like_root(library, _said_forms(wanted)[-1])
