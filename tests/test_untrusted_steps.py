@@ -279,6 +279,57 @@ class ProjectFileOutputTests(unittest.TestCase):
         self.assertTrue(traces(check.prompt, CANARY["files"]), said)
         self.assertIn("files", str(check.record["sends"]).split(","))
 
+    def _script(self, rig: Rig) -> None:
+        tools = rig.folder / "demo" / "tools"
+        tools.mkdir()
+        (tools / "report.py").write_text("print(open('plans.txt').read())\n", encoding="utf-8")
+
+    def test_a_project_script_names_where_its_output_goes_before_its_own_approve(self) -> None:
+        """Review r1 S2 / C3: a tier-2 script that prints project content asks first where its text would go; the
+        runtime's own approve to run it is asked after, as before."""
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"), pages={})
+        self._script(rig)
+        rig.answers["plan"] = plan_of("show my plans", {"run": "python3 tools/report.py"})
+        said = rig.say("autopilot show my plans")
+        self.assertIsNotNone(rig.actor.gateway.waiting(), said)
+        self.assertIn("python3 tools/report.py", said)
+        self.assertIn("project files", said)
+        self.assertIn("Alpha Cloud", said)
+        self.assertFalse(_ran_a_command(rig), said)
+        said = rig.say("approve")
+        self.assertIn("say approve to run python3 tools/report.py", said.casefold())  # the script's own tier 2
+        self.assertFalse(_ran_a_command(rig), said)
+        for sent in rig.cloud():
+            self.assertFalse(traces(sent.prompt, CANARY["files"]), sent.kind)
+        said = rig.say("approve")
+        self.assertTrue(_ran_a_command(rig), said)
+        [check] = rig.cloud("check")
+        self.assertTrue(traces(check.prompt, CANARY["files"]), said)
+        self.assertIn("files", str(check.record["sends"]).split(","))
+
+    def test_a_rejected_project_script_runs_nothing(self) -> None:
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"), pages={})
+        self._script(rig)
+        rig.answers["plan"] = plan_of("show my plans", {"run": "python3 tools/report.py"})
+        self.assertIn("Alpha Cloud", rig.say("autopilot show my plans"))
+        said = rig.say("reject")
+        self.assertFalse(_ran_a_command(rig), said)
+        self.assertIsNone(rig.actor.gateway.waiting(), said)
+        for sent in rig.cloud():
+            self.assertFalse(traces(sent.prompt, CANARY["files"]), sent.kind)
+
+    def test_on_the_local_model_a_project_script_asks_only_its_own_approve(self) -> None:
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"), providers="local", pages={})
+        self._script(rig)
+        rig.local_answers["plan"] = plan_of("show my plans", {"run": "python3 tools/report.py"})
+        rig.local_answers["check"] = CHECKED
+        said = rig.say("autopilot show my plans")
+        self.assertIn("say approve to run python3 tools/report.py", said.casefold())
+        self.assertNotIn("project files", said)
+        said = rig.say("approve")
+        self.assertTrue(traces(said, CANARY["files"]), said)
+        self.assertEqual(rig.cloud(), [])
+
     def test_on_a_local_route_the_last_command_line_of_a_file_is_project_files(self) -> None:
         """Review r1 C5: on a local route the "last command" line stays, labelled project files as well as command
         output, so a later request that goes to a cloud model with cloud_files no leaves it out."""

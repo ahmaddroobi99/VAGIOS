@@ -188,11 +188,13 @@ def _sends_files(step: Any, model: Any) -> str:
 
 def must_ask(goal: str, step: Any, model: Any = None) -> str:
     """Why ``step`` must wait for the person's approve before it runs, or "": a step below tier 2 (tiers 2 and 3 ask
-    already, in the step's words) that a page's words may have written (D1), or whose printed project files the
-    plan's next requests would send to a cloud model (D2; ``model`` is the autopilot's)."""
-    if step.kind == "decide" or step.approved or step.tier >= 2:
+    already, in the step's words) that a page's words may have written (D1), or a step at any tier whose printed
+    project files the plan's next requests would send to a cloud model (D2; ``model`` is the autopilot's): a tier-2
+    script's own question does not say where its output goes, so it is asked after this one (review r1 S2, D8)."""
+    if step.kind == "decide" or step.approved:
         return ""
-    return "; and ".join(reason for reason in (_from_reading(goal, step), _sends_files(step, model)) if reason)
+    read = _from_reading(goal, step) if step.tier < 2 else ""
+    return "; and ".join(reason for reason in (read, _sends_files(step, model)) if reason)
 
 
 def round_said(text: Any, segment: list[Any]) -> Part:

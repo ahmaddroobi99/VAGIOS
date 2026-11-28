@@ -69,3 +69,6 @@ under `flock state/pytest.lock`, with a throwaway HOME.
 - Pins (tests only, S4 / C2, C4, C5): the gate's targeted pytest (notes r1-gate1.txt). PASS when the gate exits 0.
 - S1 / C1 (cli_answer prints project files): the gate's targeted pytest (notes r1-gate2.txt), which runs
   tests/test_untrusted_steps.py with the two red tests of r1-red.txt. PASS when the gate exits 0.
+- S2 / C3 (a tier-2 project script names where its output goes before its own approve): the gate's targeted
+  pytest (notes r1-gate3.txt), which runs tests/test_untrusted_steps.py with the two red tests of r1-red.txt.
+  PASS when the gate exits 0. The focused run after the round is r1-focused.txt.
