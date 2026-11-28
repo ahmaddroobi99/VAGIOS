@@ -66,12 +66,18 @@ under `flock state/pytest.lock`, with a throwaway HOME.
   (nothing asked, the file's text went), `test_a_project_script_names_where_its_output_goes_before_its_own_approve`
   and `test_a_rejected_project_script_runs_nothing` (the only question was "Say approve to run python3
   tools/report.py."). The pins of S4 / C2, C4 and C5 passed at 74c607aa: the behaviour was right and had no test.
-- Pins (tests only, S4 / C2, C4, C5): the gate's targeted pytest (notes r1-gate1.txt). PASS when the gate exits 0.
+- Pins (tests only, S4 / C2, C4, C5): the gate's targeted pytest (notes r1-gate1.txt): exit 0. PASS.
 - S1 / C1 (cli_answer prints project files): the gate's targeted pytest (notes r1-gate2.txt), which runs
-  tests/test_untrusted_steps.py with the two red tests of r1-red.txt. PASS when the gate exits 0.
+  tests/test_untrusted_steps.py with the two red tests of r1-red.txt: exit 0. PASS.
 - S2 / C3 (a tier-2 project script names where its output goes before its own approve): the gate's targeted
   pytest (notes r1-gate3.txt), which runs tests/test_untrusted_steps.py with the two red tests of r1-red.txt.
-  PASS when the gate exits 0. The focused run after the round is r1-focused.txt.
+  Exit 0. PASS. The focused run after the round (notes r1-focused.txt, run_r1_focused.sh): **306 passed, 1996
+  subtests passed**. PASS.
+- Correction (review r2 R2): of the two subtests of
+  `test_a_plain_question_that_prints_a_file_sends_none_of_it_with_cloud_files_no`, only "show the first lines of
+  plans dot txt" was red at 74c607aa (r1-red.txt shows only that SUBFAILED). The "grep for week" subtest passed
+  there: grep's spoken reply names places only, never the text. It is a guard, not a red test; the commit
+  message of 00bd7401 named it among the red ones in error.
 
 ## Review round 2 (2026-11-28): R1
 
@@ -84,3 +90,8 @@ under `flock state/pytest.lock`, with a throwaway HOME.
   tests/test_autopilot_private_text.py tests/test_commands.py`: **92 passed, 202 subtests passed**. PASS. The first
   test also asserts that after approve the file text reached exactly the two clouds named (alpha.invalid and
   beta.invalid).
+- R1 commit 1c4bfadf: the gate (notes r2-gate1.txt, `scripts/gate.py --targeted --base 35652896`): exit 0, every
+  check PASS (one advisory: the base has no recorded whole-suite run). PASS.
+- R2, R3, R4 (docs only): the round-1 entries above now give the results (R3), the grep subtest is called a guard
+  (R2), and docs/AUTONOMY.md says a project script asks its own approve or "approve submit" after the question,
+  which names every cloud model the text would go to (R4, R1).
