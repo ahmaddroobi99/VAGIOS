@@ -291,18 +291,31 @@ Guided form for MIC-07 to MIC-12 (prompts one test at a time; it never opens the
 only your answer marks a step passed): `.venv/bin/python scripts/acceptance_guide.py MIC-07 MIC-08 MIC-09 MIC-10 MIC-11 MIC-12`.
 MIC-06 is in sitting 4 (HW-4.2), with the Stop button.
 
-### HW-2.1 Wake word and no-name-no-action
+### HW-2.1 Her name, and what acts without it
 
-- **From:** FINAL Task 1; MIC MIC-07.
-- **Steps:** say "AIOS, what can I say?". Wait 10 seconds after the reply. Then say "open firefox" (no AIOS), then
-  "scroll down" (no AIOS).
-- **Should happen:** the Heard line shows what was heard; the lamp is red while listening; the reply is spoken and
-  shown and begins "You can say AIOS first, as in AIOS, open firefox." The two unnamed phrases do nothing and the
-  Heard line shows them as not for Voice OS.
-- **Evidence:** screenshot of the details window; audit tail before and after (no new record for the unnamed phrases).
-- **Pass:** the reply names "AIOS" and gives examples; nothing opens or scrolls; no new audit record for the unnamed
-  phrases. **Fail:** no reply; reply for other words; an unnamed phrase is acted on.
-- **Undo:** none needed.
+- **From:** FINAL Task 1; MIC MIC-07. Without her name only a simple command acts (one fixed command that needs no
+  approval and changes no data; your decision of 2026-11-14, "safe direct", `direct` in `src/voice_os/handsfree.py`).
+- **Steps, part A (FINAL Task 1):** say "Layla, what can I say?".
+- **Steps, part B (MIC-07; the same in `docs/PHASE7_MICROPHONE_ACCEPTANCE.md` and `scripts/acceptance_guide.py`):**
+
+  1. Bring a long page in Firefox to the front. Wait until 40 seconds have passed with nothing said: after her name, commands need no name until 30 seconds of quiet.
+  2. Say "scroll down" without her name.
+  3. In the terminal, run wc -l state/audit.jsonl and note the number.
+  4. Say "search the web for cats" without her name.
+  5. Run wc -l state/audit.jsonl again.
+  6. Say "Layla, search the web for cats".
+
+- **Should happen:** part A: the Heard line shows what was heard; the lamp is red while listening; the reply is spoken
+  and shown and begins "I'm Layla. Simple commands such as open firefox need no name". Part B: step 2 scrolls the
+  page; after step 4 nothing happens and the Heard line shows the words followed by "(not for me: no command, and no
+  “Layla”)"; step 6 opens a web search for cats in Firefox.
+- **Evidence:** screenshot of the details window after part A and after step 4; the two numbers of steps 3 and 5; the
+  reply to step 6.
+- **Pass:** part A's reply names her and gives examples; the page scrolls at step 2; nothing opens or moves after
+  step 4 and the numbers of steps 3 and 5 are the same; step 6 opens the search. **Fail:** no reply, or a reply for
+  other words; step 2 does nothing or asks for approval; anything happens after step 4, or the number of step 5 is
+  higher; step 6 does nothing.
+- **Undo:** close the search tab.
 
 | Status | Run on | Result | In TESTLOG |
 |---|---|---|---|
