@@ -11,6 +11,7 @@ import unittest
 
 from tests import test_fixes
 from tests.test_assistant import FakeAssistant
+from voice_os import autofix
 from voice_os.approvals import Broker
 from voice_os.assistant import Answer
 
@@ -167,6 +168,31 @@ class LeaseTests(unittest.TestCase):
         self.broker.cancel()
         self.assertIsNone(self.broker.lease)
         self.assertIn("lease_stopped", [line["event"] for line in self.broker.history])
+
+
+class QuestionTests(unittest.TestCase):
+    """B6 (panel B, E6): the fix-the-tests question says what is true: a model writes the fix, it is applied unseen, and
+    the tests run that code on this computer as the person; it keeps every promise that holds."""
+
+    def test_the_question_says_model_written_code_runs_unseen(self):
+        said = autofix.question("calc")
+        # Old: "I will not commit, push, install, or change anything outside calc", which the code run by the tests
+        # does not keep.
+        self.assertNotIn("change anything outside", said)
+        for words in ("I will work on calc by myself: run its tests, have a model write a fix for what fails, apply it "
+                      "without showing it to you first, and run the tests again",
+                      f"for up to {autofix.MAX_ROUNDS} rounds or {int(autofix.MAX_SECONDS // 60)} minutes",
+                      "The tests run that changed code on this computer as you, so it can do what you can.",
+                      "I change only files in calc, and I will not commit, push, or install.",
+                      "A round that does not help is undone, and every change can be undone.",
+                      "Say approve to let me, or reject."):
+            self.assertIn(words, said)
+
+    def test_the_actor_asks_that_question_before_anything_runs(self):
+        test_fixes.FixTests.setUp(self)  # the calculator project, approved, open in VS Code
+        self.actor.runtime.local_model = Answers([FIX_OPS])
+        self.assertEqual(self.actor.accept("fix the failing tests"), autofix.question("calc"))
+        self.assertEqual(self.actor.runtime.audit.records, [])
 
 
 if __name__ == "__main__":

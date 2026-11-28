@@ -230,3 +230,37 @@ reason the look-behind exists). A generic "long random string" rule: it would wi
 
 **Regression tests.** tests/test_scrubbed_logs.py ProviderKeyTests `test_every_configured_provider_key_shape_is_scrubbed`,
 `test_a_word_that_ends_in_sk_before_a_dash_is_not_a_key`.
+
+## E6. B6: the fix-the-tests question says that model-written code runs unseen (written before the code)
+
+A consent question's wording is authorisation-visible: this is its own commit.
+
+**Old sentence** (`autofix.question`): "I will work on {project} by myself: run its tests, propose a fix for what
+fails, apply it, and run the tests again, for up to 3 rounds or 10 minutes. A round that does not help is undone. I
+will not commit, push, install, or change anything outside {project}, and every change can be undone. Say approve to
+let me, or reject."
+
+**Why it is untrue** (panel B, B6). After the one approve the lease applies a model's edits to the project's source
+(voice_os.fixes) and runs the tests, which import that code and run it as the person, unsandboxed; nobody is shown the
+edit first. Only which files are edited is bounded, not what the edited code does when it runs, so "I will not ...
+change anything outside {project}" promises more than is enforced.
+
+**New sentence:** "I will work on {project} by myself: run its tests, have a model write a fix for what fails, apply it
+without showing it to you first, and run the tests again, for up to 3 rounds or 10 minutes. The tests run that changed
+code on this computer as you, so it can do what you can. I change only files in {project}, and I will not commit,
+push, or install. A round that does not help is undone, and every change can be undone. Say approve to let me, or
+reject."
+
+Every promise of the old sentence that is true is kept (the rounds, the minutes, the undo, no commit, push or install,
+the files edited); the one that is not is replaced by what is enforced, and the question now says who writes the code,
+that it is not shown first, and where and as whom it runs. It admits more, never less. No tier moves and the
+question is still asked before anything runs; the answers are the same ("approve", "reject"), so no new phrase enters
+the grammar and the small speech model's vocabulary is unchanged (tests/test_voice_regression.py covers what the
+person says, not what Layla says).
+
+**Alternatives.** Ask approve before each apply (the panel's second option): up to three more questions in a job the
+person started to run alone; the question can say the truth instead. Show the edit first: the job is spoken, and an
+edit read aloud is not reviewable.
+
+**Regression tests.** tests/test_autofix.py QuestionTests `test_the_question_says_model_written_code_runs_unseen`; the
+existing pins (`FixLoopTests`, tests/test_planned_steps.py) check its start and end, which stay.

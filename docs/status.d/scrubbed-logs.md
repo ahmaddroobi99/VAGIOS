@@ -16,6 +16,7 @@ Checklist (requirement or finding → test):
   tests/test_scrubbed_logs.py::CommandLogTests (4 tests), ::TestRunLogTests (2 tests)
 - [x] B5 (panel B): every configured provider's key shape is scrubbed (E5) →
   tests/test_scrubbed_logs.py::ProviderKeyTests (2 tests)
-- [ ] B6 (panel B): the fix-the-tests question says model-written code runs unseen
+- [x] B6 (panel B): the fix-the-tests question says model-written code runs unseen (E6) →
+  tests/test_autofix.py::QuestionTests (2 tests)
 
-Blockers: none. Next step: B6. Resource use: no new process, thread or file; tests only.
+Blockers: none. Every item of the section is done; next step: the coordinator's merge. Resource use: no new process, thread or file; tests only.

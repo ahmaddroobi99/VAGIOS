@@ -79,3 +79,12 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
   tests/test_autonomy.py tests/test_codehelp.py tests/test_devtools.py tests/test_contextstore.py tests/test_patches.py
   tests/test_gate.py tests/test_commands.py tests/test_cloud_consent.py tests/test_injection.py` → 387 passed, 723
   subtests passed (b5-focused.txt). PASS.
+
+## B6 (E6): the fix-the-tests question says model-written code runs unseen
+
+- Red, at the code of 6721e4f9 with the new tests: `flock ... pytest -q tests/test_autofix.py -k QuestionTests` → 1
+  failed, 1 passed (b6-red.txt): the old question still said "change anything outside calc". FAIL as expected.
+- Focused, with the change: `flock ... pytest -q tests/test_autofix.py tests/test_planned_steps.py
+  tests/test_actor_gateway.py tests/test_task_approvals.py tests/test_c1_owners.py tests/test_c1_contracts.py
+  tests/test_c0_ratchets.py tests/test_voice_regression.py tests/test_cloud_route.py tests/test_schedules.py
+  tests/test_size_budget.py` → 212 passed, 1666 subtests passed (b6-focused.txt). PASS.
