@@ -224,3 +224,28 @@ in runtime.py / orchestrator.py from `CommandLine.goal`, which does not know the
 - S3 (window titles as an injection channel), S5 (an autopilot `read_document` step's text with `cloud_files yes`
   goes to the check unasked; pre-existing, not a `run_command` path) and S6 (more delete words, "files or data"):
   deferred to the coordinator and the owner, with the reasons in the round's answer (fix-r1.json).
+
+## D10. Review round 2, R1: the destination question names every cloud route the text reaches (written before the code)
+
+**Today (at 4522f310).** `_sends_files` collects the routes of the plan's check and of its plan purpose (the decide
+and replan requests are asked through `for_purpose(model, "plan")`), and both carry the step's reply, but the
+question names only the first. With `route check beta` in config/agent.txt, "autopilot show my plans then choose
+what to do next" planned as `cat plans.txt` and a decide asks "... the plan's next requests send that text to beta
+models through Beta Cloud ...", and after approve the file text goes to Beta Cloud's check and to Alpha Cloud's
+decide. The tier-2 script question of D8 is built by the same function and has the same gap. Without route lines
+both providers are in one route, and both were named.
+
+**After.** The question names each distinct cloud route in turn ("... send that text to beta models through Beta
+Cloud, cloud models each named in the plan, and to alpha models through Alpha Cloud, cloud models each named in the
+plan."). Each route is said by `controls.route_phrase` as before, so its wording does not change for one route. No
+tier moves, no question is added or removed: the existing question only gets more exact.
+
+**Alternatives.** (a) One phrase from the union of the routes' entries: `route_phrase` says the entries of one route
+as a fallback order ("then", "or if it fails"), which would be wrong across two purposes. (b) Also ask again in the
+approve when the routes changed after the question (the reviewer's optional hardening): it needs a new spoken phrase
+and a route line changes only when config/agent.txt is edited during the question; left out, named in the round's
+answer.
+
+**Regression tests.** tests/test_untrusted_steps.py ProjectFileOutputTests
+`test_with_a_route_line_for_check_the_question_names_every_cloud_the_file_text_reaches` and
+`test_with_a_route_line_for_check_a_project_script_names_every_cloud_before_its_own_approve`.

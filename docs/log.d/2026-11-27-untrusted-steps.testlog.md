@@ -72,3 +72,15 @@ under `flock state/pytest.lock`, with a throwaway HOME.
 - S2 / C3 (a tier-2 project script names where its output goes before its own approve): the gate's targeted
   pytest (notes r1-gate3.txt), which runs tests/test_untrusted_steps.py with the two red tests of r1-red.txt.
   PASS when the gate exits 0. The focused run after the round is r1-focused.txt.
+
+## Review round 2 (2026-11-28): R1
+
+- Red at 4522f310 with the two route-line tests added (notes r2-red.txt, run_r2_red.sh),
+  `pytest -q tests/test_untrusted_steps.py::ProjectFileOutputTests`: **2 failed, 10 passed, 7 subtests passed**.
+  FAIL (expected): `test_with_a_route_line_for_check_the_question_names_every_cloud_the_file_text_reaches` and
+  `test_with_a_route_line_for_check_a_project_script_names_every_cloud_before_its_own_approve`: with
+  `route check beta` the question named only "beta models through Beta Cloud", and the decide request goes to Alpha.
+- Green after D10 (notes r2-green.txt, run_r2_green.sh), `pytest -q tests/test_untrusted_steps.py
+  tests/test_autopilot_private_text.py tests/test_commands.py`: **92 passed, 202 subtests passed**. PASS. The first
+  test also asserts that after approve the file text reached exactly the two clouds named (alpha.invalid and
+  beta.invalid).

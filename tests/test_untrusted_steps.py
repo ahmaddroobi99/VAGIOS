@@ -348,6 +348,40 @@ class ProjectFileOutputTests(unittest.TestCase):
         self.assertTrue(traces(line, CANARY["files"]), line)
         self.assertLessEqual({OUTPUT, FILES}, set(line.kinds))
 
+    def _hosts_with_file_text(self, rig: Rig) -> set[str]:
+        return {sent.host for sent in rig.cloud() if traces(sent.prompt, CANARY["files"])}
+
+    def test_with_a_route_line_for_check_the_question_names_every_cloud_the_file_text_reaches(self) -> None:
+        """Review r2 R1: with "route check beta" the check goes to Beta Cloud and the plan's decide request to Alpha
+        Cloud; both carry the step's reply, so the one approve must name both."""
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"), routes=("route check beta",), pages={})
+        goal = "show my plans then choose what to do next"
+        rig.answers["plan"] = plan_of(goal, {"run": "cat plans.txt"},
+                                      {"decide": "choose what to do next", "needs": ["s1"]})
+        rig.answers["decide"] = decision({"do": "what windows are open"})
+        said = rig.say("autopilot " + goal)
+        self.assertIsNotNone(rig.actor.gateway.waiting(), said)
+        self.assertIn("Alpha Cloud", said)
+        self.assertIn("Beta Cloud", said)
+        self.assertEqual(self._hosts_with_file_text(rig), set())
+        rig.say("approve")
+        self.assertEqual(self._hosts_with_file_text(rig), {"alpha.invalid", "beta.invalid"})  # what it named
+
+    def test_with_a_route_line_for_check_a_project_script_names_every_cloud_before_its_own_approve(self) -> None:
+        """Review r2 R1 on the tier-2 path (D8)."""
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"), routes=("route check beta",), pages={})
+        self._script(rig)
+        goal = "show my plans then choose what to do next"
+        rig.answers["plan"] = plan_of(goal, {"run": "python3 tools/report.py"},
+                                      {"decide": "choose what to do next", "needs": ["s1"]})
+        rig.answers["decide"] = decision({"do": "what windows are open"})
+        said = rig.say("autopilot " + goal)
+        self.assertIn("Alpha Cloud", said)
+        self.assertIn("Beta Cloud", said)
+        said = rig.say("approve")
+        self.assertIn("say approve to run python3 tools/report.py", said.casefold())
+        self.assertEqual(self._hosts_with_file_text(rig), set())
+
 
 class AskFirstGuardTests(unittest.TestCase):
     """Review r1 C4: the two guards of stepcheck.ask_first, each failing closed."""

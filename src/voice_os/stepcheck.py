@@ -182,8 +182,8 @@ def _sends_files(step: Any, model: Any) -> str:
     inner = getattr(model, "inner", model)  # a gated model's own chain (voice_os.consent.Gated)
     routes = [route for route in dict.fromkeys(route_label(inner, purpose) for purpose in ("check", "plan"))
               if route != LOCAL_ROUTE]
-    return f"it prints project files, and the plan's next requests send that text to {route_phrase(routes[0])}" \
-        if routes else ""
+    named = ", and to ".join(route_phrase(route) for route in routes)  # every route, not the first (review r2 R1, D10)
+    return f"it prints project files, and the plan's next requests send that text to {named}" if routes else ""
 
 
 def must_ask(goal: str, step: Any, model: Any = None) -> str:
