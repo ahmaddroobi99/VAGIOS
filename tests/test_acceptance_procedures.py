@@ -172,3 +172,24 @@ class ControlNameTests(unittest.TestCase):
         checklist = " ".join(CHECKLIST.read_text(encoding="utf-8").split())
         wanted = f"applications menu (its entry is **{entry.group(1)}**)"
         self.assertTrue(wanted in checklist, f"the checklist does not say {wanted!r}")
+
+
+class BridgeLimitTests(unittest.TestCase):
+    """N-controllers-1: KNOWN_LIMITS and the live checklist describe the Bridge as bridge.py has it since the merged
+    fixes (the server's proof over the add-on's nonce, the connection cap, an add-on that stops answering counted as
+    gone after one unanswered request), and keep the limits that are still true."""
+
+    def test_the_documents_describe_the_bridge_as_the_code_has_it(self) -> None:
+        from voice_os.bridge import CONNECTED_SECONDS, MAX_CONNECTIONS
+
+        limits = " ".join((ROOT / "docs" / "KNOWN_LIMITS.md").read_text(encoding="utf-8").split())
+        for stale in ("there is no challenge", "The Bridge server proving it holds the token"):
+            self.assertFalse(stale in limits, f"KNOWN_LIMITS still says {stale!r}")
+        for said in ("POST /v1/challenge", f"{MAX_CONNECTIONS} connections", f"{CONNECTED_SECONDS:.0f} seconds",
+                     "mode 600", "did not answer in time"):
+            self.assertTrue(said in limits, f"KNOWN_LIMITS does not say {said!r}")
+        check = " ".join(_section(CHECKLIST, "### HW-1.4").split())
+        for stale in ("dead-poll-and-stale-connection is open", "Wait 60 seconds"):
+            self.assertFalse(stale in check, f"HW-1.4 still says {stale!r}")
+        for said in ("did not answer in time", "is not connected"):
+            self.assertTrue(said in check, f"HW-1.4 does not say {said!r}")

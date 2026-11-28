@@ -50,3 +50,20 @@
 - Reason: the owner follows these steps at the desktop and must find each control by the words on the screen.
 - Evidence: ControlNameTests reads the labels from panel.py and the entry name from lifecycle.entry_text; it fails at
   d1cdfdfe (notes d6-red.txt) and runs without failure after the change (notes d6-green.txt).
+
+## D4. KNOWN_LIMITS and HW-1.4 describe the Bridge as bridge.py has it (N-controllers-1)
+
+- Decision: the "Missing" item "The Bridge server proving it holds the token ... there is no challenge" is removed
+  from docs/KNOWN_LIMITS.md section 1; section 2.2 now says what the code does since `b1741c3b` (the add-on's nonce,
+  `POST /v1/challenge`, the HMAC proof) and keeps what is still true: the token is a mode-600 file, so another
+  program running as the same user could read it and answer the challenge; the challenge has no live run with the
+  real add-on (HW-1.1a, MANUAL-PENDING); at most 32 connections at once (MAX_CONNECTIONS); the add-on counts as
+  connected for 45 s after its last poll (CONNECTED_SECONDS), and the first request after it has gone waits up to
+  its timeout and is answered "did not answer in time", after which it counts as not connected until it polls again.
+  HW-1.4 drops "Wait 60 seconds" and "audit finding dead-poll-and-stale-connection is open", and expects the two
+  audit reasons in that order.
+- Alternatives: keep the 60 s wait in HW-1.4 as harmless (it would no longer test the first request's fallback,
+  which is the behaviour the fix changed).
+- Reason: a reader was told a security boundary that exists was missing, and a fixed defect was open.
+- Evidence: BridgeLimitTests reads MAX_CONNECTIONS and CONNECTED_SECONDS from bridge.py; it fails at 910e6d2c (notes
+  bridge-red.txt) and runs without failure after the change (notes bridge-green.txt), with tests/test_faults.py.

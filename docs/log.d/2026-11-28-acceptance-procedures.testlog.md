@@ -20,3 +20,11 @@
 - `python -m pytest -q tests/test_acceptance_procedures.py -k ControlName` with the documents as at d1cdfdfe: FAIL
   ("Quit Voice OS" in both files; no menu entry name). Expected red.
 - `python -m pytest -q tests/test_acceptance_procedures.py tests/test_release_docs.py`: 22 passed, 63 subtests passed. PASS.
+
+## N-controllers-1 (the Bridge)
+
+- `python -m pytest -q tests/test_acceptance_procedures.py -k BridgeLimit` with the documents as at 910e6d2c: FAIL
+  (KNOWN_LIMITS still says "there is no challenge"). Expected red.
+- `python -m pytest -q tests/test_acceptance_procedures.py tests/test_release_docs.py tests/test_faults.py`: 30 passed,
+  63 subtests passed. PASS.
+- Live HW-1.1a (the challenge with the real add-on) and HW-1.4: MANUAL-PENDING.

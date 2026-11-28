@@ -237,12 +237,14 @@ need the pairing from 1.1, and 1.6 needs the Voice OS window closed.
 - **Prerequisites:** HW-1.1 and HW-1.2 passed (it must be shown to work first). Use the same harmless button page
   as HW-1.2 P7-4, not a real account.
 - **Steps:** on `about:debugging#/runtime/this-firefox` press Remove on the add-on (or `./voice-os bridge off` and
-  restart Voice OS). **Wait 60 seconds**: Voice OS counts the add-on as connected for up to 45 seconds after it is
-  gone (`CONNECTED_SECONDS = 45`; audit finding dead-poll-and-stale-connection is open). Then on a page with a named
-  button: "AIOS, click like" (or any named harmless button); then "AIOS, search the web for kalman filter" and
-  "AIOS, open the second result".
+  restart Voice OS). No wait is needed: Voice OS counts the add-on as connected for up to 45 seconds after its last
+  request for work (`CONNECTED_SECONDS`), but the first request in that time waits for it at most a few seconds,
+  is answered "did not answer in time", and from then on the add-on counts as not connected until it asks for work
+  again (`tests/test_faults.py::SilentBridgeTests`). Then on a page with a named button: "AIOS, click like" (or any
+  named harmless button); then "AIOS, search the web for kalman filter" and "AIOS, open the second result".
 - **Should happen:** controls and results come from the screen (accessibility tree or OCR). The audit evidence says
-  why the add-on was not used: `browser bridge not used: the add-on is not connected` (or "did not answer in time").
+  why the add-on was not used: the first time `browser bridge not used: the add-on did not answer in time` (only
+  when Voice OS still counted it as connected), after that `browser bridge not used: the add-on is not connected`.
   A click or page it cannot confirm is said as unconfirmed.
 - **Evidence:** replies; `tail -n 3 state/audit.jsonl | cut -c1-600`; `./voice-os bridge status`.
 - **Pass:** no reply or record says "by the browser bridge" after the disconnect; the reason is stated; no page that
