@@ -18,7 +18,7 @@ import unittest
 from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Iterator
+from typing import Any, Callable, Iterator
 from unittest import mock
 
 from tests.test_fileagent import _home
@@ -26,16 +26,40 @@ from tests.test_m1 import Desk
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.contextstore import (
-    OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, clean_link, clean_path, clean_text, opened_page,
+    FORGET_CHANGED, OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, bind_forget_all, clean_link, clean_path,
+    clean_text, opened_page, planner_notes, preview_forget_all,
 )
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
 from voice_os.ptt import Actor
-from voice_os.remember import bind_open_again, run_correct_wrong, run_forget_last, run_recall_context
+from voice_os.remember import (
+    bind_forget, bind_open_again, preview_forget_last, run_correct_wrong, run_forget_last, run_open_again,
+    run_recall_context,
+)
 from voice_os.report import AgentSettings, add_to_report
 from tests.grants import with_grant
 
 WIKI = "https://en.wikipedia.org/wiki/Kalman_filter"
+
+
+def _bound(bind: Callable[[dict[str, str], Any], str], ctx: Any) -> dict[str, str]:
+    """What the runtime binds before a forget's question (I-8): the fingerprint of the items it previewed. A forget
+    run without it forgets nothing (tests/test_confirm_forgets.py)."""
+    arguments: dict[str, str] = {}
+    assert bind(arguments, ctx) == ""
+    return arguments
+
+
+def _forget_context(ctx: Any) -> str:
+    return run_forget_context(_bound(bind_forget_all, ctx), ctx)
+
+
+def _forget_last(ctx: Any) -> str:
+    return run_forget_last(_bound(bind_forget, ctx), ctx)
+
+
+def _correct_wrong(ctx: Any) -> str:
+    return run_correct_wrong(_bound(bind_forget, ctx), ctx)
 
 
 class Clock:
@@ -318,6 +342,27 @@ class ForgetTests(Base):
         self.assertEqual(restored, notes)
 
     @with_grant("memory")
+    def test_a_hidden_file_is_named_by_its_role_only_in_the_preview_and_the_reply(self):
+        # Review r1 C2: the sanitizer refuses a hidden file (clean_path; it may hold secrets), so it is never kept
+        # and no reply says its name; the "also ..." part of a forget's preview and reply say only what it was.
+        hidden = "/home/a/proj/.env"
+        notes: dict[str, object] = {OPENED_FILE: hidden, "place": {"folder": "/home/a/proj", "file": hidden}}
+        store = self.store()
+        store.sync(notes)
+        shown, ready = preview_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+        self.assertTrue(ready)
+        self.assertEqual(shown, "I will forget the file I opened last; also the file in use.")
+        notes["made"] = ("file", hidden, "the text")
+        store.sync(notes)
+        preview = store.would_forget(["file"], notes)
+        said = store.forget(["file"], notes)
+        self.assertEqual(said, preview)
+        self.assertNotIn(".env", " ".join(said))
+        self.assertEqual(said[1:], ["also the file in use", "also the file you made"])
+        self.assertEqual(notes, {"place": {"folder": "/home/a/proj"}})
+        self.assertNotIn(b".env", self.raw())
+
+    @with_grant("memory")
     def test_forgetting_a_summary_takes_only_the_newest_one(self):
         first = ("Kalman Filter Tutorial", "Summary of the tutorial.", "https://example.org/tutorial")
         notes: dict[str, object] = {"reports": [first, ("Kalman filter - Wikipedia", "Summary of the article.", WIKI)],
@@ -465,6 +510,204 @@ class ExpiryTests(Base):
         self.assertEqual(store.expire(notes), ["file"])
         self.assertEqual(notes, {})
         self.assertNotIn(b"notes.txt", self.raw())
+
+
+class LastUseTests(Base):
+    """REQ-P8-005.8 (decisions D5): retention counts from the last use (a step that reads an item to act renews it),
+    and expiry never removes an item the running task read."""
+
+    DAY = 24 * 3600.0
+    PLACE = {"place": {"folder": "/home/a/Documents/project"}}
+
+    def running(self) -> tuple[ContextStore, list[str]]:
+        """A store whose running task is what the list holds ("" for single commands)."""
+        task = [""]
+        return ContextStore(self.path, clock=self.clock, task=lambda: task[0], roots=lambda: ()), task
+
+    def step(self, store: ContextStore, capability: str, notes: dict[str, object]) -> None:
+        store.after(capability, True, "Done.", notes, store.before(notes))
+
+    def test_a_step_that_reads_an_item_renews_its_retention(self):
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += 6 * self.DAY
+        self.step(store, "open_file_here", notes)
+        self.assertEqual(store.entries["place"].expires, self.clock.now + RETENTION_SECONDS)
+        self.clock.now += 6 * self.DAY
+        self.assertEqual(store.expire(notes), [])
+        # The renewal is in the file: a restart keeps it too.
+        self.assertIn("place", self.store().entries)
+        self.clock.now += 1 * self.DAY
+        self.assertEqual(store.expire(notes), ["place"])
+        self.assertNotIn(b"project", self.raw())
+
+    def test_a_step_that_does_not_read_it_does_not_renew_it(self):
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store = self.store()
+        store.sync(notes)
+        expires = store.entries["place"].expires
+        self.clock.now += 6 * self.DAY
+        for capability in ("recall_context", "open_app", "pick_result"):
+            self.step(store, capability, notes)
+        self.assertEqual(store.entries["place"].expires, expires)
+        self.clock.now += 1 * self.DAY
+        self.assertEqual(store.expire(notes), ["place"])
+
+    def test_the_summaries_read_for_the_report_are_renewed_each(self):
+        notes: dict[str, object] = {}
+        store = self.store()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 5 * self.DAY
+        add_to_report(notes, "Newer page", "Newer summary text.", "https://en.wikipedia.org/wiki/New")
+        store.sync(notes)
+        self.clock.now += 1 * self.DAY
+        self.step(store, "read_report", notes)
+        self.clock.now += 6 * self.DAY
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Old page", "Newer page"])
+        restored: dict[str, object] = {}
+        self.store().restore(restored)
+        self.assertEqual([entry[0] for entry in restored["reports"]], ["Old page", "Newer page"])
+        self.clock.now += 1 * self.DAY
+        store.sync(notes)
+        self.assertNotIn("reports", notes)
+        self.assertNotIn(b"summary text", self.raw())
+
+    def test_expiry_never_removes_what_the_running_task_read(self):
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store, task = self.running()
+        store.sync(notes)
+        task[0] = "plan-1"
+        self.clock.now += 1 * self.DAY
+        self.step(store, "main_file", notes)
+        # Past even the renewed time, while the task that read it still runs.
+        self.clock.now += RETENTION_SECONDS + 1
+        self.assertEqual(store.expire(notes), [])
+        self.step(store, "open_app", notes)
+        self.assertEqual(notes["place"], self.PLACE["place"])
+        self.assertIn("place", store.entries)
+        task[0] = ""
+        self.assertEqual(store.expire(notes), ["place"])
+        self.assertNotIn("place", notes)
+        self.assertNotIn(b"project", self.raw())
+
+    def test_what_another_task_read_is_not_spared(self):
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store, task = self.running()
+        store.sync(notes)
+        task[0] = "plan-1"
+        self.step(store, "main_file", notes)
+        task[0] = "plan-2"
+        self.clock.now += RETENTION_SECONDS + 1
+        self.assertEqual(store.expire(notes), ["place"])
+
+    def test_the_summaries_the_running_task_read_stay_until_it_ends(self):
+        notes: dict[str, object] = {}
+        store, task = self.running()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        task[0] = "plan-1"
+        self.step(store, "save_report", notes)
+        self.clock.now += RETENTION_SECONDS + 1
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Old page"])
+        task[0] = ""
+        store.sync(notes)
+        self.assertNotIn("reports", notes)
+        self.assertNotIn(b"Old summary", self.raw())
+
+    def test_open_again_renews_only_what_it_opened(self):
+        # The file is there and opens (the editor is the stand-in's: no window, no program): the file is renewed,
+        # the page it did not open is not.
+        kept = self.base / "Documents" / "kept.txt"
+        kept.parent.mkdir(parents=True)
+        kept.write_text("notes\n")
+        notes: dict[str, object] = {OPENED_FILE: str(kept),
+                                    OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += 6 * self.DAY
+        with mock.patch("voice_os.remember._open_file", return_value="kept.txt is open again.") as opened:
+            said = run_open_again({"what": "file"}, SimpleNamespace(notes=notes, memory=store))
+        self.assertEqual(said, "kept.txt is open again.")
+        self.assertEqual(opened.call_count, 1)
+        self.assertEqual(store.entries["file"].expires, self.clock.now + RETENTION_SECONDS)
+        self.clock.now += 1 * self.DAY
+        self.assertEqual(store.expire(notes), ["page"])
+        self.assertIn(OPENED_FILE, notes)
+
+    def test_open_again_does_not_renew_a_file_that_is_gone(self):
+        # Review r1 C5: a file that is gone was not opened, so it is not a use: it keeps its own time.
+        gone = str(self.base / "Documents" / "gone.txt")
+        notes: dict[str, object] = {OPENED_FILE: gone}
+        store = self.store()
+        store.sync(notes)
+        expires = store.entries["file"].expires
+        self.clock.now += 6 * self.DAY
+        said = run_open_again({"what": "file"}, SimpleNamespace(notes=notes, memory=store))
+        self.assertEqual(said, "gone.txt is gone, so I did not open it.")
+        self.assertEqual(store.entries["file"].expires, expires)
+        self.clock.now += 1 * self.DAY
+        self.assertEqual(store.expire(notes), ["file"])
+        self.assertNotIn(OPENED_FILE, notes)
+
+    def test_a_read_after_the_item_expired_does_not_bring_it_back(self):
+        # Review r1 C1: no step at all from day 0 to day 8 (the window left open); the item's time was up at day 7.
+        # A step that reads it at day 8 does not renew it: its retention ran out before the use.
+        notes: dict[str, object] = json.loads(json.dumps(self.PLACE))
+        store = self.store()
+        store.sync(notes)
+        self.clock.now += 8 * self.DAY
+        self.step(store, "open_file_here", notes)
+        self.assertNotIn("place", store.entries)
+        self.assertNotIn("place", notes)
+        self.assertNotIn(b"project", self.raw())
+
+    def test_summaries_past_their_time_are_not_renewed_by_a_read(self):
+        # Review r1 C1, the page summaries: the report's item and its one summary are past their time at day 8.
+        notes: dict[str, object] = {}
+        store = self.store()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 8 * self.DAY
+        self.step(store, "read_report", notes)
+        self.assertNotIn("reports", notes)
+        self.assertNotIn(b"Old summary", self.raw())
+
+    def test_a_read_renews_only_the_summaries_whose_own_time_is_not_up(self):
+        # Review r1 C1: the report item is renewed by a newer summary (day 6), but the old summary's own time was
+        # up at day 7; a read at day 8 renews the newer one and lets the old one go.
+        notes: dict[str, object] = {}
+        store = self.store()
+        add_to_report(notes, "Old page", "Old summary text.", "https://en.wikipedia.org/wiki/Old")
+        store.sync(notes)
+        self.clock.now += 6 * self.DAY
+        add_to_report(notes, "Newer page", "Newer summary text.", "https://en.wikipedia.org/wiki/New")
+        store.sync(notes)
+        self.clock.now += 2 * self.DAY
+        self.step(store, "read_report", notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Newer page"])
+        self.assertNotIn(b"Old summary", self.raw())
+        # The newer one counts from this read: kept 7 days from day 8, past its own day 13.
+        self.clock.now += 6 * self.DAY
+        store.sync(notes)
+        self.assertEqual([entry[0] for entry in notes["reports"]], ["Newer page"])
+        self.clock.now += 1 * self.DAY
+        store.sync(notes)
+        self.assertNotIn("reports", notes)
+
+    def test_every_capability_in_the_table_is_registered(self):
+        from voice_os.contextstore import ITEMS, READS
+        from voice_os.registry import CAPABILITIES
+
+        self.assertTrue(READS)
+        for item, capabilities in READS.items():
+            self.assertIn(item, {known.name for known in ITEMS})
+            for capability in capabilities:
+                with self.subTest(capability=capability):
+                    self.assertIn(capability, CAPABILITIES)
 
 
 class ReportRetentionTests(Base):
@@ -688,12 +931,53 @@ class DamageTests(Base):
         (self.state / "context-forgets.json.corrupt-20261101T000000Z").write_text("{}", encoding="utf-8")
         self.assertEqual(len(self.copies()), 2)
         ctx = SimpleNamespace(notes={}, memory=store)
-        said = run_forget_context({}, ctx)
+        said = _forget_context(ctx)
         self.assertIn("and the damaged copies of the memory file I had set aside", said)
         self.assertEqual(self.copies(), [])
         self.assertEqual(verify_forget_context({}, ctx, said)[0], True)
         # With none left, nothing about them is said.
-        self.assertNotIn("set aside", run_forget_context({}, SimpleNamespace(notes={}, memory=self.store())))
+        self.assertNotIn("set aside", _forget_context(SimpleNamespace(notes={}, memory=self.store())))
+
+    def test_forget_the_context_names_the_set_aside_copies_in_its_question(self):
+        # Review r1 S2: the copies hold remembered items and the approval deletes them, so the question says so, in
+        # the reply's own words; with none on disk it is word for word as before.
+        self._garbage()
+        store = self.store()
+        self.assertEqual(len(self.copies()), 1)
+        ctx = SimpleNamespace(notes={}, memory=store)
+        shown, ready = preview_forget_all({}, ctx)
+        self.assertTrue(ready)
+        self.assertEqual(shown, "I will forget everything I keep about the work in hand: 0 remembered items, and this "
+                                "session's folder, file, options and likes, and the damaged copies of the memory file "
+                                "I had set aside.")
+        for name in self.copies():
+            (self.state / name).unlink()
+        self.assertEqual(preview_forget_all({}, ctx)[0],
+                         "I will forget everything I keep about the work in hand: 0 remembered items, and this "
+                         "session's folder, file, options and likes.")
+
+    @with_grant("memory")
+    def test_a_copy_set_aside_after_the_question_is_not_deleted_on_that_approve(self):
+        # Review r1 S2: the approval covers the copies its question named, and no other.
+        store = self.store()
+        store.sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        ctx = SimpleNamespace(notes={}, memory=store)
+        arguments = _bound(bind_forget_all, ctx)
+        self.assertEqual(self.copies(), [])
+        copy = self.state / "context.sqlite3.corrupt-20261101T000000Z"
+        copy.write_bytes(b"held")
+        self.assertEqual(run_forget_context(arguments, ctx), FORGET_CHANGED)
+        self.assertTrue(copy.exists())
+        self.assertEqual(len(store.everything()), 1)
+        # A copy that changed while the question waited ends the approval too.
+        arguments = _bound(bind_forget_all, ctx)
+        copy.write_bytes(b"held, and more")
+        self.assertEqual(run_forget_context(arguments, ctx), FORGET_CHANGED)
+        self.assertTrue(copy.exists())
+        # Bound again over the copy as it is, the approval deletes it with the rest.
+        self.assertIn("and the damaged copies of the memory file I had set aside", _forget_context(ctx))
+        self.assertFalse(copy.exists())
+        self.assertEqual(store.everything(), [])
 
     @with_grant("memory")
     def test_a_copy_that_could_not_be_deleted_fails_the_check_of_forget_the_context(self):
@@ -701,7 +985,7 @@ class DamageTests(Base):
         store = self.store()
         ctx = SimpleNamespace(notes={}, memory=store)
         with mock.patch("voice_os.paths.Path.unlink", side_effect=PermissionError("read-only")):
-            said = run_forget_context({}, ctx)
+            said = _forget_context(ctx)
         self.assertEqual(len(self.copies()), 1)
         self.assertEqual(verify_forget_context({}, ctx, said), (False, said))
         # Review 2026-11-11: the reply does not say "Forgotten" while a copy is left, and names it.
@@ -715,7 +999,7 @@ class DamageTests(Base):
         self._garbage()
         ctx = SimpleNamespace(notes={}, memory=self.store())
         with mock.patch("voice_os.paths.Path.unlink", side_effect=PermissionError("read-only")):
-            said = run_forget_context({}, ctx)
+            said = _forget_context(ctx)
         self.assertEqual(said, "I forgot the folder, file, options and likes I was keeping for this task, and the "
                                "pages, summaries and files I remembered in the memory file, but I could not delete "
                                f"{self.copies()[0]}: delete it yourself to forget what it holds. The log of past "
@@ -888,7 +1172,10 @@ class ActorTests(unittest.TestCase):
         actor = self.actor()
         actor.accept("which folder has my robotics simulation project")
         actor.accept("find the main python file")
-        actor.accept("forget the context")
+        # It asks first (I-8): nothing leaves the file before "approve".
+        self.assertIn("Say approve to Forget the task's context.", actor.accept("forget the context"))
+        self.assertIn(b"Robotics-Sim", (self.state / "context.sqlite3").read_bytes())
+        self.assertTrue(actor.accept("approve").startswith("Forgotten: "))
         self.assertNotIn(b"Robotics-Sim", (self.state / "context.sqlite3").read_bytes())
         again = self.actor()
         self.assertEqual(place(again.runtime.notes), (None, None))
@@ -1060,7 +1347,7 @@ class WriteFailureTests(Base):
         store.sync(notes)
         ctx = SimpleNamespace(notes=notes, memory=store)
         with _locked(self.path):
-            said = run_forget_context({}, ctx)
+            said = _forget_context(ctx)
             verified, _detail = verify_forget_context({}, ctx, said)
         self.assertIn("page", store.stored())
         self.assertFalse(said.startswith("Forgotten"), said)
@@ -1092,7 +1379,7 @@ class WriteFailureTests(Base):
         store.restore(notes)
         forgets = self.path.with_name("context-forgets.json")
         with _locked(self.path):
-            said = run_forget_context({}, SimpleNamespace(notes=notes, memory=store))
+            said = _forget_context(SimpleNamespace(notes=notes, memory=store))
             self.assertEqual(_mode(forgets), 0o600)
             kept = forgets.read_text()
         self.assertNotIn("Kalman", kept)
@@ -1138,7 +1425,7 @@ class WriteFailureTests(Base):
         store.enter({"project": "b"})
         store.enter(notes)
         with _locked(self.path):
-            said = run_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+            said = _forget_last(SimpleNamespace(notes=notes, memory=store))
         del store
         restored: dict[str, object] = {}
         self.store().restore(restored)
@@ -1160,7 +1447,7 @@ class WriteFailureTests(Base):
         store.restore(notes)
         store.sync(notes)
         with _locked(self.path):
-            said = run_forget_last({}, SimpleNamespace(notes=notes, memory=store))
+            said = _forget_last(SimpleNamespace(notes=notes, memory=store))
         self.assertIn("If that has to wait for the start, I will forget all of the folder and file in use in project "
                       "b then.", said)
 
@@ -1191,12 +1478,59 @@ class WriteFailureTests(Base):
         store = self.store()
         store.sync(notes)
         ctx = SimpleNamespace(notes=notes, memory=store)
-        said = run_forget_context({}, ctx)
+        said = _forget_context(ctx)
         self.assertEqual(verify_forget_context({}, ctx, said), (True, "nothing remembered in the session or the file"))
         # A row the file still holds (another scope's, written behind the store's back) fails the check.
         with sqlite3.connect(self.path) as db:
             db.execute("INSERT INTO items VALUES ('two', 'page', '', '{}', 0, 0, 9e12, '', '', '', 0)")
         self.assertFalse(verify_forget_context({}, ctx, said)[0])
+
+
+class LockTests(Base):
+    """PR #34's LockTests (tag archive/wt-merge-pr34-2026-11-21), ported to today's seam: another program holds the
+    file (_locked, in place of PR #34's ``busy_seconds`` and ``hold``, which today's store does not have). A change, a
+    forget and a forget-all that could not be written are finished by the next sync, and ``failed`` says why until
+    then."""
+
+    def test_a_change_that_could_not_be_written_is_written_by_the_next_sync(self):
+        store = self.store()
+        notes: dict[str, object] = {"place": {"folder": "/home/a/Projects/A"}}
+        store.sync(notes)
+        notes["place"] = {"folder": "/home/a/Projects/B"}
+        with _locked(self.path):
+            store.sync(notes)
+        self.assertIn("locked", store.failed)
+        # Nothing changed in the session since: the write that failed is made now.
+        store.sync(notes)
+        self.assertEqual(store.failed, "")
+        restored: dict[str, object] = {}
+        self.store().restore(restored)
+        self.assertEqual(restored, {"place": {"folder": "/home/a/Projects/B"}})
+
+    @with_grant("memory")
+    def test_a_forget_that_could_not_reach_the_file_is_deleted_by_the_next_sync(self):
+        store = self.store()
+        notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget(["page"], notes)
+        self.assertIn("locked", store.failed)
+        store.sync(notes)
+        self.assertEqual(store.failed, "")
+        self.assertNotIn(b"Kalman filter", self.raw())
+        self.assertEqual(self.store().entries, {})
+
+    @with_grant("memory")
+    def test_forget_all_that_could_not_reach_the_file_is_done_by_the_next_sync(self):
+        store = self.store()
+        notes: dict[str, object] = {OPENED_FILE: "/home/a/Documents/notes.txt", "made_folder": "/home/a/aios-test"}
+        store.sync(notes)
+        with _locked(self.path):
+            store.forget_all(notes)
+        self.assertIn("locked", store.failed)
+        store.sync(notes)
+        self.assertEqual((store.failed, self.store().entries), ("", {}))
+        self.assertNotIn(b"notes.txt", self.raw())
 
 
 class ForgetsFileTests(Base):
@@ -1286,7 +1620,7 @@ class RefusedReasonTests(Base):
         notes: dict[str, object] = {OPENED_PAGE: {"title": "Kalman filter - Wikipedia", "url": WIKI}}
         store = ContextStore(None, clock=self.clock, roots=lambda: ())
         store.sync(notes)
-        said = run_correct_wrong({}, SimpleNamespace(notes=notes, memory=store))
+        said = _correct_wrong(SimpleNamespace(notes=notes, memory=store))
         self.assertEqual(said, "Forgotten for this run only: the page Kalman filter - Wikipedia, at en.wikipedia.org. "
                                "What should I remember instead? The log of past actions is kept.")
 
@@ -1325,13 +1659,37 @@ class PlannerNoteTests(unittest.TestCase):
         seen = again._observe()
         self.assertNotIn("Video results seen", seen)
         self.assertNotIn("Last page summary", seen)
-        self.assertIn("Results remembered from earlier, not on the screen: 1. Kalman Filter Tutorial | 2. "
-                      "Kalman filter - Wikipedia", seen)
-        self.assertIn("Page summary remembered from earlier, not on the screen: It explains how the filter "
-                      "estimates a state.", seen)
+        # Restored at once, so under a minute old (REQ-P8-005.2: each with its age).
+        self.assertIn("Results remembered from earlier (under a minute old), not on the screen: 1. Kalman Filter "
+                      "Tutorial | 2. Kalman filter - Wikipedia", seen)
+        self.assertIn("Page summary remembered from earlier (under a minute old), not on the screen: It explains how "
+                      "the filter estimates a state.", seen)
         # Seen anew in this session, they are what was just seen.
         again.runtime.notes["results"] = ["Kalman filter talk"]
         self.assertIn("Video results seen: 1. Kalman filter talk", again._observe())
+
+    @with_grant("memory")
+    def test_each_remembered_item_reaches_the_planner_with_its_age(self):
+        # REQ-P8-005.2: what the planner is given from memory says how old it is (since it was last changed), so a
+        # week-old result list is not taken for this morning's. Its own clock: no real time.
+        clock = Clock()
+        path = self.state / "ages.sqlite3"
+        kept = {"results": ["Kalman Filter Tutorial"], "last_search": ("web", "kalman filter"),
+                "summary": "It explains how the filter estimates a state.", "summary_url": WIKI}
+        ContextStore(path, clock=clock, task=lambda: "", roots=lambda: ()).sync(dict(kept))
+        saved = clock.now
+        for later, age in ((30, "under a minute old"), (5 * 60, "5 minutes old"), (3 * 3600 + 59, "3 hours old"),
+                           (24 * 3600 + 60, "1 day old"), (3 * 24 * 3600, "3 days old")):
+            with self.subTest(age=age):
+                clock.now = saved + later
+                store = ContextStore(path, clock=clock, task=lambda: "", roots=lambda: ())
+                notes: dict[str, Any] = {}
+                self.assertEqual(store.restore(notes), 2)
+                self.assertEqual(planner_notes(notes, store, cloud=False, settings=AgentSettings()), [
+                    f"Results remembered from earlier ({age}), not on the screen: 1. Kalman Filter Tutorial",
+                    f"Page summary remembered from earlier ({age}), not on the screen: It explains how the filter "
+                    "estimates a state.",
+                ])
 
     def test_the_summary_reaches_a_cloud_planner_only_with_cloud_page_text(self):
         again = self._restarted()

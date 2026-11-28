@@ -737,12 +737,51 @@ def verify_undo_change(_arguments: dict[str, str], ctx: Any, said: str) -> tuple
     return restored and said.startswith("Put "), evidence if restored else said
 
 
-def run_discard_change(_arguments: dict[str, str], ctx: Any) -> str:
+# "discard the change" asks first (tier 2 since I-8 of C1 §5.3; Ahmad, 2026-11-16). Its approval covers the proposal
+# its question named: the binder writes that proposal's id as the step's DISCARD_BOUND argument, and the discard
+# compares it when it runs.
+DISCARD_BOUND = "change"
+NOT_THAT_CHANGE = ("The proposed change is not the one I asked about, so I discarded nothing. Say discard the change "
+                   "again.")
+
+
+def _discardable(ctx: Any) -> tuple[Proposal | ChangeSet | None, str]:
+    """The proposal "discard the change" would drop, or why there is none to drop."""
     proposal = ctx.notes.get("patch")
     if not isinstance(proposal, (Proposal, ChangeSet)):
-        return "There is no proposed change."
+        return None, "There is no proposed change."
     if proposal.applied:
-        return "The change is applied. Say undo the change first."
+        return None, "The change is applied. Say undo the change first."
+    return proposal, ""
+
+
+def preview_discard_change(_arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
+    """Which proposed change will be discarded, said before its approval: its files and counts, never its lines.
+    With none to discard nothing is asked."""
+    proposal, problem = _discardable(ctx)
+    if proposal is None:
+        return problem, False
+    return f"I will discard the proposed change to {proposal.summary()}. No file was changed by it.", True
+
+
+def bind_discard_change(arguments: dict[str, str], ctx: Any) -> str:
+    """Before "discard the change" is asked: the proposal it means becomes its "change" argument, by id, so
+    "approve" discards that proposal or nothing. Always ""."""
+    proposal, _problem = _discardable(ctx)
+    if proposal is not None:
+        arguments[DISCARD_BOUND] = proposal.patch_id
+    else:
+        arguments.pop(DISCARD_BOUND, None)
+    return ""
+
+
+def run_discard_change(arguments: dict[str, str], ctx: Any) -> str:
+    proposal, problem = _discardable(ctx)
+    if proposal is None:
+        return problem
+    if arguments.get(DISCARD_BOUND) != proposal.patch_id:
+        # Not the proposal that was asked about (or never bound): nothing is dropped on that approval.
+        return NOT_THAT_CHANGE
     ctx.notes.pop("patch", None)
     ctx.notes["patch_discarded"] = proposal
     _history(proposal, "discarded")

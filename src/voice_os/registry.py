@@ -94,7 +94,10 @@ from voice_os.testgen import run_propose_tests, verify_propose_tests
 from voice_os.fixes import run_propose_fix, verify_propose_fix
 from voice_os.menus import ACTIONS as MENU_ACTIONS, MENU_NAMES, run_menu_key, verify_menu_key
 from voice_os.patches import (
+    DISCARD_BOUND,
+    bind_discard_change,
     bind_undo_change,
+    preview_discard_change,
     run_apply_change,
     run_discard_change,
     run_propose_change,
@@ -275,6 +278,10 @@ def _control_arguments_ok(name: str, arguments: dict[str, object]) -> bool:
     if name == controls.UNDO_CHANGE:
         # Only what voice_os.patches.bind_undo_change gives: the files undoing would delete.
         return set(arguments) <= {"removes"} and len(str(arguments.get("removes", ""))) <= 1000
+    if name == controls.DISCARD_CHANGE:
+        # Only what voice_os.patches.bind_discard_change gives: the id of the proposal that was asked about.
+        return (set(arguments) <= {DISCARD_BOUND}
+                and re.fullmatch(r"[0-9a-f]{8}", str(arguments.get(DISCARD_BOUND, "0" * 8))) is not None)
     if name == controls.SAVE_SUMMARY:
         return (set(arguments) == {"name", "where"} and arguments.get("where") in FOLDERS
                 and 1 <= len(str(arguments.get("name", ""))) <= 60)
@@ -1202,11 +1209,16 @@ CAPABILITIES: dict[str, Capability] = {
                                         effects=frozenset({"file_write"}),
                                         category="recovery-rollback", rollback="apply_change", reversible="partial"),
                                   bind=bind_undo_change, tier_of=undo_tier, bound_arguments=frozenset({"removes"})),
-    controls.DISCARD_CHANGE: _spec(controls.DISCARD_CHANGE, 0, frozenset(), run_discard_change, verify_discard_change,
-                                   5.0, 0, idempotent=True, verify_level="effect", method="file", target_kind="none",
-                                   expects="The proposed change is discarded.",
-                                   effects=frozenset({"file_write"}),
-                                   category="approval-cancellation", rollback="", reversible="no"),
+    # Tier 2 since I-8 (it was 0): the ask names the proposed change (preview), and the binder names the proposal by
+    # its id ("change"), so approve discards that proposal or nothing.
+    controls.DISCARD_CHANGE: replace(_spec(controls.DISCARD_CHANGE, 2, frozenset(), run_discard_change,
+                                           verify_discard_change, 5.0, 0, idempotent=True, verify_level="effect",
+                                           method="file", target_kind="none",
+                                           expects="The proposed change is discarded.",
+                                           effects=frozenset({"file_write"}),
+                                           category="approval-cancellation", rollback="", reversible="no"),
+                                     preview=preview_discard_change, bind=bind_discard_change,
+                                     bound_arguments=frozenset({DISCARD_BOUND})),
     controls.CLICK: _spec(
         controls.CLICK, 1, frozenset({"label", "index"}), run_click, verify_click, 45.0, 0, idempotent=False,
         verify_level="delivered", method="click", target_kind="window",
@@ -1254,6 +1266,8 @@ CAPABILITIES: dict[str, Capability] = {
                        category="filesystem", rollback="", reversible="partial"),
     READ_REPORT: _spec(READ_REPORT, 0, frozenset(), run_read_report, verify_read_report, 3.0, 0, idempotent=True,
                        verify_level="self_reported", method="read", target_kind="none", expects="The report is said.",
+                       # I-7: it says the page summaries, which summarize_page keeps private: the audit keeps a length.
+                       private=True,
                        effects=frozenset(),
                        category="search-information", rollback="", reversible="yes"),
     SAVE_REPORT: _spec(SAVE_REPORT, 1, frozenset(), run_save_report, verify_save_report, 5.0, 0, idempotent=False,

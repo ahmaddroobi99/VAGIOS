@@ -98,13 +98,17 @@ EXCEPTIONS = {
     "copy_selection": "standing exception (C1 §4.4, §9): it replaces the clipboard, which the clipboard kind cannot "
                       "tell from a passing use (most typing pastes and puts the clipboard back); excluded by name until "
                       "Ahmad decides it",
-    "discard_change": "I-8 (C1 §5.3): it drops the pending proposal and writes a history line, a change of data that "
-                      "asks nothing; excluded by name until I-8's fix asks for it",
+    "discard_change": "I-8 (C1 §5.3) is fixed (2026-11-26): it asks first, tier 2. It stays on hands-free's list while "
+                      "what it declares, file_write (a history line), is not a deciding effect, which is the "
+                      "difference this table records; it needs her name as before",
     "page_control close_tab": "a per-action rule (_CHANGES_DATA_ACTIONS): closing a tab can close the window and "
                               "loses the page; page_control's other actions act without the name",
 }
 
 DECISIONS = {
+    # I-8 (C1 §5.3, fixed 2026-11-26): the five memory forgets ask first, so ordinary mode is "c" where it was "a"
+    # (clear_task_context, correct_wrong_memory, forget_context, forget_last, forget_project_context: "abpp" until then).
+    # discard_change asks first too, and its tier now blocks it in read-only mode ("aapp" until then).
     # feat/aios-general-os: the console, editor-extension and desktop-settings packs, reviewed at integration.
     "open_console": "abpp", "list_editor_extensions": "aapp", "describe_editor_extension": "aapp",
     "editor_extension_settings": "aapp", "editor_extension_commands": "aapp", "read_editor_setting": "aapp",
@@ -113,14 +117,14 @@ DECISIONS = {
     "undo_os_setting": "cbpp",
     "agent_answer": "aapp", "agent_board": "aapp", "app_status": "aapp", "apply_change": "cbpp",
     "cancel_agent_job": "abpp", "cancel_agent_pipeline": "abpp", "choose_option": "aapp",
-    "clear_task_context": "abpp", "cli_answer": "aapp", "click_control": "abpp", "click_hint": "abpp",
+    "clear_task_context": "cbpp", "cli_answer": "aapp", "click_control": "abpp", "click_hint": "abpp",
     "click_pointer": "abpp", "close_window": "cbpp", "compare_agent_answers": "aapp", "copy_selection": "abpp",
-    "correct_remembered_place": "abpp", "correct_wrong_memory": "abpp", "create_file": "abpp",
-    "create_folder": "abpp", "describe_screen": "abpp", "discard_change": "aapp", "explain_architecture": "abpp",
+    "correct_remembered_place": "abpp", "correct_wrong_memory": "cbpp", "create_file": "abpp",
+    "create_folder": "abpp", "describe_screen": "abpp", "discard_change": "cbpp", "explain_architecture": "abpp",
     "explain_failures": "aapp", "explain_file": "aapp", "export_task_history": "abpp", "explain_project": "aapp", "explain_with_claude": "cbpp",
     "file_changes": "aapp", "find_folder": "aapp", "find_home_file": "aapp", "find_in_files": "aapp",
     "find_on_page": "abpp", "find_repository": "abpp", "focus_application": "abpp", "force_stop_app": "ebpp",
-    "forget_context": "abpp", "forget_last": "abpp", "forget_project_context": "abpp", "hide_details": "aapp",
+    "forget_context": "cbpp", "forget_last": "cbpp", "forget_project_context": "cbpp", "hide_details": "aapp",
     "hide_hints": "aapp", "inspect_active_window": "aapp", "install_extension": "ebpp", "install_option": "ebpp",
     "key_action": "abpp", "latest_file": "aapp", "launch_application": "abpp", "list_controls": "aapp",
     "list_desktop": "aapp", "list_files": "aapp", "list_first_results": "aapp", "list_here": "aapp",
@@ -535,8 +539,9 @@ class AuditKeyTests(unittest.TestCase):
                 record = runtime.audit.records[-1]
                 self.assertEqual(record["approval"], "rejected" if read_only else "not_required")
                 self.assertEqual((record["effects"], record["contract_schema"]), (["memory"], SCHEMA))
+                # Tier 2 since I-8's fix (it was 0): a forget asks first in ordinary mode.
                 self.assertEqual((record["category"], record["reversible"], record["rollback"], record["step_tier"]),
-                                 ("persistent-memory", "no", "", 0))
+                                 ("persistent-memory", "no", "", 2))
 
     def test_the_step_tier_is_the_computed_one_and_is_left_out_before_it_is_computed(self):
         import dataclasses

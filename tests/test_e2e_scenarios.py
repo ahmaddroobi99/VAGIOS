@@ -751,9 +751,15 @@ class Scenario04PersistentMemorySaveAndRecall(ScenarioCase):
                                             "Downloads"), recalled)
         self.assertEqual(self.say(later, "open it again"), "Resume_2026.pdf is open again.")
         self.assertEqual(self.spawned, [("xdg-open", str(newest))] * 2)
-        self.assertEqual(self.say(later, "forget that"), "Forgotten: the file Resume_2026.pdf you opened, in "
-                                                         "Downloads; also Resume_2026.pdf as the file in use. The "
-                                                         "log of past actions is kept.")
+        # It asks first (I-8, tier 2): the question names what goes, and nothing is deleted before "approve".
+        self.assertEqual(self.say(later, "forget that"),
+                         "I will forget the file Resume_2026.pdf you opened, in Downloads; also Resume_2026.pdf as the "
+                         "file in use. Say approve to Forget the last thing I remembered.")
+        self.assertIn(b"Resume_2026.pdf", store.read_bytes())
+        self.assertEqual(list(_by_action(self.events(), "forget_last").values()), [["requested"]])
+        self.assertEqual(self.say(later, "approve"), "Forgotten: the file Resume_2026.pdf you opened, in "
+                                                     "Downloads; also Resume_2026.pdf as the file in use. The "
+                                                     "log of past actions is kept.")
         self.assertNotIn(b"Resume_2026", store.read_bytes())
         self.assertEqual(self.say(later, "open it again"), "I remember no page or file that I opened, so there is "
                                                            "nothing to open again.")
@@ -770,6 +776,13 @@ class Scenario04PersistentMemorySaveAndRecall(ScenarioCase):
                     self.assertEqual(names, FULL)
                     self.assertEqual(self.outcome(events, correlation), "verified")
         self.assertEqual(self.event(events, self.only_action(events, "open_again")[0], "authorized")["tier"], 1)
+        # The forget's events are the gated ones: asked at tier 2, run under the spoken approval.
+        forgot = self.only_action(events, "forget_last")[0]
+        requested, authorized = self.event(events, forgot, "requested"), self.event(events, forgot, "authorized")
+        self.assertEqual((requested["tier"], requested["verdict"]), (2, "confirm"))
+        self.assertEqual(authorized["tier"], 2)
+        # The grant names the question that was approved (a step that asks nothing says "auto").
+        self.assertRegex(authorized["approval"], r"\A[0-9a-f]{12}\Z")
 
 
 class Scenario05ApprovalGatedFilesystemOperation(ScenarioCase):

@@ -218,7 +218,6 @@ NOT_EFFECT_VERIFIED = {
     "explain_with_claude": (2, "self_reported"),
     "find_folder": (0, "self_reported"),
     "find_on_page": (1, "self_reported"),
-    "forget_context": (0, "self_reported"),
     "install_option": (3, "self_reported"),
     "key_action": (1, "delivered"),
     "menu_key": (1, "delivered"),

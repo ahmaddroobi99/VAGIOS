@@ -103,7 +103,24 @@ class PatchTests(unittest.TestCase):
         self.actor.accept("apply the change")
         self.assertEqual(self.actor.accept("reject"), "Rejected.")
         self.assertEqual(self._app(), ORIGINAL)
-        self.assertEqual(self.actor.accept("discard the change"), "Discarded the proposed change to app.py. Nothing was changed.")
+        # It asks first (I-8, tier 2): the question names the change, and the proposal is held until "approve".
+        proposal = self.actor.runtime.notes["patch"]
+        self.assertEqual(self.actor.accept("discard the change"),
+                         "I will discard the proposed change to app.py: 1 line added, 0 removed. No file was changed "
+                         "by it. Say approve to Discard the proposed code change.")
+        self.assertIs(self.actor.runtime.notes["patch"], proposal)
+        asked = self.actor.runtime.audit.records[-1]
+        self.assertEqual((asked["capability"], asked["tier"], asked["approval"]), ("discard_change", 2, "pending"))
+        self.assertEqual(self.actor.accept("approve"), "Discarded the proposed change to app.py. Nothing was changed.")
+        self.assertNotIn("patch", self.actor.runtime.notes)
+        self.assertEqual(self._app(), ORIGINAL)
+        done = self.actor.runtime.audit.records[-1]
+        self.assertEqual((done["capability"], done["tier"], done["approval"], done["verified"]),
+                         ("discard_change", 2, "spoken", True))
+        events = [event for event in self.actor.gateway.effects.events if event.get("capability") == "discard_change"]
+        self.assertEqual([event["event"] for event in events],
+                         ["requested", "authorized", "attempted", "completed", "verified"])
+        self.assertEqual((events[0]["tier"], events[0]["verdict"]), (2, "confirm"))
 
     def test_a_file_edited_after_the_proposal_is_not_overwritten(self):
         self.actor.accept("propose a change to add a docstring to total")
