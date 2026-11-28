@@ -43,8 +43,6 @@ on fakes; only you can accept it at the machine).
 - **Coding-agent edits in a worktree per task** (detailed-a DEV-011): agent jobs are read-only by your decision, so
   there is no conflict detection between edits.
 - **Memory retention from last use** (p7-p8 REQ-P8-005.8): retention counts from when an item was written.
-- **The Bridge server proving it holds the token** (p7-p8 NFR-002.3): the add-on trusts 127.0.0.1:47863 with the
-  pairing token; there is no challenge (a security-boundary change, left for your decision).
 
 Everyday requests of your directive of 2026-11-25 (`DIRECTIVE_4_FINAL_DELIVERY.md`, Phase 5 "file and terminal
 workflows") that no capability does, checked at `820742e3` on 2026-11-27 against `docs/CAPABILITIES.md` and the code
@@ -84,6 +82,18 @@ reading the screen (OCR), where icon buttons cannot be named (next-steps E-3;
 `tests/test_release_docs.py::BridgeFrameTests::test_the_bridge_manifest_reads_the_top_frame_only_and_known_limits_says_so`).
 Real iframe support needs `all_frames` and frame offsets, and a live Firefox to accept it.
 
+- The Bridge server proves it holds the pairing token (p7-p8 NFR-002.3, merged as `b1741c3b`): before the add-on
+  sends its token or a page, it posts a fresh nonce to `POST /v1/challenge` on 127.0.0.1:47863 and Voice OS answers
+  with an HMAC of it under the token (`src/voice_os/bridge.py`, `proof`), so a program that took the port gets
+  neither. What still holds: the token is a file, `state/browser-bridge.token`, kept at mode 600, so it is safe from
+  other users but not from another program running as you, which could read it and answer the challenge too; and the
+  challenge was never tried with the real add-on in Firefox (HW-1.1a of
+  [HARDWARE_ACCEPTANCE_CHECKLIST.md](HARDWARE_ACCEPTANCE_CHECKLIST.md), MANUAL-PENDING).
+- The Bridge server serves at most 32 connections at once; one more is closed at once (`MAX_CONNECTIONS`). The add-on
+  counts as connected while it has asked for work in the last 45 seconds (`CONNECTED_SECONDS`). When it has gone (the
+  add-on removed, Firefox closed), the first request after that waits for it up to its timeout (2 seconds for the
+  controls of a page) and is answered "did not answer in time"; Voice OS then reads the screen instead and counts the
+  add-on as not connected until it asks for work again (`tests/test_faults.py::SilentBridgeTests`).
 - Without a paired Bridge (it is off until you turn it on: [runbooks/bridge-not-paired.md](runbooks/bridge-not-paired.md)),
   Firefox pages are read through OCR and window titles, and two tabs with the same title are told apart less surely
   ([aios/REMAINING_OWNER_ACTIONS.md](aios/REMAINING_OWNER_ACTIONS.md) §2).

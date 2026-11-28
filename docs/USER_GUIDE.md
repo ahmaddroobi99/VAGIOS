@@ -834,6 +834,7 @@ comes from OCR, so a misread word on a button can be clicked at tier 1.
 |---|---|---|
 | `open reddit` (also `go to stack overflow`, `navigate to hacker news`) | Opens one of 166 popular sites at its fixed https address in Firefox, checked by the page title. The verb is needed: `slack` alone is not a command, `open slack` is. | nothing |
 | `search reddit for kalman filter` (also `search google scholar for model predictive control`, `search amazon for usb microphone`) | The site's own search, or a DuckDuckGo search limited to the site, in a new tab. Up to 10 plain words. | nothing |
+| `Layla, search the ros docs for launch files` (also `Layla, open ros docs`) | Workflow 02, "search ROS 2 documentation": a DuckDuckGo search limited to docs.ros.org, in a new tab; the open goes to https://docs.ros.org/en/rolling/. Both need her name. Say "docs", not "documentation": "search ros documentation for nodes" is not taken as this search. Planned by tests (`tests/test_acceptance_procedures.py::WorkflowTests`), not tried by voice (MANUAL-PENDING). | nothing |
 | `search facebook for cats` | Refused: "I cannot search Facebook by voice. Say open facebook." | never |
 | `open calculator` (also `open gimp`, `open document viewer`) | An installed app of that name first; on this laptop calculator is MATE Calculator. With no app of that name, a web search, as for `open lichess`. | nothing |
 | `open the calculator` (also `open calculator app`) | Looks for an installed app only, never on the web: "There is no app called … on this computer." | nothing |

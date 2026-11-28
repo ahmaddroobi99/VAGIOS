@@ -142,9 +142,11 @@ Voice OS never does any of them itself.
    is on. Without a display it prints `The status window needs a graphical session.`; when one Voice OS already runs it
    prints `Voice OS is already running.` and shows that one's details window. The first time the details window
    shows, it asks **Start Layla when you log in?** (**Yes** or **Not now**).
-8. **First spoken command:** say `what can I say`. It is a simple command, so it needs no name: Layla speaks the list
-   of phrases, and the details window shows it. Then try one with her name: `Layla, search the web for cats`. When
-   nothing happens, see [docs/USER_GUIDE.md](docs/USER_GUIDE.md) section 7, "Nothing happens".
+8. **First spoken command:** say `what can I say`. It is a simple command, so it needs no name: Layla speaks a short
+   overview, who she is, what she can do, and then “Say help with, then a topic: sites, video, writing, windows, code,
+   files, or everyday.” `help with sites` speaks one topic's commands, `Layla, list every command` (it needs her
+   name) speaks them all, and the details window lists every phrase. Then try one with her name:
+   `Layla, search the web for cats`. When nothing happens, see [docs/USER_GUIDE.md](docs/USER_GUIDE.md) section 7, "Nothing happens".
 9. **Quit:** right-click the orb, then Settings → **Quit Layla** in the details window. Started from a terminal,
    Ctrl+C there quits too (`panel.py` handles SIGINT, SIGTERM and SIGHUP). Closing the details window only hides it.
 
@@ -535,6 +537,8 @@ open the second result
 ```
 
 166 popular sites open by name with `open`, `go to` or `navigate to`: search engines, AI tools, developer sites and documentation, learning, research, news, video and music, shopping, social sites, productivity, maps and weather; no banks, no government sites, nothing for adults. Each address is fixed in `src/voice_os/webcatalog.py`, and a spoken name only picks one. These sites need the verb: `open slack` opens Slack, while `slack` alone stays a word. The older sites (`you tube`) still open by name alone. `search <site> for <words>` takes up to 10 plain words and opens the site's own search page, or a DuckDuckGo search limited to that site, in a new tab; after a DuckDuckGo-based one, `open the first result` works. A site where a search would be a message answers, for example, “I cannot search Facebook by voice. Say open facebook.” `search reddit for` with no words asks for the words. `search reddit` alone still searches the approved project in view for “reddit”, as it did before the catalog; it does not open Reddit.
+
+The ROS 2 documentation (workflow 02, “search ROS 2 documentation”): `Layla, search the ros docs for launch files` opens a DuckDuckGo search limited to docs.ros.org in a new tab, and `Layla, open ros docs` opens https://docs.ros.org/en/rolling/. Both need her name, since they carry your words or a site name. Say “docs”, not “documentation”: “search ros documentation for nodes” is not taken as this search. The words after “for” are your own, up to 10 plain words. These phrases are planned by tests (`tests/test_acceptance_procedures.py::WorkflowTests`) and have not been tried by voice (MANUAL-PENDING).
 
 Any other name of one to four plain words goes through these, in order. A program that is never started is refused with its reason. An app installed on this computer opens: `open calculator` opens MATE Calculator, and `open gimp`, `open document viewer` and `open libre office writer` open those apps. Otherwise Firefox opens a DuckDuckGo search for the name, Voice OS reads the results Firefox shows, skips advertisements, and clicks the result whose own address names the place (`open lichess` clicks lichess.org), or else the first title that names it. The new page's title must name the place. When no result names it, Voice OS says the first three titles and opens nothing (“Say open the first result to open one.”); `open the second result` then works on that search. A robot check is never answered. `open the calculator` and `open calculator app` look only for an installed app, never on the web.
 

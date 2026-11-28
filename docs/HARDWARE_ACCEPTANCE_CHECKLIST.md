@@ -51,11 +51,12 @@ at the end maps all twenty back.
    touches only eight files under `docs/`, so the code is that of 4b3efc8, the build FINAL was written against.
    The safety fixes REQ-P7-001 to 005 are in `main` since e1b9358.
 3. **Check the running instance is that build.** `tail -n 3 state/logs/panel.log`: the last "Voice OS started" line
-   must be later than the commit's time. If it is older, quit it (details window, Settings, Quit Voice OS) and start
-   it from the applications menu, or with `cd /home/ahmad/Desktop/OS && ./voice-os`. Start from the menu, not from
+   must be later than the commit's time. If it is older, quit it (details window, Settings → **Quit Layla**) and
+   start it from the applications menu (its entry is **Layla**), or with `cd /home/ahmad/Desktop/OS && ./voice-os`. Start from the menu, not from
    VS Code's terminal (GUIDE section 1; an AppArmor rule there blocks the browser's player controls).
 4. **One instance.** `./voice-os memory` lists every Voice OS process; one window is expected.
-5. Show the details window (right-click the orb). Turn Listen on: the lamp is red while it listens.
+5. Show the details window (right-click the orb). If Settings → **Hands-free: listen for commands** is off, turn it
+   on: the lamp is red while it listens.
 6. **Work from `/home/ahmad/Desktop/OS`.** All `state/...` paths are relative to the checkout that runs.
 
 ### 0.2 Things to have ready
@@ -103,7 +104,7 @@ The raw form is `tail -n 8 state/audit.jsonl | cut -c1-300`; for full evidence t
 - The approval words: tier 2 is `approve`; tier 3 is `approve submit`; `reject` or Stop drops the request; `yes`
   never approves (GUIDE section 5).
 - Stop (the button in the details window, or Escape there) is always the recovery. If a window is in a bad state,
-  quit Voice OS from Settings and start it from the menu.
+  quit with Settings → **Quit Layla** and start it from the menu.
 - A spoken "stop" is **not** heard while a command runs (audit finding speech-01, deferred to Phase 8). Use the Stop
   button for anything running. A spoken "stop" works while Voice OS waits for an approval.
 - Say "AIOS" first (hands-free), or hold Space in the details window and speak without the name.
@@ -168,7 +169,7 @@ need the pairing from 1.1, and 1.6 needs the Voice OS window closed.
   2. Open the add-on's options. If it says "Not paired.", run `./voice-os bridge pair` and save the line again.
   3. Wait 10 seconds and reopen the options page.
   4. On a page with an icon button say "AIOS, what can I click".
-  5. Quit Voice OS, wait 10 seconds and look at the options page again; start Voice OS again.
+  5. Quit with Settings → **Quit Layla**, wait 10 seconds and look at the options page again; start Voice OS again.
 - **Should happen:** step 3: "Paired with Voice OS on port 47863. Voice OS proved it has the pairing token, so the
   add-on answers it." Step 4: named icon buttons, as in HW-1.1. Step 5: "... Nothing answers on that port: Voice OS
   is not running, or its bridge is off.", and the first line again within about 10 seconds of the restart.
@@ -236,12 +237,14 @@ need the pairing from 1.1, and 1.6 needs the Voice OS window closed.
 - **Prerequisites:** HW-1.1 and HW-1.2 passed (it must be shown to work first). Use the same harmless button page
   as HW-1.2 P7-4, not a real account.
 - **Steps:** on `about:debugging#/runtime/this-firefox` press Remove on the add-on (or `./voice-os bridge off` and
-  restart Voice OS). **Wait 60 seconds**: Voice OS counts the add-on as connected for up to 45 seconds after it is
-  gone (`CONNECTED_SECONDS = 45`; audit finding dead-poll-and-stale-connection is open). Then on a page with a named
-  button: "AIOS, click like" (or any named harmless button); then "AIOS, search the web for kalman filter" and
-  "AIOS, open the second result".
+  restart Voice OS). No wait is needed: Voice OS counts the add-on as connected for up to 45 seconds after its last
+  request for work (`CONNECTED_SECONDS`), but the first request in that time waits for it at most a few seconds,
+  is answered "did not answer in time", and from then on the add-on counts as not connected until it asks for work
+  again (`tests/test_faults.py::SilentBridgeTests`). Then on a page with a named button: "AIOS, click like" (or any
+  named harmless button); then "AIOS, search the web for kalman filter" and "AIOS, open the second result".
 - **Should happen:** controls and results come from the screen (accessibility tree or OCR). The audit evidence says
-  why the add-on was not used: `browser bridge not used: the add-on is not connected` (or "did not answer in time").
+  why the add-on was not used: the first time `browser bridge not used: the add-on did not answer in time` (only
+  when Voice OS still counted it as connected), after that `browser bridge not used: the add-on is not connected`.
   A click or page it cannot confirm is said as unconfirmed.
 - **Evidence:** replies; `tail -n 3 state/audit.jsonl | cut -c1-600`; `./voice-os bridge status`.
 - **Pass:** no reply or record says "by the browser bridge" after the disconnect; the reason is stated; no page that
@@ -291,18 +294,31 @@ Guided form for MIC-07 to MIC-12 (prompts one test at a time; it never opens the
 only your answer marks a step passed): `.venv/bin/python scripts/acceptance_guide.py MIC-07 MIC-08 MIC-09 MIC-10 MIC-11 MIC-12`.
 MIC-06 is in sitting 4 (HW-4.2), with the Stop button.
 
-### HW-2.1 Wake word and no-name-no-action
+### HW-2.1 Her name, and what acts without it
 
-- **From:** FINAL Task 1; MIC MIC-07.
-- **Steps:** say "AIOS, what can I say?". Wait 10 seconds after the reply. Then say "open firefox" (no AIOS), then
-  "scroll down" (no AIOS).
-- **Should happen:** the Heard line shows what was heard; the lamp is red while listening; the reply is spoken and
-  shown and begins "You can say AIOS first, as in AIOS, open firefox." The two unnamed phrases do nothing and the
-  Heard line shows them as not for Voice OS.
-- **Evidence:** screenshot of the details window; audit tail before and after (no new record for the unnamed phrases).
-- **Pass:** the reply names "AIOS" and gives examples; nothing opens or scrolls; no new audit record for the unnamed
-  phrases. **Fail:** no reply; reply for other words; an unnamed phrase is acted on.
-- **Undo:** none needed.
+- **From:** FINAL Task 1; MIC MIC-07. Without her name only a simple command acts (one fixed command that needs no
+  approval and changes no data; your decision of 2026-11-14, "safe direct", `direct` in `src/voice_os/handsfree.py`).
+- **Steps, part A (FINAL Task 1):** say "Layla, what can I say?".
+- **Steps, part B (MIC-07; the same in `docs/PHASE7_MICROPHONE_ACCEPTANCE.md` and `scripts/acceptance_guide.py`):**
+
+  1. Bring a long page in Firefox to the front. Wait until 40 seconds have passed with nothing said: after her name, commands need no name until 30 seconds of quiet.
+  2. Say "scroll down" without her name.
+  3. In the terminal, run wc -l state/audit.jsonl and note the number.
+  4. Say "search the web for cats" without her name.
+  5. Run wc -l state/audit.jsonl again.
+  6. Say "Layla, search the web for cats".
+
+- **Should happen:** part A: the Heard line shows what was heard; the lamp is red while listening; the reply is spoken
+  and shown and begins "I'm Layla. Simple commands such as open firefox need no name". Part B: step 2 scrolls the
+  page; after step 4 nothing happens and the Heard line shows the words followed by "(not for me: no command, and no
+  “Layla”)"; step 6 opens a web search for cats in Firefox.
+- **Evidence:** screenshot of the details window after part A and after step 4; the two numbers of steps 3 and 5; the
+  reply to step 6.
+- **Pass:** part A's reply names her and gives examples; the page scrolls at step 2; nothing opens or moves after
+  step 4 and the numbers of steps 3 and 5 are the same; step 6 opens the search. **Fail:** no reply, or a reply for
+  other words; step 2 does nothing or asks for approval; anything happens after step 4, or the number of step 5 is
+  higher; step 6 does nothing.
+- **Undo:** close the search tab.
 
 | Status | Run on | Result | In TESTLOG |
 |---|---|---|---|
@@ -324,14 +340,26 @@ MIC-06 is in sitting 4 (HW-4.2), with the Stop button.
 |---|---|---|---|
 | pending (not run) | | | |
 
-### HW-2.3 Pause turns the microphone off
+### HW-2.3 Pause listens only for Layla, resume
 
-- **From:** MIC MIC-10.
-- **Steps:** "AIOS, pause listening". Then "AIOS, open firefox". Then click Resume in the details window.
-- **Should happen:** the lamp says Paused; nothing is heard until Resume; the lamp returns to red after Resume.
+- **From:** MIC MIC-10. Pause does not turn the microphone off: in hands-free it stays on, each utterance is recorded
+  into memory and decoded on this computer with a grammar of only "Layla, resume" and the stop words, and every other
+  word is dropped (not acted on, not shown, not written anywhere). "Layla, hands free off" turns the microphone off.
+- **Steps (the same in `docs/PHASE7_MICROPHONE_ACCEPTANCE.md` and `scripts/acceptance_guide.py`):**
+
+  1. Close Firefox. Say "Layla, pause listening".
+  2. Say "Layla, open firefox".
+  3. Click Resume in the details window.
+  4. Say "Layla, pause listening" again. Say "Layla, resume".
+
+- **Should happen:** after step 1 the lamp is orange and reads Paused, the line beside it reads "Paused: listening
+  only for “Layla, resume”. Nothing else is heard or kept. The microphone is on.", and the Pause button reads Resume.
+  After step 2 nothing happens: Firefox stays closed and the Heard line does not change. After step 3 the lamp is red
+  and reads Hands-free. Step 4 pauses again, and her name with resume ends the pause.
 - **Evidence:** screenshot of the lamp while paused; audit tail.
-- **Pass:** Firefox does not open while paused (no open_app record); the lamp changes both ways. **Fail:** the paused
-  phrase is acted on, or the lamp does not change.
+- **Pass:** Firefox does not open while paused (no launch_application record); the lamp and the button change both
+  ways, by the button and by voice. **Fail:** the paused phrase is acted on or shown on the Heard line, the lamp does
+  not change, or "Layla, resume" does not end the pause.
 - **Undo:** click Resume.
 
 | Status | Run on | Result | In TESTLOG |
@@ -406,7 +434,7 @@ MIC-06 is in sitting 4 (HW-4.2), with the Stop button.
 - **Steps:**
   1. "AIOS, search the web for kalman filter"; "open the second result"; "summarize this page".
   2. "AIOS, what do you remember." Expect the search and the page opened, by title.
-  3. Quit Voice OS (Settings, Quit Voice OS) and start it from the menu.
+  3. Quit with Settings → **Quit Layla** and start it from the menu.
   4. "AIOS, what do you remember." The page is still named. "AIOS, open it again." A new tab opens that page.
   5. "AIOS, forget that." Then "AIOS, what do you remember." The page is gone.
   6. `strings state/context.sqlite3 | grep -i kalman` prints nothing for the forgotten item.
@@ -528,7 +556,7 @@ MIC-06 is in sitting 4 (HW-4.2), with the Stop button.
 - **Prerequisites:** the microphone. A spreadsheet with two sheets, `Sheet1` and `Budget`, open in LibreOffice Calc
   (or in Google Sheets in Firefox), with cells you may type into. Field and sheet resume exist only in the
   open-microphone mode `./voice-os listen` (`src/voice_os/dictate.py`; the writing target is kept in
-  `state/session.json`, so it survives a restart). Quit the Voice OS window first (Settings → **Quit Voice OS**), so
+  `state/session.json`, so it survives a restart). Quit the Voice OS window first (Settings → **Quit Layla**), so
   only one program listens.
 - **Steps:**
   1. In a terminal: `cd /home/ahmad/Desktop/OS && ./voice-os listen`. Wait for "Layla is listening. Say Layla, then
@@ -873,7 +901,7 @@ be paired for any check here.
   1. "AIOS, autopilot open my documents folder and tell me what windows are open".
   2. Press Pause in the details window as soon as it starts ("Paused the plan after 1 of N steps ..."). If it
      finished first, repeat (the middle state is a timing matter).
-  3. `ls -l state/autopilot.json`. Quit Voice OS (Settings, Quit Voice OS) and start it from the menu.
+  3. `ls -l state/autopilot.json`. Quit with Settings → **Quit Layla** and start it from the menu.
   4. "AIOS, task history" and "AIOS, continue the plan". Expect a question naming what is done and what is next; a
      step that was running is "... was running when it stopped and may have happened; check it first. Say approve to
      continue from step N, or reject."
@@ -1060,9 +1088,9 @@ All pending (not run). No live, hardware, microphone, Bridge-pairing, agent-job 
 | HW-1.3 | Web navigation | 1 | pending (not run) |
 | HW-1.4 | Disconnect the Bridge | 1 | pending (not run) |
 | HW-1.5 | Live 20-trial run | 1 | pending (not run) |
-| HW-2.1 | Wake word, no name no action | 2 | pending (not run) |
+| HW-2.1 | Her name, and what acts without it | 2 | pending (not run) |
 | HW-2.2 | Open an application | 2 | pending (not run) |
-| HW-2.3 | Pause turns the microphone off | 2 | pending (not run) |
+| HW-2.3 | Pause listens only for Layla, resume | 2 | pending (not run) |
 | HW-2.4 | Focus change while dictating; VS Code dictation | 2 | pending (not run) |
 | HW-2.5 | Risky request needs approval | 2 | pending (not run) |
 | HW-2.6 | File operation in a scratch folder | 2 | pending (not run) |

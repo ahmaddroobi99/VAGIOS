@@ -17,7 +17,7 @@ from pathlib import Path
 
 CATEGORIES = {
     "unit": """a11y_focus a11y_target_scope aios appcatalog choose cli_check cli_flags clicks clispeak console_apps console_cli console_dashboard console_live console_pack context contracts controls copying draft editorext extract folderpick hints homefiles host_isolation host_tier m2 m6 makefiles memwatch menus models morning_setup orb packs perception plan_eval planning projectreport projects resultlist resume routes session_temp size_budget studio taskplan theater_cli theater_episode theater_lifecycle theater_store visualcheck voice_os windows review_reliability spend_cap suite_guards first_run""",
-    "integration": """action_specs benchmark e2e_scenarios engine fileagent gate lifecycle_states longtask observed orchestrator perception_paths phase7_flow release_docs reliability scenario schedules studio_history studio_theater studio_web supervise traceability_refs ws_recovery ws_studio""",
+    "integration": """action_specs benchmark e2e_scenarios engine fileagent gate lifecycle_states longtask observed orchestrator perception_paths phase7_flow release_docs reliability scenario schedules studio_history studio_theater studio_web supervise traceability_refs ws_recovery ws_studio acceptance_procedures""",
     "speech": """app_start dictation fuzzy handsfree layla listen_dictation_controls listening_pins m1 m4 mic_lost parse_golden readiness speech_health voice_conditions voice_regression ws_voice""",
     "browser": """addon_js addon_prompt addon_store bridge bridge_protocol bridge_results browse browser_trials form_review m3 m5 pagedraft pageverify sourcelinks webcatalog webplace webresults ws_browser""",
     "memory": """contextstore recall remember ws_persistence task_history""",

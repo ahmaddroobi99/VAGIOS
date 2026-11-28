@@ -33,15 +33,28 @@ fine) and the audit lines from step 3.
   done.
 - **Evidence:** the reply; the audit lines (the cancelled step shows as cancelled, later steps are absent).
 
-## MIC-07 — No name, no action
+## MIC-07 — A simple command needs no name; others need it
 
-- **Purpose:** In wake-word mode, phrases without "AIOS" do nothing.
-- **Setup:** Wait 10 seconds after the last reply.
-- **Say:** "open firefox" (no AIOS). Then "scroll down" (no AIOS).
-- **Expected:** Nothing happens; the details window's Heard line shows the words as not for Voice OS.
-- **Pass:** no window opens, nothing scrolls, no new audit line.
-- **Fail:** any action, or a new audit record for either phrase.
-- **Evidence:** the Heard line; the audit tail unchanged.
+- **Purpose:** Without her name only a simple command acts: one fixed command that needs no approval and changes no
+  data, such as "open firefox", "scroll down" or "what can I say" (your decision of 2026-11-14, "safe direct";
+  `direct` in `src/voice_os/handsfree.py`). Any other command said without her name does nothing and leaves no audit
+  line; the same command with her name acts.
+- **Steps** (the same in `scripts/acceptance_guide.py` and HW-2.1 of `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md`):
+
+  1. Bring a long page in Firefox to the front. Wait until 40 seconds have passed with nothing said: after her name, commands need no name until 30 seconds of quiet.
+  2. Say "scroll down" without her name.
+  3. In the terminal, run wc -l state/audit.jsonl and note the number.
+  4. Say "search the web for cats" without her name.
+  5. Run wc -l state/audit.jsonl again.
+  6. Say "Layla, search the web for cats".
+
+- **Expected:** Step 2 scrolls the page. After step 4 nothing happens: the details window's Heard line shows the words
+  followed by "(not for me: no command, and no “Layla”)". Step 6 opens a web search for cats in Firefox.
+- **Pass:** the page scrolls at step 2; nothing opens or moves after step 4 and the numbers of steps 3 and 5 are the
+  same; step 6 opens the search.
+- **Fail:** step 2 does nothing or asks for approval; anything happens after step 4, or the number of step 5 is
+  higher; step 6 does nothing.
+- **Evidence:** the Heard line after step 4 (a screenshot is fine); the two numbers; the reply to step 6.
 
 ## MIC-08 — Focus change while dictating
 
@@ -62,14 +75,28 @@ fine) and the audit lines from step 3.
 - **Fail:** any file removed, or the window closes without "approve".
 - **Evidence:** the three replies; the before/after counts.
 
-## MIC-10 — Pause turns the microphone off
+## MIC-10 — Pause listens only for Layla, resume
 
-- **Purpose:** Pausing hands-free stops microphone processing and the indicator says so.
-- **Say:** "AIOS, pause listening". Then "AIOS, open firefox". Then click Resume in the details window.
-- **Expected:** The lamp says Paused; nothing is heard until Resume; then listening returns (lamp red).
-- **Pass:** Firefox does not open while paused; the lamp changes both ways.
-- **Fail:** the paused phrase is acted on, or the lamp does not change.
-- **Evidence:** a screenshot of the lamp while paused; the audit tail (no open_app while paused).
+- **Purpose:** While paused nothing you say is acted on except "Layla, resume" and the stop words, and the lamp says
+  so. Pause does not turn the microphone off: in hands-free it stays on, each utterance is recorded into memory and
+  decoded on this computer with a grammar of only those phrases, and every other word is dropped (not acted on, not
+  shown, not written anywhere; `src/voice_os/handsfree.py`, `parse.PAUSED_PHRASES`). "Layla, hands free off" is what
+  turns the microphone off.
+- **Steps** (the same in `scripts/acceptance_guide.py` and HW-2.3 of `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md`):
+
+  1. Close Firefox. Say "Layla, pause listening".
+  2. Say "Layla, open firefox".
+  3. Click Resume in the details window.
+  4. Say "Layla, pause listening" again. Say "Layla, resume".
+
+- **Expected:** After step 1 the lamp is orange and reads Paused, the line beside it reads "Paused: listening only for
+  “Layla, resume”. Nothing else is heard or kept. The microphone is on.", and the Pause button reads Resume. After
+  step 2 nothing happens: Firefox stays closed and the Heard line does not change. After step 3 the lamp is red and
+  reads Hands-free. Step 4 pauses again, and her name with resume ends the pause.
+- **Pass:** Firefox does not open while paused; the lamp and the button change both ways, by the button and by voice.
+- **Fail:** the paused phrase is acted on or shown on the Heard line, the lamp does not change, or "Layla, resume"
+  does not end the pause.
+- **Evidence:** a screenshot of the lamp while paused; the audit tail (no launch_application while paused).
 
 ## MIC-11 — A target in VS Code
 
