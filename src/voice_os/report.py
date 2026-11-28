@@ -114,6 +114,8 @@ def _unreadable(words: list[str]) -> bool:
     <provider> …" with a purpose from PURPOSES and nothing else in it but provider names."""
     if not words:
         return False
+    if words[0] == "effect_guard":  # its one value, or the line is said (SEC-3: a typo never turns the guard off)
+        return words[1:] not in (["off"], ["observe"], ["enforce"])
     if words[0] != "route":
         return words[0] not in KNOWN_SETTINGS or (words[0] == SPEND_CAP and _spend_cap(words) is None)
     return len(words) < 3 or words[1] not in PURPOSES or any(mark in word for word in words for mark in ":=")
@@ -206,10 +208,10 @@ def guard_setting(path: Path = AGENT_FILE) -> str:
 
 
 def read_guard(path: Path) -> str:
-    """config/agent.txt's "effect_guard off|observe|enforce" (GATE-3). "off" when the line is missing, its value is
-    another word, or the file cannot be read as written: the guard is turned on only by the person's own setting."""
-    if settings_problem(path):
-        return "off"
+    """config/agent.txt's "effect_guard off|observe|enforce" (GATE-3). "off" when the line is missing or the file cannot
+    be read: the guard is turned on only by the person's own setting. A value that is not exactly one of the three
+    reads "off" and is a line the strict reader refuses, so ``settings_problem`` names it; a refused line elsewhere
+    closes sharing and does not lower a valid guard line (SEC-3 of the security review of 2026-11-25)."""
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeError):
@@ -217,8 +219,8 @@ def read_guard(path: Path) -> str:
     found = "off"
     for line in lines:
         words = setting_line(line)
-        if len(words) >= 2 and words[0] == "effect_guard":
-            found = words[1] if words[1] in {"off", "observe", "enforce"} else "off"
+        if words and words[0] == "effect_guard":
+            found = words[1] if not _unreadable(words) else "off"
     return found
 
 

@@ -462,9 +462,10 @@ def _check_optional() -> None:
     print("Approved projects: " + ("; ".join(f"{root.name} ({root.path})" for root in roots) or "none"))
     print(f"Model (config/agent.txt, config/cloud-models.txt): {agent_chain().status()}")
     print(f"Project files may go to a cloud model (cloud_files): {'yes' if agent_settings().cloud_files else 'no'}")
-    from voice_os.report import settings_problem
+    from voice_os.report import guard_setting, settings_problem
 
     print(f"Sharing (config/agent.txt): {settings_problem() or 'as written'}")
+    print(f"Effect guard (config/agent.txt): {guard_setting()}")  # SEC-3: what the guard may do, never unsaid
     claude = Assistant().ready()
     print(f"Claude (ask claude to ...): {claude or 'key set'}")
     hands_free = hands_free_wanted(load_settings(STATE / "settings.json"))

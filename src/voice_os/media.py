@@ -36,6 +36,11 @@ BLOCKED = ("I cannot read the browser's player from here: a security rule blocks
 def run_tool(argv: list[str]) -> str | None:
     """Standard output of one local program, or None when it failed."""
     require("spawn", "media.run_tool")
+    return _output(argv)
+
+
+def _output(argv: list[str]) -> str | None:
+    """The program call itself, for ``run_tool`` (after the guard) and ``read_tool`` (for a read only)."""
     try:
         result = subprocess.run(argv, capture_output=True, text=True, timeout=3, check=False)
     except (OSError, subprocess.SubprocessError):
@@ -68,13 +73,7 @@ def read_tool(argv: list[str]) -> str | None:
     ``run_tool``, which the effect guard governs."""
     if not is_read(argv):
         return run_tool(argv)
-    try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=3, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if result.returncode != 0:
-        return None
-    return result.stdout
+    return _output(argv)
 
 
 def metadata_title(text: str) -> str:

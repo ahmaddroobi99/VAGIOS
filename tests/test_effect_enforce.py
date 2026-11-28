@@ -248,6 +248,165 @@ class AlternatePathTests(unittest.TestCase):
 
 
 
+class InstallerEffectsTests(unittest.TestCase):
+    """Guard readiness (b): the real add-on installer (extension.ExtensionInstaller.install_addon), run from its start
+    to the add-on installed against fake primitives under enforce, inside the spoken tier-3 grant of install_extension:
+    every kind it uses is one the capability declares, so its approved step is not refused part way."""
+
+    def test_the_real_installer_uses_only_kinds_install_extension_declares(self):
+        import json
+        import os
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        from tests.test_addon_store import install_grant
+        from voice_os import extension
+        from voice_os.amo import Addon
+        from voice_os.screen import Shot, Word
+
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder, True)
+        (folder / "debug").mkdir()
+        profile = folder / "firefox-test"
+        page = "https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
+        addon = Addon("uBlock Origin", "ublock-origin", "uBlock0@raymondhill.net", page, "", "Raymond Hill")
+        wid, pid = 7, 4242
+        used: list[str] = []
+
+        def word(text: str, left: int, top: int) -> Word:
+            return Word(text, left, top, 40, 20, 90, (1, 1, top))
+
+        class Desk:
+            """The desktop's primitives as they are guarded (authgate.PRIMITIVES), with nothing under them."""
+
+            launched = False
+            clipboard = "what was on the clipboard"
+
+            def _primitive(self, name: str) -> None:
+                where = f"desktop.Desktop.{name}"
+                for kind in authgate.PRIMITIVES[where]:
+                    authgate.require(kind, where)
+                used.append(name)
+
+            # Reads (tier 0, not the guard's).
+            def firefox_windows(self): return [wid] if Desk.launched else []
+            def title(self, _wid): return "uBlock Origin – Get this Extension for Firefox (en-US) – Add-ons for Firefox"
+            def area(self, _wid): return 1280 * 820
+            def pid(self, _wid): return pid
+            def geometry(self, _wid): return (40, 30, 1280, 820)
+            def active_window(self): return SimpleNamespace(id=wid)
+            def windows_by_class(self, _name): return [wid]
+            def save_clipboard(self): return self.clipboard
+            def clipboard_text(self): return self.clipboard
+
+            # Effects.
+            def resize(self, *_args): self._primitive("resize")
+            def move(self, *_args): self._primitive("move")
+            def activate(self, *_args): self._primitive("activate")
+            def click(self, *_args): self._primitive("click")
+            def type_text(self, _text): self._primitive("type_text")
+
+            def click_word(self, _wid, pressed):
+                self._primitive("click_word")
+                if pressed.top == 300:  # the page's Add to Firefox: Firefox installs it, as its prompt would
+                    (profile / "extensions.json").write_text(json.dumps(
+                        {"addons": [{"id": addon.guid, "type": "extension"}]}), encoding="utf-8")
+
+            def key(self, combo):
+                self._primitive("key")
+                if combo == "ctrl+Insert":  # Firefox's copy of the address bar
+                    self.clipboard = page
+
+            def set_clipboard_text(self, text):
+                self._primitive("set_clipboard_text")
+                self.clipboard = text
+
+            def restore_clipboard(self, previous):
+                self._primitive("restore_clipboard")
+                self.clipboard = previous
+
+        class Screen:
+            def words(self, _wid):
+                return [word("Search", 100, 100), word("for", 150, 100), word("add-ons", 190, 100),
+                        word("Okay", 300, 200)]
+
+            def shot(self, _wid):
+                return Shot([word("Add", 500, 300), word("to", 545, 300), word("Firefox", 570, 300)], b"")
+
+        def started(*_args, **_kwargs):
+            Desk.launched = True
+            if not profile.is_dir():
+                os.mkdir(profile, 0o700)
+            os.symlink(f"127.0.0.1:+{pid}", profile / "lock")
+            return SimpleNamespace(pid=pid, poll=lambda: None)
+
+        installer = extension.ExtensionInstaller(Desk(), Screen(), lambda _text: None, profile=str(profile))  # type: ignore[arg-type]
+        with mock.patch.object(extension, "PROFILE_ROOT", folder), mock.patch.object(extension, "DEBUG", folder / "debug"), \
+                mock.patch.object(extension.subprocess, "Popen", side_effect=started), \
+                mock.patch.object(extension, "is_daily_firefox_pid", return_value=False), \
+                mock.patch.object(extension, "_same_process_tree", return_value=True), \
+                mock.patch("voice_os.extension.time.sleep"), mock.patch.object(authgate, "LIMIT", "enforce"), \
+                mock.patch.object(extension.os, "getpgid", side_effect=lambda found: found), \
+                mock.patch.object(extension.os, "killpg") as killed, \
+                install_grant():  # the spoken grant of an approved install_extension step, its declared effects
+            # C4 of the review of 2026-11-27: should the install fail, _stop_ours would signal the fake Firefox's
+            # process group; pid 4242 is no process of this test's, so that signal is caught here, never sent.
+            said = installer.install_addon(addon)
+        killed.assert_not_called()
+        self.assertEqual(said, "uBlock Origin is installed.")
+        # It went through every stage: the window placed, the search typed, the address read through the clipboard,
+        # Add to Firefox pressed, the done prompt dismissed.
+        for name in ("resize", "activate", "type_text", "key", "set_clipboard_text", "restore_clipboard", "click_word"):
+            self.assertIn(name, used)
+
+
+class ExpiryTests(unittest.TestCase):
+    """C1 of the review of 2026-11-27 (guard readiness (a), D11): a consented send names no lifetime, so its grant expires
+    GRACE after it is made, yet its block rightly runs longer (a model that times out after llm.CLOUD_TIMEOUT, then the
+    next model of the chain, in the same send). Under enforce the next model is still asked. Fake openers: nothing
+    leaves the machine (as tests/test_consent_fixes.py's StopTests)."""
+
+    def test_a_consented_send_still_asks_the_next_model_after_a_long_timeout(self):
+        from pathlib import Path
+
+        from tests.test_authgate import _folder
+        from tests.test_browse import BrowserDesk
+        from tests.test_consent_fixes import _Resp, _settings
+        from tests.test_controls import _actor
+        from voice_os import consent
+        from voice_os.llm import CLOUD_TIMEOUT, PROVIDERS, CloudModel, ModelChain
+
+        actor = _actor(BrowserDesk(["GitHub"]), effects=authgate.EffectLog(_folder(self) / authgate.EFFECTS_FILE))
+        now = [1000.0]
+        actor.gateway.clock = lambda: now[0]
+        asked: list[str] = []
+
+        def first(_request: object, timeout: float) -> _Resp:
+            asked.append("groq")
+            now[0] += CLOUD_TIMEOUT  # the first provider timed out after its whole timeout
+            raise TimeoutError("timed out")
+
+        def second(_request: object, timeout: float) -> _Resp:
+            asked.append("gemini")
+            return _Resp("Lima.")
+
+        by = {provider.name: provider for provider in PROVIDERS}
+        env = {"GROQ_API_KEY": "k1", "GEMINI_API_KEY": "k2"}
+        chain = ModelChain([CloudModel(by["groq"], environ=env, key_file=Path("/nonexistent"), opener=first, usage=None),
+                            CloudModel(by["gemini"], environ=env, key_file=Path("/nonexistent"), opener=second,
+                                       usage=None)])
+        self.assertGreater(CLOUD_TIMEOUT, authgate.GRACE)  # the send outlives its grant's expiry
+        with _settings(), mock.patch.object(authgate, "LIMIT", "enforce"):
+            answer = consent.gated(actor, chain, "answer_question", None).ask("what is the capital of peru")
+        self.assertEqual(asked, ["groq", "gemini"])
+        self.assertEqual(answer.text, "Lima.")
+        events = [event["event"] for event in actor.gateway.effects.read() if event["capability"] == "answer_question"]
+        self.assertIn("completed", events)
+        self.assertNotIn("failed", events)
+
+
 class MediaReadTests(unittest.TestCase):
     """The GATE-3 review's finding 4: "what is playing", the volume asked, the actor's "is a video playing" and a
     media capability's check after its grant's block read the player and the volume. Reads are tier 0 and not the
@@ -294,6 +453,45 @@ class MediaReadTests(unittest.TestCase):
                 media.read_tool(["wpctl", "set-mute", "@DEFAULT_AUDIO_SINK@", "1"])  # not a read: the guarded way
         self.assertEqual(reads, 2)
         self.assertEqual(len(ran), reads)  # no change ran
+
+    def test_a_read_and_a_change_make_their_program_call_through_one_helper(self):
+        """The architecture review's R13: read_tool and run_tool share one private program call, so a read and a
+        change answer alike for every outcome; only run_tool asks the guard first."""
+        from tests.grants import granted
+        from voice_os import media
+
+        read = ["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"]
+        change = ["wpctl", "set-volume", "@DEFAULT_AUDIO_SINK@", "0.50"]
+        outcomes = (
+            ("answered", subprocess.CompletedProcess(read, 0, "Volume: 0.40\n", ""), "Volume: 0.40\n"),
+            ("failed", subprocess.CompletedProcess(read, 1, "partial\n", "no sink"), None),
+            ("missing", FileNotFoundError("wpctl"), None),
+            ("hung", subprocess.TimeoutExpired("wpctl", 3), None))
+        for label, outcome, expected in outcomes:
+            calls: list[tuple[list[str], dict[str, object]]] = []
+
+            def run(argv, outcome=outcome, calls=calls, **options):
+                calls.append((list(argv), options))
+                if isinstance(outcome, BaseException):
+                    raise outcome
+                return outcome
+
+            with self.subTest(outcome=label), mock.patch("subprocess.run", side_effect=run):
+                self.assertEqual(media.read_tool(read), expected)
+                with granted("spawn"):
+                    self.assertEqual(media.run_tool(change), expected)
+                self.assertEqual([argv for argv, _ in calls], [read, change])
+                self.assertEqual(calls[0][1], calls[1][1])
+                self.assertEqual(calls[0][1], {"capture_output": True, "text": True, "timeout": 3, "check": False})
+
+        helped: list[list[str]] = []
+        with mock.patch.object(media, "_output", side_effect=lambda argv: helped.append(list(argv)) or "out"):
+            self.assertEqual(media.read_tool(read), "out")
+            with granted("spawn"):
+                self.assertEqual(media.run_tool(change), "out")
+            with self.assertRaises(authgate.Unauthorised):
+                media.run_tool(change)  # the guard is asked before the helper
+        self.assertEqual(helped, [read, change])
 
 
 if __name__ == "__main__":

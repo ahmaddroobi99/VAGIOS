@@ -82,6 +82,7 @@ class Rig:
         # The speech recognizer and the Claude library, found by their import spec (stand-ins, never imported).
         self.recognizer = True
         self.claude_library = True
+        self.guard = "off"
 
     def _model(self, name: str, present: bool) -> Path:
         path = self.folder / name
@@ -114,6 +115,7 @@ class Rig:
             enter(mock.patch.object(cli, "agent_chain", side_effect=lambda: self.chain()))
             enter(mock.patch("voice_os.report.load_settings", return_value=types.SimpleNamespace(cloud_files=False)))
             enter(mock.patch("voice_os.report.settings_problem", return_value=""))
+            enter(mock.patch("voice_os.report.guard_setting", return_value=self.guard))
             enter(mock.patch("voice_os.assistant.Assistant", side_effect=lambda: Assistant(
                 environ={"ANTHROPIC_API_KEY": SENTINEL}, key_file=self.folder / "no-key-file")))
             enter(mock.patch("voice_os.paths.STATE", self.folder / "state"))
@@ -169,10 +171,20 @@ class CheckTests(unittest.TestCase):
         self.assertEqual(rest[1:], [
             "Project files may go to a cloud model (cloud_files): no",
             "Sharing (config/agent.txt): as written",
+            "Effect guard (config/agent.txt): off",
             "Claude (ask claude to ...): key set",
             "Hands-free listening: off (hold the button to talk)",
             "Start at login: off",
         ])
+
+    def test_the_guard_s_mode_is_printed(self) -> None:
+        # SEC-3 (security review, 2026-11-25): a person who turns the effect guard on can see whether it is on.
+        for mode in ("off", "observe", "enforce"):
+            with self.subTest(mode=mode):
+                self.rig.guard = mode
+                code, lines, _err = self.rig.run()
+                self.assertEqual(code, 0, lines)
+                self.assertIn(f"Effect guard (config/agent.txt): {mode}", lines)
 
     def test_a_missing_tool_model_or_microphone_exits_1(self) -> None:
         cases: dict[str, tuple[str, str]] = {

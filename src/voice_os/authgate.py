@@ -696,7 +696,9 @@ def writer_alive(pid: object, run: object) -> bool:
 # Gateway.executing that set it has not ended (a context copied into a thread keeps nothing after it), no Stop came
 # since it began, and its scope was not revoked (RFC-01 §4.5: a worker "keeps running only until its next effect").
 # What a process lets it do is capped by LIMIT, the person's setting, "off" unless config/agent.txt says otherwise.
-# Rollback: the line `effect_guard off` in config/agent.txt (or none), then a restart; in the code, MODE = "off".
+# Rollback: the line `effect_guard off` in config/agent.txt (or none), then a restart. In the code: every MODES entry
+# "off" (MODE alone does nothing: it covers only a kind MODES does not name); LIMIT's "off" below is only its value
+# until ``limit`` sets it from that line at start, so editing it is no rollback either.
 
 GuardMode = Literal["off", "observe", "enforce"]
 # What ``require`` does for a kind the table below does not name (none today).
@@ -716,6 +718,8 @@ MODES: Mapping[str, GuardMode] = MappingProxyType({
 # (tests/conftest.py). Pinned by literal in tests/test_effect_guard.py.
 LIMIT: GuardMode = "off"
 _ORDER = {"off": 0, "observe": 1, "enforce": 2}
+# How many Stops this process has seen, on any gateway (``stops``; Gateway.stop_now counts each, in memory).
+_stops_seen = 0
 # Effects that need no grant, by the primitive's "module.function" (reviewed like OWNER_TIERS, RFC-01 I-A5, and pinned
 # by literal in tests/test_effect_guard.py): Stop's own key release, which runs after Stop removed every grant. Stop's
 # other actions (its signals to the helpers and jobs Voice OS started) go through no primitive at all (``INTERNAL``).
@@ -876,6 +880,15 @@ class Stopped(Refused):
         super().__init__("Stopped.")
 
 
+def stops() -> int:
+    """How many Stops this process has seen, on any gateway. What was offered to the person outside a gateway's own
+    records (a choice between add-on listings, voice_os.installcap) keeps the number it was made at and is not answered
+    once it has moved: nothing that began before Stop goes on after it (RFC-01 §4.5; R12 of the review of 2026-11-25).
+    A decision, a grant and a continuation are bound to their gateway's own count; this one is the process's, for a
+    holder that has no gateway (a process has one gateway, I-A4)."""
+    return _stops_seen
+
+
 def current() -> tuple[Grant, frozenset[str]] | None:
     """The live grant the running effect holds, with the effect kinds it permits; None outside Gateway.executing,
     after Stop, after its scope was revoked, and in a context copied from one whose block has ended."""
@@ -1002,6 +1015,10 @@ class _Live:
     # The question its words granted it (its request id; "" for any other grant): the gateway's own copy, so a lease
     # opened from it is found by its block's end however many grants came since (the auth re-check's N-4).
     approval: str = ""
+    # Its request said how long the action takes (a lifetime; a continuation's own seconds), so its expiry also bounds
+    # its block (``executing``'s live). One that said nothing is bounded there by Stop, a revocation, its block's end
+    # and its caller's token, and its expiry refuses it only before its block begins (C1 of the review of 2026-11-27).
+    timed: bool = True
 
 
 class Gateway:
@@ -1282,8 +1299,10 @@ class Gateway:
         the revoked scopes return to today's defaults, and what waits is dropped and its owner forgets it, with the
         lease (Broker.cancel). It writes no file at all: the end of each question it dropped, and the approvals-trail
         lines of the drop (the C2 re-check's R6), are written by ``write_stopped``."""
+        global _stops_seen
         with self._lock:
             self._stops += 1
+            _stops_seen += 1
             self._stopped_grants.extend(live.grant for live in self._live.values())
             self._live.clear()
             self._revoked.clear()
@@ -1351,14 +1370,20 @@ class Gateway:
             raise Stopped()
         active = [True]
         capability, owner = grant.scope.capability, grant.owner
+        expires_at = record.expires_at if record.timed else float("inf")
 
         def live() -> bool:
+            # Also not live past the grant's own expiry when its request said how long it takes (``_Live.timed``), or
+            # once the caller's ``stopped`` answers (its token: Stop, or the step's own time limit), so an overdue
+            # worker's next effect is never read as granted (GATE-3 review finding 6; FINAL_SECURITY_REVIEW S8).
             with self._lock:
-                return active[0] and self._stops == stops and not self._is_revoked(capability, owner)
+                held = active[0] and self._stops == stops and not self._is_revoked(capability, owner)
+            return held and self.clock() <= expires_at and not _asked_to_stop(stopped)
 
         def stopped_since() -> bool:
             with self._lock:
-                return self._stops != stops
+                moved = self._stops != stops
+            return moved or _asked_to_stop(stopped) == "stopped"
 
         token = _CURRENT.set(_Held(grant, record.effects if scope is None else scope, live, stopped_since))
         try:
@@ -1727,7 +1752,7 @@ class Gateway:
             for live in expired:
                 del self._live[live.grant.grant_id]
             self._live[grant.grant_id] = _Live(grant, uses, grant.expires_at, grant.tier, frozenset(grant.effects),
-                                               approval=approval if via == "spoken" else "")
+                                               approval=approval if via == "spoken" else "", timed=request.lifetime > 0)
         for live in expired:
             # Grants nobody used before they ran out (L2): ended, so the table does not grow for the session.
             if live.attempts == 0:
