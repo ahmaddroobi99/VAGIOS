@@ -147,6 +147,44 @@ class NamedEffectTests(_Project):
                 task = plan(f"run command {line}")
                 self.assertEqual(task.goal, f"run {line}, which may publish or push outside this computer")
 
+    # W5-S B3 (AGENTS.md section 6: no delete without a tier-3 confirmation): one line per word, in each rule whose
+    # words name what runs, and inside a longer name as the publish words are.
+    DELETE = {"clean": ("make clean", "make cleanup", "make -C docs clean"),
+              "distclean": ("make distclean",),
+              "purge": ("npm run purge",),
+              "delete": ("python3 tools/delete_old.py",),
+              "remove": ("make remove-build",),
+              "drop": ("npm run db:drop",),
+              "flush": ("make flush-cache",),
+              "wipe": ("python tools/wipe.py",),
+              "reset": ("npm run reset_db",),
+              "destroy": ("cmake --build build --target destroy",),
+              "prune": ("npm run prune",)}
+
+    def test_a_target_named_for_deleting_is_tier_three(self):
+        for word, lines in self.DELETE.items():
+            for line in lines:
+                with self.subTest(word=word, line=line):
+                    # Before: tier 2, so a plain "approve" ran it.
+                    self.assertEqual(tier_of(line), 3, parse_line(line))
+                    self.assertEqual(tier_for(RUN_COMMAND, {"project": "this", "line": line}, CAPABILITIES), 3)
+                    step = check_step({"run": line}, plan)
+                    self.assertNotIsInstance(step, str, step)
+                    self.assertEqual(step.tier, 3)
+                    self.assertEqual(plan(f"run command {line}").goal, f"run {line}, which may delete files")
+
+    def test_approve_does_not_run_a_clean_target_and_approve_submit_does(self):
+        (self.root / "Makefile").write_text("clean:\n\ttouch cleaned\n")
+        actor = _actor(files=self.library)
+        actor.runtime.notes["project"] = "demo"
+        said = actor.accept("run command make clean")
+        self.assertEqual(said, "Say approve submit to run make clean, which may delete files.")
+        self.assertEqual(actor.accept("approve"), "Say approve submit.")
+        self.assertFalse((self.root / "cleaned").exists())
+        said = actor.accept("approve submit")
+        self.assertTrue(said.startswith("Ran make clean in demo: it finished."), said)
+        self.assertTrue((self.root / "cleaned").exists())
+
     def test_an_install_is_refused_by_name(self):
         for line in self.INSTALL:
             with self.subTest(line=line):
@@ -178,6 +216,37 @@ class NamedEffectTests(_Project):
         said = actor.accept("approve submit")
         self.assertTrue(said.startswith("Ran make deploy in demo: it finished."), said)
         self.assertTrue((self.root / "deployed").exists())
+
+
+class PrintsContentTests(unittest.TestCase):
+    """W5-S B2: which allowlisted lines print project content (commands.prints_content). Their reply and the
+    autopilot's "last command" line count as project files as well as command output
+    (docs/log.d/2026-11-27-untrusted-steps.decisions.md D2; tests/test_untrusted_steps.py ProjectFileOutputTests)."""
+
+    PRINTS = ("cat notes.txt", "cat -n src/main.py", "head plans.txt", "head -n 5 plans.txt", "tail -20 log.txt",
+              "grep -rn TODO src", "grep -l week", "rg week", "rg -n plan docs", "git show", "git show HEAD",
+              "git diff", "git diff --stat", "git blame main.py", "git log -p", "git log --patch -n 3",
+              "python3 tools/run_sim.py", "python tools/report.py", "npm run build")
+    # Listings, counts, questions about this computer and test or build reports: command output only.
+    KEPT = ("ls", "ls -la src", "tree -L 2", "find . -name *.py", "wc -l notes.txt", "du -sh src", "stat notes.txt",
+            "file notes.txt", "git status", "git log --oneline", "git branch", "git remote -v", "pwd", "df -h",
+            "uname -a", "python3 -m pytest -q", "pytest -x", "make test", "npm test", "cargo test", "go test")
+
+    def test_a_line_that_prints_a_files_text_is_content(self) -> None:
+        for line in self.PRINTS:
+            with self.subTest(line=line):
+                self.assertNotIsInstance(parse_line(line), str, parse_line(line))
+                self.assertTrue(commands.prints_content(line))
+
+    def test_listings_counts_and_reports_are_command_output_only(self) -> None:
+        for line in self.KEPT:
+            with self.subTest(line=line):
+                self.assertNotIsInstance(parse_line(line), str, parse_line(line))
+                self.assertFalse(commands.prints_content(line))
+
+    def test_a_refused_line_counts_as_content(self) -> None:
+        """Fail closed: a line the allowlist refuses never runs, and if asked about it reads as content."""
+        self.assertTrue(commands.prints_content("cat ../secrets.txt"))
 
 
 class RevisionPathTests(_Project):
