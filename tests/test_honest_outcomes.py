@@ -3,6 +3,7 @@ reported as done or verified without evidence).
 
 - A step that may have acted after its time limit is UNKNOWN: never FAILED, never tried again, and its reply does
   not offer to try again as if nothing had happened (A5).
+- A capability whose result is its own reply is logged "reported", never "proved" (N-tasks-2).
 
 Steps are fake capabilities on the fake desktop, or plain orchestrator hooks; nothing touches the real desktop.
 """
@@ -10,6 +11,7 @@ Steps are fake capabilities on the fake desktop, or plain orchestrator hooks; no
 from __future__ import annotations
 
 import ast
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -19,6 +21,7 @@ from tests.gateways import memory_gateway
 from tests.test_m1 import Desk
 from tests.test_m2 import step
 from tests.test_supervise import Flaky, _spec
+from voice_os import authgate, authz
 from voice_os import runtime as runtime_module
 from voice_os.cancel import CancelToken
 from voice_os.contracts import Outcome, classify, result_from_records
@@ -142,6 +145,52 @@ class TimeLimitTests(unittest.TestCase):
         self.assertNotIn("try again", said)
         self.assertNotIn("resume the task", said)
         self.assertIn("I could not confirm it, so I stopped and will not repeat it.", said)
+
+
+def _file_log(case: unittest.TestCase) -> authgate.EffectLog:
+    """An effect log in a temporary folder, so its events can be read back (a memory log keeps no file)."""
+    folder = tempfile.TemporaryDirectory()
+    case.addCleanup(folder.cleanup)
+    return authgate.EffectLog(Path(folder.name) / authgate.EFFECTS_FILE)
+
+
+class SelfReportedTests(unittest.TestCase):
+    """A capability whose catalogue entry says its result is its own reply (verify_level self_reported) is logged
+    "reported", never "proved"; a checked one's ok is still "proved" and a failed one's "not_proved" (N-tasks-2)."""
+
+    def run_one(self, level: str, ok: bool) -> tuple[dict, dict]:
+        log = _file_log(self)
+        fake = Capability("inspect_active_window", 0, 2.0, 0, False, frozenset(), lambda *_: "Answered.",
+                          lambda *_: (ok, "answered" if ok else "no answer"),
+                          **{**FAKE_CONTRACT, "verify_level": level})
+        runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": fake},
+                          gateway=memory_gateway(effects=log))
+        runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})]))
+        [check] = [event for event in log.read() if event["event"] in {"verified", "verification_failed"}]
+        return check, runtime.audit.records[-1]
+
+    def test_a_self_reported_result_is_not_logged_as_proved(self):
+        check, record = self.run_one("self_reported", True)
+        self.assertEqual((check["event"], check["verification"], check["verify_level"]),
+                         ("verified", "reported", "self_reported"))
+        # The task record says it too: its reply is what it reported, no check saw it.
+        self.assertEqual((record["verified"], record["proof"]), (True, "reported"))
+
+    def test_a_checked_result_is_still_proved_and_a_failed_one_not_proved(self):
+        check, record = self.run_one("effect", True)
+        self.assertEqual((check["event"], check["verification"]), ("verified", "proved"))
+        self.assertNotIn("proof", record)
+        check, record = self.run_one("self_reported", False)
+        self.assertEqual((check["event"], check["verification"]), ("verification_failed", "not_proved"))
+        self.assertNotIn("proof", record)
+
+    def test_the_vocabulary_has_the_new_word_and_old_lines_still_conform(self):
+        self.assertEqual(authz.VERIFICATION, frozenset({"", "proved", "not_proved", "reported"}))
+        check, _record = self.run_one("effect", True)
+        for word in ("proved", "not_proved", "", "reported"):
+            with self.subTest(word=word):
+                self.assertTrue(authz.conforms({**check, "verification": word}))
+        self.assertFalse(authz.conforms({**check, "verification": "fine"}))
 
 
 if __name__ == "__main__":

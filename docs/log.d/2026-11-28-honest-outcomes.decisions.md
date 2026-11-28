@@ -48,3 +48,59 @@ in the effect log today, and after the change. A pin moves towards saying less, 
   orchestrator marks the running step `failed` and says "Stopped after K of N steps."
 - After: the record names the step that was running; the reply says, for example, "Stopped during step 2 of 5. It
   may have taken effect." Whether the task can be resumed stays as today unless a reading shows a resume is safe.
+
+## H2b. A3 deferred: the smallest honest change breaks the theme plan, and the right one needs files outside the batch
+
+- Tried (patch kept in `state/verification/mission-2026-11-25/honest-outcomes/a3-tried.patch`): `verify_keys`
+  returns False with "keys delivered; their effect is not visible to Voice OS" (or "...; another window came to
+  the front after them"), both in `contracts._UNCONFIRMED`, so the outcome is UNKNOWN, as for an unseen click. Its
+  tests passed (`a3-focused2.txt`), but the gate's targeted run failed in `tests/test_choose.py`
+  (`gate3.txt`): "find a dark blue theme, compare the options, and apply the selected theme" now stops after its
+  first step (Ctrl+K Ctrl+T opens VS Code's colour themes, a FRONT key action) with "I could not confirm it, so I
+  stopped and will not repeat it." instead of reading the options and asking "Say approve". The theme plan is a
+  feature the owner uses; changing its test would ship a regression, so the change was not committed.
+- Why it is larger than its description: telling a delivered-only result apart while letting a task go on needs an
+  outcome between SUCCEEDED and UNKNOWN. `contracts.Outcome` is read by `lifecycle_states.OUTCOME` (every value must
+  be in it; `audit.last_failure` indexes it), the panel's lamp table (`panel._OUTCOME_LAMPS`), `recovery.classify`
+  and the orchestrator's success path (`orchestrator.py` below line 342, where a step is marked `verified`), and
+  the task store's step states: all outside this batch's files.
+- Smallest next step (a batch that owns those files): add `Outcome.DELIVERED` ("delivered, effect not seen"):
+  classify a record with `verified: true` and a delivered evidence as DELIVERED; map it to State.COMPLETED's
+  neighbour or a new state in lifecycle_states; lamp "Sent"; the orchestrator goes on after it but says "Done,
+  N steps; 1 of them delivered, not checked"; `Gateway.verified` writes it with level `delivered` and a word that is
+  not "proved". Then `verify_keys` returns its delivered evidence for the FRONT check.
+
+## H3a. N-tasks-2 settled: a self-reported ok is written "reported" (coordinator's answer 1)
+
+- Today. `Gateway.verified(grant, ok=True, level="self_reported")` writes event `verified` with verification
+  `proved`. The runtime's audit row is `verified: true` with the capability's evidence; nothing in it says the
+  result is the capability's own reply. The person hears the capability's reply; the lamp says Done; the task
+  list shows the step `verified`. 24 capabilities acting at tier 1 or more are self-reported
+  (`tests/test_c0_ratchets.py::NOT_EFFECT_VERIFIED`), and so is every test fake that uses `tests/faults.py`'s
+  `FAKE_CONTRACT`.
+- After. The effect log writes event `verified` with verification `reported` and level `self_reported`; the
+  runtime's audit row of that step gains `"proof": "reported"` (a key only added, ADR-0009; absent on every other
+  row, so `tests/test_c1_contracts.py::AuditKeyTests`, whose fake is effect-checked, keeps its key set). A checked
+  (effect, task, delivered) ok is still `proved`; a failed one is still `verification_failed` / `not_proved`. What
+  the person hears, the lamp and the task list do not change: this item says what was recorded, and adding a check
+  is Wave 3's W3-A1. No ratchet count moves.
+- `authz.VERIFICATION` gains the one word `reported` (`src/voice_os/authz.py`, outside the batch's list; allowed by
+  `coordinator-answer-1.md`). Nothing else in authz.py changes: `_closed` and `conforms` read the set.
+- Readers of the effect log's `verification` field (grep for "verification", "proved", "not_proved" in `src/`,
+  `scripts/`, the console's Python and JavaScript, on 2026-11-28 at `aa3343f4`):
+  - `authz.py:344` (the event builder, `_closed`): accepts the word because it is in the set.
+  - `authz.py:384` (`conforms`): the same; an old line with "", "proved" or "not_proved" still conforms.
+  - `authgate.py` `Gateway.verified` (the writer) and `_undo_ended` (writes "proved" or "" for an undo's
+    rollback, unchanged).
+  - No reader counts, shows or speaks the field: `authz.outcomes` reads the event names (`verified` stays
+    `verified`), and the console's `dashboard.js` and `live.js` do not read it (their "verification" is the
+    word in a heading, and the approval words). `contracts.ActionSpec.verification`, `taskplan.py:168` and
+    `orchestrator.py:139` are another field of that name (the check's function name), not this one.
+  - So the word reaches nothing the person hears or sees as "verified".
+- Moved pins: none found (the four tests that pin `("proved", <level>)` are effect or task levels:
+  `tests/test_e2e_scenarios.py:474, 1091, 1137`, `tests/test_single_schedule_cancel.py:214`). The closed set
+  itself is pinned only by the new test
+  `tests/test_honest_outcomes.py::SelfReportedTests::test_the_vocabulary_has_the_new_word_and_old_lines_still_conform`.
+- Alternatives: verification "" with the level in `verify_level` (no claim, but a reader must infer it: the
+  coordinator preferred an explicit word); "not_proved" (means its check did not prove it, which a reader reads
+  as failed: rejected).

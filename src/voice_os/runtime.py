@@ -816,7 +816,10 @@ class Runtime:
                     # When, and in which command, a repository was last seen on GitHub; "switch to vs code" uses both.
                     self.notes["repo_at"] = time.monotonic()
                     self.notes["repo_command"] = self.command_key
-                self._log(task, step, approval=approval, outcome=said, verified=True, evidence=evidence)
+                # A result that is the capability's own reply is recorded as reported, not proved (N-tasks-2).
+                reported = getattr(capability, "verify_level", "") == "self_reported"
+                self._log(task, step, approval=approval, outcome=said, verified=True, evidence=evidence,
+                          proof="reported" if reported else "")
                 return said
             if not _can_retry(said) or attempt + 1 >= attempts:
                 break
@@ -985,7 +988,7 @@ class Runtime:
         return said, verified, evidence + overdue
 
     def _log(self, task: Task, step: Step | None, *, approval: str, outcome: str, verified: bool, evidence: str,
-             late: bool = False) -> None:
+             late: bool = False, proof: str = "") -> None:
         capability = self.capabilities.get(step.capability) if step is not None else None
         if capability is not None and capability.private:
             from voice_os.contracts import private_evidence
@@ -1012,6 +1015,8 @@ class Runtime:
                 "read_only": self.read_only,
                 # Written by a worker that ended after its step was reported timed out (_late).
                 **({"late": True} if late else {}),
+                # "reported": verified only by the capability's own reply (verify_level self_reported), no check.
+                **({"proof": proof} if proof else {}),
                 # A registered capability's contract (C1 §9 Q2): never the person's words.
                 **(contract_keys(capability, step.computed_tier)
                    if capability is not None and step is not None else {}),
