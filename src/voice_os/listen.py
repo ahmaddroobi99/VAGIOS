@@ -149,23 +149,47 @@ def segment(
     return b"".join(frames) if started else b""
 
 
+class _NoSound(bytes):
+    """The type of NO_SOUND: a recording of no bytes that is told apart by identity."""
+
+
+# What a recording gives when the recorder started but delivered no sound at all: arecord ended before its first tenth
+# of a second, as it does when its device is unplugged or another program holds it ("audio open error"; panel findings
+# C1 and A1, 2026-11-25). It is empty bytes, so a caller that only measures the audio reads it as before; the window
+# tells it apart (``audio is NO_SOUND``) from silence and from a recorder that could not start (None).
+NO_SOUND: bytes = _NoSound()
+# A running arecord never ends by itself, so one that ends with no speech before it delivered this much (one second at
+# 16 kHz, 16-bit, mono) is a device that went away or gave out, not a quiet room (review r1 F3, 2026-11-27).
+_ALIVE_BYTES = 32000
+
+
 def record_utterance(
     device: str, threshold: float, max_seconds: float = 14, keep_going: Callable[[], bool] = lambda: True
-) -> bytes:
-    """Wait for speech and return it. ``keep_going`` lets the window take the microphone back."""
+) -> bytes | None:
+    """Wait for speech and return it. ``keep_going`` lets the window take the microphone back.
+
+    b"" is silence, or the window took the microphone back; NO_SOUND is a recorder that ended with no speech before it
+    delivered a second of sound (_ALIVE_BYTES); None is a recorder that could not start (no arecord)."""
     process = _arecord(device)
     if process is None or process.stdout is None:
-        return b""
+        return None
     stream = process.stdout
+    delivered = [0]
+    ended: list[bool] = []
 
     def chunks() -> Iterator[bytes]:
         while True:
-            yield stream.read(3200)  # 0.1 s at 16 kHz, 16-bit, mono
+            data = stream.read(3200)  # 0.1 s at 16 kHz, 16-bit, mono
+            delivered[0] += len(data)
+            if not data and delivered[0] < _ALIVE_BYTES:
+                ended.append(True)
+            yield data
 
     try:
-        return segment(chunks(), threshold, keep_going, max_chunks=int(max_seconds / 0.1))
+        audio = segment(chunks(), threshold, keep_going, max_chunks=int(max_seconds / 0.1))
     finally:
         _stop(process)
+    return NO_SOUND if ended and not audio else audio
 
 
 def rms(data: bytes) -> float:
@@ -224,7 +248,7 @@ def run_voice(engine: Engine, transcriber: Any, speaker: Callable[[str], Any]) -
     while True:
         time.sleep(0.2)
         audio = record_utterance(device, threshold)
-        if len(audio) < 8000:
+        if audio is None or len(audio) < 8000:
             continue
         heard = transcriber.transcribe(audio)
         if not heard:
@@ -250,7 +274,8 @@ def _report(outcome: Outcome, speaker: Callable[[str], Any]) -> None:
 
 
 def record_held(device: str, still_held: Callable[[], bool], cancel: Any, max_seconds: float = 14) -> bytes | None:
-    """Record only while still_held() is true. None means the device did not open."""
+    """Record only while still_held() is true. None means the recorder could not start; NO_SOUND that it started and
+    ended before delivering anything (the device is gone or busy); b"" that the hold ended before it began."""
     if cancel.cancelled or not still_held():
         return b""
     process = _arecord(device, new_session=True)
@@ -266,6 +291,8 @@ def record_held(device: str, still_held: Callable[[], bool], cancel: Any, max_se
                 break
             data = process.stdout.read(chunk)
             if not data:
+                if not frames:
+                    return NO_SOUND
                 break
             frames.append(data)
             if cancel.cancelled or not still_held():
