@@ -941,6 +941,12 @@ A part of a name is no name: `what changed in classroom` or `… in os` matches 
 approved projects (two folders of that name, neither listed by it), Layla asks: "… could be spare or extra. Say
 which project."
 
+When no approved project is in view, `what changed in the project` asks "Say which project. Approved projects are
+voice-os, classroomos."; say the project's name next (`voice os`) and the question runs for it, with its own
+approval if it needs one. The name counts for one minute; another command that runs a step, or `stop`, drops the
+question (a quick answer such as `what time is it` does not). In hands-free, say `hey Layla, voice os`, or `Layla`
+and then the name, unless you asked with her name a moment before.
+
 To give a project another spoken name, add a line `<project>: <name>, <name>` to `config/approved-roots.txt`, for
 example `voice-os: my voice project`. Each name is plain words, letters and digits, at most four words, at most
 eight per project; a line for a project that is not listed is ignored, and a name you give two projects is asked

@@ -73,3 +73,22 @@ or shown on the desktop.
 - Focused (`asked-skills/item3-focused.txt`: test_asked_skills, test_projects, test_codehelp,
   test_file_window_targeting, test_browse, test_project_binding, test_bound_targets, test_windows, test_controls,
   test_voice_regression, test_c1_contracts): 230 passed, 1415 subtests passed. PASS.
+
+## Item: the answer to "Say which project"
+
+- On fakes before the tests (two scratch repositories, nothing in view): "what changed in the project" → "Say which
+  project. …"; "voice os" → "I did not catch that." with a first claim that read the audit row's outcome: the row of
+  `project_changes` (a private capability) keeps "Read 63 characters aloud.", not the words. The claim now finds the
+  asking step by its task id (decisions file).
+- Red against an export of d78525e1 (`asked-skills/item4-red.txt`): `tests/test_asked_skills.py::WhichProjectTests`,
+  8 failed (no `voice_os.projectask`; the name was not taken). FAIL as expected.
+- Focused, first run (`asked-skills/item4-focused-1.txt`): 3 failed. (1) "run the tests" then "voice os": `run_tests`
+  says the question outside its step's task (the note's task id was empty), so the claim found no row: the asking
+  row is now found as the one audit row written since the note (`AuditLog.count`). (2) "what time is it" between the
+  question and the name did not drop it: the actor answers the clock itself and the claim never sees those words; a
+  gap recorded in the decisions file (needs `ptt.py`), the test now puts a runtime command in between. (3) Hands-free:
+  "layla voice os" in one breath is read as a sentence (`handsfree.addressed`); the test and the decisions file now
+  say "hey Layla, voice os" or "Layla" alone and then the name.
+- Focused (`asked-skills/item4-focused.txt`: test_asked_skills, test_packs, test_handsfree, test_projects,
+  test_codehelp, test_c1_contracts, test_c1_owners, test_c0_ratchets, test_capability_contract, test_size_budget,
+  test_contextstore): 280 passed, 2418 subtests passed. PASS. Gate: `gate8.txt`.

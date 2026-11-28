@@ -70,6 +70,7 @@ MODULES: tuple[str, ...] = (
     # Editor extensions by their properties and the desktop's settings (docs/aios/GENERAL_OS_DESIGN.md §6): last, so
     # no older phrase changes meaning.
     "voice_os.editorext", "voice_os.ossettings",
+    "voice_os.projectask",
 )
 
 _loaded: tuple[Pack, ...] | None = None

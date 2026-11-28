@@ -8,7 +8,8 @@
     `controls.py`; whole-name match `files.FileLibrary.spoken`, `projects.spoken_roots`, part rule in `sounds_like_root`)
   - [x] aliases the owner defines -> ::AliasTests (`<project>: <name>, …` lines in `config/approved-roots.txt`,
     read by `files.load_library`; none shipped)
-  - [ ] the answer to "Say which project" -> ::WhichProjectTests
+  - [x] the answer to "Say which project" -> ::WhichProjectTests (new pack `src/voice_os/projectask.py`, one line
+    `"voice_os.projectask"` at the end of `packs.MODULES`; coordinator's answer 6)
   - [x] the directive's git-status and test wordings -> ::WordingTests (grammar in `controls.py` `_asked`, one
     splitter verb in `agent.py`; no tier moves)
   - [ ] clean and dirty repositories -> ::CleanDirtyTests

@@ -143,3 +143,40 @@ person will meet.
   name as said, then without a first "the", "my" or "this", then without a last "project", "repository", "repo" or
   "folder" (`projects._said_forms`), and the sound match takes the barest form. The not-approved sentence names the
   barest form ("my robotics lab repository" → "robotics lab is not an approved project. …").
+
+## Item: the answer to "Say which project"
+
+- **Said:** "what changed in the project" with no approved project in view and two approved; Layla: "Say which
+  project. Approved projects are voice-os, classroomos."; the person: "voice os".
+- **Today:** the name alone plans to no task, so it is "I did not catch that." or goes to the model path; the
+  question that was asked is not run (live, `demo-2026-11-28/live-typed.txt`).
+- **After (coordinator's answer 6):** a new pack module, `src/voice_os/projectask.py`, registered by one line at the
+  end of `packs.MODULES` (`"voice_os.projectask"`). It adds no capability, tier or phrase. When `projects.resolve`
+  says "Say which project. …" it keeps a note in memory (`ctx.notes["which_project"]`: the arguments, the time, the
+  process's Stop count and the audit log's row count, nothing else; no context-store item reads it, so it never reaches disk, the audit log or
+  the effect log). The pack's claim (asked by the runtime for words that plan to one step or to none) takes the next
+  words only when they are the whole name of an approved project or a name the owner gave it
+  (`projects.spoken_roots`; never a part, never a sound-alike), the note is under 60 seconds old, no Stop came since,
+  and exactly one audit row was written since the note: the asking step's, unverified (its capability is taken
+  from that row; the row's outcome is not read, since a private capability's words are not kept there). It then plans that same
+  capability again with the project named: the same tier and the same approval (a tier 2 question such as "run the
+  tests" still waits for approve). Two projects answering to the name: `resolve` asks which. The note is dropped by
+  its one use and by any other words that reach the claim; words that do not (a multi-step sentence) still leave a
+  newer audit row, so the old question is not answered by a later name.
+- **Why the Stop count and the row count are kept beside the arguments and the time:** the row count finds the
+  asking step's audit row, which names the capability (`resolve` itself is not told which capability called it). Stop
+  does not clear the runtime's notes (`ptt.Actor.halt`, which this batch may not touch); `authgate.stops()` is the
+  process's count of Stops, the way `installcap` binds its waiting choice to it. Both are ids and numbers, not the
+  person's words.
+- **Hands-free:** a bare project name is no fixed phrase, so it never acts without her name on its own
+  (`handsfree.direct` is False). Said within the follow-up window after the reply to a command said with her name
+  ("Layla, what changed in the project" → the question → "voice os" within `FOLLOW_SECONDS`), or in a conversation,
+  it is taken; otherwise it needs her name: "hey Layla, voice os", or "Layla" alone and then the name ("Layla voice
+  os" in one breath is read as a sentence by `handsfree.addressed`, as any bare name after "Layla" is).
+- **A gap against the coordinator's limit 3 (said, not hidden):** words the actor answers itself without the
+  runtime ("what time is it", "repeat that", "what did you hear") leave no audit row and never reach the claim, so
+  they do not drop the question: within the minute the name still answers it. Closing it needs one line in
+  `ptt.Actor._accept` (drop `notes["which_project"]` at every accepted phrase), and `ptt.py` is not this batch's. The question asked without her name (it is a direct phrase)
+  opens no window, so the answer then needs her name too.
+- **Regression tests:** `tests/test_asked_skills.py::WhichProjectTests`; `tests/test_packs.py` (the pack rules),
+  `tests/test_handsfree.py` unchanged and green.

@@ -213,7 +213,14 @@ def resolve(arguments: dict[str, str], ctx: Any) -> tuple[ApprovedRoot | None, s
     if wanted == "this":
         here = current_project(getattr(ctx, "desktop", None), library, str(ctx.notes.get("project", "")))
         root = library.named(here.root) if here.root else None
-        return (root, "") if root is not None else (None, unknown_line(here, library))
+        if root is not None:
+            return root, ""
+        if not here.seen:
+            # "Say which project. …": the project's name said next answers it (voice_os.projectask).
+            from voice_os.projectask import note
+
+            note(ctx, arguments)
+        return None, unknown_line(here, library)
     found = spoken_roots(library, wanted)
     if len(found) > 1:
         listed = [item.name for item in found]

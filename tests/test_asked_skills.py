@@ -222,5 +222,103 @@ class AliasTests(_Projects):
         self.assertTrue(all(not root.spoken_names for root in load_library(ROOT / "config" / "approved-roots.txt", ROOT).roots))
 
 
+QUESTION = "Say which project. Approved projects are voice-os, classroomos."
+CLEAN_VOICE = "In voice-os. On branch main: nothing has changed since the last commit."
+
+
+class WhichProjectTests(_Projects):
+    """The answer to "Say which project" (voice_os.projectask; the coordinator's answer 6)."""
+
+    def test_the_projects_name_answers_the_question(self) -> None:
+        for name in ("voice os", "Voice-OS", "the voice os project"):
+            with self.subTest(name=name):
+                said, ran, models = self.say("what changed in the project", name)
+                self.assertEqual(said, [QUESTION, CLEAN_VOICE])
+                self.assertEqual([capability for capability, _arguments in ran], ["project_changes", "project_changes"])
+                self.assertEqual(models, 0)
+        said, _ran, models = self.say("what changed since the last commit", "classroom os")
+        self.assertEqual(said, [QUESTION, "In classroomos. On branch main: nothing has changed since the last commit."])
+        self.assertEqual(models, 0)
+
+    def test_a_question_that_needs_approve_still_asks_for_it(self) -> None:
+        said, ran, models = self.say("run the tests", "voice os", "reject")
+        self.assertEqual(said[:2], [QUESTION, "Say approve to run the declared tests of voice os, which runs its code here."])
+        self.assertEqual(said[2], "Rejected.")
+        self.assertEqual([capability for capability, _ in ran], ["run_tests", "run_tests"])
+        self.assertEqual(models, 0)
+
+    def test_the_name_is_taken_only_as_the_next_words_and_once(self) -> None:
+        # Another command in between, the same name said again, or an unknown name: not an answer.
+        actor = _actor(self.desk, files=load_library(self.roots))
+        said, ran, _models = self.say("what changed in the project", "what changed in classroom os", "voice os",
+                                      actor=actor)
+        self.assertEqual(said[0], QUESTION)
+        self.assertNotEqual(said[2], CLEAN_VOICE)
+        self.assertEqual([arguments for capability, arguments in ran if capability == "project_changes"],
+                         [{"project": "this"}, {"project": "classroom os"}])
+        actor = _actor(self.desk, files=load_library(self.roots))
+        said, ran, _models = self.say("what changed in the project", "voice os", "classroom os", actor=actor)
+        self.assertEqual(said[:2], [QUESTION, CLEAN_VOICE])
+        self.assertEqual([capability for capability, _ in ran].count("project_changes"), 2)
+        for unknown in ("robotics lab", "voice", "os"):
+            with self.subTest(unknown=unknown):
+                said, ran, models = self.say("what changed in the project", unknown)
+                self.assertEqual(said[0], QUESTION)
+                self.assertEqual([capability for capability, _ in ran].count("project_changes"), 1)
+
+    def test_after_a_minute_or_a_stop_the_name_is_not_an_answer(self) -> None:
+        from voice_os import projectask
+
+        actor = _actor(self.desk, files=load_library(self.roots))
+        self.assertEqual(self.say("what changed in the project", actor=actor)[0], [QUESTION])
+        later = projectask.time.monotonic() + projectask.WAIT_SECONDS + 1
+        with mock.patch.object(projectask.time, "monotonic", return_value=later):
+            said, ran, _models = self.say("voice os", actor=actor)
+        self.assertNotEqual(said, [CLEAN_VOICE])
+        self.assertEqual([capability for capability, _ in ran].count("project_changes"), 1)
+        actor = _actor(self.desk, files=load_library(self.roots))
+        self.assertEqual(self.say("what changed in the project", actor=actor)[0], [QUESTION])
+        actor.halt()
+        said, ran, _models = self.say("voice os", actor=actor)
+        self.assertNotEqual(said, [CLEAN_VOICE])
+        self.assertEqual([capability for capability, _ in ran].count("project_changes"), 1)
+
+    def test_the_note_of_the_question_is_in_memory_only_and_holds_no_words(self) -> None:
+        from voice_os.contextstore import NOTE_KEYS
+        from voice_os.projectask import ASKED
+
+        actor = _actor(self.desk, files=load_library(self.roots))
+        self.say("what changed in the project", actor=actor)
+        waiting = actor.runtime.notes[ASKED]
+        self.assertEqual(set(waiting), {"arguments", "at", "stops", "audit"})
+        self.assertEqual(waiting["arguments"], {"project": "this"})
+        self.assertNotIn(ASKED, NOTE_KEYS)  # no context-store item writes it to disk
+        self.say("voice os", actor=actor)
+        self.assertNotIn(ASKED, actor.runtime.notes)
+
+    def test_in_hands_free_the_name_needs_her_name_unless_it_follows_her_question(self) -> None:
+        from tests.test_handsfree import Clock
+        from voice_os.handsfree import FOLLOW_SECONDS, Gate, direct
+
+        actor = _actor(self.desk, files=load_library(self.roots))
+        self.assertFalse(direct("voice os"))
+        clock = Clock()
+        gate = Gate(clock)
+        # Asked with her name: the reply opens the follow-up window, and the name said in it is taken.
+        self.assertEqual(gate.admit("layla what changed in the project", actor), "what changed in the project")
+        gate.acted()
+        clock.now += 2
+        self.assertEqual(gate.admit("voice os", actor), "voice os")
+        # Asked without her name (a direct phrase opens no window), or after the window: the name needs hers, said
+        # as "hey Layla, voice os" or "Layla" alone and then the name ("layla voice os" in one breath is a sentence,
+        # handsfree.addressed).
+        clock.now += FOLLOW_SECONDS + 300
+        self.assertIsNone(gate.admit("voice os", actor))
+        self.assertEqual(gate.admit("hey layla voice os", actor), "voice os")
+        clock.now += FOLLOW_SECONDS + 300
+        self.assertIsNone(gate.admit("layla", actor))
+        self.assertEqual(gate.admit("voice os", actor), "voice os")
+
+
 if __name__ == "__main__":
     unittest.main()
