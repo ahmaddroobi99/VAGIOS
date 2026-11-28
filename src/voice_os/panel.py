@@ -15,6 +15,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from voice_os.llm import agent_chain, files_model, last_use_line
@@ -222,6 +223,75 @@ def stop_targets(actor: Any, working: bool) -> dict[str, str]:
     return found
 
 
+def stop_answer_path() -> Path:
+    """Where the window answers `voice-os stop` (C3 of review r1): beside its request, in the private state folder."""
+    return STOP_REQUEST.with_name("stop.done")
+
+
+def take_stop_request() -> str | None:
+    """The token of a waiting `voice-os stop` request, once (the request is removed); "" for one whose token could not
+    be read (a link is not followed: it is removed and still asks for a Stop, which can only stop); None for none."""
+    try:
+        fd = os.open(STOP_REQUEST, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        token = ""
+    else:
+        try:
+            token = os.read(fd, 64).decode("ascii", "replace").strip()
+        finally:
+            os.close(fd)
+    if not take_request(STOP_REQUEST):
+        return None
+    return token if 0 < len(token) <= 32 and all(char in "0123456789abcdef" for char in token) else ""
+
+
+def answer_stop(token: str, outcome: str) -> None:
+    """The window's answer to the `voice-os stop` request ``token``: "stopped", "not-stopped <what>" or "failed
+    <error>", one line in a new private file put in place by a rename (a link there is replaced, never followed). A
+    failed write is logged: the command then says it had no answer."""
+    if not token:
+        return
+    path = stop_answer_path()
+    temporary = path.with_name(f".stop.done.{os.getpid()}")
+    try:
+        temporary.unlink(missing_ok=True)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            os.write(fd, f"{token} {' '.join(outcome.split())}\n".encode("utf-8", "replace"))
+        finally:
+            os.close(fd)
+        os.replace(temporary, path)
+    except OSError as exc:
+        print(f"stop: the answer to voice-os stop was not written: {exc}", file=sys.stderr, flush=True)
+        temporary.unlink(missing_ok=True)
+
+
+def stop_answer(token: str, wait: float) -> str | None:
+    """`voice-os stop`'s side: the window's answer to its request ``token`` within ``wait`` seconds (answer_stop), read
+    without following a link; the answer is removed once read. None when none came."""
+    path = stop_answer_path()
+    end = time.monotonic() + wait
+    while True:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            line = ""
+        else:
+            try:
+                line = os.read(fd, 1024).decode("utf-8", "replace").strip()
+            finally:
+                os.close(fd)
+        mine, _, answer = line.partition(" ")
+        if mine == token and answer:
+            path.unlink(missing_ok=True)
+            return answer
+        if time.monotonic() >= end:
+            return None
+        time.sleep(0.05)
+
+
 def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
     """N-best readings and scores when the recognizer offers them, else its one answer."""
     choose = getattr(transcriber, "choices", None)
@@ -425,6 +495,9 @@ class Panel:
         self._worker_alive = False
         # A command a Stop found running: its cancelled token, when, and whether "not stopped" was logged (_watch_stop).
         self._stop_watch: tuple[CancelToken, float, bool] | None = None
+        # What the last Stop left running besides a command, and the `voice-os stop` requests waiting for its answer.
+        self._stop_left: list[str] = []
+        self._stop_asked: list[str] = []
         # Held while _worker_alive is tested and set: the button, hands-free, the draft and the schedule thread each
         # take the window for one command, and never two at once.
         self._worker_lock = threading.Lock()
@@ -894,8 +967,16 @@ class Panel:
         if self._closed:
             return False
         try:
-            if take_request(STOP_REQUEST):
-                self.stop_now()  # `voice-os stop`: the Stop button's own path, and nothing else
+            asked = take_stop_request()
+            if asked is not None:
+                try:
+                    self.stop_now()  # `voice-os stop`: the Stop button's own path, and nothing else
+                except Exception as exc:
+                    # Logged and answered; the rest of this tick still runs (C3 of review r1).
+                    print(f"stop: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                    answer_stop(asked, f"failed {type(exc).__name__}: {exc}")
+                else:
+                    self._stop_asked.append(asked)
             Panel._watch_stop(self)
             if take_request(DETAILS_REQUEST):
                 self.show_details()
@@ -961,6 +1042,7 @@ class Panel:
             _life(f"stopped: {', '.join(ended)}")
         if still:
             _life(f"not stopped yet: {', '.join(still)}")
+        self._stop_left = [name for kind, name in found.items() if kind in left and kind != "command"]
         if "command" in found and "command" in left:
             watch = self._stop_watch
             if watch is None or watch[0] is not token:
@@ -979,18 +1061,25 @@ class Panel:
     def _watch_stop(self) -> None:
         """Every 0.7 s (_follow): once a command a Stop found running has ended, "stopped: a command" in the start log;
         if it has not STOP_LATE_SECONDS after the Stop, "not stopped" once. It ended when the window's worker is no
-        longer alive or a later command holds the window's token."""
+        longer alive or a later command holds the window's token. Then each `voice-os stop` waiting is answered
+        (answer_stop): "stopped" once nothing the Stop found is left, else "not-stopped <what>" once that is late."""
         watch = self._stop_watch
-        if watch is None:
-            return
-        token, began, late = watch
-        took = time.monotonic() - began
-        if not self._worker_alive or self.cancel is not token:
-            self._stop_watch = None
-            _life(f"stopped: a command, {took:.1f} s after the stop request")
-        elif not late and took >= STOP_LATE_SECONDS:
-            self._stop_watch = (token, began, True)
-            _life(f"not stopped {STOP_LATE_SECONDS:g} s after the stop request: a command")
+        if watch is not None:
+            token, began, late = watch
+            took = time.monotonic() - began
+            if not self._worker_alive or self.cancel is not token:
+                self._stop_watch = watch = None
+                _life(f"stopped: a command, {took:.1f} s after the stop request")
+            elif not late and took >= STOP_LATE_SECONDS:
+                self._stop_watch = watch = (token, began, True)
+                _life(f"not stopped {STOP_LATE_SECONDS:g} s after the stop request: a command")
+        if not self._stop_asked or (watch is not None and not watch[2]):
+            return  # nobody asks, or the command is still ending and not late yet
+        left = [*self._stop_left, *(["a command"] if watch is not None else [])]
+        outcome = f"not-stopped {', '.join(left)}" if left else "stopped"
+        for asked in self._stop_asked:
+            answer_stop(asked, outcome)
+        self._stop_asked = []
 
     def reject_now(self) -> None:
         """The orb's Reject control (detailed-b UI-004): the word "reject" through the turn words heard hands-free take

@@ -37,7 +37,7 @@ def _window(actor) -> SimpleNamespace:
         show_details=lambda: shown.append(("details", "")), holding=True, _space_down=True, cancel=actor.cancel,
         actor=actor, pause=SimpleNamespace(set_label=lambda _text: None), hands_free=None,
         _show=lambda lamp, line: shown.append((lamp, line)), _apply_board=lambda: None, stops=0, shown=shown,
-        _worker_alive=False, _stop_watch=None)
+        _worker_alive=False, _stop_watch=None, _stop_asked=[])
 
     def stop_now() -> None:
         window.stops += 1
@@ -169,6 +169,89 @@ class StopCommandTests(unittest.TestCase):
         self.assertIn("take_request(STOP_REQUEST)", run)
         self.assertLess(run.index("take_request(STOP_REQUEST)"), run.index("GLib.timeout_add(FOLLOW_MS, self._follow)"))
 
+    def _stop_over(self, window, before=None) -> tuple[int, str, str]:
+        """`voice-os stop` while the window's timer runs; ``before`` runs once the timer has started."""
+        done = threading.Event()
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stderr(err):
+            ticker = _ticking(window, done)
+            try:
+                if before is not None:
+                    before()
+                with redirect_stdout(out):
+                    code = cli.main(["stop"])
+            finally:
+                done.set()
+                ticker.join(5)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_failed_stop_is_said_exits_1_and_the_timer_tick_goes_on(self):
+        """C3 of review r1 and the coordinator's answer 1: "Stopped." only when the window says its Stop was done; a
+        Stop that fails in the window is said by the command, which exits 1, is written to the window's start log, and
+        the rest of that timer tick (the orb's placement and redraw) still runs."""
+        actor = _actor(Desk())
+        window = _window(actor)
+        refreshed: list[int] = []
+        window.orb = SimpleNamespace(xid=lambda: None, follow=lambda _front, _area: None,
+                                     refresh=lambda: refreshed.append(1))
+        actor.halt = mock.Mock(side_effect=OSError(28, "No space left on device"))
+        code, out, err = self._stop_over(window)
+        self.assertEqual(code, 1)
+        self.assertEqual(out, "")
+        self.assertIn("Voice OS took the stop request, but its Stop failed: OSError: [Errno 28] No space left on "
+                      "device", err)
+        self.assertNotIn("Stopped.", err)
+        self.assertEqual(window.stops, 1)
+        self.assertIn("Voice OS stop failed part way: OSError: [Errno 28] No space left on device", err)
+        # One tick that takes a request whose Stop fails: the orb is still placed and redrawn in that tick.
+        self.request.write_text("feedc0de\n", encoding="utf-8")
+        refreshed.clear()
+        with redirect_stderr(io.StringIO()) as tick:
+            self.assertTrue(panel.Panel._follow(window))
+        self.assertEqual(window.stops, 2)
+        self.assertEqual(refreshed, [1], "the timer tick that took the request ended before the orb was redrawn")
+        self.assertNotIn("orb: OSError", tick.getvalue())
+        self.assertFalse(self.request.exists())
+
+    def test_stopped_is_said_only_once_a_command_still_ending_has_ended(self):
+        """The window answers once the command its Stop found running has ended (Panel._watch_stop); if it has not
+        STOP_LATE_SECONDS after the Stop, the command says so and exits 1."""
+        actor = _actor(Desk())
+        window = _window(actor)
+        window._worker_alive = True  # a command that ends only when told to, as one still saying "Stopped."
+        timer = threading.Timer(0.5, lambda: setattr(window, "_worker_alive", False))
+        self.addCleanup(timer.cancel)
+        began = time.monotonic()
+        code, out, _err = self._stop_over(window, before=timer.start)
+        self.assertEqual((code, out.strip()), (0, "Stopped."))
+        self.assertGreaterEqual(time.monotonic() - began, 0.5, "Stopped. was said before the command had ended")
+        window._worker_alive = True  # and one that does not end
+        with mock.patch.object(panel, "STOP_LATE_SECONDS", 0.2):
+            code, out, err = self._stop_over(window)
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("Voice OS took the stop request, but a command had not ended 0.2 seconds later.", err)
+
+    def test_the_request_is_never_written_through_a_link_or_over_a_file_it_did_not_make(self):
+        """Item 7 of the coordinator's answer 1: the request is a new private file of the command's own (no link is
+        followed, nothing that was there is truncated or removed); a request already there is left alone."""
+        target = self.state / "settings.json"
+        target.write_text('{"kept": true}\n', encoding="utf-8")
+        self.request.symlink_to(target)
+        with mock.patch.object(cli, "STOP_WAIT", 0.1):
+            code, out, err = self._stop()
+        self.assertEqual((code, out), (1, ""))
+        self.assertIn("A stop request is already waiting", err)
+        self.assertEqual(target.read_text(encoding="utf-8"), '{"kept": true}\n')
+        self.assertTrue(self.request.is_symlink())
+        self.request.unlink()
+        self.request.write_text("someone else's\n", encoding="utf-8")
+        with mock.patch.object(cli, "STOP_WAIT", 0.1):
+            code, out, err = self._stop()
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(self.request.read_text(encoding="utf-8"), "someone else's\n")
+        source = inspect.getsource(cli._stop)
+        self.assertIn("O_EXCL", source)
+        self.assertIn("O_NOFOLLOW", source)
 
 
 class OrbControlTests(unittest.TestCase):

@@ -102,3 +102,21 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   subtests passed in 31.36 s; `mypy --strict` of panel.py, orb.py, __main__.py, handsfree.py → no issues
   (r1-green3.txt, all round-1 changes together; each commit's own state is then checked by its gate). PASS.
 - C4 (records only): HW-4.11 to HW-4.13 rows in the checklist's summary table; `docs/status.d/mic-lost.md` F4 ticked.
+
+## S9. Review r1 C3: `voice-os stop` says "Stopped." only when the window answered that its Stop was done
+
+- Red: first fix (r1-red.txt: `AttributeError: ... no attribute 'STOP_TAKEN'`), then, after the coordinator's
+  answer 1, at the first fix's code (r1-red2.txt, 7 failed, 67 passed): `StopCommandTests::
+  test_a_failed_stop_is_said_exits_1_and_the_timer_tick_goes_on` → `0 != 1` (exit 0 although the window's Stop
+  raised), `::test_a_stop_request_ends_the_step_and_its_helpers` and
+  `::test_stopped_is_said_only_once_a_command_still_ending_has_ended` → the command printed "Stop requested: ..."
+  instead of the window's answer, `::test_the_request_is_never_written_through_a_link_or_over_a_file_it_did_not_make`
+  → "Voice OS is not running" (the request was written through the link: `O_TRUNC` on the link's target). FAIL as
+  expected.
+- Green: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_orb.py tests/test_handsfree.py
+  tests/test_mic_lost.py tests/test_layla.py tests/test_approvals.py tests/test_reliability.py
+  tests/test_voice_regression.py tests/test_cli_flags.py tests/test_listening_pins.py tests/test_ws_voice.py
+  tests/test_controls.py tests/test_c0_ratchets.py tests/test_effect_guard.py tests/test_voice_os.py` → 310 passed, 586
+  subtests passed in 31.36 s; `mypy --strict` of panel.py, orb.py, __main__.py, handsfree.py → no issues
+  (r1-green3.txt, all round-1 changes together; each commit's own state is then checked by its gate). PASS.
+- Live: HW-4.11 (MANUAL-PENDING), now with "Stopped." only after the step ended.

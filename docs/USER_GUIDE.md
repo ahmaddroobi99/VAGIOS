@@ -335,7 +335,9 @@ Reminders and timers are kept. The reply is "Stopped." ("Cancelled." for `cancel
 
 **Stop from anywhere.** `./voice-os stop` in a terminal does the same as the Stop button, with no window in front: it
 leaves a private request file (`state/stop.request`), the running Voice OS takes it within 0.7 seconds and presses
-its own Stop, and the command prints "Stopped." (exit code 0). With no Voice OS running it says "Voice OS is not
+its own Stop, and answers when that Stop is done: the command prints "Stopped." (exit code 0) once everything the
+Stop found has ended. If the Stop failed, or a command had not ended 5 seconds later, it says so (exit code 1). The
+request is a new file of its own: if one is already there, nothing is written and it says so (exit code 1). With no Voice OS running it says "Voice OS is not
 running, so nothing was stopped." (exit code 1) and changes nothing. It can only stop: it takes no words and starts,
 approves or confirms nothing. Your other programs stay open, as with the button. To stop with one key, bind a
 desktop keyboard shortcut to `/home/ahmad/Desktop/OS/voice-os stop` (in Xfce: Settings → Keyboard → Application

@@ -207,3 +207,33 @@ Authorisation-visible: it changes when the microphone records.
   No process Voice OS did not start is signalled: every case above, and
   `tests/test_procctl.py::RefusalTests::test_the_app_voice_os_runs_inside_is_never_stopped`,
   `tests/test_step_tokens.py::TaskTimeoutTests::test_a_timeout_after_a_launch_and_a_stop_leave_the_launched_program_running`.
+
+## S9. `voice-os stop` says "Stopped." only when the window answered that its Stop was done (finding C3 of review r1, and items 5 and 7 of the coordinator's answer 1)
+
+- **Old behaviour (round 0):** the command printed "Stopped." and exited 0 as soon as the window removed its request,
+  even when the window's Stop then raised; the request was written by `lifecycle.ask_running_window`
+  (`O_CREAT|O_TRUNC`, which follows a link planted at `state/stop.request` and truncates what is there).
+- **New behaviour:** the command writes its request as a new file of its own: `O_CREAT|O_EXCL|O_NOFOLLOW`, mode 600,
+  holding a random token (`secrets.token_hex(8)`); a file or a link already there is left as it is, and the command
+  says "A stop request is already waiting ..." (exit 1). The window takes the request (`panel.take_stop_request`:
+  read without following a link, then removed; one it cannot read still asks for a Stop, which can only stop), runs
+  `stop_now`, and answers in `state/stop.done` (`panel.answer_stop`: a new private file put in place by a rename, so a
+  link there is replaced, never followed): "stopped" once nothing the Stop found is left (at once, or when the 0.7 s
+  timer sees the command end, `_watch_stop`), "not-stopped <what>" when a command has not ended `STOP_LATE_SECONDS`
+  after the Stop (or something else the Stop found is left), "failed <error>" when `stop_now` raised. The command waits
+  for the answer to its own token up to `STOP_LATE_SECONDS` + 2 s: "Stopped." and exit 0 only for "stopped"; the
+  failure ("Voice OS took the stop request, but its Stop failed: ..."), the command not ended ("... but a command had
+  not ended 5 seconds later.") or no answer ("... but did not say whether it stopped.") on stderr, exit 1. Not taken
+  within 2 s: the command removes its own request, "Voice OS is not running, so nothing was stopped.", exit 1, as
+  before. `Panel._follow` catches an exception from that `stop_now` (logged `stop: <error>`, and by `stop_now` as
+  `stop failed part way`), so the rest of the tick still runs. The show-details request (`ask_running_window`) is
+  left alone: it is not the same helper any more.
+- **Only stops:** unchanged: the window maps a request to `stop_now` and nothing else, whatever the file holds.
+- **Alternatives:** print only "the request was taken" (the first fix of this round; the coordinator asked for the
+  outcome); a socket the command waits on (a listener in the window for one line).
+- **Regression tests:** `tests/test_stop_anywhere.py::StopCommandTests::
+  test_a_failed_stop_is_said_exits_1_and_the_timer_tick_goes_on`,
+  `::test_stopped_is_said_only_once_a_command_still_ending_has_ended`,
+  `::test_the_request_is_never_written_through_a_link_or_over_a_file_it_did_not_make`; the four tests of S2 keep
+  their assertions ("Stopped." with exit 0 when the window's Stop was done; exit 1 and nothing changed with none
+  running; 700 folder, 600 file, removed once taken).

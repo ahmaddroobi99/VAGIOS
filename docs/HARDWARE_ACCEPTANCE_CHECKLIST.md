@@ -933,13 +933,15 @@ be paired for any check here.
      `/home/ahmad/Desktop/OS/voice-os stop; echo $?` (or press your shortcut).
   2. Run the same command again once the orb shows Stopped.
   3. Quit with Settings → **Quit Layla** and run `/home/ahmad/Desktop/OS/voice-os stop; echo $?` once more.
-- **Should happen:** 1: "Stopped." and `0` within about 2 seconds; the orb shows Stopped; later steps do not run.
-  2: "Stopped." and `0` again; nothing else changes. 3: "Voice OS is not running, so nothing was stopped." and `1`;
-  nothing starts.
+- **Should happen:** 1: "Stopped." and `0` within about 2 seconds (up to 7 if the step was still finishing); the
+  orb shows Stopped; later steps do not run; the log has "stop requested; running: a command" and then "stopped: a
+  command, ... s after the stop request". 2: "Stopped." and `0` again; nothing else changes; the log has "stop
+  requested; nothing was running". 3: "Voice OS is not running, so nothing was stopped." and `1`; nothing starts.
 - **Evidence:** the terminal lines; `wmctrl -l` before and after; audit tail (the cancelled step, no later step);
-  `ls state/stop.request` after each run (no such file).
+  `ls state/stop.request` after each run (no such file); `grep -E "stop requested|stopped" state/logs/panel.log`.
 - **Pass:** each step as above; Mousepad and your terminal still open. **Fail:** a later step ran; the command said
-  "Stopped." with no Voice OS running; a window from the before-list is gone; `state/stop.request` is left behind.
+  "Stopped." with no Voice OS running, or before the step had ended; a window from the before-list is gone;
+  `state/stop.request` is left behind; the log names a stop with no "stopped" line for the command.
 - **Undo:** start Voice OS again from the menu; close Firefox tabs by hand.
 
 | Status | Run on | Result | In TESTLOG |
