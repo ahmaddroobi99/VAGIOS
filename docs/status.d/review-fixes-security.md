@@ -79,6 +79,11 @@
     pins moved (D22)
   - [x] N3 the mark's words pinned without a comma or a period →
     `ListingTextTests::test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out` ("bw-team listed as by Firefox")
+  - [x] N4 a job handed over while the cancel's save fails is ended by the cancel →
+    `tests/test_agentpipes.py::StopTests::test_a_job_handed_over_while_the_cancel_s_save_fails_is_ended_by_the_cancel` (D23)
+  - [x] N5 ... and when the guarded cancel refuses →
+    `tests/test_agentpipes.py::StopTests::test_a_job_handed_over_while_the_cancel_s_save_fails_is_ended_when_the_guarded_cancel_refuses`;
+    the `_cancel` caller pin in `tests/test_effect_guard.py` moved (D23)
   - [ ] For `docs/KNOWN_LIMITS.md` (not this batch's file): a look-alike whose publisher is named like the real one is
     read out as such; the store's count and mark tell them apart, the install's binding to the raw listing protects (D22)
 - MANUAL-PENDING: 1 (the store's `promoted` value read from the live store; steps in the test log).

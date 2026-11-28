@@ -566,3 +566,21 @@ fixed. Each entry below was written before its code; each finding was reproduced
 - **Regression test:** `tests/test_addon_store.py::ListingTextTests::test_a_count_or_rating_forged_in_a_publisher_is_withheld_and_the_store_s_count_follows_every_listing`
   (the re-check's nine paraphrases, each in the answer and in the question; a forged name that no rule withholds is
   followed by the store's count).
+
+## D23. N4 and N5: a job handed over while the cancel's save fails is ended, even when the guarded cancel refuses
+
+- **N4 (found by the re-check, non-blocking):** the other order of R5 was correct but not pinned: the mutant that
+  drops `self.jobs.cancel(handed)` survived the R5 test. The re-check's probe is now a test.
+- **N5 (found by the re-check, non-blocking, confirmed by reading):** when `_mark` raised after the start had handed
+  its job over, `Pipelines.cancel` called the guarded `Board.cancel(handed)` inside `except Exception: pass`; if that
+  raised (an enforce refusal of `signal`), the job ran on with nobody to end it. D20 said it "is ended as the start
+  ends one for Stop", which is the unguarded `Board._cancel(wait=False)`. **New:** when the guarded cancel raises, the
+  job is ended with `self.jobs._cancel(handed, wait=False)` (Voice OS ending a job no pipeline watches, as `_start`
+  does; authgate.INTERNAL), and D20's sentence is corrected here: a job already handed over is ended by the cancel's
+  guarded `Board.cancel`, else by `Board._cancel` without a wait. On a full disk the job's own save in `_cancel` fails
+  before any signal: that is `agentjobs.py`'s (not this batch's), handed to the batch stop-anywhere by the
+  coordinator.
+- **Pin moved on purpose:** `tests/test_effect_guard.py::InternalEntryTests` (the callers of each internal entry) names
+  `agentpipes.Pipelines.cancel` among `Board._cancel`'s callers, with the reason beside it.
+- **Regression tests:** `tests/test_agentpipes.py::StopTests::test_a_job_handed_over_while_the_cancel_s_save_fails_is_ended_by_the_cancel`,
+  `::test_a_job_handed_over_while_the_cancel_s_save_fails_is_ended_when_the_guarded_cancel_refuses`.

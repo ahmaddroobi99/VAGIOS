@@ -41,6 +41,7 @@ agent's latest answer when those are newer.
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import json
 import re
@@ -504,7 +505,10 @@ class Pipelines:
                 try:
                     self.jobs.cancel(handed)
                 except Exception:  # noqa: BLE001 - the mark's own failure is what the cancel reports
-                    pass
+                    # The guarded cancel refused or failed (N5 of round 3): Voice OS ends the job no pipeline watches,
+                    # as the start does (no grant is asked).
+                    with contextlib.suppress(Exception):
+                        self.jobs._cancel(handed, wait=False)
             raise
         settled = True
         if live is not None and job is None:

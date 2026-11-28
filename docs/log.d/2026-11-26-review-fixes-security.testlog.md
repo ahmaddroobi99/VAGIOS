@@ -61,6 +61,10 @@ store's search is patched, the installer is a fake; nothing left the machine and
 | 11-28 | `pytest` on test_addon_store, test_agentpipes, test_addon_prompt, test_addon_lookup_gateway, test_m3, test_voice_os, test_dormant_paths, test_effect_guard, test_effect_enforce, test_choose (`fix-r3-pass.txt`) | FAIL, 1 subtest: "bw-team \| Editors' Choice" is refused by `registry.validate` before any question ("argument publisher contains a forbidden character"); the test now pins that refusal (D22). 257 passed, 366 subtests passed |
 | 11-28 | `pytest tests/test_addon_store.py` again (`fix-r3-pass2.txt`) | PASS: 30 passed, 86 subtests passed |
 | 11-28 | `mypy src/voice_os/amo.py src/voice_os/installcap.py src/voice_os/agentpipes.py` (`fix-r3-mypy.txt`); `ruff check` on the six files (`fix-r3-ruff.txt`) | PASS: no issues found in 3 source files; all checks passed |
+| 11-28 | `scripts/gate.py --targeted` on the staged N1, N2, N3 change (`gate16.txt`; the working tree also held the N4/N5 change) | PASS, exit 0 (advisories only). Committed as 72429b94 |
+| 11-28 | `scripts/gate.py --targeted` on the staged N4, N5 change (`gate17.txt`) | FAIL, 1 test: `StopTests::test_a_job_handed_over_while_the_cancel_s_save_fails_is_ended_when_the_guarded_cancel_refuses` (1302 passed; the gate keeps no traceback). gate16 had run the same 60 files on the same working tree and passed |
+| 11-28 | that test and N4's 30 times (`fix-r3-n5-loop.txt`); 20 times with N4's and R5's under 8 busy loops and an fsync writer (`fix-r3-n5-load.txt`); `tests/test_agentpipes.py` (`fix-r3-n5-rerun.txt`); the gate's 60 targeted files with `--tb=long` (`fix-r3-targeted-run.txt`) | PASS every time (60/60, 20/20, 39 passed, 1303 passed): not reproduced. Taken as a stall of the test's own threads past its 5 s synchronisation waits on the swapping machine; those two waits are now the suite's 15 s (`_wait`'s default), the checks of what the product does keep 5 s, and each assertion names what failed |
+| 11-28 | `pytest tests/test_agentpipes.py` after that change (`fix-r3-n5-after.txt`) | PASS: 39 passed, 17 subtests passed |
 
 ## MANUAL-PENDING
 

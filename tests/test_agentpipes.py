@@ -652,6 +652,78 @@ class StopTests(PipelineFixture):
         self.assertTrue(_wait(lambda: _gone(claude.pid), 5))
         self.assertEqual(self.actor.runtime.agent_pipelines._handed, {})
 
+    def _hand_over_while_the_cancel_s_save_fails(self, refused: list[str] | None = None) -> None:
+        """The other order of R5 (N4 of the re-check of 2026-11-28): the start hands its job over WHILE the cancel's own
+        save is failing, so the claim holds a Job when the cancel withdraws it, and the cancel ends that job itself.
+        With ``refused``, the guarded Board.cancel refuses (as an enforce refusal of ``signal`` would; N5) and records
+        each refusal there."""
+        from voice_os import agentpipes
+
+        self.configure("claude", mode="sleep")
+        real_launch = agentjobs.launch
+        real_save = agentpipes.Pipelines.save
+        replies: list[str] = []
+        workers: list[threading.Thread] = []
+        in_save = threading.Event()
+        seen: list[bool] = []
+
+        def save(pipes, pipe):
+            if (pipe.error == "you cancelled it" and not in_save.is_set()
+                    and not threading.current_thread().name.startswith("agent-pipeline-")):
+                in_save.set()
+                # The start's finally runs now and hands its job to the claim; then this save fails (a full disk).
+                # The test's own threads are waited for as long as the suite's _wait (a stalled thread on a loaded
+                # machine is no finding); what the product must do is checked below.
+                seen.append(_wait(lambda: isinstance(pipes._handed.get(pipe.id), Job)))
+                raise OSError(28, "No space left on device")
+            return real_save(pipes, pipe)
+
+        def cancel() -> None:
+            replies.append(self.actor.accept("cancel the pipeline"))
+
+        def launch(arguments, *args, **kwargs):
+            started = real_launch(arguments, *args, **kwargs)
+            if arguments["agent"] == "claude":
+                self.assertTrue(_wait(lambda: self.record("claude") is not None))
+                worker = threading.Thread(target=cancel, name="test-cancel")
+                workers.append(worker)
+                worker.start()
+                self.assertTrue(in_save.wait(15), "the cancel did not reach its save")  # it marked and claimed
+            return started
+
+        def refuse(_board, job, **_kwargs):
+            assert refused is not None
+            refused.append(job.agent)
+            raise PermissionError("the effect guard refused signal")
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(agentpipes.Pipelines, "save", save))
+            stack.enter_context(mock.patch.object(agentjobs, "launch", side_effect=launch))
+            if refused is not None:
+                stack.enter_context(mock.patch.object(Board, "cancel", refuse))
+            self.approve()
+            self.assertTrue(_wait(lambda: bool(workers), 10))
+            workers[0].join(10)
+            for thread in threading.enumerate():
+                if thread.name.startswith("agent-pipeline-"):
+                    thread.join(10)
+        self.assertEqual(seen, [True], "the start did not hand its job over while the save failed")
+        self.assertEqual(replies, ["That did not finish."])
+        claude = {job.agent: job for job in self.board.jobs()}["claude"]
+        self.assertTrue(_wait(lambda: self.board.running() == [], 5), "the handed job runs on with no pipeline")
+        self.assertEqual(self.board.get(claude.id).state, "cancelled")
+        self.assertTrue(_wait(lambda: _gone(claude.pid), 5), "the handed job's process is still there")
+        self.assertEqual(self.actor.runtime.agent_pipelines._handed, {})
+
+    def test_a_job_handed_over_while_the_cancel_s_save_fails_is_ended_by_the_cancel(self):
+        self._hand_over_while_the_cancel_s_save_fails()
+
+    def test_a_job_handed_over_while_the_cancel_s_save_fails_is_ended_when_the_guarded_cancel_refuses(self):
+        # N5 of the re-check of 2026-11-28 (D23): Voice OS ends the job no pipeline watches, as the start does.
+        refused: list[str] = []
+        self._hand_over_while_the_cancel_s_save_fails(refused)
+        self.assertEqual(refused, ["claude"])
+
     def test_a_failed_or_timed_out_step_stops_the_pipeline_and_says_which_step_and_why(self):
         reason = "it ended with exit code 3: starting [withheld] see the docs"
         cases = (

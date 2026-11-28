@@ -140,8 +140,10 @@ class InternalEntryTests(unittest.TestCase):
             "_stop_ours": {"extension.ExtensionInstaller._open", "extension.ExtensionInstaller.install_addon"},
             "_cancel": {"agentjobs.Board.cancel", "agentjobs.Board.start", "agentjobs.Board.stop_all",
                         # the pipeline's own ends of a job it started and cannot keep, or cannot go on with; _start:
-                        # a job Stop or a cancel marked the pipeline against while it started (R7)
-                        "agentpipes.Pipelines.begin", "agentpipes.Pipelines._run", "agentpipes.Pipelines._start"},
+                        # a job Stop or a cancel marked the pipeline against while it started (R7); cancel: a job
+                        # handed over to a cancel whose own save failed, when its guarded Board.cancel refuses (N5)
+                        "agentpipes.Pipelines.begin", "agentpipes.Pipelines._run", "agentpipes.Pipelines._start",
+                        "agentpipes.Pipelines.cancel"},
             "_end_group": {"agentjobs.Board._watch", "agentjobs.Board._watch_adopted", "agentjobs.Board._finish",
                            "agentjobs.Board._cancel", "agentjobs.Board.start"},
         }
