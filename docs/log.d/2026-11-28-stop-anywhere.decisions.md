@@ -146,3 +146,64 @@ Authorisation-visible: it changes when the microphone records.
   answer 1); `tests/test_orb.py::PaintTests::test_the_control_is_drawn_where_it_takes_clicks` asserted
   Reject for Working plus an approval line, the state this finding is about: it now asserts Stop there and Reject for
   the Approval state.
+
+## S8. The owner's eight Stop cases, and a start log that tells "stop requested" from "stopped" (finding C1 of review r1)
+
+- **Item:** W2-D "The owner's acceptance cases for Stop" (DIRECTIVE_11_FINAL_EXECUTION.md section 5), not done in
+  round 0.
+- **Decision (the record):** `Panel.stop_now`, the one method behind the Stop button, Escape, the orb's Stop box, a
+  stop said while a hands-free command runs and `voice-os stop`, writes through `_life` (the start log: stderr,
+  `state/logs/panel.log` when started from the menu) first `stop requested; running: <kinds>` or `stop requested;
+  nothing was running`, then after `Actor.halt` `stopped: <kinds that ended>` and `not stopped yet: <kinds that did
+  not>`. Kinds (`panel.stop_targets`): a command (the window's worker is alive), dictation, a waiting question,
+  N coding-agent jobs; never a heard word or a name, as the start log never holds heard words. A command still ending
+  (its worker says "Stopped." or reaches its next token check) is followed by the 0.7 s timer (`Panel._watch_stop` in
+  `_follow`): `stopped: a command, <s> s after the stop request` once it ended (its worker is no longer alive, or a
+  later turn holds the window's token), or once `not stopped 5 s after the stop request: a command`
+  (`STOP_LATE_SECONDS`). A halt that raises is written `stop failed part way: <error>` and raised as before.
+- **Limit:** a helper process a finished step left running is ended by Stop (its token tracks it) but not named;
+  helpers of a running step are part of "a command". The record reports; what Stop does is unchanged.
+- **Alternatives:** an audit record per Stop (the audit file is the effects' record, and its pins count the records a
+  Stop may write: `tests/test_approvals.py` asserts none for a dropped plan); a timer thread per Stop to see the
+  command end (the follow timer already runs every 0.7 s; no new thread); the command's own `finally` writing the end
+  (four worker paths: the held button, hands-free, the draft insert and schedules).
+- **The eight cases, each driven through `Panel.stop_now` with the real `Actor.halt` on the window stand-in, and in
+  each a program the person started (a sleeper never tracked) still runs afterwards**
+  (`tests/test_stop_anywhere.py::OwnerStopCaseTests`, new), with the existing tests of each:
+  1. Idle, a safe no-op: `::test_stop_while_idle_is_a_safe_no_op` (no audit record, "nothing was running"); existing
+     `tests/test_m4.py::GateTests::test_stop_still_cancels_when_not_drafting`.
+  2. A step executes, the task is cancelled: `::test_stop_while_a_step_runs_cancels_it_ends_its_helper_and_says_when_it_ended`;
+     existing `tests/test_stop_anywhere.py::StopCommandTests::test_a_stop_request_ends_the_step_and_its_helpers`,
+     `tests/test_step_tokens.py::ChildTokenTests::test_stop_cancels_every_child_and_ends_each_childs_helper`,
+     `tests/test_benchmark.py::SuiteTests::test_stop_ends_the_step_and_its_effects_within_half_a_second`.
+  3. A browser operation, only the assistant's own action stops:
+     `::test_stop_during_a_browser_operation_ends_only_voice_os_s_own_action` (the person's Firefox process and window
+     stay, the operation's helper ends, nothing is typed after Stop); existing
+     `tests/test_m1.py::ActorTests::test_stop_during_launch_does_not_focus`,
+     `tests/test_form_submit.py::SubmitOutcomeTests::test_stop_while_the_form_is_read_for_the_press_presses_nothing`,
+     `tests/test_clicks.py::ClickTests::test_stop_before_the_click_means_no_click`,
+     `tests/test_cross_safety.py::CancellationAcrossApprovalAndWindowChange::test_stop_after_a_window_change_runs_nothing_ends_no_app_and_claims_no_success`.
+  4. Dictation, dictation ends: `::test_stop_during_dictation_ends_it`; existing
+     `tests/test_reliability.py::StopTests::test_the_stop_button_reset_ends_field_dictation_too`,
+     `tests/test_m4.py::GateTests::test_global_stop_ends_drafting`.
+  5. A question waits, it is cancelled and a later "approve" runs nothing:
+     `::test_stop_while_a_question_waits_cancels_it_and_a_later_approve_runs_nothing`; existing
+     `tests/test_approvals.py::ActorTests::test_stop_drops_a_waiting_plan_so_a_later_approve_runs_nothing`,
+     `tests/test_reliability.py::StopTests::test_stop_drops_a_waiting_submit_and_ends_dictation`.
+  6. After completion, nothing changes: `::test_stop_after_completion_changes_nothing` (the saved file and the audit
+     file unchanged); existing `tests/test_step_tokens.py::ChildTokenTests::test_stop_ends_a_helper_a_finished_step_left_running`
+     (the one thing a Stop after completion still ends: a helper Voice OS started).
+  7. Twice, the same result: `::test_stop_twice_gives_the_same_result` (same lamp, one "stopped: a command", a third
+     Stop "nothing was running"); existing
+     `tests/test_step_tokens.py::ChildTokenTests::test_a_repeated_stop_signals_nothing_again_even_after_the_helper_exited`.
+  8. A step failing, a clean state afterwards: `::test_stop_while_a_step_is_failing_leaves_a_clean_state` (nothing
+     runs or waits, not paused, no dictation, the next command works); existing
+     `tests/test_contracts.py::StepOutcomeTests::test_a_timed_out_step_stops_the_run_and_is_not_repeated`.
+  The real hands-free path (the coordinator's answer 1): the reviewer's probe SpokenStopRealActProbe, adopted as
+  `tests/test_stop_anywhere.py::SpokenStopTests::
+  test_a_spoken_stop_ends_a_command_of_the_window_s_own_turn_and_other_words_reach_nothing` (the window's real
+  `_hands_free_act`, `_stop_ready` and `_stop_heard`). The `voice-os stop` path of cases 2 and 7:
+  `StopCommandTests::test_a_stop_request_ends_the_step_and_its_helpers`, `::test_the_request_file_is_private_and_removed_once_taken` (two requests, one Stop each).
+  No process Voice OS did not start is signalled: every case above, and
+  `tests/test_procctl.py::RefusalTests::test_the_app_voice_os_runs_inside_is_never_stopped`,
+  `tests/test_step_tokens.py::TaskTimeoutTests::test_a_timeout_after_a_launch_and_a_stop_leave_the_launched_program_running`.

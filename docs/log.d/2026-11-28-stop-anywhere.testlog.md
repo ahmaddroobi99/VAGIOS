@@ -87,3 +87,18 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   subtests passed in 31.36 s; `mypy --strict` of panel.py, orb.py, __main__.py, handsfree.py → no issues
   (r1-green3.txt, all round-1 changes together; each commit's own state is then checked by its gate). PASS.
 - Live: HW-4.12 step 3 (MANUAL-PENDING): after "approve" the box is Stop until the action is over.
+
+## S8. Review r1 C1: the owner's eight Stop cases and the stop record; C4
+
+- Red (r1-red.txt): the eight `OwnerStopCaseTests` fail on the start log (`[] != ['stop requested; ...']`, or an
+  IndexError on the first line); their other assertions are reached only after it. FAIL as expected. The adopted
+  probe `SpokenStopTests::test_a_spoken_stop_ends_a_command_of_the_window_s_own_turn_and_other_words_reach_nothing`
+  passed at 2bb5d793 in the reviewer's run (review-r1-full/probe2.txt) and in r1-red2.txt: it pins the real
+  hands-free path, which round 0 had right.
+- Green: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_orb.py tests/test_handsfree.py
+  tests/test_mic_lost.py tests/test_layla.py tests/test_approvals.py tests/test_reliability.py
+  tests/test_voice_regression.py tests/test_cli_flags.py tests/test_listening_pins.py tests/test_ws_voice.py
+  tests/test_controls.py tests/test_c0_ratchets.py tests/test_effect_guard.py tests/test_voice_os.py` → 310 passed, 586
+  subtests passed in 31.36 s; `mypy --strict` of panel.py, orb.py, __main__.py, handsfree.py → no issues
+  (r1-green3.txt, all round-1 changes together; each commit's own state is then checked by its gate). PASS.
+- C4 (records only): HW-4.11 to HW-4.13 rows in the checklist's summary table; `docs/status.d/mic-lost.md` F4 ticked.

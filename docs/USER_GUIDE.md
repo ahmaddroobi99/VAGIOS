@@ -341,6 +341,14 @@ approves or confirms nothing. Your other programs stay open, as with the button.
 desktop keyboard shortcut to `/home/ahmad/Desktop/OS/voice-os stop` (in Xfce: Settings → Keyboard → Application
 Shortcuts). Voice OS does not set that shortcut for you; it is your desktop setting.
 
+**What a Stop did.** Every Stop, however it was given, writes to Voice OS's log (`state/logs/panel.log` when it was
+started from the menu, else the terminal that started it) a "stop requested" line with what was running (a
+command, dictation, a waiting question, coding-agent jobs: kinds only, never your words), then "stopped" with what
+ended at once and "not stopped yet" with what had not. A command finishing its step is named again when it has
+ended ("stopped: a command, 0.4 s after the stop request"), or once if it has not ended 5 seconds after the Stop
+("not stopped 5 s after the stop request: a command"). With nothing running the line is "stop requested; nothing
+was running", and nothing changes.
+
 Two exceptions:
 
 - While dictating, `stop dictation`, `stop writing`, `stop dictating` and `done writing` end only the dictation

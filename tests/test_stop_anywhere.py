@@ -36,7 +36,8 @@ def _window(actor) -> SimpleNamespace:
         window=SimpleNamespace(get_window=lambda: None), _gdk=FakeGdk(FakeWindow(7, FIREFOX)), _follow_problem="",
         show_details=lambda: shown.append(("details", "")), holding=True, _space_down=True, cancel=actor.cancel,
         actor=actor, pause=SimpleNamespace(set_label=lambda _text: None), hands_free=None,
-        _show=lambda lamp, line: shown.append((lamp, line)), _apply_board=lambda: None, stops=0, shown=shown)
+        _show=lambda lamp, line: shown.append((lamp, line)), _apply_board=lambda: None, stops=0, shown=shown,
+        _worker_alive=False, _stop_watch=None)
 
     def stop_now() -> None:
         window.stops += 1
@@ -398,6 +399,64 @@ class SpokenStopTests(unittest.TestCase):
         self.assertEqual(self.loop.once(), "ignored")
         self.assertEqual(self.outcome, ["run the tests: finished"])
 
+    def test_a_spoken_stop_ends_a_command_of_the_window_s_own_turn_and_other_words_reach_nothing(self):
+        """The reviewer's probe SpokenStopRealActProbe (review r1, adopted at the coordinator's answer 1): the loop wired
+        as Panel._start_hands_free wires it, with the window's real _hands_free_act, _hands_free_ready, _stop_ready and
+        _stop_heard; a command that works until cancelled is stopped by a spoken stop, and "open firefox" and
+        "approve" heard meanwhile reach nothing."""
+        from tests.test_approvals import Clock, Spoken
+        from tests.test_controls import _actor as controls_actor
+        from tests.test_m1 import Desk as PlainDesk
+        from voice_os.handsfree import Gate, HandsFree
+
+        actor = controls_actor(PlainDesk())
+        spoken = Spoken(actor, Clock())
+        fake = spoken._window()
+        fake.holding = False
+        fake.hands_free_on, fake.collect_draft = True, False
+        fake.stops = 0
+
+        def stop_now() -> None:
+            fake.stops += 1
+            fake.cancel.cancel()
+
+        fake.stop_now = stop_now
+        accepted: list[str] = []
+        real_accept = actor.accept
+
+        def accept(text):
+            accepted.append(text)
+            if text != "run the tests":
+                return real_accept(text)
+            end = time.monotonic() + 5
+            try:
+                while time.monotonic() < end:
+                    fake.cancel.check()
+                    time.sleep(0.01)
+            except Cancelled:
+                return "Stopped."
+            return "Still running."
+
+        heard = iter(["open firefox", "approve", "stop"])
+        loop = HandsFree(
+            record=lambda keep: (time.sleep(0.05), SPEECH)[1] if keep() else b"",
+            decode=lambda _a: "layla run the tests", act=lambda text: panel.Panel._hands_free_act(fake, text),
+            ignored=lambda _h: None, ready=lambda: panel.Panel._hands_free_ready(fake), actor=actor, gate=Gate(),
+            sleep=lambda _s: None, stop_ready=lambda: panel.Panel._stop_ready(fake),
+            hear_stop=lambda _a: next(heard, ""), on_stop=lambda: panel.Panel._stop_heard(fake))
+        fake.hands_free = loop
+        out = io.StringIO()
+        began = time.monotonic()
+        with mock.patch.object(actor, "accept", accept), mock.patch.object(panel, "speak", spoken._play), \
+                mock.patch("gi.repository.GLib.idle_add", side_effect=lambda call, *args: call(*args)), \
+                redirect_stdout(out):
+            self.assertEqual(loop.once(), "acted")
+        self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual(accepted, ["run the tests"])
+        self.assertEqual(fake.stops, 1)
+        self.assertNotIn("open firefox", out.getvalue())
+        self.assertNotIn("approve", out.getvalue())
+
     def test_nothing_is_heard_while_layla_speaks(self):
         self.stop_words = ["stop", "stop", "stop"]
         self.speaks_while_running = True  # she speaks the whole time the command runs
@@ -493,6 +552,229 @@ class LostMicrophoneLampTests(unittest.TestCase):
         window = self._lost(delivering=True)
         panel.Panel.toggle_pause(window)
         self.assertEqual(window.shown[-1], ("Paused", panel.PAUSED_LINE))
+
+
+STOPPED_A_COMMAND = r"^stopped: a command, \d+\.\d s after the stop request$"
+
+
+class OwnerStopCaseTests(unittest.TestCase):
+    """The owner's eight Stop cases (DIRECTIVE_11_FINAL_EXECUTION.md section 5; W2-D, 2026-11-28; C1 of review r1),
+    each through Panel.stop_now, the one method behind the Stop button, Escape, the orb's Stop box, a spoken stop and
+    `voice-os stop` (Panel._follow), on the window stand-in with the real Actor.halt. In every case a program the
+    person started (a sleeper this test starts and Voice OS never tracks) runs on afterwards, and the start log
+    (Panel's _life lines) tells "stop requested" (what was running, by kind) apart from "stopped" (what ended), and a
+    command still ending is followed by the 0.7 s timer until it ends."""
+
+    def setUp(self) -> None:
+        self.processes = Processes(self)
+        self.yours = self.processes.start()
+        patcher = mock.patch.object(panel, "STOP_REQUEST", Path(tempfile.mkdtemp()) / "stop.request")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def tearDown(self) -> None:
+        self.assertTrue(running(self.yours), "Stop signalled a program Voice OS never started")
+
+    def _window(self, actor=None) -> SimpleNamespace:
+        actor = actor if actor is not None else _actor(Desk())
+        token = CancelToken()
+        actor.use_cancel(token)
+        window = _window(actor)
+        window.cancel = token
+        return window
+
+    @staticmethod
+    def _logged(call) -> list[str]:
+        """The start-log lines ``call`` writes (Panel's _life: "<time> Voice OS <event>"), events only."""
+        err = io.StringIO()
+        with redirect_stderr(err):
+            call()
+        return [line.split(" Voice OS ", 1)[1] for line in err.getvalue().splitlines() if " Voice OS " in line]
+
+    def _follow(self, window) -> list[str]:
+        return self._logged(lambda: panel.Panel._follow(window))
+
+    def _command(self, window, each=None, failing: bool = False) -> SimpleNamespace:
+        """The window's worker running one step that works until Stop reaches its token, as every step checks it, with
+        a helper process the step started (tracked by the token). Once cancelled it is still "alive" until
+        ``release`` is set, as the window's worker is while it says "Stopped.". ``failing``: the step's tool fails on
+        every try and is tried again."""
+        token = window.cancel
+        helper = self.processes.start()
+        token.track(helper)
+        step = SimpleNamespace(helper=helper, seen=threading.Event(), release=threading.Event(), failures=[])
+        window._worker_alive = True
+
+        def work() -> None:
+            try:
+                while True:
+                    token.check()
+                    if each is not None:
+                        each()
+                    if failing:
+                        try:
+                            raise OSError(5, "Input/output error")
+                        except OSError as exc:
+                            step.failures.append(exc)
+                    time.sleep(0.01)
+            except Cancelled:
+                step.seen.set()
+                step.release.wait(5)
+            finally:
+                window._worker_alive = False
+
+        step.thread = threading.Thread(target=work, daemon=True)
+        step.thread.start()
+        return step
+
+    def _saved(self):
+        """An actor with a save waiting for "approve" (the runtime's question), and the hands-free turns to answer."""
+        from tests.test_approvals import Clock, Spoken
+        from tests.test_controls import _actor as controls_actor
+        from tests.test_m1 import Desk as PlainDesk
+
+        home = Path(tempfile.mkdtemp())
+        (home / "Documents").mkdir()
+        actor = controls_actor(PlainDesk())
+        actor.runtime.home = home
+        clock = Clock()
+        actor.runtime.clock = clock
+        actor.runtime.notes["reports"] = [("Page one", "First finding.", "https://example.org/one")]
+        spoken = Spoken(actor, clock)
+        self.assertIn("Say approve", spoken.hands_free("save the summary to a text file called robotics findings"))
+        return actor, spoken, home / "Documents" / "robotics-findings.txt"
+
+    def test_stop_while_idle_is_a_safe_no_op(self):
+        window = self._window()
+        audit = list(window.actor.runtime.audit.records)
+        self.assertEqual(self._logged(window.stop_now), ["stop requested; nothing was running"])
+        self.assertEqual(window.shown[-1], ("Idle", "Stopped. The microphone is off."))
+        self.assertEqual(window.actor.runtime.audit.records, audit)
+        self.assertIsNone(window.actor.approvals.waiting())
+        self.assertEqual(self._follow(window), [])
+
+    def test_stop_while_a_step_runs_cancels_it_ends_its_helper_and_says_when_it_ended(self):
+        window = self._window()
+        step = self._command(window)
+        self.assertEqual(self._logged(window.stop_now), ["stop requested; running: a command",
+                                                          "not stopped yet: a command"])
+        self.assertTrue(step.seen.wait(3), "the running step went on after Stop")
+        self.assertTrue(ended(step.helper), "the step's helper outlived Stop")
+        self.assertEqual(self._follow(window), [])  # still saying "Stopped."
+        with mock.patch.object(panel, "STOP_LATE_SECONDS", 0.0):
+            self.assertEqual(self._follow(window), ["not stopped 0 s after the stop request: a command"])
+            self.assertEqual(self._follow(window), [])  # said once
+        step.release.set()
+        step.thread.join(5)
+        lines = self._follow(window)
+        self.assertEqual(len(lines), 1, lines)
+        self.assertRegex(lines[0], STOPPED_A_COMMAND)
+        self.assertEqual(self._follow(window), [])
+
+    def test_stop_during_a_browser_operation_ends_only_voice_os_s_own_action(self):
+        from tests.test_dictation import _firefox
+
+        desk, firefox_window, _panel_window, page = _firefox()
+        firefox = self.processes.start()  # the person's Firefox, which the step types into: never Voice OS's
+        window = self._window(_actor(desk))
+        typed: list[str] = []
+        step = self._command(window, each=lambda: typed.append("x"))
+        deadline = time.monotonic() + 3
+        while not typed and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(self._logged(window.stop_now)[0], "stop requested; running: a command")
+        self.assertTrue(step.seen.wait(3))
+        count = len(typed)
+        time.sleep(0.1)
+        self.assertEqual(len(typed), count, "the browser operation went on typing after Stop")
+        self.assertTrue(ended(step.helper), "the operation's own helper outlived Stop")
+        self.assertTrue(running(firefox), "Stop ended the person's browser")
+        self.assertIn(firefox_window, desk.windows, "Stop closed the browser window")
+        self.assertEqual(page.text, "")
+        step.release.set()
+        step.thread.join(5)
+        self.assertRegex(self._follow(window)[0], STOPPED_A_COMMAND)
+
+    def test_stop_during_dictation_ends_it(self):
+        from tests.test_reliability import _form
+
+        desk, name, _comment, actor = _form()
+        actor.accept("start dictation")
+        self.assertTrue(actor.field.drafting)
+        pastes = len(desk.pastes)
+        window = self._window(actor)
+        self.assertEqual(self._logged(window.stop_now), ["stop requested; running: dictation", "stopped: dictation"])
+        self.assertFalse(actor.field.drafting)
+        self.assertEqual(len(desk.pastes), pastes)
+        self.assertEqual(name.text, "")
+
+    def test_stop_while_a_question_waits_cancels_it_and_a_later_approve_runs_nothing(self):
+        actor, spoken, made = self._saved()
+        self.assertIsNotNone(actor.approvals.waiting())
+        window = self._window(actor)
+        self.assertEqual(self._logged(window.stop_now), ["stop requested; running: a waiting question",
+                                                          "stopped: a waiting question"])
+        self.assertIsNone(actor.approvals.waiting())
+        self.assertIsNone(actor.runtime.pending)
+        spoken.hands_free("approve")
+        self.assertFalse(made.exists(), "an approve after Stop ran the question Stop cancelled")
+
+    def test_stop_after_completion_changes_nothing(self):
+        actor, spoken, made = self._saved()
+        spoken.clock.now += 1.0
+        spoken.hands_free("approve")
+        self.assertTrue(made.is_file())
+        content = made.read_bytes()
+        audit = list(actor.runtime.audit.records)
+        window = self._window(actor)
+        self.assertEqual(self._logged(window.stop_now), ["stop requested; nothing was running"])
+        self.assertEqual(made.read_bytes(), content)
+        self.assertEqual(actor.runtime.audit.records, audit)
+        self.assertEqual(window.shown[-1], ("Idle", "Stopped. The microphone is off."))
+
+    def test_stop_twice_gives_the_same_result(self):
+        window = self._window()
+        step = self._command(window)
+        first = self._logged(window.stop_now)
+        shown = window.shown[-1]
+        self.assertTrue(step.seen.wait(3))
+        second = self._logged(window.stop_now)  # pressed again while the command still says "Stopped."
+        self.assertEqual(first, ["stop requested; running: a command", "not stopped yet: a command"])
+        self.assertEqual(second, first)
+        self.assertEqual(window.shown[-1], shown)
+        self.assertTrue(ended(step.helper))
+        step.release.set()
+        step.thread.join(5)
+        lines = self._follow(window)
+        self.assertEqual(len(lines), 1, lines)  # one command, one end
+        self.assertRegex(lines[0], STOPPED_A_COMMAND)
+        self.assertEqual(self._logged(window.stop_now), ["stop requested; nothing was running"])  # and once more
+        self.assertEqual(window.shown[-1], shown)
+
+    def test_stop_while_a_step_is_failing_leaves_a_clean_state(self):
+        from tests.test_reliability import _form
+
+        _desk, _name, _comment, actor = _form()
+        window = self._window(actor)
+        step = self._command(window, failing=True)
+        deadline = time.monotonic() + 3
+        while not step.failures and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue(step.failures)
+        self.assertEqual(self._logged(window.stop_now)[0], "stop requested; running: a command")
+        self.assertTrue(step.seen.wait(3))
+        self.assertTrue(ended(step.helper))
+        step.release.set()
+        step.thread.join(5)
+        self.assertRegex(self._follow(window)[0], STOPPED_A_COMMAND)
+        # A clean state: nothing runs or waits, nothing is paused or dictated, and the next command works.
+        self.assertFalse(window._worker_alive)
+        self.assertIsNone(actor.approvals.waiting())
+        self.assertIsNone(actor.runtime.pending)
+        self.assertEqual((actor.phase, actor.paused, actor.field.drafting), ("idle", False, False))
+        actor.use_cancel(CancelToken())  # the window gives every turn a fresh token
+        actor.accept("start dictation")
+        self.assertTrue(actor.field.drafting)
 
 
 class _Started(Exception):

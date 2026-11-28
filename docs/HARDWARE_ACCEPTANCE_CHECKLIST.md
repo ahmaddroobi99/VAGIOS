@@ -1185,6 +1185,9 @@ All pending (not run). No live, hardware, microphone, Bridge-pairing, agent-job 
 | HW-4.8 | Two terminals | 4 | pending (not run) |
 | HW-4.9 | Task timeout | 4 | pending (not run) |
 | HW-4.10 | Crash recovery | 4 | pending (not run) |
+| HW-4.11 | Stop from outside the window (`voice-os stop`) | 4 | pending (not run) |
+| HW-4.12 | The orb's Stop and Reject boxes | 4 | pending (not run) |
+| HW-4.13 | A spoken stop while a command runs (hands-free) | 4 | pending (not run) |
 | HW-5.1 | Save: approval binds the window | 5 | pending (not run); blocked until `feat/p8-contract` is merged |
 | HW-5.2 | Same-title tabs | 5 | pending (not run); blocked until merged |
 | HW-5.3 | Form field edited before approval | 5 | pending (not run); blocked until merged |

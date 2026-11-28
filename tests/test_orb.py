@@ -604,7 +604,8 @@ class FollowTimerTests(unittest.TestCase):
         fake = SimpleNamespace(
             _closed=False, orb=orb_window, overlay=SimpleNamespace(xid=lambda: None, follow=lambda _front: None),
             window=SimpleNamespace(get_window=lambda: None), _gdk=FakeGdk(FakeWindow(7, FIREFOX)),
-            _follow_problem="", show_details=lambda: shown.append("details"))
+            _follow_problem="", show_details=lambda: shown.append("details"),
+            _stop_watch=None)  # no Stop to follow (Panel._watch_stop)
         return fake, shown
 
     def test_a_second_launch_shows_the_details_and_the_orb_goes_under_the_window_in_front(self):

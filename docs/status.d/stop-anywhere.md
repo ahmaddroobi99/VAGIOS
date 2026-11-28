@@ -21,6 +21,10 @@
   - [x] Review r1 S1: from the moment the person approved, the orb's box is Stop, never a dead Reject (decision S7) →
     `tests/test_stop_anywhere.py::OrbControlTests::test_while_an_approved_form_fill_runs_the_orb_offers_stop_not_reject`,
     `::test_while_an_approved_file_save_is_written_the_orb_offers_stop_not_reject`
+  - [x] The owner's eight Stop cases, and a start log that tells "stop requested" from "stopped" (review r1 C1,
+    decision S8) → `tests/test_stop_anywhere.py::OwnerStopCaseTests` (eight tests), the real hands-free path
+    `SpokenStopTests::test_a_spoken_stop_ends_a_command_of_the_window_s_own_turn_and_other_words_reach_nothing`
+  - [x] Review r1 C4: HW-4.11 to HW-4.13 in the checklist's summary table; mic-lost F4 ticked in `mic-lost.md`
   - DESK-06 (Planning state) deferred by the coordinator on 2026-11-28; `voice-os status` moved to W5-F.
 - Next step: none in this section; review and merge by the coordinator. Live checks HW-4.11, HW-4.12, HW-4.13 are
   MANUAL-PENDING for the owner.
