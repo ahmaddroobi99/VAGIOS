@@ -931,6 +931,13 @@ The wordings of your directive work as said (since 2026-11-28, tried on fakes on
 the project's tests and waits for `approve`. `open my project in vs code, check the git status, run the tests, and
 summarize the failures` is planned as those four steps. `open the voice os repository` still opens the GitHub page.
 
+Ask about an approved project by its name (since 2026-11-28, tried on fakes only): `what changed in voice os`,
+`show the git status of voice os`, `is my voice os repository clean`, `what branch is voice os on`, and the same
+with `classroom os`. With the project in view, `what changed in the project` and `what changed since the last
+commit`. The name is looked up on this computer in `config/approved-roots.txt` by the whole name (capitals, spaces
+and hyphens do not matter: `voice os` is `voice-os`); no model is asked and nothing is sent anywhere. A name that is
+no approved project is answered with "… is not an approved project. Approved projects are voice-os, classroomos."
+
 ### Results lists
 
 After a web search or a YouTube search:

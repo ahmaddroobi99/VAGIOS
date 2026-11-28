@@ -6,10 +6,18 @@ its tiers, its audit records), with the fakes the neighbouring tests use (tests.
 
 from __future__ import annotations
 
+import shutil
+import subprocess
+import tempfile
 import unittest
+from pathlib import Path
+from unittest import mock
 
 from tests.test_controls import _actor
+from tests.test_dictation import Desk
+from voice_os.files import load_library
 from voice_os.parse import parse
+from voice_os.ptt import Actor
 
 
 def _planned(phrase: str) -> list[tuple[str, int]]:
@@ -75,6 +83,84 @@ class WordingTests(unittest.TestCase):
                        "summarize the failures", "summarize the result", "run the existing test suite"):
             with self.subTest(phrase=phrase):
                 self.assertIn(phrase, phrases)
+
+
+
+def _repository(root: Path) -> Path:
+    """A scratch git repository with one committed file, clean; never the person's own repository."""
+    root.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    (root / "app.py").write_text("x = 1\n", encoding="utf-8")
+    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
+    subprocess.run([*git, "add", "app.py"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "first"], check=True)
+    return root
+
+
+class _Projects(unittest.TestCase):
+    """Two approved projects as the owner's config lists them (voice-os, classroomos), each a scratch repository."""
+
+    def setUp(self) -> None:
+        self.base = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.base, True)
+        self.voice = _repository(self.base / "voice-os")
+        self.classroom = _repository(self.base / "ClassroomOS")
+        self.roots = self.base / "approved-roots.txt"
+        self.roots.write_text(f"voice-os\t{self.voice}\nclassroomos\t{self.classroom}\n", encoding="utf-8")
+        self.desk = Desk()
+        self.desk.add("voice-os voice-os", "Voice OS")
+
+    def in_view(self, title: str) -> None:
+        """A VS Code window in front, as projects.current_project reads it."""
+        wid = self.desk.add("code com.microsoft.vscode", title)
+        self.desk.order = [wid, *[other for other in self.desk.order if other != wid]]
+
+    def say(self, *phrases: str, actor=None) -> tuple[list[str], list[tuple[str, dict]], int]:
+        """What Layla says to each phrase, the capabilities run with their arguments, and how often a model was asked."""
+        actor = actor or _actor(self.desk, files=load_library(self.roots))
+        asked = mock.Mock(return_value="a model was asked")
+        with mock.patch.object(Actor, "_model_plan", asked), mock.patch.object(Actor, "_answer", asked):
+            said = [actor.accept(phrase) for phrase in phrases]
+        ran = [(str(record["capability"]), dict(record.get("arguments") or {})) for record in actor.runtime.audit.records
+               if record.get("capability")]
+        return said, ran, asked.call_count
+
+
+class ProjectNameTests(_Projects):
+    def test_an_approved_project_is_found_by_its_spoken_name_without_a_model(self) -> None:
+        clean = "On branch main: nothing has changed since the last commit."
+        for phrase, project in (("what changed in voice os", "voice-os"), ("what changed in Voice OS", "voice-os"),
+                                ("what changed in voice-os", "voice-os"), ("show the git status of voice-os", "voice-os"),
+                                ("is my voice os repository clean", "voice-os"), ("what branch is voice os on", "voice-os"),
+                                ("what changed in classroom os", "classroomos"),
+                                ("what changed in voice os since the last commit", "voice-os")):
+            with self.subTest(phrase=phrase):
+                said, ran, models = self.say(phrase)
+                self.assertEqual(said, [f"In {project}. {clean}"])
+                self.assertEqual([name for name, _arguments in ran], ["project_changes"])
+                self.assertEqual(models, 0)
+        self.in_view("app.py - voice-os - Visual Studio Code")
+        for phrase in ("what changed in the project", "what changed since the last commit"):
+            with self.subTest(phrase=phrase, in_view=True):
+                said, ran, models = self.say(phrase)
+                self.assertEqual((said, [name for name, _ in ran], models), ([f"In voice-os. {clean}"], ["project_changes"], 0))
+
+    def test_a_part_of_a_name_matches_nothing(self) -> None:
+        for phrase, shown in (("what changed in os", "os"), ("what changed in voice", "voice"),
+                              ("is my os repository clean", "os")):
+            with self.subTest(phrase=phrase):
+                said, _ran, models = self.say(phrase)
+                self.assertEqual(said, [f"{shown} is not an approved project. Approved projects are voice-os, classroomos."])
+                self.assertEqual(models, 0)
+
+    def test_no_match_says_so_and_asks_no_model(self) -> None:
+        for phrase in ("what changed in robotics lab", "is my robotics lab repository clean",
+                       "what branch is robotics lab on", "show the git status of robotics lab"):
+            with self.subTest(phrase=phrase):
+                said, _ran, models = self.say(phrase)
+                self.assertEqual(said, ["robotics lab is not an approved project. Approved projects are voice-os, classroomos."])
+                self.assertEqual(models, 0)
+                self.assertNotIn("Say approve", said[0])
 
 
 if __name__ == "__main__":

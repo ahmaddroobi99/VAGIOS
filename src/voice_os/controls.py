@@ -455,8 +455,22 @@ _ASKED_CURRENT = frozenset({"current", "current project", "current repository", 
 _ASKED_RESULTS = frozenset({"summarize the failures", "summarize the result", "summarize the results",
                             "summarize the test results", "summarize the test failures"})
 _ASKED_RUN_TESTS = frozenset({"run the existing test suite", "run the test suite", "run the existing tests"})
+# DIRECTIVE_10 Phase D: a repository question with an approved project's spoken name is answered on this computer
+# ("what changed in voice os", "is my voice os repository clean", "what branch is voice os on"); the name is resolved
+# by projects.resolve, never by a model. "what changed since the last commit" is the project in view.
+_ASKED_NAME = r"(?:the |my |this )?(?P<name>[a-z0-9][a-z0-9 .'-]{0,40}?)(?: project| repository| repo| folder)?"
+_ASKED_REPO_QUESTIONS = (
+    re.compile(rf"^what (?:has )?changed in {_ASKED_NAME}(?: since (?:the |my )?last commit)?$"),
+    re.compile(rf"^is {_ASKED_NAME} clean$"),
+    re.compile(rf"^(?:what|which) branch is {_ASKED_NAME} on$"),
+)
+_ASKED_SINCE = frozenset({"what changed since the last commit", "what has changed since the last commit",
+                          "what changed since my last commit"})
+# Phrases for the grammar with the name of a project; parse.command_phrases adds them for each spoken name too.
+ASKED_NAMED = ("what changed in {name}", "is my {name} repository clean", "what branch is {name} on",
+               "show the git status of {name}")
 _ASKED_GRAMMAR = ("check the git status", "show the git status of my current repository", *sorted(_ASKED_RESULTS),
-                  *sorted(_ASKED_RUN_TESTS))
+                  *sorted(_ASKED_RUN_TESTS), *sorted(_ASKED_SINCE), *(form.format(name="voice os") for form in ASKED_NAMED))
 
 
 def _asked(phrase: str) -> Control | None:
@@ -465,7 +479,10 @@ def _asked(phrase: str) -> Control | None:
         return Control(TEST_RESULTS, {})
     if phrase in _ASKED_RUN_TESTS:
         return Control(RUN_TESTS, {"project": "this"})
-    found = _ASKED_GIT_STATUS.match(phrase)
+    if phrase in _ASKED_SINCE:
+        return Control(PROJECT_CHANGES, {"project": "this"})
+    found = _ASKED_GIT_STATUS.match(phrase) or next(
+        (match for match in (form.match(phrase) for form in _ASKED_REPO_QUESTIONS) if match), None)
     if found is None:
         return None
     name = (found.group("name") or "").strip()

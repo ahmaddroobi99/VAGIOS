@@ -639,6 +639,7 @@ propose tests for the add function     a new tests/test_<name>.py, written only 
 explain this file                      the file open in VS Code, by the local model
 why did the tests fail                 the last failing run explained (or its failure lines without a model)
 what changed in the project            git status of the approved project, read only
+what changed in voice os               the same for the approved project named, found on this computer
 open the file ops dot py at line twelve
 ```
 

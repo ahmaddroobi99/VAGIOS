@@ -28,3 +28,22 @@ or shown on the desktop.
 - Gate (`asked-skills/gate2.txt`): FAIL, one test, `tests/test_c1_contracts.py::HandsFreeConformanceTests::test_the_phrases_that_act_without_her_name_are_the_pinned_ones`:
   the seven tier 0 phrases above now act without her name. Meant (decisions file, "Hands-free"); the fixture and the
   count were moved by those seven. Gate again: `asked-skills/gate3.txt`.
+
+## Item: an approved project found by its own name
+
+- Reproduction through the real actor on fakes (`dry.py`, no model configured; `asked-skills/dry2.txt`): "what
+  changed in voice os", "what changed in classroom os", "is my voice os repository clean", "what branch is voice os
+  on", "what changed since the last commit": "No command does that, and answering questions needs a language
+  model" (the model path). FAIL as expected.
+- Red: `tests/test_asked_skills.py::ProjectNameTests` run against an export of the code at 5ce45288 (the new test
+  file copied in; `asked-skills/item2-red.txt`): 15 failed (every phrase of the three tests, including "what
+  changed in os", "what changed in voice" and "is my os repository clean", which reached the model path). FAIL as
+  expected.
+- Focused, first run (`asked-skills/item2-focused-1.txt`): 4 failed, 151 passed: the test's own check
+  `assertNotIn("approve", …)` matched the word "approved" in the expected sentence; changed to "Say approve" (the
+  consent question's words), the product unchanged.
+- Focused (`asked-skills/item2-focused.txt`, `run-item2b.sh`: test_asked_skills, test_controls, test_voice_regression,
+  test_projects, test_codehelp, test_c1_contracts, test_clispeak, test_release_docs, test_acceptance_procedures,
+  test_parse_golden): 178 passed, 1620 subtests passed. PASS.
+- Words of the new grammar phrases in the small model (`vosk_model_find_word`: what, changed, in, voice, os, is, my,
+  repository, clean, branch, on, show, the, git, status, of, since, last, commit, has, classroom): none missing. PASS.

@@ -69,3 +69,29 @@ person will meet.
   still needs her name. Pins moved, by exactly those seven: `tests/fixtures/direct-phrases.txt` (seven lines added)
   and `tests/test_c1_contracts.py::HandsFreeConformanceTests::test_the_phrases_that_act_without_her_name_are_the_pinned_ones`
   (434 to 441, and its hash).
+
+## Item: an approved project found by its own name (the first item of the section)
+
+- **Grammar (`controls.py`, the `_asked` block):** "what changed in <name>" (with "has", and "since the last
+  commit" after it), "is <name> clean" (and "is my <name> repository clean"), "what / which branch is <name> on",
+  and "what changed since the last commit" (the project in view) plan `project_changes` with the name as said;
+  "the project", "this project", "my repository" and the like mean the project in view, as before. The name is
+  resolved by `projects.resolve`, on this computer, by the whole name with case, spaces and hyphens removed
+  (`files._key`): "voice os", "voice-os" and "Voice OS" are all `voice-os`. `project_changes`' reply already names
+  the branch and whether anything changed, so "is … clean" and "what branch is … on" need no new capability.
+- **Old → new for the person:** before, these wordings went to the model (an answer, or a plan; live: a cloud
+  question to find the folder). Now they are answered from git locally, or, for a name that is no approved project,
+  with the existing sentence "<name> is not an approved project. Approved projects are …". "what changed in <any
+  words>" is now always this project question (it was a question for the model): a general question in that form
+  gets the not-approved sentence. No tier moves (tier 0, read only); no new refusal wording.
+- **Grammar words:** the phrases with "voice os" and each name of `config/spoken-names.txt` enter the command
+  grammar (`parse.command_phrases`, one line in its spoken-names loop: the file answer 1 allows for "making a phrase
+  heard"), so the small model can hear the name inside them.
+- **Regression tests:** `tests/test_asked_skills.py::ProjectNameTests` (each directive phrase through the actor:
+  the reply, the capability run, no model asked); `tests/test_codehelp.py`, `tests/test_projects.py`,
+  `tests/test_controls.py`, `tests/test_voice_regression.py` unchanged and green.
+- **Hands-free:** eleven of these grammar phrases are tier 0 reads and act without her name, as "what changed in the
+  project" does: "what changed in", "is my … repository clean", "what branch is … on" and "show the git status of"
+  for voice os and classroom os, and "what changed since the last commit", "what changed since my last commit",
+  "what has changed since the last commit". Pins moved by exactly those eleven: `tests/fixtures/direct-phrases.txt`
+  and the count in `tests/test_c1_contracts.py::HandsFreeConformanceTests` (441 to 452, and its hash).

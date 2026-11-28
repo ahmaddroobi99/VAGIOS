@@ -105,6 +105,8 @@ is claude done
 is dark mode on
 is firefox responding
 is mousepad responding
+is my classroom os repository clean
+is my voice os repository clean
 is night light on
 is vs code responding
 list my editor extensions
@@ -342,7 +344,9 @@ show the console
 show the details
 show the editor settings
 show the extensions
+show the git status of classroom os
 show the git status of my current repository
+show the git status of voice os
 show the history
 show the last five commits
 show the output
@@ -392,10 +396,16 @@ watch later
 what are my options
 what are the agents doing
 what are the results
+what branch is classroom os on
+what branch is voice os on
 what can i click
 what can i do here
 what can i say
+what changed in classroom os
 what changed in the project
+what changed in voice os
+what changed since my last commit
+what changed since the last commit
 what did claude say
 what did codex say
 what did i download
@@ -406,6 +416,7 @@ what do you remember about this task
 what failed
 what folders are here
 what folders are on my desktop
+what has changed since the last commit
 what is inside lab projects
 what is my default browser
 what is my desktop theme
