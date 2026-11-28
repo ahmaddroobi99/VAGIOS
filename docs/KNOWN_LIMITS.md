@@ -138,6 +138,9 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
   amounts are yours).
 - Task history keeps the newest 200 tasks; there is no retention setting or export, and the audit log is not rotated
   (detailed-b MEM-006, next-steps F-5).
+- The logs of commands and test runs (`state/commands`, `state/test-runs`) keep the newest 200 in each folder (a log
+  changed in the last 16 minutes is never removed); a line that may hold a key or a password is `[withheld]` in them,
+  as in the reply. There is no retention setting (W5-I B4).
 - Files and folders in `state/` that existed before Voice OS made its own private keep their old modes until you
   `chmod` them (README "Private state"; detailed-b MEM-001).
 

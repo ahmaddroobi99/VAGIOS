@@ -72,6 +72,13 @@ LOGS = STATE / "commands"
 NOT_KEPT = "not kept: this session changes no files"
 READ_SECONDS = 30.0
 WORK_SECONDS = 900.0
+# How many logs each log folder keeps (state/commands, state/test-runs), the newest by their last change (W5-I B4,
+# docs/log.d/2026-11-28-scrubbed-logs.decisions.md E4).
+KEPT_LOGS = 200
+# A log changed more recently than the longest a command or a test run may take may still be written: never removed.
+RUNNING_SECONDS = WORK_SECONDS + 60.0
+# A run's log when its output could not be scrubbed: none is written (fail closed).
+NOT_SCRUBBED = "not kept: its output could not be checked for secrets"
 SPOKEN_LINES = 4
 OBSERVED_CHARS = 2400
 MAX_LINE = 200
@@ -464,6 +471,48 @@ def _shown_lines(lines: list[str]) -> list[str]:
     return shown
 
 
+def _log_text(header: str, output: str) -> str:
+    """What a log may hold: its header line and the output as the reply shows them (_shown_lines)."""
+    return "\n".join(_shown_lines([header, *output.splitlines()])) + "\n"
+
+
+def write_log(log: Path, header: str, output: str) -> str:
+    """Write ``log`` (mode 600) through the reply's scrubber, then prune its folder: the log's path, or NOT_SCRUBBED
+    when the scrubber failed and nothing was written (W5-I B4, E4: a log never holds what the reply withholds)."""
+    try:
+        text = _log_text(header, output)
+    except Exception:
+        return NOT_SCRUBBED
+    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
+        handle.write(text)
+    prune_logs(log.parent)
+    return str(log)
+
+
+def prune_logs(folder: Path) -> None:
+    """Remove the oldest ``*.log`` files in ``folder`` beyond the newest KEPT_LOGS: only regular files directly in it (a
+    link is never followed or removed; a folder that is a link is left alone), never one changed in the last
+    RUNNING_SECONDS, which a run may still be writing. A failure leaves the logs."""
+    try:
+        if folder.is_symlink():
+            return
+        logs: list[tuple[float, str]] = []
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if entry.name.endswith(".log") and entry.is_file(follow_symlinks=False):
+                    logs.append((entry.stat(follow_symlinks=False).st_mtime, entry.name))
+    except OSError:
+        return
+    logs.sort(reverse=True)
+    recent = time.time() - RUNNING_SECONDS
+    for changed, name in logs[KEPT_LOGS:]:
+        if changed < recent:
+            try:
+                (folder / name).unlink()
+            except OSError:
+                continue
+
+
 def _command_environment() -> dict[str, str]:
     """The environment without secret-looking names, and without git's numbered config variables.
 
@@ -661,9 +710,8 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     if keeps(ctx):
         # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod. A
         # read-only session keeps no log (voice_os.policy.persists): the output is said and held for the session.
-        with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
-            handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
-        kept = str(log)
+        # Scrubbed as the reply is, or not written at all, and the folder pruned (W5-I B4, E4).
+        kept = write_log(log, f"$ {checked.shown()}  (in {folder})", output)
     ctx.cancel.check()
     run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, kept, timed_out)
     ctx.notes["command"] = run

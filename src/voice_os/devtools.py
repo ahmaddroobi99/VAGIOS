@@ -30,7 +30,7 @@ from voice_os.cancel import CancelToken, end_group
 from voice_os.files import SKIP_DIRS, ApprovedRoot, confined_file, safe_text, safe_text_from_file
 # What a project declares is read in voice_os.files; these two are asked of this module too (voice_os.patches).
 from voice_os.files import TestCommand as TestCommand, declared_tests as declared_tests
-from voice_os.paths import STATE, open_private, private_dir
+from voice_os.paths import STATE, private_dir
 from voice_os.projects import resolve
 from voice_os.authgate import require
 
@@ -280,12 +280,14 @@ def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun
     ctx.cancel.untrack(process)
     output = output_bytes.decode("utf-8", errors="replace")
     log = RUNS / f"{root.name}-{time.strftime('%Y%m%d-%H%M%S')}.log"
-    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
-        handle.write(f"$ {command.shown()}  (in {root.path})\n{output}")
+    # Scrubbed as a command's log is, or not written at all, and the folder pruned (W5-I B4, E4).
+    from voice_os.commands import write_log
+
+    kept = write_log(log, f"$ {command.shown()}  (in {root.path})", output)
     ctx.cancel.check()
     counts, failed = summarize(command.kind, output)
     run = TestRun(root.name, command.shown(), process.returncode, time.monotonic() - started, counts, failed,
-                  str(log), timed_out)
+                  kept, timed_out)
     ctx.notes["tests"] = run
     return run
 

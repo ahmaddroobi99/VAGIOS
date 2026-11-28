@@ -168,3 +168,42 @@ after a page was read; with `cloud_page_text no` the tab's title is no longer se
 `test_a_command_planned_from_a_page_title_waits_for_approve_and_runs_nothing`,
 `test_on_the_local_model_a_title_borne_command_asks`,
 `test_with_cloud_page_text_no_a_page_title_is_not_sent_to_a_cloud_model`.
+
+## E4. B4: command and test-run logs are written through the reply's scrubber, and pruned
+
+**Today (at the S3 commit).** `commands.run_command` writes `$ <command>  (in <folder>)` and the raw output to
+`state/commands/<project>-<stamp>-<program>.log`, and `devtools.execute_tests` does the same in `state/test-runs`.
+The reply (`CommandRun.lines`) and the model's copy (`CommandRun.observed`) withhold a secret-looking line, but the
+log keeps it in clear (panel B, B4; `panel/B/spike_cmdlog.log`: `password: hunter2-not-real` in a 600 log). No code
+removes either folder's files (the live `state/commands` held 314 logs on 2026-11-27).
+
+**After.**
+
+- Both logs are written through `commands._shown_lines`, the scrubber the reply and the model's copy use (one helper,
+  `commands.write_log`, used by both writers): a line that may hold a key or a password is `[withheld]`, every line
+  of a private key block too. The header line goes through it as well (a header that would be cut is withheld, so
+  `agentjobs.latest_test_output` then does not find that log: fail closed).
+- Fail closed: when the scrubber raises, no log is written at all; the run's `log` says
+  "not kept: its output could not be checked for secrets" (`commands.NOT_SCRUBBED`). The reply is unchanged.
+- Pruning, after each log is written, in that log's folder: the newest `KEPT_LOGS` = 200 logs stay (a count, as the
+  task history keeps 200 tasks; the live folder's 314 fit about two months of use). A log whose last change is younger
+  than `RUNNING_SECONDS` (the longest any command or test run may take, `WORK_SECONDS` 900 s, plus a minute) is never
+  removed, whatever the count: today a log is written only after its command ended, so this protects a log another
+  Voice OS process (a second session, the console) is writing at that moment. Only regular `*.log` files directly in
+  the folder are counted or removed; a link is never followed and never removed (`os.scandir`, `follow_symlinks=False`),
+  and a folder that is itself a link is not pruned. A failure to list or remove leaves the logs (it never stops the
+  command's reply).
+
+**Not changed.** No tier moves, no question is added or removed. The reply, the model's copy and the 600 mode are as
+before. A read-only session still keeps no command log (`policy.keeps`).
+
+**Alternatives.** (a) Keep the raw output only in memory (the panel's second option): `agentjobs.latest_test_output`
+reads these logs to give an agent the last test output, so the logs are needed. (b) A bounded age instead of a count: a
+person who runs few commands would lose a log he still wants; a count bounds the disk use directly. (c) Scrub with
+`files.scrub_text` (spans, not lines): the reply withholds whole lines, and a log must not say more than the reply.
+
+**Regression tests.** tests/test_scrubbed_logs.py CommandLogTests `test_a_printed_key_is_not_written_to_the_log`,
+`test_a_private_key_block_is_withheld_whole_in_the_log`, `test_when_the_scrubber_fails_no_log_is_written`,
+`test_old_logs_are_pruned_and_a_running_one_is_kept`; TestRunLogTests
+`test_a_key_a_test_prints_is_not_written_to_the_test_run_log`, `test_when_the_scrubber_fails_no_test_run_log_is_written`.
+docs/KNOWN_LIMITS.md says the bound.

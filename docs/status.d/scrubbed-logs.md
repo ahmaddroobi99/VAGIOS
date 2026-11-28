@@ -12,8 +12,9 @@ Checklist (requirement or finding → test):
   test_with_route_lines_for_check_and_plan_the_question_names_both_and_only_they_get_the_text
 - [x] S3 (review r1 of W5-S): a page's title is page text for the step check (E3) →
   tests/test_untrusted_steps.py::TitleTests (3 tests)
-- [ ] B4 (panel B): command and test-run logs written through the scrubber, and pruned
+- [x] B4 (panel B): command and test-run logs written through the scrubber, and pruned (E4) →
+  tests/test_scrubbed_logs.py::CommandLogTests (4 tests), ::TestRunLogTests (2 tests)
 - [ ] B5 (panel B): every configured provider's key shape is scrubbed
 - [ ] B6 (panel B): the fix-the-tests question says model-written code runs unseen
 
-Blockers: none. Next step: B4. Resource use: no new process, thread or file; tests only.
+Blockers: none. Next step: B5. Resource use: no new process, thread or file; tests only.

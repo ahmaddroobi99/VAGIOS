@@ -55,3 +55,17 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
 - The moved pins and TitleTests: `flock ... pytest -q tests/test_untrusted_steps.py::ProjectFileOutputTests
   ::TitleTests tests/test_autopilot_private_text.py::WithheldTests::test_a_private_reply_cut_short_... ::SentWhenAllowedTests
   ::BindingTests tests/test_autonomy.py::DeveloperFlowTests` → 31 passed, 10 subtests passed (s3-pins.txt). PASS.
+
+## B4 (E4): command and test-run logs are scrubbed and pruned
+
+- Red, at the code of a4973d8b with the new tests: `flock ... pytest -q tests/test_scrubbed_logs.py` → 6 failed
+  (b4-red.txt): the command log held "password: hunter2-not-real" and the private key block's lines, the test-run
+  log held "api_key = hunter2-not-real", and `KEPT_LOGS`, `_log_text` did not exist. FAIL as expected.
+- With the change: `flock ... pytest -q tests/test_scrubbed_logs.py` → 6 passed (b4-green.txt; the test-run test's
+  key was then moved from the command line into a printed file, so the header stays readable). PASS.
+- Focused: `flock ... pytest -q tests/test_scrubbed_logs.py tests/test_commands.py tests/test_devtools.py
+  tests/test_agentjobs.py tests/test_autonomy.py tests/test_private_state.py tests/test_clispeak.py tests/test_fixes.py
+  tests/test_patches.py tests/test_dev_answers.py tests/test_cancel_safety.py tests/test_autofix.py
+  tests/test_readonly_strict.py tests/test_c1_owners.py tests/test_c1_contracts.py tests/test_c0_ratchets.py
+  tests/test_effect_enforce.py tests/test_effect_guard.py tests/test_secret_withholding.py tests/test_scenario.py
+  tests/test_planned_steps.py` → 459 passed, 3158 subtests passed (b4-focused.txt). PASS.
