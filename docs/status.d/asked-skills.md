@@ -4,7 +4,8 @@
   2026-11-28): DIRECTIVE_10 Phase D (an approved project found by its spoken name, locally, with no cloud question),
   the directive's wordings (panel finding A2), clean and dirty repository tests. Base 1f8a62e1.
 - Checklist (requirement -> test):
-  - [ ] an approved project found by its own name -> tests/test_asked_skills.py::ProjectNameTests
+  - [x] an approved project found by its own name -> tests/test_asked_skills.py::ProjectNameTests (grammar in
+    `controls.py`; whole-name match `files.FileLibrary.spoken`, `projects.spoken_roots`, part rule in `sounds_like_root`)
   - [ ] aliases the owner defines -> ::AliasTests
   - [ ] the answer to "Say which project" -> ::WhichProjectTests
   - [x] the directive's git-status and test wordings -> ::WordingTests (grammar in `controls.py` `_asked`, one

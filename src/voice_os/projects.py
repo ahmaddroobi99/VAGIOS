@@ -94,6 +94,18 @@ def find_root(library: FileLibrary, name: str) -> ApprovedRoot | None:
     return found
 
 
+def spoken_roots(library: FileLibrary, name: str) -> tuple[ApprovedRoot, ...]:
+    """The approved roots a spoken name means as a whole (FileLibrary.spoken), with or without a last word such as
+    "project"; more than one when the name is one project's and another's folder (resolve asks which)."""
+    found = library.spoken(name)
+    if not found:
+        for word in _KIND_WORDS:
+            stem = name[: -len(word)].strip() if name.endswith(word) else ""
+            if stem:
+                return library.spoken(stem)
+    return found
+
+
 # Letters the small speech model trades for each other in names.
 _ALIKE = str.maketrans({"c": "k", "q": "k", "x": "k", "g": "k", "j": "k", "z": "s", "v": "f", "p": "b", "d": "t"})
 
@@ -129,6 +141,12 @@ def sounds_like_root(library: FileLibrary, name: str) -> ApprovedRoot | None:
     spoken = sound_key(name)
     if not spoken:
         return None
+    # A part of a name is no name (DIRECTIVE_10 Phase D): "classroom" is not classroomos, "os" is not voice-os.
+    letters = re.sub(r"[^a-z0-9]", "", name.casefold())
+    for root in library.roots:
+        for whole in {re.sub(r"[^a-z0-9]", "", root.name.casefold()), re.sub(r"[^a-z0-9]", "", root.path.name.casefold())}:
+            if letters != whole and letters in whole:
+                return None
     scored: list[tuple[int, ApprovedRoot]] = []
     for root in library.roots:
         keys = {sound_key(root.name), sound_key(root.path.name)} - {""}
@@ -183,7 +201,11 @@ def resolve(arguments: dict[str, str], ctx: Any) -> tuple[ApprovedRoot | None, s
         here = current_project(getattr(ctx, "desktop", None), library, str(ctx.notes.get("project", "")))
         root = library.named(here.root) if here.root else None
         return (root, "") if root is not None else (None, unknown_line(here, library))
-    root = find_root(library, wanted) or sounds_like_root(library, wanted)
+    found = spoken_roots(library, wanted)
+    if len(found) > 1:
+        listed = [item.name for item in found]
+        return None, f"{wanted} could be {', '.join(listed[:-1])} or {listed[-1]}. Say which project."
+    root = found[0] if found else sounds_like_root(library, wanted)
     if root is None:
         names = ", ".join(item.name for item in library.roots) or "none"
         shown = next((wanted[: -len(word)] for word in _KIND_WORDS if wanted.endswith(word)), wanted).strip() or wanted

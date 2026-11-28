@@ -185,6 +185,16 @@ class FileLibrary:
                 return root
         return None
 
+    def spoken(self, name: str) -> tuple[ApprovedRoot, ...]:
+        """Every root a spoken name means, compared whole (case, spaces and hyphens aside): the roots it is the listed
+        name of, else those whose folder has that name. Never by a part of a name; more than one is a question, not a
+        guess (projects.resolve)."""
+        key = _key(name)
+        if not key:
+            return ()
+        listed = tuple(root for root in self.roots if _key(root.name) == key)
+        return listed or tuple(root for root in self.roots if _key(root.path.name) == key)
+
     def by_folder(self, folder: str) -> ApprovedRoot | None:
         """The root whose folder has this name, as VS Code titles and GitHub show it."""
         key = _key(folder)

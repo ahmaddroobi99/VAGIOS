@@ -937,6 +937,9 @@ with `classroom os`. With the project in view, `what changed in the project` and
 commit`. The name is looked up on this computer in `config/approved-roots.txt` by the whole name (capitals, spaces
 and hyphens do not matter: `voice os` is `voice-os`); no model is asked and nothing is sent anywhere. A name that is
 no approved project is answered with "… is not an approved project. Approved projects are voice-os, classroomos."
+A part of a name is no name: `what changed in classroom` or `… in os` matches nothing. When a name fits two
+approved projects (two folders of that name, neither listed by it), Layla asks: "… could be spare or extra. Say
+which project."
 
 ### Results lists
 

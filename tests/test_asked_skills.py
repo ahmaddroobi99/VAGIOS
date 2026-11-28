@@ -147,7 +147,7 @@ class ProjectNameTests(_Projects):
 
     def test_a_part_of_a_name_matches_nothing(self) -> None:
         for phrase, shown in (("what changed in os", "os"), ("what changed in voice", "voice"),
-                              ("is my os repository clean", "os")):
+                              ("is my os repository clean", "os"), ("what changed in classroom", "classroom")):
             with self.subTest(phrase=phrase):
                 said, _ran, models = self.say(phrase)
                 self.assertEqual(said, [f"{shown} is not an approved project. Approved projects are voice-os, classroomos."])
@@ -162,6 +162,20 @@ class ProjectNameTests(_Projects):
                 self.assertEqual(models, 0)
                 self.assertNotIn("Say approve", said[0])
 
+    def test_two_projects_that_answer_to_one_name_are_asked_about(self) -> None:
+        # Two approved projects in folders of the same name, neither listed by it: neither is guessed, nothing runs.
+        spare, extra = _repository(self.base / "second" / "Robotics"), _repository(self.base / "third" / "Robotics")
+        self.roots.write_text(f"voice-os\t{self.voice}\nspare\t{spare}\nextra\t{extra}\n", encoding="utf-8")
+        said, ran, models = self.say("what changed in robotics")
+        self.assertEqual(said, ["robotics could be spare or extra. Say which project."])
+        self.assertEqual(models, 0)
+        said, _ran, _models = self.say("what changed in spare")
+        self.assertEqual(said, ["In spare. On branch main: nothing has changed since the last commit."])
+        # A listed name wins over another project's folder of that name, as before.
+        named = _repository(self.base / "fourth" / "voiceos")
+        self.roots.write_text(f"voice-os\t{self.voice}\nother\t{named}\n", encoding="utf-8")
+        said, _ran, _models = self.say("what changed in voice os")
+        self.assertEqual(said, ["In voice-os. On branch main: nothing has changed since the last commit."])
 
 if __name__ == "__main__":
     unittest.main()

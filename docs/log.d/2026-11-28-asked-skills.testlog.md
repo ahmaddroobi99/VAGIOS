@@ -47,3 +47,17 @@ or shown on the desktop.
   test_parse_golden): 178 passed, 1620 subtests passed. PASS.
 - Words of the new grammar phrases in the small model (`vosk_model_find_word`: what, changed, in, voice, os, is, my,
   repository, clean, branch, on, show, the, git, status, of, since, last, commit, has, classroom): none missing. PASS.
+- Part of a name and two matches (their own commit). Red against an export of 2b64e7e9 (`asked-skills/item2b-red.txt`):
+  "what changed in classroom" read classroomos by sound; "what changed in voice os" with a second root whose folder
+  is `voiceos` read voice-os without asking. 2 failed. FAIL as expected.
+- Focused (`asked-skills/item2b-focused.txt`: test_asked_skills, test_projects, test_codehelp, test_browse,
+  test_agentjobs, test_voice_regression, test_controls): 202 passed, 856 subtests passed. PASS.
+- Gate (`asked-skills/gate5.txt`): FAIL: a mypy type (a reused variable name in `projects.resolve`) and
+  `tests/test_file_window_targeting.py::FileWindowTests::test_approved_projects_with_the_same_workspace_name_are_not_disambiguated_by_title`:
+  the first version asked about any name that was one project's listed name and another's folder ("alpha" with a
+  second project in a folder `Alpha`). Changed the product, not the test: a listed name wins over a folder name,
+  and only two folders of the name (or, later, two owner-given names) are asked about. The ambiguity test changed
+  with it (two folders named `Robotics`). Red again against the export of 2b64e7e9 (`asked-skills/item2c-red.txt`):
+  1 failed ("robotics" read the first project, spare). FAIL as expected.
+- Focused (`asked-skills/item2c-focused.txt`: test_asked_skills, test_projects, test_file_window_targeting,
+  test_codehelp, test_browse, test_agentjobs): 169 passed, 745 subtests passed. PASS. Gate again: `gate6.txt`.

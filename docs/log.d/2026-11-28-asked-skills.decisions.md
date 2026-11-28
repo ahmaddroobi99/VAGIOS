@@ -95,3 +95,22 @@ person will meet.
   for voice os and classroom os, and "what changed since the last commit", "what changed since my last commit",
   "what has changed since the last commit". Pins moved by exactly those eleven: `tests/fixtures/direct-phrases.txt`
   and the count in `tests/test_c1_contracts.py::HandsFreeConformanceTests` (441 to 452, and its hash).
+- **A new question and a new refusal (their own commit, so they can be reverted alone; written before the code):**
+  - *A part of a name.* Old: a spoken name that matched no project whole could still be taken by sound
+    (`projects.sounds_like_root`, one or two letters off in a rough sound spelling), so "what changed in classroom"
+    read classroomos ("classroom" sounds one letter short of "classroomos"). New: a spoken name whose letters are
+    only a part of a project's name or folder name ("classroom", "voice", "os") is no project, and the not-approved
+    sentence is said. Bent names that are no part ("classroom or was", "close resume o s") still find their
+    project by sound. This applies wherever `sounds_like_root` is used (every project capability's `resolve`, the
+    GitHub repository lookup in `browse.py`, the agent jobs' project words).
+  - *Two projects.* Old: `projects.find_root` took the first root whose listed name matched, else the first whose
+    folder name did, so a name that was the folder name of two projects was guessed. New: `resolve` takes the whole
+    name against every approved project (`files.FileLibrary.spoken`): the projects it is the listed name of, else
+    those whose folder has that name; two or more are asked about, never guessed: "<name> could be spare or extra.
+    Say which project." Nothing runs. A listed name still wins over another project's folder of that name (the
+    owner's own name for a project is the clearer one; `tests/test_file_window_targeting.py` pins that "alpha" is
+    the project listed as alpha even when another project's folder is `Alpha`). `find_root` (used for names read
+    from window titles) is unchanged.
+  - Regression tests: `tests/test_asked_skills.py::ProjectNameTests::test_a_part_of_a_name_matches_nothing` ("what
+    changed in classroom"), `::test_two_projects_that_answer_to_one_name_are_asked_about`;
+    `tests/test_projects.py::SoundAlikeTests` unchanged and green.
