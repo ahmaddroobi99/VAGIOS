@@ -98,7 +98,7 @@ class StopRaceTests(PipelineFixture):
 
         with mock.patch.object(agentpipes.Pipelines, "begin", begin):
             said = self.actor.accept("approve submit")
-        self.assertEqual(said, "Stopped.")
+        self.assertEqual(said, "Stopped. It may have taken effect.")  # its run had begun (honest-outcomes H7)
         time.sleep(0.5)
         self.assertEqual(self.board.running(), [])
         self.assertEqual(self.board.jobs(), [])

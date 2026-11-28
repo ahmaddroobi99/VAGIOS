@@ -374,7 +374,7 @@ class StepTimeoutTests(unittest.TestCase):
         stopper.start()
         said = runtime.execute(Task("t", "Read the active window.", 0, [step("inspect_active_window", {})]))
         stopper.join(5)
-        self.assertEqual(said, "Stopped.")
+        self.assertEqual(said, "Stopped. It may have taken effect.")  # its run had begun (honest-outcomes H7)
         self.assertTrue(ended(faults.helpers[0]), "Stop left the step's helper running")
 
 

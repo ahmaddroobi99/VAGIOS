@@ -20,7 +20,8 @@ from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stop
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict, owner_tier
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
-from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, contract_keys, expected, target_for
+from voice_os.contracts import (APPROVALS, OVERDUE, STALE_SPEC, STOPPED_PART_WAY, ActionSpec, contract_keys, expected,
+                                 target_for)
 from voice_os.dictation import words_digest
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled, tracking
@@ -61,6 +62,15 @@ class NotesRevoked(Cancelled):
     gateway records its end as unknown, never as cancelled (``may_have_acted``, the C2 review's C2-5)."""
 
     may_have_acted = True
+
+
+class StoppedDuring(Cancelled):
+    """Stop came after ``step``'s run had begun (its grant's effect block was entered): it may have acted before it saw
+    Stop, so Runtime._stopped records it on that step as may-have-acted (N-tasks-1), never as a plain cancel."""
+
+    def __init__(self, step: Step, *said: str) -> None:
+        super().__init__(*said)
+        self.step = step
 
 
 class StepNotes(dict[str, Any]):
@@ -525,10 +535,14 @@ class Runtime:
 
     def _stopped(self, task: Task, stop: Cancelled) -> str:
         """What is said and logged when you said stop: "Stopped.", or what a step that was part way through said it
-        left done (a file batch: voice_os.fileops)."""
-        said = str(stop) or "Stopped."
+        left done (a file batch: voice_os.fileops). A step whose run had begun says it may have acted (round 1, C2)."""
+        said = str(stop) or ("Stopped. It may have taken effect." if isinstance(stop, StoppedDuring) else "Stopped.")
         task.status = "cancelled"
         self.plan_text = describe(task)
+        if isinstance(stop, StoppedDuring):
+            # Its run had begun: the row names that step and says it may have acted (contracts: UNKNOWN).
+            self._log(task, stop.step, approval="cancelled", outcome=said, verified=False, evidence=STOPPED_PART_WAY)
+            return said
         self._log(task, None, approval="cancelled", outcome=said, verified=False, evidence="cancelled")
         return said
 
@@ -816,7 +830,10 @@ class Runtime:
                     # When, and in which command, a repository was last seen on GitHub; "switch to vs code" uses both.
                     self.notes["repo_at"] = time.monotonic()
                     self.notes["repo_command"] = self.command_key
-                self._log(task, step, approval=approval, outcome=said, verified=True, evidence=evidence)
+                # A result that is the capability's own reply is recorded as reported, not proved (N-tasks-2).
+                reported = getattr(capability, "verify_level", "") == "self_reported"
+                self._log(task, step, approval=approval, outcome=said, verified=True, evidence=evidence,
+                          proof="reported" if reported else "")
                 return said
             if not _can_retry(said) or attempt + 1 >= attempts:
                 break
@@ -917,6 +934,7 @@ class Runtime:
                 # limit end them (GATE-3 step 0, entry 85: the runtime's steps were time-limited but untracked).
                 with self.gateway.executing(grant, frozenset(capability.effects), stopped=lambda: token.cancelled and (
                         "stopped" if utterance.cancelled else "timed_out")), tracking(token):
+                    box["began"] = True  # past the gateway's last look at Stop: from here it may act
                     box["said"] = capability.run(step.arguments, self)
             except Stopped:
                 box["cancelled"] = True
@@ -960,10 +978,11 @@ class Runtime:
             if "said" not in box and not self.cancel.cancelled:
                 return "That timed out.", False, "timeout"
             # It finished in the time given after its limit: what it did is said and verified as usual.
-            overdue = "; finished after its time limit"
+            overdue = OVERDUE
         if box.get("cancelled") or self.cancel.cancelled:
             stopped = box.get("cancelled")
-            raise Cancelled(*([stopped] if isinstance(stopped, str) else []))
+            left = [stopped] if isinstance(stopped, str) else []
+            raise StoppedDuring(step, *left) if box.get("began") else Cancelled(*left)
         if box.get("interrupted"):
             # Its permission ended while it ran: some of it may have been done, so it is never called not run.
             return PART_WAY, False, PART_WAY_EVIDENCE
@@ -985,7 +1004,7 @@ class Runtime:
         return said, verified, evidence + overdue
 
     def _log(self, task: Task, step: Step | None, *, approval: str, outcome: str, verified: bool, evidence: str,
-             late: bool = False) -> None:
+             late: bool = False, proof: str = "") -> None:
         capability = self.capabilities.get(step.capability) if step is not None else None
         if capability is not None and capability.private:
             from voice_os.contracts import private_evidence
@@ -1012,6 +1031,8 @@ class Runtime:
                 "read_only": self.read_only,
                 # Written by a worker that ended after its step was reported timed out (_late).
                 **({"late": True} if late else {}),
+                # "reported": verified only by the capability's own reply (verify_level self_reported), no check.
+                **({"proof": proof} if proof else {}),
                 # A registered capability's contract (C1 §9 Q2): never the person's words.
                 **(contract_keys(capability, step.computed_tier)
                    if capability is not None and step is not None else {}),

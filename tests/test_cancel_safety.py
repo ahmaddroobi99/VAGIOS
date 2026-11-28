@@ -278,7 +278,7 @@ class StopDuringAPlan(unittest.TestCase):
                          step("launch_application", {"app": "terminal"})])
             stopper = threading.Thread(target=stop_when_the_helper_runs, daemon=True)
             stopper.start()
-            self.assertEqual(runtime.execute(task), "Stopped.")
+            self.assertEqual(runtime.execute(task), "Stopped. It may have taken effect.")
             stopper.join(5)
         self.assertEqual(task.status, "cancelled")
         self.assertEqual(runtime.audit.records[-1]["approval"], "cancelled")

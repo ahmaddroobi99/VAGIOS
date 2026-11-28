@@ -959,7 +959,7 @@ class CancelTests(Fixture):
             said = self.actor.accept("approve submit")
         self.assertEqual(len(started), 1)
         self.assertTrue(_wait(lambda: _gone(started[0]), 5), "a job started across a Stop keeps running")
-        self.assertEqual(said, "Stopped.")
+        self.assertEqual(said, "Stopped. It may have taken effect.")  # its run had begun (honest-outcomes H7)
         self.assertEqual(self.finished().state, "cancelled")
         self.assertEqual(self.board.running(), [])
 

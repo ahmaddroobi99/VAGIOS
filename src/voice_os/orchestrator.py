@@ -52,7 +52,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from voice_os import recovery
-from voice_os.contracts import APPROVALS, VERIFY_LEVELS, ActionResult, ActionSpec, Outcome, result_from_records
+from voice_os.contracts import (APPROVALS, STOPPED_PART_WAY, VERIFY_LEVELS, ActionResult, ActionSpec, Outcome,
+                                result_from_records)
 from voice_os.snapshot import ContextSnapshot
 from voice_os.taskstore import Budget, StepCheckpoint, StoredTask, TaskStore
 
@@ -317,6 +318,11 @@ class Orchestrator:
                 done.append(said)
                 previewed = True
                 continue
+            if records and STOPPED_PART_WAY in result.evidence:
+                # Stop came while this step ran: it may have acted, so it stays "running" (may have happened), never
+                # failed, and the cancelled task is not offered for resume (decision H4a of honest-outcomes).
+                self.store.move(task, "cancelled", self.hooks.screen())
+                return f"Stopped during step {index + 1} of {total}. It may have taken effect."
             if records and result.outcome is Outcome.UNKNOWN:
                 # A timeout also trips the stop token; this was not the person saying stop. Left "running": unknown.
                 self.store.move(task, "failed", self.hooks.screen())
@@ -436,11 +442,18 @@ class Orchestrator:
         if result.outcome is Outcome.WAITING:
             self.waiting_task, self.waiting_index, self.waiting_request = task, index, self.hooks.asked()
             return ""
+        left = task.steps[index + 1 :]
+        if records and STOPPED_PART_WAY in result.evidence:
+            # Stop came while the approved step ran: as in _run, it stays "running" (may have happened) and the task is
+            # cancelled, never offered for resume. Said after the approve's own reply, which says it may have acted.
+            self._mark(task, index, "running")
+            self.store.move(task, "cancelled", self.hooks.screen())
+            named = f"That was step {index + 1} of {len(task.steps)}, {task.steps[index]}."
+            return f"{named} I did not run: {', '.join(left)}." if left else named
         # It ran but could not be confirmed, so it may have happened: left "running", as run() leaves such a step, so
         # a resume warns first and the autopilot never repeats it. Recorded as failed, it was offered again as new.
         self._mark(task, index, "running" if records and result.outcome is Outcome.UNKNOWN else "failed")
         self.store.move(task, "failed", self.hooks.screen())
-        left = task.steps[index + 1 :]
         return f"I did not run: {', '.join(left)}." if left else ""
 
     def after_question(self, granted: bool) -> str:

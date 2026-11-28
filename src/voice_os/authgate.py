@@ -1500,7 +1500,8 @@ class Gateway:
 
     def verified(self, grant: Grant | None, *, ok: bool, level: str) -> None:
         """What the capability's own verify said after its run returned: ``verified`` or ``verification_failed``, with
-        its level; for an undo, then ``rolled_back`` or ``rollback_failed`` naming the action it undid, when known."""
+        its level, and the verification "proved", or "reported" for a self-reported ok, or "not_proved"; for an undo,
+        then ``rolled_back`` or ``rollback_failed`` naming the action it undid, when known."""
         if not isinstance(grant, Grant):
             return
         with self._lock:
@@ -1510,9 +1511,10 @@ class Gateway:
             attempt = self._attempt_ran.pop(grant.grant_id, 0) if ran is grant else 0
         if ran is not grant:
             return  # not a run this gateway completed (a copy, a forgery, or verified already): nothing is recorded
+        # A capability whose result is its own reply (self_reported) is reported, never proved (N-tasks-2).
+        verification = ("reported" if level == "self_reported" else "proved") if ok else "not_proved"
         self._grant_write("verified" if ok else "verification_failed", grant, "ok" if ok else "not_verified",
-                          execution="returned", verification="proved" if ok else "not_proved", verify_level=level,
-                          attempt=attempt)
+                          execution="returned", verification=verification, verify_level=level, attempt=attempt)
         self._undo_ended(grant, proved=ok, reason="ok" if ok else "not_verified", attempt=attempt)
 
     # -- inside
