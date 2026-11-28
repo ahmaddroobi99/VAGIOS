@@ -274,7 +274,9 @@ class OrbModel:
             animated=self.animated(),
             size=EXPANDED if expanded else COMPACT,
             microphone=self.microphone,
-            control="Reject" if self.approval_text else ("Stop" if self.state == "Working" else ""),
+            # Working wins: an approved action runs before the approval line is refreshed, and a Reject then would do
+            # nothing (the window's worker is busy); Stop also drops what waits (S1 of review r1).
+            control="Stop" if self.state == "Working" else ("Reject" if self.approval_text else ""),
         )
 
 

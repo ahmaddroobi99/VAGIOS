@@ -70,3 +70,20 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   expected. The test runs `Panel.__init__` with stand-ins for GTK up to the call after the guard's lines.
 - Green, with the change: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_effect_guard.py tests/test_orb.py`
   → 82 passed, 185 subtests passed in 10.24 s (sec3-pass.txt). PASS.
+
+## S7. Review r1 S1: the orb offers Stop from the moment the person approved
+
+- Red, at 2bb5d793 with the first round-1 tests: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_orb.py`
+  → 14 failed, 54 passed (r1-red.txt). For this finding
+  `OrbControlTests::test_while_an_approved_form_fill_runs_the_orb_offers_stop_not_reject` → `['Reject'] != ['Stop']`,
+  and `PaintTests::test_the_control_is_drawn_where_it_takes_clicks` (Working with a question) → `'Reject' != 'Stop'`.
+  The file-save path (`::test_while_an_approved_file_save_is_written_the_orb_offers_stop_not_reject`, added after the
+  coordinator's answer 1) was red at 2bb5d793 in the reviewer's run (review-r1-full/probe1.txt: "orb control while
+  the approved save ran: ['Reject']"). FAIL as expected.
+- Green: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_orb.py tests/test_handsfree.py
+  tests/test_mic_lost.py tests/test_layla.py tests/test_approvals.py tests/test_reliability.py
+  tests/test_voice_regression.py tests/test_cli_flags.py tests/test_listening_pins.py tests/test_ws_voice.py
+  tests/test_controls.py tests/test_c0_ratchets.py tests/test_effect_guard.py tests/test_voice_os.py` → 310 passed, 586
+  subtests passed in 31.36 s; `mypy --strict` of panel.py, orb.py, __main__.py, handsfree.py → no issues
+  (r1-green3.txt, all round-1 changes together; each commit's own state is then checked by its gate). PASS.
+- Live: HW-4.12 step 3 (MANUAL-PENDING): after "approve" the box is Stop until the action is over.

@@ -125,3 +125,24 @@ Authorisation-visible: it changes when the microphone records.
   two reads would log a mode not in force); a helper function around both lines (the literal call in `__init__` is
   pinned by `tests/test_effect_guard.py::...::test_each_composition_root_passes_the_person_s_setting_on`).
 - **Evidence:** testlog S6.
+
+## S7. While Voice OS works the orb's box is Stop, even with a question still on its approval line (finding S1 of review r1)
+
+- **Found:** the review of 2bb5d793 (probe `StaleRejectProbe`): after "approve" the approved action (a form fill, a
+  file save) runs while the orb's approval line still holds the question (it is refreshed by `_apply_board` only
+  after the turn). `OrbModel.view` let the approval line win over Working, so the orb offered **Reject**, and a click
+  on it did nothing (`reject_now` → `_hands_free_act` returns while the worker is alive), with no Stop on the orb.
+- **Decision:** Working wins: `control = "Stop" if state == "Working" else ("Reject" if approval_text else "")`. Stop
+  is the Stop button's own path and also drops whatever waits (`Actor.halt`), so nothing a Reject could refuse is
+  lost. While nothing works and a question waits the box is Reject, as before. The title still shows the question
+  until the line is refreshed (unchanged here).
+- **Alternatives:** clear the orb's approval line before `accept` in `_hands_free_act` and `_worker` (two more paths
+  to keep in step, and a Reject during Working would still be dead whenever a step itself asks); make `reject_now`
+  stop a busy worker (Reject would then be a second Stop under another name).
+- **Regression tests:** `tests/test_stop_anywhere.py::OrbControlTests::
+  test_while_an_approved_form_fill_runs_the_orb_offers_stop_not_reject` (the reviewer's probe, the window's real
+  `_hands_free_act`), `::test_while_an_approved_file_save_is_written_the_orb_offers_stop_not_reject` (the runtime's
+  approved step: Stop at the moment `makefiles._write_new` writes the file; the second path of the coordinator's
+  answer 1); `tests/test_orb.py::PaintTests::test_the_control_is_drawn_where_it_takes_clicks` asserted
+  Reject for Working plus an approval line, the state this finding is about: it now asserts Stop there and Reject for
+  the Approval state.

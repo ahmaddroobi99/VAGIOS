@@ -855,12 +855,15 @@ class PaintTests(unittest.TestCase):
                             bytes(self._render(moving, math.pi / 2).get_data()))
 
     def test_the_control_is_drawn_where_it_takes_clicks(self):
-        """UI-004: the Stop and Reject boxes are painted in their own colour where orb.control_rect puts them."""
+        """UI-004: the Stop and Reject boxes are painted in their own colour where orb.control_rect puts them. While
+        Voice OS works the box is Stop even when the approval line still shows a question (S1 of review r1: an
+        approved action runs before the line is refreshed, and a Reject then would do nothing)."""
         model, _clock = _model()
-        model.show("Working", "Heard: run the tests")
-        model.approval("")
-        for name, waiting in (("Stop", ""), ("Reject", "I am about to close the window. Say approve or reject.")):
-            with self.subTest(control=name):
+        question = "I am about to close the window. Say approve or reject."
+        for name, state, waiting in (("Stop", "Working", ""), ("Stop", "Working", question),
+                                     ("Reject", "Approval", question)):
+            with self.subTest(control=name, state=state, waiting=bool(waiting)):
+                model.show(state, "Heard: run the tests" if state == "Working" else f"Waiting for you: {question}")
                 model.approval(waiting)
                 view = model.view()
                 self.assertEqual(view.control, name)

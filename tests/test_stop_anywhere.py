@@ -169,6 +169,7 @@ class StopCommandTests(unittest.TestCase):
         self.assertLess(run.index("take_request(STOP_REQUEST)"), run.index("GLib.timeout_add(FOLLOW_MS, self._follow)"))
 
 
+
 class OrbControlTests(unittest.TestCase):
     """The orb's Stop and Reject controls (detailed-b UI-004) run the window's own paths: the Stop button's
     Panel.stop_now, and for Reject the word "reject" through the turn words heard hands-free take."""
@@ -210,6 +211,82 @@ class OrbControlTests(unittest.TestCase):
         # The approval was refused: approving now makes nothing.
         spoken.hands_free("approve")
         self.assertFalse((home / "Documents" / "robotics-findings.txt").exists())
+
+    def test_while_an_approved_form_fill_runs_the_orb_offers_stop_not_reject(self):
+        """S1 of review r1 (its probe StaleRejectProbe): after "approve" for a waiting form fill, the fill runs (a
+        browser operation) while the orb's approval line is still the question's, refreshed only after the turn. A
+        Reject box then would do nothing (reject_now finds the worker busy): the orb offers Stop, which the Stop
+        button's path reaches. The window's real _hands_free_act runs on the stand-in, and a real OrbModel is fed as
+        Panel._show and _apply_board feed it."""
+        from tests.test_approvals import Clock, Spoken
+        from tests.test_controls import _actor as controls_actor
+        from tests.test_m1 import Desk as PlainDesk
+        from voice_os.orb import OrbModel
+
+        actor = controls_actor(PlainDesk())
+        clock = Clock()
+        actor.runtime.clock = clock
+        spoken = Spoken(actor, clock)
+        model = OrbModel()
+        fake = spoken._window()
+        fake._idle_show = lambda state, detail: model.show(state, detail)
+        fake._idle_board = lambda: model.approval(actor.board_lines()[1])
+        actor.runtime.on_plan = lambda text: panel.Panel._idle_plan(fake, text)
+        actor.forms.pending = SimpleNamespace(until=1e12)  # a fill waits: the board's approval line is not "none"
+        fake._idle_board()
+        model.show("Approval", "Waiting for you. Say approve or reject. The microphone is on.")
+        self.assertEqual(model.view().control, "Reject")
+        seen: list[str] = []
+
+        def fill() -> str:
+            actor.forms.pending = None  # as the real approve_fill takes the proposal first
+            seen.append(model.view().control)  # what the orb offers while the fill runs
+            return "I filled the form."
+
+        with mock.patch.object(actor.forms, "approve_fill", fill), mock.patch.object(panel, "speak", spoken._play), \
+                mock.patch("gi.repository.GLib.idle_add", side_effect=lambda call, *args: call(*args)):
+            panel.Panel._hands_free_act(fake, "approve")
+        self.assertEqual(seen, ["Stop"], "while the approved fill ran the orb offered a Reject that does nothing")
+
+    def test_while_an_approved_file_save_is_written_the_orb_offers_stop_not_reject(self):
+        """S1 of review r1, its second path (the runtime's approved step, probe test_runtime_step_calibration): at the
+        moment makefiles._write_new writes the approved file the orb offers Stop. The real _hands_free_act, Actor and
+        runtime on the stand-in, and a real OrbModel fed as the window feeds it."""
+        from tests.test_approvals import Clock, Spoken
+        from tests.test_controls import _actor as controls_actor
+        from tests.test_m1 import Desk as PlainDesk
+        from voice_os import makefiles
+        from voice_os.orb import OrbModel
+
+        home = Path(tempfile.mkdtemp())
+        (home / "Documents").mkdir()
+        actor = controls_actor(PlainDesk())
+        actor.runtime.home = home
+        clock = Clock()
+        actor.runtime.clock = clock
+        actor.runtime.notes["reports"] = [("Page one", "First finding.", "https://example.org/one")]
+        spoken = Spoken(actor, clock)
+        spoken.hands_free("save the summary to a text file called robotics findings")
+        model = OrbModel()
+        fake = spoken._window()
+        fake._idle_show = lambda state, detail: model.show(state, detail)
+        fake._idle_board = lambda: model.approval(actor.board_lines()[1])
+        actor.runtime.on_plan = lambda text: panel.Panel._idle_plan(fake, text)
+        fake._idle_board()
+        model.show("Approval", "Waiting for you. Say approve or reject. The microphone is on.")
+        self.assertEqual(model.view().control, "Reject")
+        real = makefiles._write_new
+        seen: list[str] = []
+
+        def write(*args, **kwargs):
+            seen.append(model.view().control)  # what the orb offers as the approved file is written
+            return real(*args, **kwargs)
+
+        with mock.patch.object(makefiles, "_write_new", write), mock.patch.object(panel, "speak", spoken._play), \
+                mock.patch("gi.repository.GLib.idle_add", side_effect=lambda call, *args: call(*args)):
+            panel.Panel._hands_free_act(fake, "approve")
+        self.assertTrue((home / "Documents" / "robotics-findings.txt").exists())
+        self.assertEqual(seen, ["Stop"], "while the approved save was written the orb offered a Reject that does nothing")
 
 
 SPEECH = b"x" * 9600  # handsfree.MIN_AUDIO_BYTES: one stretch of speech
@@ -416,7 +493,6 @@ class LostMicrophoneLampTests(unittest.TestCase):
         window = self._lost(delivering=True)
         panel.Panel.toggle_pause(window)
         self.assertEqual(window.shown[-1], ("Paused", panel.PAUSED_LINE))
-
 
 
 class _Started(Exception):
