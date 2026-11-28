@@ -963,6 +963,39 @@ class CancelTests(Fixture):
         self.assertEqual(self.finished().state, "cancelled")
         self.assertEqual(self.board.running(), [])
 
+    def test_stop_on_a_full_disk_ends_every_running_job(self):
+        """The disk is full, so no job's record can be written (the re-check of W2-0a, 2026-11-28): Stop still signals
+        every running job's process group, goes on past each failed save to the next job, and says Stopped. Each failed
+        save is said in one line on stderr, with no traceback, and a second Stop has nothing left to end."""
+        import contextlib
+        import io
+
+        codex, codex_child = self._running()
+        self.configure("claude", mode="sleep")
+        self.ask_and_approve("ask claude code to inspect my robotics repository and explain the failing tests")
+        self.assertTrue(_wait(lambda: (self.fakes / "claude-child").is_file()))
+        claude, claude_child = self.board.running("claude")[0], int((self.fakes / "claude-child").read_text())
+        uncaught: list[BaseException | None] = []
+        errors = io.StringIO()
+        try:
+            with (mock.patch.object(Board, "save", side_effect=OSError(28, "No space left on device")),
+                  mock.patch.object(threading, "excepthook", lambda hook: uncaught.append(hook.exc_value)),
+                  contextlib.redirect_stderr(errors)):
+                said = self.actor.accept("stop")
+                gone = _wait(lambda: all(_gone(pid) for pid in (codex.pid, codex_child, claude.pid, claude_child)), 5)
+                self.assertTrue(_wait(lambda: self.board.running() == [], 5))
+        finally:
+            for pid in (codex.pid, codex_child, claude.pid, claude_child):
+                _kill(pid)
+        self.assertEqual(said, "Stopped.")
+        self.assertTrue(gone, "Stop on a full disk left a job's processes running")
+        self.assertEqual((codex.state, claude.state), ("cancelled", "cancelled"))
+        self.assertEqual(uncaught, [])
+        self.assertNotIn("Traceback", errors.getvalue())
+        for line in errors.getvalue().splitlines():
+            self.assertRegex(line, r"^agentjobs: could not save job \S+: \[Errno 28\] No space left on device$")
+        self.assertEqual(self.actor.accept("stop"), "Stopped.")
+
 
 class ProcessIdentityTests(Fixture):
     """Voice OS never signals a process it did not start: an adopted job is ended only while its pid is still that
