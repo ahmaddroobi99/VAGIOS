@@ -20,7 +20,8 @@ from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stop
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict, owner_tier
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
-from voice_os.contracts import APPROVALS, STALE_SPEC, STOPPED_PART_WAY, ActionSpec, contract_keys, expected, target_for
+from voice_os.contracts import (APPROVALS, OVERDUE, STALE_SPEC, STOPPED_PART_WAY, ActionSpec, contract_keys, expected,
+                                 target_for)
 from voice_os.dictation import words_digest
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled, tracking
@@ -977,7 +978,7 @@ class Runtime:
             if "said" not in box and not self.cancel.cancelled:
                 return "That timed out.", False, "timeout"
             # It finished in the time given after its limit: what it did is said and verified as usual.
-            overdue = "; finished after its time limit"
+            overdue = OVERDUE
         if box.get("cancelled") or self.cancel.cancelled:
             stopped = box.get("cancelled")
             left = [stopped] if isinstance(stopped, str) else []

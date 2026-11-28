@@ -23,7 +23,7 @@ from tests.gateways import memory_gateway
 from tests.test_m1 import Desk
 from tests.test_m2 import step
 from tests.test_supervise import Flaky, _spec
-from voice_os import authgate, authz
+from voice_os import authgate, authz, contracts
 from voice_os import runtime as runtime_module
 from voice_os.cancel import CancelToken
 from voice_os.contracts import STOPPED_PART_WAY, Outcome, classify, result_from_records
@@ -52,35 +52,59 @@ DID_NOT_ACT = frozenset({
 })
 
 
-def _strings(node: ast.AST) -> set[str]:
+# What a capability's own check returned, where the runtime joins something to it ("{check}; finished after its time
+# limit", Runtime._once): the walk cannot know the check's words, so it writes this mark in their place.
+CHECK = "{check}"
+
+
+def _strings(node: ast.AST, local: dict[str, set[str]] | None = None) -> set[str]:
     """The evidence strings an expression can be: its literals, both arms of a conditional, either side of an or, a
-    runtime module constant it names, and an f-string as its literal parts with {} for each value."""
+    runtime module constant it names, a name the same function sets to a string (``local``), an f-string as its
+    literal parts with {} for each value, and a ``+`` as each left string joined to each right one, with CHECK for a
+    side the walk cannot read (the capability's own check)."""
+    local = local or {}
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return {node.value}
     if isinstance(node, ast.IfExp):
-        return _strings(node.body) | _strings(node.orelse)
+        return _strings(node.body, local) | _strings(node.orelse, local)
     if isinstance(node, ast.BoolOp):
-        return set().union(*(_strings(value) for value in node.values))
+        return set().union(*(_strings(value, local) for value in node.values))
     if isinstance(node, ast.JoinedStr):
         return {"".join(part.value if isinstance(part, ast.Constant) else "{}" for part in node.values)}
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = _strings(node.left, local) or {CHECK}, _strings(node.right, local) or {CHECK}
+        return {first + second for first in left for second in right}
     if isinstance(node, ast.Name):
         value = getattr(runtime_module, node.id, None)
-        return {value} if isinstance(value, str) else set()
+        return {value} if isinstance(value, str) else set(local.get(node.id, ()))
     if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
         value = getattr(getattr(runtime_module, node.value.id, None), node.attr, None)
         return {value} if isinstance(value, str) else set()
     return set()
 
 
+def _local_strings(function: ast.FunctionDef) -> dict[str, set[str]]:
+    """The strings each plain name of ``function`` is set to (``overdue = ""``, ``overdue = OVERDUE``)."""
+    local: dict[str, set[str]] = {}
+    for node in ast.walk(function):
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    local.setdefault(target.id, set()).update(_strings(node.value))
+    return local
+
+
 def runtime_evidence() -> set[str]:
     """Collected from the code of voice_os.runtime, so a new evidence string cannot be forgotten: every ``evidence=``
     of a call, every assignment to ``evidence`` (alone or in a tuple), and the evidence each return of ``_once``
-    gives (its third element)."""
+    gives (its third element). A string with CHECK in it is the capability's own check with the runtime's words
+    joined to it."""
     tree = ast.parse(Path(runtime_module.__file__).read_text(encoding="utf-8"))
     found: set[str] = set()
     for function in ast.walk(tree):
         if not isinstance(function, ast.FunctionDef):
             continue
+        local = _local_strings(function)
         for node in ast.walk(function):
             if isinstance(node, ast.Call):
                 found |= set().union(*(_strings(word.value) for word in node.keywords if word.arg == "evidence"))
@@ -93,7 +117,7 @@ def runtime_evidence() -> set[str]:
                                                if isinstance(name, ast.Name) and name.id == "evidence"))
             elif (function.name == "_once" and isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple)
                   and len(node.value.elts) == 3):
-                found |= _strings(node.value.elts[2])
+                found |= _strings(node.value.elts[2], local)
     return found
 
 
@@ -108,7 +132,7 @@ def _wait_for(condition, seconds: float = 3.0) -> bool:
 
 class TimeLimitTests(unittest.TestCase):
     def test_every_runtime_evidence_string_is_named(self):
-        found = runtime_evidence()
+        found = {evidence for evidence in runtime_evidence() if CHECK not in evidence}
         # The walk finds the strings this batch is about: if it found none, it would prove nothing.
         self.assertTrue({"timeout", "outcome unknown after its time limit", "ended after its time limit"} <= found)
         self.assertEqual(found - MAY_HAVE_HAPPENED - DID_NOT_ACT, set(),
@@ -120,6 +144,63 @@ class TimeLimitTests(unittest.TestCase):
             with self.subTest(evidence=evidence):
                 record = {"capability": "x", "approval": "not_required", "verified": False, "evidence": evidence}
                 self.assertIs(classify(record), Outcome.UNKNOWN)
+
+    def test_a_check_that_could_not_confirm_keeps_its_class_whatever_the_runtime_joins_to_it(self):
+        # Round 1, C1: the runtime joins "; finished after its time limit" to the capability's own check. Every
+        # evidence that says a check could not confirm a step (contracts._UNCONFIRMED) is still UNKNOWN with any
+        # words the runtime joins to it, so the step is never tried again or offered as if nothing had happened; a
+        # check that saw the step fail is still FAILED, and one that saw it done still SUCCEEDED.
+        joined = {evidence for evidence in runtime_evidence() if CHECK in evidence}
+        # The walk finds the join this finding is about: if it found none, it would prove nothing.
+        self.assertIn(CHECK + "; finished after its time limit", joined)
+        for shape in sorted(joined):
+            for unconfirmed in sorted(contracts._UNCONFIRMED):
+                with self.subTest(shape=shape, unconfirmed=unconfirmed):
+                    record = {"capability": "x", "approval": "not_required", "verified": False,
+                              "evidence": shape.replace(CHECK, unconfirmed)}
+                    self.assertIs(classify(record), Outcome.UNKNOWN)
+                    # A private capability's row keeps it too (its other evidence becomes a length).
+                    self.assertEqual(contracts.private_evidence(record["evidence"]), record["evidence"])
+            with self.subTest(shape=shape, check="failed"):
+                failed = {"capability": "x", "approval": "not_required", "verified": False,
+                          "evidence": shape.replace(CHECK, "title did not match")}
+                self.assertIs(classify(failed), Outcome.FAILED)
+                self.assertIs(classify({**failed, "verified": True}), Outcome.SUCCEEDED)
+
+    def test_an_unconfirmed_check_after_the_limit_is_unknown_on_the_runtime_path(self):
+        # The reviewer's probe on the real runtime: the run returns once its 0.1 s limit has cancelled its token
+        # (inside the 0.4 s the runtime waits after it), and its own check could not confirm it.
+        def run(_arguments: dict[str, str], ctx) -> str:
+            _wait_for(lambda: ctx.cancel.cancelled)
+            return "Pressed Enter."
+
+        late = Capability("inspect_active_window", 0, 0.1, 0, False, frozenset(), run,
+                          lambda *_: (False, "no read-back after Enter"), **FAKE_CONTRACT)
+        runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": late}, gateway=memory_gateway())
+        said = runtime.execute(Task("t", "Send it.", 0, [step("inspect_active_window", {})]))
+        record = runtime.audit.records[-1]
+        self.assertEqual(record["evidence"], "no read-back after Enter; finished after its time limit")
+        self.assertIs(classify(record), Outcome.UNKNOWN)
+        self.assertIs(result_from_records([record], said).outcome, Outcome.UNKNOWN)
+
+    def test_a_step_unconfirmed_after_its_limit_is_neither_retried_nor_offered_again(self):
+        # The reviewer's probes through the orchestrator: an idempotent tier 0 step is not run again by recovery, and
+        # a send that may have gone is not offered "say resume the task to try again" nor marked failed (new).
+        flaky = Flaky("The page did not load in time.", 1, _spec(tier=0),
+                      evidence="nothing changed after click; finished after its time limit")
+        store = TaskStore(None)
+        said = flaky.orchestrator(store).start("goal", ["open git hub", "open its read me"])
+        self.assertEqual((flaky.ran, flaky.slept), (["open git hub"], []))
+        self.assertNotIn("try again", said)
+        send = Flaky("I pressed Enter.", 1, _spec(capability="send_message", tier=2, idempotent=False),
+                     evidence="no read-back after Enter; finished after its time limit")
+        store = TaskStore(None)
+        said = send.orchestrator(store).start("goal", ["send it", "open git hub"])
+        self.assertEqual(send.ran, ["send it"])
+        self.assertNotIn("resume the task to try again", said)
+        self.assertIn("I could not confirm it, so I stopped and will not repeat it.", said)
+        # Left "running" (may have happened): a resume warns before it, and never offers it again as not started.
+        self.assertEqual(store.recent(1)[0].step_states, ["running", "pending"])
 
     def test_a_step_whose_notes_write_came_after_its_limit_is_unknown(self):
         def run(_arguments: dict[str, str], ctx) -> str:

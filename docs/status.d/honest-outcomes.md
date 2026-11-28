@@ -5,7 +5,7 @@ Branch `fix/honest-outcomes` from `1f8a62e1` (the integration branch after W2-0a
 
 | Item | Requirement | Test | State |
 |---|---|---|---|
-| A5 | outcome verification: a step that may have acted after its time limit is UNKNOWN | `tests/test_honest_outcomes.py::TimeLimitTests` (4 tests) | done |
+| A5 | outcome verification: a step that may have acted after its time limit is UNKNOWN | `tests/test_honest_outcomes.py::TimeLimitTests` (7 tests) | done; round 1 C1 fixed: decision H6 |
 | A3 | keys whose effect is not seen are delivered, not proved | none committed (tried: `a3-tried.patch` in the notes) | deferred: decision H2b |
 | N-tasks-2 | a self-reported result is not logged "proved" | `::SelfReportedTests` (3 tests) | done: decision H3a |
 | N-tasks-1 | a Stop during a step names it and says it may have acted | `::StopTests` (4 tests) | done: decision H4a |

@@ -53,3 +53,14 @@ Branch `fix/honest-outcomes` from `1f8a62e1`. Raw outputs are in
   `test_single_schedule_cancel`, with `tests/test_honest_outcomes.py` → 21 passed, 17 subtests passed
   (`h5-named.txt`); the two click tests in `test_keyactions` and `test_hints` → 2 passed (`h5-named2.txt`). PASS:
   every case of the list is pinned on this branch; no new test was needed.
+
+## Round 1, C1: an unconfirmed check after the time limit (decision H6)
+
+- Before the fix (the code of `e552a412` with the new tests, an export): `pytest -q tests/test_honest_outcomes.py
+  -k TimeLimitTests` → 19 failed, 5 passed (`c1-fail.txt`): 17 subtests (every unconfirmed evidence with
+  "; finished after its time limit" read FAILED), the runtime-path probe (FAILED) and the orchestrator probe (the
+  tier 0 step run twice). FAIL, as expected.
+- After: `pytest -q tests/test_honest_outcomes.py tests/test_contracts.py tests/test_step_tokens.py
+  tests/test_supervise.py tests/test_orchestrator.py tests/test_c1_contracts.py tests/test_console_live.py
+  tests/test_lifecycle_states.py tests/test_audit_log.py` → 172 passed, 1362 subtests passed (`c1-focused.txt`).
+  PASS.

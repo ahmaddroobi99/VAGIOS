@@ -68,6 +68,9 @@ STALE_SPEC = "spec no longer matches the registry"
 STALE_CONTEXT = "context stale"
 # Stop came after a step's run had begun (voice_os.runtime.Runtime._stopped): it may have acted before it saw Stop.
 STOPPED_PART_WAY = "stopped while it ran"
+# Joined by the runtime to a step's own check when its run returned after its time limit (Runtime._once). It says
+# when, not what: the check before it decides the class (round 1 of honest-outcomes, C1).
+OVERDUE = "; finished after its time limit"
 _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument",
      STALE_SPEC, "target changed", "target unavailable", STALE_CONTEXT,
@@ -99,7 +102,7 @@ _UNCONFIRMED = frozenset({
 
 def private_evidence(evidence: str) -> str:
     """Keep only fixed outcome codes or a length, preserving uncertainty without recording screen words."""
-    if evidence in _NOT_RUN | _UNCONFIRMED | {
+    if evidence.removesuffix(OVERDUE) in _NOT_RUN | _UNCONFIRMED | {
         "cancelled", "read-back differed", "VS Code's title changed while it was read",
     }:
         return evidence
@@ -573,7 +576,8 @@ def request_for(capability: str, arguments: Mapping[str, str], capabilities: Map
 def classify(record: Mapping[str, Any]) -> Outcome:
     """One audit record's outcome."""
     approval = str(record.get("approval") or "")
-    evidence = str(record.get("evidence") or "")
+    # A step whose run returned after its time limit is classed by its own check, the words before OVERDUE.
+    evidence = str(record.get("evidence") or "").removesuffix(OVERDUE)
     if approval == "pending":
         return Outcome.WAITING
     if evidence == STOPPED_PART_WAY:

@@ -164,3 +164,29 @@ each case had one.
   and `tests/test_hints.py::ClickTests::test_a_click_that_changes_nothing_is_unconfirmed` ("nothing changed after
   click": verified false, UNKNOWN).
 - Known gap kept open: a key press whose effect no check can see is still recorded verified (A3, deferred: H2b).
+
+## H6. Round 1, C1: a check that could not confirm a step is UNKNOWN whatever the runtime joins to it
+
+- Found by the review of `e552a412` (`review-r1-full.json`, C1, blocking). `Runtime._once` joins
+  "; finished after its time limit" to the capability's own check when its run returned after its limit, inside
+  the 0.4 s the runtime waits. "no read-back after Enter; finished after its time limit" was in no set, so it read
+  FAILED: an idempotent tier 0 step was run again by recovery, and a send that may have gone was offered "say resume
+  the task to try again from step 1" with its step `failed` (the reviewer's probes, `review-r1-full/probe1.txt`,
+  `probe2.txt`). H1's walk skipped `+`, so it never saw the joined string.
+- Today (at `e552a412`). Heard in a task: "Step 1, send it: I pressed Enter. I did not run: open git hub. Once that
+  is fixed, say resume the task to try again from step 1." Task list: step `failed`, task resumable from it. The
+  lamp: Failed.
+- After. The joined words are a constant, `contracts.OVERDUE`, and `classify` (and `private_evidence`, so a private
+  capability's row keeps it) reads the evidence before them: the check decides the class, the suffix only says
+  when. An unconfirmed check after the limit is UNKNOWN: "Step 1, send it: I pressed Enter. I could not confirm it,
+  so I stopped and will not repeat it. I did not run: open git hub.", the step left `running` (may have happened, a
+  resume warns first), nothing tried again. A check that saw the step fail is still FAILED, one that saw it done is
+  still SUCCEEDED (`tests/test_step_tokens.py:205` keeps "the file is there; finished after its time limit"
+  verified). The effect log is unchanged.
+- The walk (`tests/test_honest_outcomes.py::runtime_evidence`) now expands `+`, reads the names a function sets to
+  a string, and writes `{check}` for the capability's own words; every joined shape it finds is tried with every
+  unconfirmed evidence, so a new suffix the runtime joins cannot turn "could not confirm" into FAILED unseen.
+- Alternatives: the overdue mark in a separate record key (a new key every reader of the row would have to learn,
+  and the console shows the evidence: rejected); adding each joined string to `_UNCONFIRMED` (every unconfirmed
+  string twice, and the next suffix forgotten: rejected).
+- Moved pins: none.
