@@ -14,7 +14,8 @@ Checklist (requirement or finding → test):
   tests/test_untrusted_steps.py::TitleTests (3 tests)
 - [x] B4 (panel B): command and test-run logs written through the scrubber, and pruned (E4) →
   tests/test_scrubbed_logs.py::CommandLogTests (4 tests), ::TestRunLogTests (2 tests)
-- [ ] B5 (panel B): every configured provider's key shape is scrubbed
+- [x] B5 (panel B): every configured provider's key shape is scrubbed (E5) →
+  tests/test_scrubbed_logs.py::ProviderKeyTests (2 tests)
 - [ ] B6 (panel B): the fix-the-tests question says model-written code runs unseen
 
-Blockers: none. Next step: B5. Resource use: no new process, thread or file; tests only.
+Blockers: none. Next step: B6. Resource use: no new process, thread or file; tests only.

@@ -69,3 +69,13 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
   tests/test_readonly_strict.py tests/test_c1_owners.py tests/test_c1_contracts.py tests/test_c0_ratchets.py
   tests/test_effect_enforce.py tests/test_effect_guard.py tests/test_secret_withholding.py tests/test_scenario.py
   tests/test_planned_steps.py` → 459 passed, 3158 subtests passed (b4-focused.txt). PASS.
+
+## B5 (E5): every configured provider's key shape is scrubbed
+
+- Red, at the code of 529c370b with the new tests: `flock ... pytest -q tests/test_scrubbed_logs.py -k ProviderKeyTests`
+  → 1 failed, 2 passed, 5 subtests passed (b5-red.txt): the CEREBRAS_API_KEY subtest, the made-up csk- key came back
+  from `scrub_text` unchanged; every other provider's shape was withheld. FAIL as expected.
+- Focused, with the change: `flock ... pytest -q tests/test_scrubbed_logs.py tests/test_secret_withholding.py
+  tests/test_autonomy.py tests/test_codehelp.py tests/test_devtools.py tests/test_contextstore.py tests/test_patches.py
+  tests/test_gate.py tests/test_commands.py tests/test_cloud_consent.py tests/test_injection.py` → 387 passed, 723
+  subtests passed (b5-focused.txt). PASS.

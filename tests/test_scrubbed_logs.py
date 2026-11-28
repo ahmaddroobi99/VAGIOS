@@ -27,7 +27,8 @@ from tests.grants import with_grant
 from tests.test_commands import _Project
 from voice_os import commands, devtools, files
 from voice_os.cancel import CancelToken
-from voice_os.files import ApprovedRoot
+from voice_os.files import KEY_SHAPE, ApprovedRoot, scrub_text
+from voice_os.llm import PROVIDERS
 
 SECRET = "hunter2-not-real"
 CONFIG = f"db:\n  user: ahmad\n  password: {SECRET}\n  name: inventory\n"
@@ -153,6 +154,49 @@ class TestRunLogTests(unittest.TestCase):
         assert isinstance(run, devtools.TestRun)
         self.assertEqual(run.log, commands.NOT_SCRUBBED)
         self.assertEqual(list((self.base / "runs").iterdir()) if (self.base / "runs").is_dir() else [], [])
+
+
+# The key each cloud provider Voice OS configures takes (voice_os.llm.PROVIDERS by key_env, and the assistant's
+# Anthropic key, voice_os.assistant), as a made-up key of that provider's published shape; None where the provider
+# publishes no prefix, with the reason. Every key is built at run time, so the gate's key check (voice_os.devgate.
+# check_secrets) finds none in this file.
+KEY_SHAPES: dict[str, tuple[str | None, str]] = {
+    "GROQ_API_KEY": ("gsk" + "_" + "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z" * 2, "Groq: gsk_, then letters and digits"),
+    "GEMINI_API_KEY": ("AI" + "za" + "SyAb3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z", "Google: AIza, then 35 characters"),
+    "OPENROUTER_API_KEY": ("sk" + "-or-v1-" + "0a1b2c3d4e5f6a7b" * 4, "OpenRouter: sk-or-v1-, then 64 hex digits"),
+    "CEREBRAS_API_KEY": ("c" + "sk-" + "abcdEFGH1234ijklMNOP5678qrstUVWX9012yzAB",
+                         "Cerebras: csk-, then letters and digits (panel B, B5)"),
+    "ANTHROPIC_API_KEY": ("sk" + "-ant-api03-" + "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z" * 3, "Anthropic: sk-ant-"),
+    "DEVDIGEST_API_KEY": (None, "Developers Digest publishes no key prefix, so a bare key has no shape to find; "
+                                "on a line that names it (DEVDIGEST_API_KEY=..., api_key: ...) it is withheld by "
+                                "that name"),
+}
+
+
+class ProviderKeyTests(unittest.TestCase):
+    """B5: a key of every cloud provider Voice OS configures is scrubbed wherever it stands in a text."""
+
+    def test_every_configured_provider_key_shape_is_scrubbed(self) -> None:
+        configured = {provider.key_env for provider in PROVIDERS} | {"ANTHROPIC_API_KEY"}
+        # A provider added to voice_os.llm without its key's shape here fails this line.
+        self.assertLessEqual(configured, set(KEY_SHAPES), "a configured provider has no key shape in KEY_SHAPES")
+        for variable, (key, why) in KEY_SHAPES.items():
+            with self.subTest(variable=variable, why=why):
+                if key is None:
+                    for line in (f"{variable}=dd4f00a1b2c3d4e5f6", 'api_key: "dd4f00a1b2c3d4e5f6"'):
+                        self.assertNotIn("dd4f00a1b2c3d4e5f6", scrub_text(line), line)
+                    continue
+                for text in (key, f"the key is {key} here", f"({key})", f"key={key}", f"'{key}'"):
+                    scrubbed = scrub_text(text)
+                    self.assertNotIn(key[-12:], scrubbed, text)
+                    self.assertIn("[withheld]", scrubbed, text)
+                    self.assertEqual(commands._shown(text), "[withheld]", text)
+                self.assertIsNotNone(KEY_SHAPE.search(f"value {key}"), "the gate's key check finds it too")
+
+    def test_a_word_that_ends_in_sk_before_a_dash_is_not_a_key(self) -> None:
+        """The look-behind that keeps "vosk-model" and "task-list" is kept for the new prefix: "desk-lamp-..." stays."""
+        for text in ("vosk-model-small-en-us-0.15", "task-list-of-the-week-ahead", "the desk-lamp-controller-v2"):
+            self.assertEqual(scrub_text(text), text)
 
 
 if __name__ == "__main__":

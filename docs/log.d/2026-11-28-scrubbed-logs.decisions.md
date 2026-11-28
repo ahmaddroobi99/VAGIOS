@@ -207,3 +207,26 @@ person who runs few commands would lose a log he still wants; a count bounds the
 `test_old_logs_are_pruned_and_a_running_one_is_kept`; TestRunLogTests
 `test_a_key_a_test_prints_is_not_written_to_the_test_run_log`, `test_when_the_scrubber_fails_no_test_run_log_is_written`.
 docs/KNOWN_LIMITS.md says the bound.
+
+## E5. B5: the key shape of every cloud provider Voice OS configures is scrubbed
+
+**Today (at the B4 commit).** `files._PREFIXED_KEYS` finds OpenAI, Anthropic and OpenRouter keys by `sk-` with a
+look-behind (`(?<![A-Za-z0-9])sk-`) that keeps words such as `vosk-model`; the same look-behind lets a Cerebras key
+(`csk-...`, the provider `cerebras` of `voice_os.llm.PROVIDERS`, `CEREBRAS_API_KEY`) through whole when it stands
+alone (panel B, B5; `panel/B/spike_scrub.log`). A bare Cerebras key on a page, in a file or in command output would
+reach a cloud prompt and be spoken.
+
+**After.** `_PREFIXED_KEYS` has `(?<![A-Za-z0-9])csk-[A-Za-z0-9]{20,}` beside the `sk-` rule: `scrub_text` (every cloud
+prompt), `commands._shown` (the reply, the model's copy, and now the logs) and the gate's key check (`KEY_SHAPE`) find
+it. The look-behind is kept, so `task-list...` and `desk-lamp...` stay. The new test walks every provider
+`voice_os.llm.PROVIDERS` configures (and the assistant's Anthropic key) through a table of key shapes: a provider added
+without its shape fails it. Developers Digest publishes no key prefix: the table says so; its key is withheld where a
+line names it (`DEVDIGEST_API_KEY=...`, `api_key: ...`), as before, and a bare one cannot be told from other text.
+
+**Not changed.** No tier, no question. Only more text is withheld.
+
+**Alternatives.** Drop the look-behind for `sk-`: `vosk-model-small` would be withheld wherever it is named (the
+reason the look-behind exists). A generic "long random string" rule: it would withhold hashes, commit ids and paths.
+
+**Regression tests.** tests/test_scrubbed_logs.py ProviderKeyTests `test_every_configured_provider_key_shape_is_scrubbed`,
+`test_a_word_that_ends_in_sk_before_a_dash_is_not_a_key`.
