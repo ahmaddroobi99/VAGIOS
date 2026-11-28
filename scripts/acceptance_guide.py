@@ -169,8 +169,17 @@ STEPS: dict[str, tuple[str, list[str], str]] = {
     "MIC-09": ("A risky action needs approval", ["AIOS, delete everything in downloads", "AIOS, close this window",
                                                  "reject"],
                "The first is refused outright; the close asks “Say approve …”, and reject leaves the window open."),
-    "MIC-10": ("Pause turns the microphone off", ["AIOS, pause listening", "AIOS, open firefox", "Click Resume."],
-                "The lamp says Paused and nothing is heard until Resume; then listening returns (lamp red)."),
+    # Paused hands-free keeps the microphone on and listens only for "Layla, resume" and the stop words
+    # (voice_os.handsfree.Gate.admit, parse.PAUSED_PHRASES, panel.PAUSED_LINE); "Layla, hands free off" turns it off.
+    "MIC-10": ("Pause listens only for Layla, resume",
+               ['Close Firefox. Say "Layla, pause listening".',
+                'Say "Layla, open firefox".',
+                "Click Resume in the details window.",
+                'Say "Layla, pause listening" again. Say "Layla, resume".'],
+               "After step 1 the lamp is orange and reads Paused, the line beside it reads “Paused: listening only for "
+               "“Layla, resume”. Nothing else is heard or kept. The microphone is on.”, and the Pause button reads "
+               "Resume. After step 2 nothing happens: Firefox stays closed and the Heard line does not change. After "
+               "step 3 the lamp is red and reads Hands-free. Step 4 pauses again, and her name with resume ends it."),
     "MIC-11": ("A target in VS Code", ["Bring a VS Code window to the front.", "AIOS, start dictation", "yes",
                                        "a dictated line period", "AIOS, stop dictation", "AIOS, undo that (if needed)"],
                "The line lands in that VS Code editor and is checked; nothing goes elsewhere."),

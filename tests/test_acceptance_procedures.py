@@ -96,3 +96,52 @@ class Mic07Tests(unittest.TestCase):
                 # The older rule (nothing acts without "AIOS") is gone from the procedure.
                 self.assertNotIn("(no AIOS)", text)
                 self.assertNotIn("nothing scrolls", text)
+
+
+class Mic10Tests(unittest.TestCase):
+    """N-voice-2: paused hands-free keeps the microphone on and listens only for "Layla, resume" and the stop words
+    (handsfree.Gate.admit, parse.PAUSED_PHRASES, panel.PAUSED_LINE); MIC-10 says so instead of "Pause turns the
+    microphone off"."""
+
+    def setUp(self) -> None:
+        self.title, self.steps, self.expected = _guide().STEPS["MIC-10"]
+        desk, _firefox, _page = _desk()
+        self.actor = _actor(desk)
+
+    def test_the_paused_phrases_do_as_the_procedure_says(self) -> None:
+        from voice_os.parse import PAUSED_PHRASES
+
+        said = [match for step in self.steps for match in _SAID.findall(step)]
+        self.assertEqual(said, ["Layla, pause listening", "Layla, open firefox", "Layla, pause listening",
+                                "Layla, resume"])
+        self.assertEqual(Gate(Clock()).admit(_heard(said[0]), self.actor), "pause listening")
+        self.actor.paused = True
+        try:
+            # While paused the window decodes with the tiny grammar: "open firefox" is no phrase of it, and the
+            # gate would drop it even if heard; her name with resume is taken.
+            self.assertNotIn(_heard(said[1]), PAUSED_PHRASES)
+            self.assertIsNone(Gate(Clock()).admit(_heard(said[1]), self.actor))
+            self.assertIn(_heard(said[3]), PAUSED_PHRASES)
+            self.assertEqual(Gate(Clock()).admit(_heard(said[3]), self.actor), "resume")
+        finally:
+            self.actor.paused = False
+
+    def test_the_three_places_say_the_microphone_stays_on(self) -> None:
+        from voice_os.panel import PAUSED_LINE
+
+        self.assertNotIn("microphone off", self.title)
+        places = {
+            "PHASE7_MICROPHONE_ACCEPTANCE.md MIC-10": _section(MIC_DOC, f"## MIC-10 — {self.title}"),
+            "HARDWARE_ACCEPTANCE_CHECKLIST.md HW-2.3": _section(CHECKLIST, f"### HW-2.3 {self.title}"),
+        }
+        for place, text in places.items():
+            with self.subTest(place=place):
+                at = -1
+                for number, step in enumerate(self.steps, 1):
+                    found = text.find(f"{number}. {step}")
+                    self.assertGreater(found, at, f"{place} lacks, or misorders, step {number}")
+                    at = found
+                self.assertIn(PAUSED_LINE, " ".join(text.split()))
+                self.assertIn("Pause does not turn the microphone off", text)
+                self.assertNotIn("pause turns the microphone off", text.lower())
+                self.assertNotIn("stops microphone processing", text)

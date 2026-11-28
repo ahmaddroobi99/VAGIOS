@@ -75,14 +75,28 @@ fine) and the audit lines from step 3.
 - **Fail:** any file removed, or the window closes without "approve".
 - **Evidence:** the three replies; the before/after counts.
 
-## MIC-10 — Pause turns the microphone off
+## MIC-10 — Pause listens only for Layla, resume
 
-- **Purpose:** Pausing hands-free stops microphone processing and the indicator says so.
-- **Say:** "AIOS, pause listening". Then "AIOS, open firefox". Then click Resume in the details window.
-- **Expected:** The lamp says Paused; nothing is heard until Resume; then listening returns (lamp red).
-- **Pass:** Firefox does not open while paused; the lamp changes both ways.
-- **Fail:** the paused phrase is acted on, or the lamp does not change.
-- **Evidence:** a screenshot of the lamp while paused; the audit tail (no open_app while paused).
+- **Purpose:** While paused nothing you say is acted on except "Layla, resume" and the stop words, and the lamp says
+  so. Pause does not turn the microphone off: in hands-free it stays on, each utterance is recorded into memory and
+  decoded on this computer with a grammar of only those phrases, and every other word is dropped (not acted on, not
+  shown, not written anywhere; `src/voice_os/handsfree.py`, `parse.PAUSED_PHRASES`). "Layla, hands free off" is what
+  turns the microphone off.
+- **Steps** (the same in `scripts/acceptance_guide.py` and HW-2.3 of `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md`):
+
+  1. Close Firefox. Say "Layla, pause listening".
+  2. Say "Layla, open firefox".
+  3. Click Resume in the details window.
+  4. Say "Layla, pause listening" again. Say "Layla, resume".
+
+- **Expected:** After step 1 the lamp is orange and reads Paused, the line beside it reads "Paused: listening only for
+  “Layla, resume”. Nothing else is heard or kept. The microphone is on.", and the Pause button reads Resume. After
+  step 2 nothing happens: Firefox stays closed and the Heard line does not change. After step 3 the lamp is red and
+  reads Hands-free. Step 4 pauses again, and her name with resume ends the pause.
+- **Pass:** Firefox does not open while paused; the lamp and the button change both ways, by the button and by voice.
+- **Fail:** the paused phrase is acted on or shown on the Heard line, the lamp does not change, or "Layla, resume"
+  does not end the pause.
+- **Evidence:** a screenshot of the lamp while paused; the audit tail (no launch_application while paused).
 
 ## MIC-11 — A target in VS Code
 

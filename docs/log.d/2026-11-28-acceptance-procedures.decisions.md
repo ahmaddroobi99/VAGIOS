@@ -19,3 +19,22 @@
 - Evidence: Mic07Tests red at BASE (notes mic07-red-at-base.txt), green on the branch (mic07-green.txt). HW-2.1 part A's
   expected reply is corrected too: "what can I say" begins "I'm Layla. Simple commands such as open firefox need no
   name" (sites._HELP_OPENING), not "You can say AIOS first".
+
+## D2. MIC-10 says what paused hands-free does: the microphone stays on
+
+- Decision: MIC-10, HW-2.3 and STEPS["MIC-10"] are retitled "Pause listens only for Layla, resume" and give the same
+  four steps (pause by voice, "Layla, open firefox" while paused, Resume by the button, pause and "Layla, resume" by
+  voice). They say plainly that Pause does not turn the microphone off: in hands-free each utterance is still recorded
+  into memory and decoded locally with the paused grammar (parse.PAUSED_PHRASES: her name with resume, and the stop
+  words); every other word is dropped by handsfree.Gate.admit and HandsFree.once (not acted on, not shown on the Heard
+  line, not written to disk); the lamp is orange and reads Paused with panel.PAUSED_LINE beside it; the Pause button
+  reads Resume. "Layla, hands free off" is what turns the microphone off.
+- Alternatives: keep the title and only fix the purpose (the title is what the owner reads first, and it is false).
+- Reason: the code (panel.toggle_pause, panel._decode_mode "paused", handsfree.Gate.admit) keeps recording while
+  paused; the old pass criterion (no open while paused, the lamp both ways) still matches and is kept.
+- Finding for the owner, not changed here (outside this batch's sentences): README.md:300 ("the Pause button turns
+  the microphone off"), docs/USER_GUIDE.md:355 ("pause listening, or the Pause button, turns the microphone off") and
+  the window's own intro line, src/voice_os/panel.py:170 ("click Pause to turn the microphone off"), say the opposite
+  of panel.PAUSED_LINE ("The microphone is on.").
+- Evidence: Mic10Tests fail at the branch's previous commit 94759d6d, as expected (notes mic10-red.txt), and run
+  without failure on the branch (notes mic10-green.txt).

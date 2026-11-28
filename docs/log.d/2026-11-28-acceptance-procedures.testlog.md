@@ -7,3 +7,10 @@
   MIC-07; neither document has the steps). Expected red.
 - `python -m pytest -q tests/test_acceptance_procedures.py tests/test_release_docs.py`: 19 passed, 59 subtests passed. PASS.
 - Live MIC-07 / HW-2.1 at the desktop: MANUAL-PENDING (the six numbered steps in docs/PHASE7_MICROPHONE_ACCEPTANCE.md).
+
+## N-voice-2 (MIC-10)
+
+- `python -m pytest -q tests/test_acceptance_procedures.py -k Mic10` with the documents as at 94759d6d: FAIL, 2 failed
+  (no quoted phrase in the guide's MIC-10; its title says the microphone is turned off). Expected red.
+- `python -m pytest -q tests/test_acceptance_procedures.py tests/test_release_docs.py`: 21 passed, 61 subtests passed. PASS.
+- Live MIC-10 / HW-2.3 at the desktop: MANUAL-PENDING (the four numbered steps in docs/PHASE7_MICROPHONE_ACCEPTANCE.md).

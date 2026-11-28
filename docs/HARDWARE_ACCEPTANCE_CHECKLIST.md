@@ -337,14 +337,26 @@ MIC-06 is in sitting 4 (HW-4.2), with the Stop button.
 |---|---|---|---|
 | pending (not run) | | | |
 
-### HW-2.3 Pause turns the microphone off
+### HW-2.3 Pause listens only for Layla, resume
 
-- **From:** MIC MIC-10.
-- **Steps:** "AIOS, pause listening". Then "AIOS, open firefox". Then click Resume in the details window.
-- **Should happen:** the lamp says Paused; nothing is heard until Resume; the lamp returns to red after Resume.
+- **From:** MIC MIC-10. Pause does not turn the microphone off: in hands-free it stays on, each utterance is recorded
+  into memory and decoded on this computer with a grammar of only "Layla, resume" and the stop words, and every other
+  word is dropped (not acted on, not shown, not written anywhere). "Layla, hands free off" turns the microphone off.
+- **Steps (the same in `docs/PHASE7_MICROPHONE_ACCEPTANCE.md` and `scripts/acceptance_guide.py`):**
+
+  1. Close Firefox. Say "Layla, pause listening".
+  2. Say "Layla, open firefox".
+  3. Click Resume in the details window.
+  4. Say "Layla, pause listening" again. Say "Layla, resume".
+
+- **Should happen:** after step 1 the lamp is orange and reads Paused, the line beside it reads "Paused: listening
+  only for “Layla, resume”. Nothing else is heard or kept. The microphone is on.", and the Pause button reads Resume.
+  After step 2 nothing happens: Firefox stays closed and the Heard line does not change. After step 3 the lamp is red
+  and reads Hands-free. Step 4 pauses again, and her name with resume ends the pause.
 - **Evidence:** screenshot of the lamp while paused; audit tail.
-- **Pass:** Firefox does not open while paused (no open_app record); the lamp changes both ways. **Fail:** the paused
-  phrase is acted on, or the lamp does not change.
+- **Pass:** Firefox does not open while paused (no launch_application record); the lamp and the button change both
+  ways, by the button and by voice. **Fail:** the paused phrase is acted on or shown on the Heard line, the lamp does
+  not change, or "Layla, resume" does not end the pause.
 - **Undo:** click Resume.
 
 | Status | Run on | Result | In TESTLOG |
@@ -1073,9 +1085,9 @@ All pending (not run). No live, hardware, microphone, Bridge-pairing, agent-job 
 | HW-1.3 | Web navigation | 1 | pending (not run) |
 | HW-1.4 | Disconnect the Bridge | 1 | pending (not run) |
 | HW-1.5 | Live 20-trial run | 1 | pending (not run) |
-| HW-2.1 | Wake word, no name no action | 2 | pending (not run) |
+| HW-2.1 | Her name, and what acts without it | 2 | pending (not run) |
 | HW-2.2 | Open an application | 2 | pending (not run) |
-| HW-2.3 | Pause turns the microphone off | 2 | pending (not run) |
+| HW-2.3 | Pause listens only for Layla, resume | 2 | pending (not run) |
 | HW-2.4 | Focus change while dictating; VS Code dictation | 2 | pending (not run) |
 | HW-2.5 | Risky request needs approval | 2 | pending (not run) |
 | HW-2.6 | File operation in a scratch folder | 2 | pending (not run) |
