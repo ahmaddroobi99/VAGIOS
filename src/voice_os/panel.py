@@ -919,7 +919,11 @@ class Panel:
         # The same reset as a spoken stop; this button once left field dictation on.
         self.actor.halt()
         self.pause.set_label("Pause")
-        if self.hands_free is not None and self.hands_free.running:
+        if self.hands_free is not None and self.hands_free.running and not self.hands_free.delivering():
+            # No sound comes from the microphone: the lamp must not say it is on (F4 of the mic-lost review).
+            state, detail = self._resting()
+            self._show(state, f"Stopped. {detail}")
+        elif self.hands_free is not None and self.hands_free.running:
             self._show("Hands-free", "Stopped. Still listening. The microphone is on.")
         else:
             self._show("Idle", "Stopped. The microphone is off.")
@@ -943,7 +947,11 @@ class Panel:
         self.actor.phase = "paused"
         self.pause.set_label("Resume")
         listening = self.hands_free is not None and self.hands_free.running
-        self._show("Paused", PAUSED_LINE if listening else "Paused. The microphone is off.")
+        if listening and self.hands_free is not None and not self.hands_free.delivering():
+            # As after a Stop: the lost microphone's line, never "The microphone is on." (F4 of the mic-lost review).
+            self._show(*self._resting())
+        else:
+            self._show("Paused", PAUSED_LINE if listening else "Paused. The microphone is off.")
         self._apply_board()
 
     def _begin(self) -> None:

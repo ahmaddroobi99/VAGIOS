@@ -373,5 +373,50 @@ class SpokenStopTests(unittest.TestCase):
         self.assertIn('decode_hold(transcriber, audio, "paused")', built)
 
 
+
+class LostMicrophoneLampTests(unittest.TestCase):
+    """F4 of the review of mic-lost (W5-B, review r1): Stop and Pause, pressed while hands-free runs but the microphone
+    delivers no sound, put the lamp back to a line that said "The microphone is on." The window's own stop_now,
+    toggle_pause and _resting run on a stand-in; the loop is the real HandsFree, told of one recording with no sound."""
+
+    def _lost(self, delivering: bool = False) -> SimpleNamespace:
+        from voice_os.handsfree import HandsFree
+
+        actor = _actor(Desk())
+        window = _window(actor)
+        window.memory_note = ""
+        window._resting = lambda: panel.Panel._resting(window)
+        window.hands_free = HandsFree(record=lambda _keep: None, decode=lambda _audio: "", act=lambda _text: None,
+                                      ignored=lambda _words: None, ready=lambda: True, actor=actor)
+        window.hands_free.missed = 0 if delivering else 1
+        return window
+
+    def test_stop_with_a_lost_microphone_does_not_say_it_is_on(self):
+        window = self._lost()
+        panel.Panel.stop_now(window)
+        state, line = window.shown[-1]
+        self.assertEqual(state, "Idle")
+        self.assertTrue(line.startswith("Stopped."), line)
+        self.assertIn(panel.MIC_LOST_LINE, line)
+        self.assertTrue(line.endswith("The microphone is off."), line)
+        # With the microphone delivering, the line is as before.
+        window = self._lost(delivering=True)
+        panel.Panel.stop_now(window)
+        self.assertEqual(window.shown[-1], ("Hands-free", "Stopped. Still listening. The microphone is on."))
+
+    def test_pause_with_a_lost_microphone_does_not_say_it_is_on(self):
+        window = self._lost()
+        panel.Panel.toggle_pause(window)
+        self.assertTrue(window.actor.paused)
+        state, line = window.shown[-1]
+        self.assertNotIn("The microphone is on.", line)
+        self.assertEqual((state, line), panel.Panel._resting(window))
+        self.assertIn(panel.MIC_LOST_LINE, line)
+        # With the microphone delivering, the paused line is as before.
+        window = self._lost(delivering=True)
+        panel.Panel.toggle_pause(window)
+        self.assertEqual(window.shown[-1], ("Paused", panel.PAUSED_LINE))
+
+
 if __name__ == "__main__":
     unittest.main()

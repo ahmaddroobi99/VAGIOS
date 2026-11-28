@@ -102,3 +102,15 @@ Authorisation-visible: it changes when the microphone records.
   while she speaks); listening for any command meanwhile (a second command would race the first and take the
   approval's place, reviews of 2026-11-14).
 - **Evidence:** testlog S4; live check MANUAL-PENDING (numbered steps there).
+
+## S5. Stop and Pause with a lost microphone say it is off (F4 of the review of mic-lost, 2026-11-28)
+
+- **Decision:** `Panel.stop_now` and `Panel.toggle_pause` ask `HandsFree.delivering()` before they put the lamp back:
+  while hands-free runs but no sound comes, Stop shows "Stopped. " and the resting line of a lost microphone
+  (`_resting()`: Idle, `MIC_LOST_LINE`, "The microphone is off."), and Pause shows `_resting()` itself. With sound the
+  lines are as before. What Stop and Pause do is unchanged; only the line and the lamp change.
+- **Alternatives:** a Paused lamp with the lost line (the next miss redraws `_resting()`, which puts the lost
+  microphone first, so the lamp would flip from Paused to Idle within 8 s); leaving it to the next miss (the lamp says
+  the microphone is on for up to `LOST_MAX_PAUSE`, which the item forbids).
+- **Evidence:** testlog S5. `docs/status.d/mic-lost.md` still holds F4's open checkbox: it is W5-B's file, so this
+  batch does not edit it (the integrator ticks it when both are merged).

@@ -51,3 +51,14 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   3. Expected: the work ends within about two seconds ("Stopped. Still listening."); later steps do not run.
   4. Repeat 1; while it works say "open the calculator", then "approve": neither acts, shows or is written down.
   5. Say "stop" while Layla speaks a reply: her own voice does not stop her; the Stop button does.
+
+## S5. Stop and Pause with a lost microphone (F4 of the review of mic-lost)
+
+- Red, at 5b0f034b with the new tests: `flock ... pytest -q tests/test_stop_anywhere.py -k LostMicrophoneLampTests`
+  → 2 failed (f4-fail.txt): Stop showed ('Hands-free', '... The microphone is on.'), Pause showed `PAUSED_LINE`
+  ("... The microphone is on."). FAIL as expected.
+- Green, with the change: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_mic_lost.py
+  tests/test_reliability.py tests/test_orb.py tests/test_c0_ratchets.py tests/test_layla.py` → 115 passed, 226
+  subtests passed in 12.83 s (f4-pass.txt). PASS.
+- Live: part of the mic-lost batch's MANUAL-PENDING unplug steps (unplug the microphone while hands-free listens,
+  then press Stop and Pause in the details window: the lamp is grey and the line says the microphone is off).

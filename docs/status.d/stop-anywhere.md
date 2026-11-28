@@ -14,9 +14,10 @@
     live check HW-4.12 MANUAL-PENDING
   - [x] S3 a spoken stop is heard while a command runs in hands-free mode (decision S4) →
     `tests/test_stop_anywhere.py::SpokenStopTests` (five tests); live check HW-4.13 MANUAL-PENDING
-  - [ ] F4 of the review of mic-lost: the lamp after Stop and Pause with a lost microphone
+  - [x] F4 of the review of mic-lost: the lamp after Stop and Pause with a lost microphone (decision S5) →
+    `tests/test_stop_anywhere.py::LostMicrophoneLampTests` (one test per control)
   - [ ] SEC-3 remainder: the start log says the effect guard's mode
   - DESK-06 (Planning state) deferred by the coordinator on 2026-11-28; `voice-os status` moved to W5-F.
-- Next step: F4 of the review of mic-lost (the lamp after Stop and Pause with a lost microphone).
+- Next step: SEC-3 remainder (the start log says the effect guard's mode).
 - Resources: no new process; one short-lived thread per hands-free command (S3: the command runs on it while the
   loop's thread listens for a stop).
