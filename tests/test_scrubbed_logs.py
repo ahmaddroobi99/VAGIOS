@@ -42,6 +42,14 @@ NEXT_LINE_SECRETS = {
     "python_paren": f'API_KEY = (\n    "{SECRET}"\n)\nNAME = "inventory"\n',
     "shell_continuation": f"export DB_PASSWORD=\\\n  {SECRET}\necho done\n",
 }
+# Secrets written after their name and a space or a tab, not ":" or "=" (review r2 R1, its probe SpacedSecrets).
+SPACED_SECRETS = {
+    "cli_flag": f"mysql --user root --password {SECRET} inventory",
+    "netrc": f"machine example.com login ahmad password {SECRET}",
+    "sentence": f"Your new API token is {SECRET}",
+    "token_word": f"token {SECRET}",
+    "tab": f"password\t{SECRET}",
+}
 
 
 class CommandLogTests(_Project):
@@ -156,6 +164,34 @@ class CommandLogTests(_Project):
         logged = self.log_text()
         self.assertIn("FAILED tests/test_tokens.py::test_add", logged)
         self.assertIn("see password-manager/README", logged)
+
+    @with_grant("spawn")
+    def test_a_secret_written_after_its_name_and_a_space_is_not_written_to_the_log(self) -> None:
+        """Review r2 R1 (E12; the reviewer's probe SpacedSecrets): a secret's name that stands alone, with its value
+        after a space or a tab (a command's flag, a .netrc line, a sentence), withholds its line in the log, as the
+        reply does; the lines round it stay."""
+        (self.root / "spaced.txt").write_text("first line\n" + "\n".join(SPACED_SECRETS.values()) + "\nlast line\n",
+                                              encoding="utf-8")
+        said = self.run_line("cat spaced.txt")
+        self.assertNotIn(SECRET, said)
+        logged = self.log_text()
+        self.assertNotIn(SECRET, logged)
+        self.assertIn("first line", logged)
+        self.assertIn("last line", logged)
+        for shape, line in SPACED_SECRETS.items():
+            with self.subTest(shape=shape):
+                self.assertNotIn(SECRET, commands._log_text("$ cat spaced.txt  (in /tmp/demo)", line + "\n"))
+
+    def test_the_paths_of_test_files_named_for_a_secret_word_stay_in_the_log(self) -> None:
+        """Review r2 R1: the stand-alone rule leaves a name inside a path or a test id alone (the reviewer's sweep of
+        nine file names), so the fix loop still finds the failing files (review r1 C1)."""
+        for name in ("test_token.py", "test_tokens.py", "test_password.py", "test_secret.py", "test_auth.py",
+                     "test_api_key.py", "test_authorization.py", "test_bearer.py", "test_session_token.py"):
+            with self.subTest(name=name):
+                output = (f"tests/{name} F\ntests/{name}:10: AssertionError\n{name}::test_add FAILED\n"
+                          f"FAILED tests/{name}::test_add - assert -1 == 3\n")
+                self.assertEqual(commands._log_text("$ pytest  (in /tmp/password-manager)", output),
+                                 "$ pytest  (in /tmp/password-manager)\n" + output)
 
 
 class PruneFolderTests(unittest.TestCase):

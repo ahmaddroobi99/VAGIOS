@@ -136,3 +136,13 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
 - Focused, with the change: `flock ... pytest -q tests/test_autofix.py tests/test_fixes.py
   tests/test_voice_regression.py tests/test_c1_contracts.py tests/test_c1_owners.py tests/test_c0_ratchets.py
   tests/test_size_budget.py tests/test_task_approvals.py` → 125 passed, 1587 subtests passed (r1-e10-focused.txt). PASS.
+
+## Review r2, R1 (E12): a log withholds a secret written after its name and a space
+
+- Red, at 702523bc with the new tests: `flock ... pytest -q tests/test_scrubbed_logs.py
+  tests/test_untrusted_steps.py::RouteBindingTests` → 9 failed, 26 passed (r2-red.txt): the five spaced lines kept in
+  the log (R1), and the R2 tests of E13 (4 shapes in the reply and the model's copy, 4 through the actor to a cloud
+  "check" request). The paths sweep and the R4 test pass at 702523bc. FAIL as expected.
+- Focused, with the change: `flock ... pytest -q tests/test_scrubbed_logs.py tests/test_fixes.py
+  tests/test_clispeak.py tests/test_agentjobs.py tests/test_devtools.py tests/test_commands.py tests/test_codehelp.py
+  tests/test_secret_withholding.py tests/test_autofix.py` → 222 passed, 1291 subtests passed (r2-e12-focused.txt). PASS.

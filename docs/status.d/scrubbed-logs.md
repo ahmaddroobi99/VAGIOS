@@ -37,3 +37,9 @@ Review round 1 (reviews r1 correctness and security of 1e2e2c02; the coordinator
   tests/test_autofix.py::QuestionTests::test_the_question_says_model_written_code_runs_unseen (pin moved)
 
 Blockers: none. Every item of the section is done; next step: the coordinator's merge. Resource use: no new process, thread or file; tests only.
+
+Review round 2 (re-check of 702523bc; the coordinator's answer 2):
+
+- [x] R1 (E12): a log withholds a secret written after its name and a space; paths and test ids stay →
+  tests/test_scrubbed_logs.py CommandLogTests::test_a_secret_written_after_its_name_and_a_space_is_not_written_to_the_log,
+  ::test_the_paths_of_test_files_named_for_a_secret_word_stay_in_the_log

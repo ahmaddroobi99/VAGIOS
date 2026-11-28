@@ -475,11 +475,26 @@ def _log_text(header: str, output: str) -> str:
     """What a log may hold (W5-I E7): the header, the command and the approved folder as the reply names them, with a
     key's shape cut (files.scrub_text), since code reads it back (clispeak.verify_cli_answer, agentjobs); and the
     output through files._withhold: every line with a secret, a named secret's value on the lines after its name, a
-    private key block whole. A line with only a word such as token stays (fixes.failing_files reads its path)."""
+    private key block whole; and a line where a secret's name stands alone (_names_a_secret, E12: "--password X",
+    "token X"). A word such as token inside a path or a test id stays (fixes.failing_files reads its path)."""
     from voice_os.files import _withhold, scrub_text
 
     body, _count = _withhold(output, "[withheld]")
+    body = "\n".join("[withheld]" if _names_a_secret(line) else line for line in body.split("\n"))
     return "\n".join([scrub_text(header), *([body] if body else [])]) + "\n"
+
+
+def _names_a_secret(line: str) -> bool:
+    """True when a _SECRET_LINE name stands alone in ``line`` (W5-I E12): no letter, digit, "." or "_" touches it, and
+    the run of characters between spaces it is in holds no "/" or "::", so it is not part of a path or a test id."""
+    for chunk in line.split():
+        if "/" in chunk or "::" in chunk:
+            continue
+        for found in _SECRET_LINE.finditer(chunk):
+            near = chunk[found.start() - 1:found.start()] + chunk[found.end():found.end() + 1]
+            if not any(mark.isalnum() or mark in "._" for mark in near):
+                return True
+    return False
 
 
 def write_log(log: Path, header: str, output: str) -> str:

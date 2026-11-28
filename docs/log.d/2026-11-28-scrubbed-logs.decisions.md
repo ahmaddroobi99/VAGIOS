@@ -395,3 +395,36 @@ more exactly what approve grants: approve grants the same lease, no tier moves, 
 
 **Pin moved.** tests/test_autofix.py QuestionTests `test_the_question_says_model_written_code_runs_unseen` holds the
 new sentence, and that the unqualified "and every change can be undone." is gone.
+
+## E12. Review r2 R1: a log withholds a secret written after its name and a space (written before the code)
+
+**Today (at 702523bc).** E7 writes a log's body through `files._withhold`, which knows a secret's value only after
+its name and ":" or "=" (`SECRET_SHAPE`, `_SECRET_TEXT`, `_OPEN_LABEL`). Review r2 R1 (probe `SpacedSecrets`): five
+lines a command may print, `mysql --user root --password X inventory`, a .netrc line `machine ... login ahmad
+password X`, `Your new API token is X`, `token X` and `password<TAB>X`, were kept in clear in the log, while the reply
+(and the round-1 log) withheld them. That broke the rule of the coordinator's answer 1, "a log never holds a secret".
+
+**After** (the coordinator's answer 2, item 1, option (a)). The rule stays: a log never holds a secret. In the log's
+body, `commands._log_text` also withholds a line where a secret's name of `commands._SECRET_LINE` (api key, token,
+secret, password, authorization, bearer, a key's prefix) stands alone: no letter, digit, "." or "_" right before or
+after it, and the run of characters between spaces it is in holds no "/" and no "::" (not part of a path, a file
+name or a test id). So `--password X`, `password X`, `token X` and `password<TAB>X` are cut; `FAILED
+tests/test_tokens.py::test_add`, `tests/test_tokens.py:10: AssertionError`, `test_tokens.py::test_add FAILED`,
+`see password-manager/README` and the header `$ pytest  (in .../password-manager)` stay, so the two probes of round 1
+(C1 and C2) still pass. It only withholds more; the header line is unchanged (E7).
+
+**Trade.** A log line in which such a word stands alone without a secret (`1 token left`, a test's message `assert
+token is None`) is now `[withheld]` in the log as it already is in the reply; when that line is a pytest `FAILED`
+line whose path has no "/" (a test file at the project's top), the fix loop loses that one path. It fails closed.
+
+**Not changed.** No tier, question or reply; the reply's filter (`_shown`) already withholds these lines.
+
+**Alternatives.** (b) Narrow docs/KNOWN_LIMITS.md 2.6 and E7 to "a value after its name and ':' or '='": needed the
+coordinator's written yes, and left a secret in the log. (c) Cut only from the word to the line's end: keeps more of
+a `FAILED` line, but a value written before its name ("hunter2 is the password") would stay.
+
+**Regression tests.** tests/test_scrubbed_logs.py CommandLogTests
+`test_a_secret_written_after_its_name_and_a_space_is_not_written_to_the_log` (the reviewer's five lines, through
+`cat` and through `_log_text`), `test_the_paths_of_test_files_named_for_a_secret_word_stay_in_the_log` (the
+reviewer's sweep of nine file names), and the round-1 tests FixLoopLogTests, CliAnswerLogTests,
+`test_a_line_that_only_names_a_secret_word_is_kept_in_the_log`, kept as they were.
