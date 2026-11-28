@@ -251,3 +251,28 @@ Authorisation-visible: it changes when the microphone records.
 - **Regression test:** `tests/test_stop_anywhere.py::SpokenStopTests::test_every_stop_word_is_heard_while_a_command_runs`
   (a recognizer that hears a phrase only when it is in the grammar it is given); the pin in
   `::test_the_lamp_and_the_orb_say_the_microphone_is_on_meanwhile` now names the "stops" decoding.
+
+## S11. Voice OS's own clicks never land on the orb's Stop box: the orb steps aside (finding S2 of review r1, decided in the coordinator's answer 1)
+
+- **Found:** while Voice OS works the orb's input shape is its Stop box (S3), so a click Voice OS sends by xdotool on
+  a point under that box reached the orb, which drops XTEST presses: the window under it did not get the click, and
+  the step could report a click that never reached its target.
+- **Decision:** for each pointer action of Voice OS's own that presses a button or rests the pointer on a point
+  (`Desktop.click`, and through it `click_word`; `point`, `press_button`, `wheel`, `scroll`) the orb steps aside:
+  `OrbWindow.aside()` empties its input shape on the GTK thread, with a round trip to the X server
+  (`Gdk.Display.sync`) before the action runs, and puts it back when the action is over (nested actions: after the
+  last). The window wraps its own `Desktop` instance's methods (`panel.keep_clicks_off_the_orb`, called in
+  `Panel.__init__` once the orb exists); `desktop.py` is not changed, and the effect guard still sees each primitive
+  (`require` runs inside the real method). If the GTK thread has not stepped aside within `orb.ASIDE_WAIT` (1 s), the
+  action is not made and `orb.OrbInTheWay` is raised, so the step fails instead of reporting a click the box could
+  have taken; the late GTK call then changes nothing. An XTEST press on the orb still does nothing (it never stops
+  the task).
+- **Limit:** a real click of the person's on the Stop box during Voice OS's own action (a fraction of a second) goes
+  to the window under it; said in `docs/USER_GUIDE.md` §4. Pointer actions not made through the window's `Desktop`
+  (AT-SPI presses, which send no pointer event) are not affected by the orb.
+- **Alternatives:** refuse a Voice OS click whose point falls inside the orb's box (the point is in window
+  coordinates, the box on the screen, and the orb moves; refusing would fail real steps for a window under it); stop
+  only on a click that is not XTEST (already so: it does not deliver the click to the window under the orb).
+- **Regression tests:** `tests/test_orb.py::WindowTests::test_the_orb_steps_aside_for_voice_os_s_own_pointer_actions`,
+  `tests/test_stop_anywhere.py::OwnClickTests::test_voice_os_s_pointer_actions_run_with_the_orb_aside`,
+  `::test_a_click_the_orb_could_take_is_refused_not_reported`.

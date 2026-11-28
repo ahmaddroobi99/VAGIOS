@@ -13,10 +13,12 @@ The orb never takes the keyboard: it is a notification-type window that refuses 
 it, which dictation and every "window in use" check rely on. Its title is exactly "Layla"
 (voice_os.dictation.PANEL_TITLE; "Voice OS" before 2026-11-10), which every window search skips. Left click turns listening on or off, right
 click shows or hides the details window (the big window, now hidden at start unless state/settings.json says
-"ui": "window"). While Voice OS works, the orb lets clicks through (its input shape is only its Stop control), so a
-click that Voice OS itself makes on the window under the orb lands on that window; a click from xdotool's virtual
-pointer never toggles the orb or presses its control either. Its one control (detailed-b UI-004) is Stop while Voice
-OS works and Reject while an approval or a question waits; there is no Approve control.
+"ui": "window"). While Voice OS works, the orb lets clicks through except on its Stop control (its input shape is
+only that box), and for each pointer action of Voice OS's own it steps aside (OrbWindow.aside: no input shape at all
+until the action is over), so a click that Voice OS itself makes on the window under the orb lands on that window,
+under the box too (review r1 S2 of batch stop-anywhere). A click from xdotool's virtual pointer never toggles the orb
+or presses its control. Its one control (detailed-b UI-004) is Stop while Voice OS works and Reject while an approval
+or a question waits and nothing works; there is no Approve control.
 
 The same module draws the numbers of "show numbers" (voice_os.hints) as small badges in a click-through window over
 the window in use, and holds the spoken commands for the details window ("show the details", "hide the details").
@@ -33,7 +35,8 @@ import textwrap
 import threading
 import time
 import warnings
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -610,6 +613,25 @@ def on_main(call: Callable[[], T], wait: float = 2.0) -> T | None:
     return box.get("value")
 
 
+# How long a pointer action of Voice OS's own waits for the orb to step aside (OrbWindow.aside) before it is refused.
+ASIDE_WAIT = 1.0
+
+
+class OrbInTheWay(RuntimeError):
+    """The orb could not step aside in time for a pointer action of Voice OS's own: the action is not made, so no click
+    the orb's Stop box could have taken is reported as made (review r1 S2 of batch stop-anywhere)."""
+
+
+class _Aside:
+    """One OrbWindow.aside: whether the GTK thread stepped aside for it, or the waiting worker gave up first."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.ready = threading.Event()
+        self.done = False
+        self.given_up = False
+
+
 def _region(rects: Iterable[Rect]) -> Any:
     import cairo
 
@@ -663,6 +685,8 @@ class OrbWindow:
         self._phase = 0.0
         self._timer = 0
         self._passing = False
+        # Pointer actions of Voice OS's own in flight (aside): while any is, the orb takes no click at all.
+        self._aside = 0
         self._area: Rect | None = None
         self._frame: Rect | None = None
         self._rect: Rect | None = None
@@ -696,6 +720,63 @@ class OrbWindow:
 
             self._timer = GLib.timeout_add(FRAME_MS, self._tick)
 
+    @contextmanager
+    def aside(self, wait: float | None = None) -> Iterator[None]:
+        """For one pointer action of Voice OS's own (a click, a hover, a wheel turn): until it is over the orb takes no
+        click anywhere (an empty input shape, in force at the X server before the action runs), so a click Voice OS
+        sends on a point under the Stop box reaches the window there (review r1 S2). From a worker the GTK thread
+        steps aside first; if it has not within ``wait`` (ASIDE_WAIT) seconds, OrbInTheWay is raised and the action does
+        not run, and the late GTK call then changes nothing."""
+        main = threading.current_thread() is threading.main_thread()
+        ticket = _Aside()
+        if main:
+            self._step_aside(ticket)
+        else:
+            from gi.repository import GLib
+
+            GLib.idle_add(self._step_aside, ticket)
+            ticket.ready.wait(ASIDE_WAIT if wait is None else wait)
+            with ticket.lock:
+                if not ticket.done:
+                    ticket.given_up = True
+                    raise OrbInTheWay("The orb could not step aside in time, so Voice OS did not click under it.")
+        try:
+            yield
+        finally:
+            if main:
+                self._step_back()
+            else:
+                from gi.repository import GLib
+
+                GLib.idle_add(self._step_back)
+
+    def _step_aside(self, ticket: _Aside) -> bool:
+        with ticket.lock:
+            if ticket.given_up:
+                return False
+            self._aside += 1
+            if self._aside == 1:
+                self.window.input_shape_combine_region(_region([]))
+                self._sync()
+            ticket.done = True
+        ticket.ready.set()
+        return False
+
+    def _step_back(self) -> bool:
+        self._aside = max(0, self._aside - 1)
+        if not self._aside:
+            self._shape()
+        return False
+
+    def _sync(self) -> None:
+        """A round trip to the X server, so the new input shape is in force before Voice OS's click is sent."""
+        try:
+            display = self._gdk.Display.get_default()
+            if display is not None:
+                display.sync()
+        except Exception:
+            pass
+
     def follow(self, front: Front | None, area: Rect) -> None:
         """Go under the window in front; stay put while a Voice OS window is in front."""
         if front is not None and front.ours:
@@ -724,9 +805,11 @@ class OrbWindow:
         # The shape keeps a compositor from drawing a shadow around the transparent corners, and without a
         # compositor it is what makes the pill round at all.
         self.window.shape_combine_region(_region(pill))
-        # While Voice OS works only its control takes clicks (UI-004); the rest of the orb lets them through.
+        # While Voice OS works only its control takes clicks (UI-004); the rest of the orb lets them through. While a
+        # pointer action of Voice OS's own is in flight nothing does (aside).
         box = control_rect(self._view)
-        self.window.input_shape_combine_region(_region(([box] if box is not None else []) if self._passing else pill))
+        taking = ([box] if box is not None else []) if self._passing else pill
+        self.window.input_shape_combine_region(_region([] if self._aside else taking))
 
     def _let_through(self, passing: bool) -> None:
         if passing != self._passing:

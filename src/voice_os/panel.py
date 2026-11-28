@@ -9,6 +9,7 @@ step and waiting approval goes to both.
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import signal
@@ -222,6 +223,28 @@ def stop_targets(actor: Any, working: bool) -> dict[str, str]:
     if jobs:
         found["jobs"] = f"{jobs} coding-agent job{'s' if jobs != 1 else ''}"
     return found
+
+
+def keep_clicks_off_the_orb(desktop: Any, orb: Any) -> None:
+    """Wrap ``desktop``'s pointer actions that press a button or rest the pointer on a point (voice_os.desktop: click,
+    and through it click_word; point, press_button, wheel, scroll) so the orb steps aside while each runs
+    (OrbWindow.aside): a click Voice OS sends on a point under the orb's Stop box reaches the window there and cannot
+    stop the task, and one the orb could not step aside for in time raises OrbInTheWay without being made, so it is
+    never reported as made (review r1 S2)."""
+    desktop.click = _stepping_aside(orb, desktop.click)
+    desktop.point = _stepping_aside(orb, desktop.point)
+    desktop.press_button = _stepping_aside(orb, desktop.press_button)
+    desktop.wheel = _stepping_aside(orb, desktop.wheel)
+    desktop.scroll = _stepping_aside(orb, desktop.scroll)
+
+
+def _stepping_aside(orb: Any, action: Callable[..., Any]) -> Callable[..., Any]:
+    @functools.wraps(action)
+    def stepped(*args: Any, **kwargs: Any) -> Any:
+        with orb.aside():
+            return action(*args, **kwargs)
+
+    return stepped
 
 
 def stop_answer_path() -> Path:
@@ -544,6 +567,8 @@ class Panel:
         self.orb_model = OrbModel()
         self.orb = OrbWindow(Gtk, Gdk, self.orb_model, on_left=self._flip_listening, on_right=self.toggle_details,
                              on_stop=self.stop_now, on_reject=self.reject_now)
+        # Voice OS's own clicks step the orb aside, so none lands on its Stop box (review r1 S2).
+        keep_clicks_off_the_orb(desktop, self.orb)
         self.overlay = HintOverlay(Gtk, Gdk)
         # The last error of the follow timer, logged once rather than every 0.7 seconds.
         self._follow_problem = ""

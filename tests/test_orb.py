@@ -495,6 +495,73 @@ class WindowTests(unittest.TestCase):
         window.follow(Front(9, (48, 48, 540, 820), WORK_AREA, True), WORK_AREA)
         self.assertEqual(len(fake.called("move")), moves)
 
+    def test_the_orb_steps_aside_for_voice_os_s_own_pointer_actions(self):
+        """S2 of review r1 of stop-anywhere, decided in the coordinator's answer 1: while a pointer action of Voice OS's
+        own is in flight the orb takes no click anywhere (an empty input shape, also when it is redrawn meanwhile), so
+        a click Voice OS sends on a point under the Stop box reaches the window there; then the box takes real clicks
+        again. From a worker the GTK thread empties the shape before the action runs; when it cannot in time the
+        action is refused (OrbInTheWay), never run under the box, and the late GTK call changes nothing."""
+        window, model, _pressed = self._orb()
+        fake = window.window
+        with patch("gi.repository.GLib.timeout_add", return_value=1):
+            model.show("Working", "Heard: click two")
+            window.refresh()
+        x, y, width, height = orb.control_rect(model.view())
+        middle = (x + width // 2, y + height // 2)
+
+        def shape():
+            return fake.called("input_shape_combine_region")[-1][0]
+
+        self.assertTrue(shape().contains_point(*middle))
+        seen: list[bool] = []
+        with window.aside():
+            seen.append(shape().is_empty())
+            with window.aside():  # two at once: the box comes back after both
+                seen.append(shape().is_empty())
+            seen.append(shape().is_empty())
+            model.show("Done", "Clicked number 2, save, in Mousepad.")  # redrawn meanwhile
+            window.refresh()
+            seen.append(shape().is_empty())
+            model.show("Working", "Heard: click two")
+            window.refresh()
+        self.assertEqual(seen, [True, True, True, True])
+        self.assertTrue(shape().contains_point(*middle))
+        # From a worker thread, through the GTK thread.
+        ran: list[bool] = []
+
+        def worker() -> None:
+            with window.aside():
+                ran.append(shape().is_empty())
+
+        with patch("gi.repository.GLib.idle_add", side_effect=lambda call, *args: call(*args)):
+            thread = threading.Thread(target=worker)
+            thread.start()
+            thread.join(5)
+        self.assertEqual(ran, [True])
+        self.assertTrue(shape().contains_point(*middle))
+        # The GTK thread does not answer in time: refused, and its late call leaves the box as it is.
+        queued: list = []
+        failed: list[BaseException] = []
+
+        def late() -> None:
+            try:
+                with window.aside(wait=0.05):
+                    ran.append(False)
+            except orb.OrbInTheWay as exc:
+                failed.append(exc)
+
+        with patch("gi.repository.GLib.idle_add", side_effect=lambda call, *args: queued.append((call, args))):
+            thread = threading.Thread(target=late)
+            thread.start()
+            thread.join(5)
+        self.assertEqual((ran, len(failed)), ([True], 1))
+        for call, args in queued:
+            call(*args)
+        self.assertTrue(shape().contains_point(*middle))
+        with window.aside():
+            self.assertTrue(shape().is_empty())
+        self.assertTrue(shape().contains_point(*middle))
+
     def test_only_a_real_left_or_right_click_does_anything(self):
         window, _model_, pressed = self._orb()
         window._press(None, _press(1, "Virtual core XTEST pointer"))

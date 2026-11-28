@@ -351,6 +351,13 @@ ended ("stopped: a command, 0.4 s after the stop request"), or once if it has no
 ("not stopped 5 s after the stop request: a command"). With nothing running the line is "stop requested; nothing
 was running", and nothing changes.
 
+**The orb's Stop box.** While Voice OS works only that box (at the orb's top right) takes clicks; the rest of the orb
+lets them through to the window under it. For each click, hover or wheel turn of Voice OS's own the orb steps aside:
+it takes no click at all until that action is over, so Voice OS's click reaches the window under the box and can
+never press Stop. If the orb cannot step aside within a second, Voice OS does not make that click, and the step says
+it failed. A click of yours on the box in that moment (a fraction of a second) goes to the window under it: click
+again, or use another Stop.
+
 Two exceptions:
 
 - While dictating, `stop dictation`, `stop writing`, `stop dictating` and `done writing` end only the dictation

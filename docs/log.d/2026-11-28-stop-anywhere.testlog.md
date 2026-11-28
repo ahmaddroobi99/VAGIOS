@@ -135,3 +135,21 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   subtests passed in 31.36 s; `mypy --strict` of panel.py, orb.py, __main__.py, handsfree.py → no issues
   (r1-green3.txt, all round-1 changes together; each commit's own state is then checked by its gate). PASS. With `tests/test_voice_regression.py` (every grammar word in the small model).
 - Live: HW-4.13 step 1 may be repeated with "cancel everything" (MANUAL-PENDING).
+
+## S11. Review r1 S2: the orb steps aside for Voice OS's own clicks
+
+- Red (r1-red2.txt): `tests/test_orb.py::WindowTests::test_the_orb_steps_aside_for_voice_os_s_own_pointer_actions` →
+  `'OrbWindow' object has no attribute 'aside'`; `tests/test_stop_anywhere.py::OwnClickTests::
+  test_voice_os_s_pointer_actions_run_with_the_orb_aside` → no `panel.keep_clicks_off_the_orb`;
+  `::test_a_click_the_orb_could_take_is_refused_not_reported` → no `orb.OrbInTheWay`. FAIL as expected.
+- Green: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_orb.py tests/test_handsfree.py
+  tests/test_mic_lost.py tests/test_layla.py tests/test_approvals.py tests/test_reliability.py
+  tests/test_voice_regression.py tests/test_cli_flags.py tests/test_listening_pins.py tests/test_ws_voice.py
+  tests/test_controls.py tests/test_c0_ratchets.py tests/test_effect_guard.py tests/test_voice_os.py` → 310 passed, 586
+  subtests passed in 31.36 s; `mypy --strict` of panel.py, orb.py, __main__.py, handsfree.py → no issues
+  (r1-green3.txt, all round-1 changes together; each commit's own state is then checked by its gate). PASS.
+- Live: MANUAL-PENDING, for the owner (HW-4.12 step 2 covers the click on the orb's text):
+  1. "AIOS, open firefox go to my repositories" and, once it is open, a step that clicks near the bottom centre of
+     the page (for example "show numbers" and a number under the orb's top right).
+  2. Expected: the click lands on the page (the link or button there reacts), Voice OS does not stop, and the step
+     says what it clicked; the orb's Stop box takes your own click again right after.

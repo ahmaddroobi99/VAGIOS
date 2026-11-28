@@ -373,6 +373,93 @@ class OrbControlTests(unittest.TestCase):
         self.assertEqual(seen, ["Stop"], "while the approved save was written the orb offered a Reject that does nothing")
 
 
+class OwnClickTests(unittest.TestCase):
+    """S2 of review r1 (decided in the coordinator's answer 1): a click Voice OS sends never lands on the orb's Stop
+    box, and one the orb could have taken is never reported as done. The window wraps its desktop's pointer actions
+    so the orb steps aside for each (panel.keep_clicks_off_the_orb); the orb is the real OrbWindow on the recording
+    GTK fakes of tests/test_orb.py, the desktop a stand-in that records what the orb's input shape was at each
+    action (nothing reaches xdotool or a display)."""
+
+    def _orb(self):
+        from tests.test_orb import FAKE_GDK, FAKE_GTK, _model
+        from voice_os.orb import OrbWindow, control_rect
+
+        model, _clock = _model()
+        window = OrbWindow(FAKE_GTK, FAKE_GDK, model, on_left=lambda: None, on_right=lambda: None,
+                           on_stop=lambda: None, on_reject=lambda: None)
+        with mock.patch("gi.repository.GLib.timeout_add", return_value=1):
+            model.show("Working", "Heard: click two")
+            window.refresh()
+        x, y, width, height = control_rect(model.view())
+        middle = (x + width // 2, y + height // 2)
+        return window, lambda: window.window.called("input_shape_combine_region")[-1][0].contains_point(*middle)
+
+    def _desk(self, box_takes_clicks):
+        seen: list[tuple[str, bool]] = []
+
+        class Desk:
+            def _action(self, name):
+                seen.append((name, box_takes_clicks()))
+
+            def click(self, x, y, window=None):
+                self._action("click")
+
+            def point(self, x, y, window=None):
+                self._action("point")
+
+            def press_button(self, button, count=1):
+                self._action("press_button")
+
+            def wheel(self, button, clicks):
+                self._action("wheel")
+
+            def scroll(self, wid, clicks, *, down):
+                self._action("scroll")
+
+            def click_word(self, window, word):
+                self.click(0, 0, window=window)
+
+        return Desk(), seen
+
+    def test_voice_os_s_pointer_actions_run_with_the_orb_aside(self):
+        window, box_takes_clicks = self._orb()
+        desk, seen = self._desk(box_takes_clicks)
+        panel.keep_clicks_off_the_orb(desk, window)
+        self.assertTrue(box_takes_clicks())
+        desk.click(310, 20)
+        desk.click_word(7, SimpleNamespace(left=0, top=0, width=4, height=4))
+        desk.point(310, 20)
+        desk.press_button(1)
+        desk.wheel(5, 3)
+        desk.scroll(7, 3, down=True)
+        self.assertEqual(seen, [(name, False) for name in ("click", "click", "point", "press_button", "wheel",
+                                                           "scroll")])
+        self.assertTrue(box_takes_clicks(), "the Stop box did not come back after Voice OS's own clicks")
+        self.assertIn("keep_clicks_off_the_orb(desktop, self.orb)", inspect.getsource(panel.Panel.__init__))
+
+    def test_a_click_the_orb_could_take_is_refused_not_reported(self):
+        from voice_os.orb import OrbInTheWay
+
+        window, box_takes_clicks = self._orb()
+        desk, seen = self._desk(box_takes_clicks)
+        panel.keep_clicks_off_the_orb(desk, window)
+        failed: list[BaseException] = []
+
+        def worker() -> None:
+            try:
+                desk.click(310, 20)
+            except OrbInTheWay as exc:
+                failed.append(exc)
+
+        with mock.patch("gi.repository.GLib.idle_add", return_value=1), mock.patch("voice_os.orb.ASIDE_WAIT", 0.05):
+            thread = threading.Thread(target=worker)
+            thread.start()
+            thread.join(5)
+        self.assertEqual(len(failed), 1, "a click went ahead while the orb's Stop box could take it")
+        self.assertEqual(seen, [])
+        self.assertTrue(box_takes_clicks())
+
+
 SPEECH = b"x" * 9600  # handsfree.MIN_AUDIO_BYTES: one stretch of speech
 
 

@@ -30,6 +30,9 @@
     S9) → `tests/test_stop_anywhere.py::StopCommandTests` (three new tests)
   - [x] Review r1 C2: every stop word is heard while a hands-free command runs (decision S10) →
     `tests/test_stop_anywhere.py::SpokenStopTests::test_every_stop_word_is_heard_while_a_command_runs`
+  - [x] Review r1 S2: the orb steps aside for Voice OS's own clicks, so none lands on its Stop box; one it cannot
+    step aside for is refused (decision S11) → `tests/test_orb.py::WindowTests::
+    test_the_orb_steps_aside_for_voice_os_s_own_pointer_actions`, `tests/test_stop_anywhere.py::OwnClickTests`
   - DESK-06 (Planning state) deferred by the coordinator on 2026-11-28; `voice-os status` moved to W5-F.
 - Next step: none in this section; review and merge by the coordinator. Live checks HW-4.11, HW-4.12, HW-4.13 are
   MANUAL-PENDING for the owner.
