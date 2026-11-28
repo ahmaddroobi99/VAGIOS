@@ -57,3 +57,13 @@ under `flock state/pytest.lock`, with a throwaway HOME.
 5. Repeat steps 2 and 3, then say "approve". Expected: the cat runs and its last lines are said. The search with the
    file's words then asks again in its own words. Say "reject".
 6. With `providers local` in config/agent.txt, repeat steps 2 to 4. Expected: the same questions.
+
+## Review round 1 (2026-11-28): S1 / C1, S2 / C3, S4 / C2, C4, C5
+
+- Red at 74c607aa with the round's tests added (notes r1-red.txt), `pytest -q tests/test_untrusted_steps.py`:
+  **4 failed, 18 passed**. FAIL (expected): `test_a_plain_question_that_prints_a_file_sends_none_of_it_with_cloud_files_no`
+  (the check request to Alpha carried "basilux crocint junipox"), `test_a_plain_question_that_prints_a_file_asks_first_with_cloud_files_yes`
+  (nothing asked, the file's text went), `test_a_project_script_names_where_its_output_goes_before_its_own_approve`
+  and `test_a_rejected_project_script_runs_nothing` (the only question was "Say approve to run python3
+  tools/report.py."). The pins of S4 / C2, C4 and C5 passed at 74c607aa: the behaviour was right and had no test.
+- Pins (tests only, S4 / C2, C4, C5): the gate's targeted pytest (notes r1-gate1.txt). PASS when the gate exits 0.

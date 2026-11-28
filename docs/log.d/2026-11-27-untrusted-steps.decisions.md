@@ -165,3 +165,62 @@ the restart question of `_settle_unknown`.
   file and its reply is labelled command output by `consent.REPLY_KINDS` (a line outside this batch's consent lines).
   Its "last command" line is now labelled files, but its round reply is not. The smallest next step: add `files`
   to `REPLY_KINDS["cli_answer"]` (one line in consent.py), with a test like ProjectFileOutputTests.
+
+## D7. Review round 1, S1 / C1: a plain question that prints a project file is project files too (written before the code)
+
+**Today (at 74c607aa).** The autopilot planner knows the clispeak questions ("show the first lines of plans dot txt",
+"grep for week"). Such a step is the `cli_answer` capability, which runs `head -n 10 plans.txt` through
+`run_command` itself. With `cloud_command_output yes` and `cloud_files no`, "autopilot show my plans" planned as that
+question runs it and the plan's check request to the cloud model carries the file's text as command output
+(`stepcheck.prints_files` looked at `run_command` steps only). With both switches yes it runs without the question
+D2 promises.
+
+**After.** `stepcheck.prints_files` takes a `cli_answer` step whose line prints project content (the same
+`commands.prints_content` of D2, read from the step's `line` argument), so the two D2 behaviours cover it: with
+`cloud_files no` no cloud request carries a word of the file (the person still hears it, and the local model still
+reads it); with both yes on a cloud route the step asks first, "Step 1, show the first lines of plans dot txt: it
+prints project files, and the plan's next requests send that text to <the route's cloud models>. Say approve to run
+it, or reject." A question asked by itself (not in an autopilot plan) is unchanged: nothing of it goes to a model.
+`consent.REPLY_KINDS["cli_answer"]` is not touched (outside this batch's consent lines; W2-A edits that table).
+
+**Regression tests.** tests/test_untrusted_steps.py ProjectFileOutputTests
+`test_a_plain_question_that_prints_a_file_sends_none_of_it_with_cloud_files_no` (head and grep) and
+`test_a_plain_question_that_prints_a_file_asks_first_with_cloud_files_yes`.
+
+## D8. Review round 1, S2 / C3: a project script whose output would go to a cloud model names where first (written before the code)
+
+**Today (at 74c607aa).** With `cloud_command_output yes`, `cloud_files yes` (both shipped) and a cloud route,
+"autopilot show my plans" planned as `python3 tools/report.py` (tier 2) asks only "Say approve to run python3
+tools/report.py." After approve the script's output, a project file's text, goes to the cloud check with `files`
+declared: the approve to run a script covered sending its output, and its words did not say so. D6 left the tier-2
+case out, and docs/AUTONOMY.md said the opposite.
+
+**After.** D2's reason (`_sends_files`) applies at every tier, so such a script first asks, through the same
+`ask_first` question as D2, "Step 1, run command python3 tools/report.py: it prints project files, and the plan's
+next requests send that text to Alpha Cloud. Say approve to run it, or reject." "reject" runs nothing. "approve"
+lets the plan go on, and the runtime then asks the script's own "Say approve to run python3 tools/report.py." as
+today (its tier and its question are untouched): two questions, the first about where the text goes, the second
+about running it. The D1 reason stays below tier 2 (a tier-2 step asks in its own words already). On a local route,
+or with either switch off (the text is then withheld), only the script's own question is asked, as today. This adds
+a question; no tier is lowered and no question goes away. Kept in a commit of its own so it can be reverted alone.
+
+**Alternatives.** (a) Correct the sentence of docs/AUTONOMY.md only (the reviewer's smallest fix): the approve would
+still cover the send without saying so. (b) Put the destination into the runtime's own tier-2 question: it is built
+in runtime.py / orchestrator.py from `CommandLine.goal`, which does not know the route; not this batch's files.
+
+**Regression tests.** tests/test_untrusted_steps.py ProjectFileOutputTests
+`test_a_project_script_names_where_its_output_goes_before_its_own_approve` and
+`test_on_the_local_model_a_project_script_asks_only_its_own_approve`.
+
+## D9. Review round 1, the other findings
+
+- S4 / C2: `OwnWordsRunTests.test_a_decided_search_whose_words_are_all_the_persons_runs_after_page_text` made no
+  decision (the planner turned the decide text, already a command, into a first-plan step). Its decide text is now
+  "choose what to look up next", and it asserts that the decide request was made after the page was read.
+- C4: two guards of `ask_first` get tests: with no way to ask (`Hooks.ask` None) the step is refused and nothing
+  runs; an approve given after a new plan replaced the asking one runs nothing of the old plan.
+- C5: the "last command" line of a content-printing command, on a local route, is labelled project files as well
+  as command output (pinned through `consent.observe`).
+- S3 (window titles as an injection channel), S5 (an autopilot `read_document` step's text with `cloud_files yes`
+  goes to the check unasked; pre-existing, not a `run_command` path) and S6 (more delete words, "files or data"):
+  deferred to the coordinator and the owner, with the reasons in the round's answer (fix-r1.json).

@@ -153,13 +153,18 @@ class OwnWordsRunTests(unittest.TestCase):
         self.assertTrue(any("kalman" in argv[-1] for argv in spawned), spawned)
 
     def test_a_decided_search_whose_words_are_all_the_persons_runs_after_page_text(self) -> None:
+        """Review r1 S4 / C2: a decide text that is no command, so the search is written by a decision whose request
+        held the page's text (the planner turns a decide text that is already a command into a first-plan step)."""
         rig, spawned = _rig(self, providers="local")
         goal = "read this page then search the web for kalman filters"
         rig.local_answers["plan"] = plan_of(goal, {"do": "read this page"},
-                                            {"decide": "search the web for kalman filters", "needs": ["s1"]})
+                                            {"decide": "choose what to look up next", "needs": ["s1"]})
         rig.local_answers["check"] = CHECKED
         rig.local_answers["decide"] = decision({"do": "search the web for kalman filters"})
         said = rig.say("autopilot " + goal)
+        decided = rig.locally("decide")
+        self.assertTrue(decided, said)  # a decision was asked of the model, after the page was read
+        self.assertIn("assistant reading this page", decided[0].prompt.casefold())
         self.assertIsNone(rig.actor.gateway.waiting(), said)
         self.assertTrue(any("kalman" in argv[-1] for argv in spawned), spawned)
 
@@ -240,6 +245,58 @@ class ProjectFileOutputTests(unittest.TestCase):
         self.assertIsNone(rig.actor.gateway.waiting(), said)
         [check] = rig.cloud("check")
         self.assertTrue(traces(check.prompt, CANARY["output"]), said)
+
+
+    def test_on_a_local_route_the_last_command_line_of_a_file_is_project_files(self) -> None:
+        """Review r1 C5: on a local route the "last command" line stays, labelled project files as well as command
+        output, so a later request that goes to a cloud model with cloud_files no leaves it out."""
+        from unittest import mock
+
+        from voice_os.consent import FILES, OUTPUT, flatten, observe
+
+        rig, _spawned = _rig(self, on=("cloud_command_output",), providers="local", pages={})
+        rig.local_answers["plan"] = plan_of("show my plans", {"run": "cat plans.txt"})
+        rig.local_answers["check"] = CHECKED
+        rig.say("autopilot show my plans")
+        self.assertTrue(_ran_a_command(rig))
+        with mock.patch.object(rig.actor.runtime, "agent_model", rig.local):
+            seen = observe(rig.actor)
+        [line] = [part for part in flatten([seen]) if part.startswith("Last command, cat plans.txt")]
+        self.assertTrue(traces(line, CANARY["files"]), line)
+        self.assertLessEqual({OUTPUT, FILES}, set(line.kinds))
+
+
+class AskFirstGuardTests(unittest.TestCase):
+    """Review r1 C4: the two guards of stepcheck.ask_first, each failing closed."""
+
+    def _held(self) -> tuple[Rig, list[tuple[str, ...]], str]:
+        rig, spawned = _rig(self, providers="local")
+        goal = "read this page then decide what to read"
+        rig.local_answers["plan"] = plan_of(goal, {"do": "read this page"},
+                                            {"decide": "choose what to read next", "needs": ["s1"]})
+        rig.local_answers["check"] = CHECKED
+        rig.local_answers["decide"] = decision({"run": "cat notes.txt"}, {"do": SEARCH})
+        return rig, spawned, goal
+
+    def test_with_no_way_to_ask_a_page_written_step_is_refused_and_nothing_runs(self) -> None:
+        rig, spawned, goal = self._held()
+        rig.actor.autopilot.hooks.ask = None
+        said = rig.say("autopilot " + goal)
+        self.assertIn("I did not run it", said)
+        self.assertIn("cat notes.txt", said)
+        self.assertIn("cannot ask you to approve it", said)
+        self.assertIsNone(rig.actor.gateway.waiting(), said)
+        self.assertFalse(_ran_a_command(rig), said)
+        self.assertEqual(spawned, [])
+
+    def test_an_approve_after_a_new_plan_replaced_the_asking_one_runs_nothing_of_it(self) -> None:
+        rig, spawned, goal = self._held()
+        self.assertIn("Say approve to run it", rig.say("autopilot " + goal))
+        rig.local_answers["plan"] = plan_of("what windows are open", {"do": "what windows are open"})
+        rig.say("autopilot what windows are open")
+        said = rig.say("approve")
+        self.assertFalse(_ran_a_command(rig), said)
+        self.assertEqual(spawned, [])
 
 
 if __name__ == "__main__":
