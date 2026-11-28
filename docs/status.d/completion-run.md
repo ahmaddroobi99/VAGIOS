@@ -14,6 +14,10 @@
     lens): approved with three low notes (decisions D5 of `2026-11-27-completion-run-3`).
   - [x] `docs/first-run` (b655ebb2, batch docs-first-run) as e153b9ea on 2026-11-27. Review (full lens): approved,
     five low wording notes (decisions D11 of `2026-11-27-completion-run-5`).
+  - [x] `fix/first-run` (12253597, batch first-run) as 536f4a98 on 2026-11-28. Review (full lens): approved with
+    three notes, none blocking (decisions D19 of `2026-11-28-completion-run-1`).
+  - [x] `feat/task-history-controls` (a1f1b3bd, batch task-history) as d7031079 on 2026-11-28. Review: the first
+    round asked for changes, the re-check approved with two notes, none blocking (D19).
 - Handed over by batches and done here:
   - [x] R8 of the architecture-reliability review (from review-fixes-reliability, whose base had no
     `CHANGELOG.md`): the "Upgrading" section no longer says `state/approvals.jsonl` is only appended to. It names
@@ -24,6 +28,8 @@
     `docs/SYSTEM_DESIGN_CURRENT.md` names add-on 0.3.0 and the challenge request.
   - [x] From budget-and-guards: `docs/AUTONOMY.md` describes the `spend_cap` setting (what is counted, what the
     person hears, what is not capped).
+  - [x] From first-run's review: `docs/architecture/deployment.md` describes what `./voice-os` starts in the words
+    of `--help` since that batch (the orb, hands-free listening unless it was turned off).
 - The first whole-suite run with budget-and-guards merged (688296d0) had one failure and one error, both from
   that batch's new test helpers meeting the whole suite, neither a product defect: fixed here (decisions D7 and D8
   of `2026-11-27-completion-run-4`). The phrases step of `scripts/test_all.sh` no longer depends on which window
@@ -43,9 +49,23 @@
   fail, live desktop acceptance is pending), `VOICE_OS_ACCEPTANCE_MATRIX.md`, `VOICE_OS_KNOWN_LIMITATIONS.md` (72
   defects, 68 open; 23 of them fail a requirement row), `VOICE_OS_INSTALLATION.md`, `VOICE_OS_USER_GUIDE.md` and
   `VOICE_OS_V1_RELEASE_NOTES.md`. Decisions D13 to D17 of `2026-11-27-completion-run-6`.
-- The agents were stopped at 17:00 on 2026-11-27. Built on branches and not merged: review-fixes-security,
-  first-run, mic-lost, confirm-forgets, task-history, untrusted-steps. Postponed: stop-anywhere, private-fields.
-  Deferred: heard-right. `VOICE_OS_CONTINUATION_REPORT.md` has the state of each and the next steps.
-- Not done yet: the other batches of this run are still being built or reviewed (their own status files say where
-  each is). Nothing is merged into `main` and nothing is pushed: both need Ahmad's word.
+- The agents were stopped at 17:00 on 2026-11-27, and that run ended at its deadline. On 2026-11-28 at 00:21 MST
+  Ahmad answered "Until nothing fails" to the question how far a new fix run may go (about 13 to 15 hours, three
+  agents at a time), and "Approved" for a `pip install` of `requirements.txt` in a throwaway clean checkout
+  (decisions D18). The run works through the defects that fail a requirement row of the certification, the two
+  release-blocking ones first.
+- The installation steps of README were run for the first time in a clean checkout (commit 168128af, Python
+  3.14.4): the `.venv`, `pip install -r requirements.txt`, `./voice-os check`, `install`, `install --autostart` and
+  `uninstall` all exit 0; the launcher without `.venv` exits 1 with its sentence. Voice OS was not started.
+  The test wrote outside its scratch folder in two places (decisions D21).
+- The first whole-suite run with first-run and task-history merged (d7031079) had one error: the capability
+  coverage ratchet did not know the new capability `export_task_history`. Not a product defect; fixed here by
+  making that batch's own suite one of the runtime's suites (decisions D20).
+- Being built or reviewed on 2026-11-28: untrusted-steps (the two release-blocking defects; built, in review),
+  mic-lost, review-fixes-security, confirm-forgets, acceptance-procedures. Planned behind them: scrubbed-logs,
+  honest-outcomes, stop-anywhere, quit-cleanly, check-by-area, after-merge-pins. Postponed: private-fields.
+  Deferred: heard-right.
+- **The certification in `docs/VOICE_OS_RELEASE_CERTIFICATION.md` still describes 4c8b5aa6 and is FAIL.** It is
+  written again when this run's batches are merged and the head has its own whole-suite run.
+- Nothing is merged into `main` and nothing is pushed: both need Ahmad's word.
 - MANUAL-PENDING: none of the integrator's own. Each merged batch lists its own in its test log.
