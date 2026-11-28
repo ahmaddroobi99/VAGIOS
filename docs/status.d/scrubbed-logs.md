@@ -32,5 +32,6 @@ Review round 1 (reviews r1 correctness and security of 1e2e2c02; the coordinator
   tests/test_untrusted_steps.py RouteBindingTests::
   test_a_cloud_that_comes_back_between_the_screening_and_the_send_gets_none_of_the_file_text,
   ::test_two_approves_bind_only_the_models_both_named
+- [x] S1 (E11): E3's residuals named → docs/KNOWN_LIMITS.md 2.5, the result's findings
 
 Blockers: none. Every item of the section is done; next step: the coordinator's merge. Resource use: no new process, thread or file; tests only.

@@ -364,3 +364,21 @@ moment.
 `test_a_cloud_that_comes_back_between_the_screening_and_the_send_gets_none_of_the_file_text` (the reviewer's probe);
 `test_two_approves_bind_only_the_models_both_named` (review r1 S6, M10: a pin of E2's intersection of two approves,
 which no test held).
+
+## E11. Review r1 S1: E3's two residuals, where they stand
+
+E3 named two residuals "in the result's findings", and the result of 1e2e2c02 did not hold them (review r1 S1). They
+are now in the result's findings and in docs/KNOWN_LIMITS.md 2.5:
+
+- A terminal's window title stays a title (free, the person's words): a program in the terminal can set it. Not
+  changed here: counting it as page text would make every autopilot command a model wrote, with a terminal in front,
+  ask approve; that is a wider change of what the person meets than this batch's findings ask for. The smallest next
+  step: in `consent.observe`, give a terminal's title the kind `command_output` (a program's text), with its own
+  decision and pins.
+- A title said back in a step's reply: `switch_tab` is page text since E8. The only other capability in `_CONFIRMS`
+  whose reply is built from a title is `open_readme`, which holds an owner and a repository name parsed to single
+  identifiers (E8), so it stays.
+
+Also named (review r1 security's notes): the planner of a single request (ptt.py, planning.plan_request) sends the
+front window's title as `title` to a cloud planner with `cloud_page_text no`. Its plan is confirmed whole before it
+runs; ptt.py is outside this batch's files and may not grow (tests/test_size_budget.py).

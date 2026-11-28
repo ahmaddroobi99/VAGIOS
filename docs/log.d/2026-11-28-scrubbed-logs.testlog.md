@@ -124,3 +124,7 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
   tests/test_cloud_consent.py tests/test_gateway_concurrency.py tests/test_effect_enforce.py
   tests/test_autopilot_private_text.py tests/test_autopilot_private_text_sweep.py tests/test_autonomy.py
   tests/test_cloud_route.py` → 254 passed, 625 subtests passed (r1-e9-focused.txt). PASS.
+
+## Review r1, S1 (E11): E3's residuals named
+
+- Docs only (docs/KNOWN_LIMITS.md 2.5, E11); no test. The gate's checks (gate-s1.txt). MANUAL-PENDING: none.

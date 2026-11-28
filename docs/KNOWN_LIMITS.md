@@ -131,6 +131,13 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
   reopen (REQ-P8-004.5). Nothing re-runs on its own: interrupted tasks wait for you.
 - Audit records lack the plan id, the failure class and a before/after summary of the window, title and address (p7-p8
   REQ-P8-006.9).
+- To the autopilot's step check a terminal's window title is your own words, as VS Code's and an editor's are: a
+  program running in the terminal can set that title, and a command a model then writes from it runs without the
+  page-text question a Firefox tab's title gets (W5-I E3; review r1 S1). A tab's title said back by "switch to the
+  ... tab" is page text (E8).
+- With `cloud_page_text no`, the planner of a single request (not the autopilot) still sends the front window's title
+  to a cloud planner, a Firefox tab's title included; the plan it makes is said to you whole before anything runs
+  (W5-I review r1 S1).
 
 ### 2.6 Models, cost and privacy
 
