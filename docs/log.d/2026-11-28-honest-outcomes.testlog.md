@@ -45,3 +45,11 @@ Branch `fix/honest-outcomes` from `1f8a62e1`. Raw outputs are in
   click). Pin moved as decision H4a says.
 - After the pin moved and a race-at-the-end test was added: `pytest -q tests/test_honest_outcomes.py
   tests/test_browse.py` → 38 passed, 15 subtests passed (`n1-focused2.txt`). PASS.
+
+## The owner's list of false successes (decision H5)
+
+- `pytest -q` on the ten tests H5 names in `test_save_check`, `test_task_history`, `test_bridge_results`,
+  `test_app_start`, `test_projectreport`, `test_send_verification`, `test_cross_safety`,
+  `test_single_schedule_cancel`, with `tests/test_honest_outcomes.py` → 21 passed, 17 subtests passed
+  (`h5-named.txt`); the two click tests in `test_keyactions` and `test_hints` → 2 passed (`h5-named2.txt`). PASS:
+  every case of the list is pinned on this branch; no new test was needed.

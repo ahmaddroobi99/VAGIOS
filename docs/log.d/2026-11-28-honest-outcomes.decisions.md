@@ -135,3 +135,32 @@ in the effect log today, and after the change. A pin moves towards saying less, 
   ("Stopped after 1 of 3 steps." → "Stopped during step 2 of 3. It may have taken effect."): its Stop comes after
   the click of step 2 was made, so the old words said the step had not happened when it had. The pin moves towards
   saying less (it no longer implies the click did nothing); `desk.pasted` and the run's end are unchanged.
+
+## H5. The owner's list of false successes (DIRECTIVE_11 section 6): each case and the test that pins it
+
+Each test below drives the public path (the actor or the runtime on the existing fakes) and asserts both the reply
+and the record: never verified, never "Done". Read on 2026-11-28 at this branch; no new test was needed, because
+each case had one.
+
+- A file save that fails: `tests/test_save_check.py::SaveTests::test_no_sign_of_a_save_is_not_a_save` (no sign: not a
+  save) and `tests/test_save_check.py::SaveTests::test_a_save_whose_file_cannot_be_found_is_said_unconfirmed` (verified false, UNKNOWN, "the save is
+  not confirmed"); `tests/test_task_history.py::WriteFailureTests::test_a_failed_write_that_removed_its_file_says_nothing_was_saved`.
+- A browser navigation that fails: `tests/test_bridge_results.py::PickTests::test_an_error_page_at_the_results_address_is_never_said_to_be_opened` ( "Server
+  Not Found", "Problem loading page", a security warning, a 404 → "<title> did not open: Firefox shows ...", record
+  verified false) and `tests/test_bridge_results.py::PickTests::test_another_pages_title_at_the_results_address_is_uncertain_and_never_said_to_be_opened`.
+- An application that does not start: `tests/test_app_start.py::SpawnTests::test_a_firefox_that_starts_but_shows_no_window_did_not_open`
+  ("Firefox did not open.", at most two starts) and the case above it ("Mousepad could not be started.");
+  `tests/test_projectreport.py::ActorTests::test_mousepad_not_opening_is_said_and_not_verified`.
+- An external send that cannot be confirmed and is never sent twice by a retry:
+  `tests/test_send_verification.py::TerminalSendTests::test_an_enter_the_screen_does_not_show_is_unconfirmed_and_never_pressed_again`
+  (UNKNOWN, "I cannot confirm", Enter pressed once) and
+  `tests/test_cross_safety.py::UnverifiedSubmissionTests::test_c_an_unverified_send_is_unconfirmed_and_nothing_presses_enter_again` (in a
+  task: no retry presses Enter again).
+- A cancel that races the end of a step: `tests/test_honest_outcomes.py::StopTests` (this batch, N-tasks-1: Stop
+  while the step's effect runs is UNKNOWN on that step, "Stopped during step 2 of 3. It may have taken effect.");
+  `tests/test_single_schedule_cancel.py::StopTests::test_stop_while_the_schedule_file_is_written_is_recorded_cancelled`.
+- A step whose end state is ambiguous: `tests/test_honest_outcomes.py::TimeLimitTests` (A5: after its time limit,
+  UNKNOWN, not retried, no offer to try again); `tests/test_keyactions.py::ClickTests::test_a_click_that_changes_nothing_is_reported_and_unconfirmed`
+  and `tests/test_hints.py::ClickTests::test_a_click_that_changes_nothing_is_unconfirmed` ("nothing changed after
+  click": verified false, UNKNOWN).
+- Known gap kept open: a key press whose effect no check can see is still recorded verified (A3, deferred: H2b).

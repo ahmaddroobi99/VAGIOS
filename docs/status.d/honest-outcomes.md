@@ -9,6 +9,6 @@ Branch `fix/honest-outcomes` from `1f8a62e1` (the integration branch after W2-0a
 | A3 | keys whose effect is not seen are delivered, not proved | none committed (tried: `a3-tried.patch` in the notes) | deferred: decision H2b |
 | N-tasks-2 | a self-reported result is not logged "proved" | `::SelfReportedTests` (3 tests) | done: decision H3a |
 | N-tasks-1 | a Stop during a step names it and says it may have acted | `::StopTests` (4 tests) | done: decision H4a |
-| false successes (DIRECTIVE_11 §6) | each case of the owner's list has a test | named in decision H5 | open |
+| false successes (DIRECTIVE_11 §6) | each case of the owner's list has a test | named in decision H5 | already met (A3 stays open) |
 
-Next step: the owner's list of false successes (decision H5). Resource use: unit tests only, no measurement needed.
+Next step: none in this batch; A3 needs a batch that owns contracts.Outcome's readers (decision H2b). Resource use: unit tests only, no measurement needed.
