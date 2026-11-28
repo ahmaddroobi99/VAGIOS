@@ -418,5 +418,44 @@ class LostMicrophoneLampTests(unittest.TestCase):
         self.assertEqual(window.shown[-1], ("Paused", panel.PAUSED_LINE))
 
 
+
+class _Started(Exception):
+    """Raised by the first call after the effect guard's lines in Panel.__init__: the test needs no more of a start."""
+
+
+class EffectGuardStartLineTests(unittest.TestCase):
+    """SEC-3 remainder (handed over by W2-0a, 2026-11-26): the start log says the effect guard's mode, in the words
+    `voice-os check` prints. Panel.__init__ runs up to the line after the guard's; GTK is a stand-in, so no window,
+    display connection or desktop program is touched."""
+
+    def _start(self, mode: str) -> str:
+        import gi
+        import sys
+
+        from voice_os import authgate, installcap
+        from voice_os import report
+
+        fakes = {f"gi.repository.{name}": SimpleNamespace() for name in ("Gdk", "GdkX11", "Gtk")}
+        err = io.StringIO()
+        with mock.patch.dict(sys.modules, fakes), mock.patch.object(gi, "require_version"), \
+                mock.patch.object(report, "guard_setting", return_value=mode), \
+                mock.patch.object(authgate, "LIMIT", authgate.LIMIT), \
+                mock.patch.object(installcap, "browser_planner", side_effect=_Started), redirect_stderr(err), \
+                self.assertRaises(_Started):
+            panel.Panel()
+        return err.getvalue()
+
+    def test_a_panel_started_with_each_mode_logs_it_once(self):
+        from voice_os import __main__ as main_module
+
+        for mode in ("off", "observe", "enforce"):
+            with self.subTest(mode=mode):
+                lines = [line for line in self._start(mode).splitlines() if "Effect guard" in line]
+                self.assertEqual(len(lines), 1, lines)
+                self.assertTrue(lines[0].endswith(f"Voice OS Effect guard (config/agent.txt): {mode}"), lines[0])
+        # The same words as `voice-os check` (voice_os.__main__).
+        self.assertIn('"Effect guard (config/agent.txt): ', inspect.getsource(main_module))
+
+
 if __name__ == "__main__":
     unittest.main()

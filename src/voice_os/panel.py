@@ -345,6 +345,8 @@ class Panel:
         from voice_os.report import guard_setting
 
         authgate.limit(guard_setting())
+        # The mode in force, in the words of `voice-os check` (SEC-3): it reports and changes nothing.
+        _life(f"Effect guard (config/agent.txt): {authgate.LIMIT}")
         # The lookup runs only after the actor below exists.
         planner = browser_planner(here=lambda: self.actor.runtime.project_here())
         desktop = Desktop()

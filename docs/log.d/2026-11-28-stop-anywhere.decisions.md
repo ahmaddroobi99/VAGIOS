@@ -114,3 +114,14 @@ Authorisation-visible: it changes when the microphone records.
   the microphone is on for up to `LOST_MAX_PAUSE`, which the item forbids).
 - **Evidence:** testlog S5. `docs/status.d/mic-lost.md` still holds F4's open checkbox: it is W5-B's file, so this
   batch does not edit it (the integrator ticks it when both are merged).
+
+## S6. The start log says the effect guard's mode (SEC-3 remainder, handed over by W2-0a)
+
+- **Decision:** in `Panel.__init__`, directly after `authgate.limit(guard_setting())`, one start-log line through
+  `_life`: `Effect guard (config/agent.txt): <mode>`, the words `voice-os check` prints (`__main__`, `check`). The
+  mode written is `authgate.LIMIT`, the one now in force (`limit` maps anything else to "off", as `guard_setting`
+  already does), so the line can never name a mode the process does not run with. It reports and changes nothing.
+- **Alternatives:** calling `guard_setting()` a second time for the line (reads the file twice; a change between the
+  two reads would log a mode not in force); a helper function around both lines (the literal call in `__init__` is
+  pinned by `tests/test_effect_guard.py::...::test_each_composition_root_passes_the_person_s_setting_on`).
+- **Evidence:** testlog S6.

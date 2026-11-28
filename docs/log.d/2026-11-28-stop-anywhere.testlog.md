@@ -62,3 +62,11 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   subtests passed in 12.83 s (f4-pass.txt). PASS.
 - Live: part of the mic-lost batch's MANUAL-PENDING unplug steps (unplug the microphone while hands-free listens,
   then press Stop and Pause in the details window: the lamp is grey and the line says the microphone is off).
+
+## S6. The effect guard's mode in the start log (SEC-3 remainder)
+
+- Red, at 446fa0b7 with the new test: `flock ... pytest -q tests/test_stop_anywhere.py -k EffectGuardStartLineTests`
+  → 3 failed, 1 passed (sec3-fail.txt): no "Effect guard" line for off, observe or enforce (the subtests). FAIL as
+  expected. The test runs `Panel.__init__` with stand-ins for GTK up to the call after the guard's lines.
+- Green, with the change: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_effect_guard.py tests/test_orb.py`
+  → 82 passed, 185 subtests passed in 10.24 s (sec3-pass.txt). PASS.
