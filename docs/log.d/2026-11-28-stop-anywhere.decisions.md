@@ -41,3 +41,31 @@
 - **Behaviour:** new command; nothing that exists changes. Live check: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` HW-4.11
   (MANUAL-PENDING).
 - **Evidence:** testlog S2.
+
+## S3. The orb's Stop and Reject controls (detailed-b UI-004), written before the code
+
+- **Old behaviour:** while Voice OS works (lamp Working) the orb's input shape is empty: every click passes through to
+  the window under it, so the orb has no Stop; Stop is only the details window's button, Escape there, a spoken stop
+  between commands, and (S2) `voice-os stop`. While an approval or a question waits the orb has no control: a left
+  click switches listening, a right click shows the details window.
+- **New behaviour:** while Voice OS works the orb shows a small **Stop** box at its top right, and that box alone takes
+  clicks (the input shape is the box; the rest of the orb still lets clicks through, so a click Voice OS makes under
+  the orb lands unless it lands on that box). A real left click on it runs `Panel.stop_now`, the Stop button's own
+  method. While an approval or a question waits (the orb's approval line is not empty) the orb shows a **Reject** box
+  in the same place; a real left click on it runs `Panel.reject_now`: the word "reject" through `_hands_free_act`,
+  the turn words heard hands-free take, so it refuses exactly what the spoken "reject" refuses. Clicks from xdotool's
+  virtual pointer (Voice OS's own) still do nothing anywhere on the orb. Everywhere else on the orb left and right
+  click do what they did.
+- **Not added:** an Approve control (the approval words stay spoken or typed; an Approve button is the owner's
+  decision). Neither control can start, approve or confirm anything: Stop is the Stop button, Reject is "reject".
+- **Regression tests:** `tests/test_orb.py::WindowTests::test_a_real_click_on_stop_reaches_it_while_voice_os_works`,
+  `::test_reject_shows_only_while_a_question_waits` (no state with or without a waiting approval shows anything but
+  Stop, Reject or nothing), `PaintTests::test_the_control_is_drawn_where_it_takes_clicks`,
+  `tests/test_stop_anywhere.py::OrbControlTests`. The existing
+  `WindowTests::test_clicks_pass_through_while_voice_os_works_and_a_reply_grows_the_orb_upward` asserted an empty
+  input shape while working; it now asserts that only the Stop box takes clicks (the circle and the text let them
+  through), the behaviour this item was meant to change.
+- **Alternatives:** keep the empty shape and put Stop in a second small window beside the orb (one more window that
+  every window search must skip, for the same result); stop on any real click on the working orb (a click meant for
+  the window under it would stop the work).
+- **Evidence:** testlog S3.

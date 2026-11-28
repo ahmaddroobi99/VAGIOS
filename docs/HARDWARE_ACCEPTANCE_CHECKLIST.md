@@ -946,6 +946,28 @@ be paired for any check here.
 |---|---|---|---|
 | pending (not run) | | | |
 
+### HW-4.12 The orb's Stop and Reject boxes
+
+- **From:** detailed-b UI-004 (batch stop-anywhere, 2026-11-28).
+- **Prerequisites:** `wmctrl -l` saved; scratch Mousepad (`Untitled 1`) and your terminal open; only the orb showing.
+- **Steps:**
+  1. "AIOS, open firefox go to my repositories open you tube". While the orb is orange and pulsing, click the red
+     **Stop** box at its top right with the mouse.
+  2. While it works again (repeat step 1), click on the orb's text, away from the box.
+  3. With Mousepad in front: "AIOS, what windows are open and close this window". When the orb shows "Waiting for
+     your approval", click the grey **Reject** box. Then say "approve".
+- **Should happen:** 1: "Stopped."; later steps do not run. 2: the click lands on the window under the orb (Firefox
+  or the desktop), the work goes on. 3: the approval is refused as with a spoken "reject"; the later "approve" closes
+  nothing. At no time does the orb show an Approve box.
+- **Evidence:** the replies; `wmctrl -l` before and after; audit tail.
+- **Pass:** each step as above; Mousepad and your terminal still open. **Fail:** the Stop box does not stop; a click
+  on the text stops the work or is swallowed; Reject lets the window close; an Approve box appears.
+- **Undo:** close Firefox tabs by hand.
+
+| Status | Run on | Result | In TESTLOG |
+|---|---|---|---|
+| pending (not run) | | | |
+
 ---
 
 ## Sitting 5. M8.1 part 2 target checks (only after that branch is merged)

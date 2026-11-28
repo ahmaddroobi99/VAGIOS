@@ -24,3 +24,12 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   gate run again (gate2b.txt).
 - Live: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` HW-4.11, a stop from a terminal or a shortcut while a plan runs.
   MANUAL-PENDING.
+
+## S3. The orb's Stop and Reject controls (detailed-b UI-004)
+
+- Red, at 52f2e9b3 with the new and changed tests: `flock ... pytest -q tests/test_orb.py tests/test_stop_anywhere.py`
+  → 9 failed, 41 passed (ui004-fail.txt): `OrbWindow.__init__() got an unexpected keyword argument 'on_stop'`,
+  `'OrbView' object has no attribute 'control'`, `Panel` has no `reject_now`. FAIL as expected.
+- Green, with the change: `flock ... pytest -q tests/test_orb.py tests/test_stop_anywhere.py tests/test_approvals.py
+  tests/test_mic_lost.py tests/test_layla.py` → 112 passed, 141 subtests passed in 7.38 s (ui004-pass.txt). PASS.
+- Live: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` HW-4.12, a real mouse click on Stop and on Reject. MANUAL-PENDING.

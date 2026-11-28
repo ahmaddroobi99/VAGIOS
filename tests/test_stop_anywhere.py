@@ -167,5 +167,48 @@ class StopCommandTests(unittest.TestCase):
         self.assertLess(run.index("take_request(STOP_REQUEST)"), run.index("GLib.timeout_add(FOLLOW_MS, self._follow)"))
 
 
+class OrbControlTests(unittest.TestCase):
+    """The orb's Stop and Reject controls (detailed-b UI-004) run the window's own paths: the Stop button's
+    Panel.stop_now, and for Reject the word "reject" through the turn words heard hands-free take."""
+
+    def test_the_orb_is_given_the_stop_button_and_the_spoken_reject(self):
+        import inspect
+
+        built = inspect.getsource(panel.Panel.__init__)
+        self.assertIn("on_stop=self.stop_now", built)
+        self.assertIn("on_reject=self.reject_now", built)
+
+    def test_reject_on_the_orb_refuses_what_waits_as_the_spoken_word_does(self):
+        from tests.test_approvals import Clock, Spoken
+        from tests.test_controls import _actor as controls_actor
+        from tests.test_m1 import Desk as PlainDesk
+
+        home = Path(tempfile.mkdtemp())
+        (home / "Documents").mkdir()
+        actor = controls_actor(PlainDesk())
+        actor.runtime.home = home
+        clock = Clock()
+        actor.runtime.clock = clock
+        actor.runtime.notes["reports"] = [("Page one", "First finding.", "https://example.org/one")]
+        spoken = Spoken(actor, clock)
+        asked = spoken.hands_free("save the summary to a text file called robotics findings")
+        self.assertIn("Say approve", asked)
+        self.assertIsNotNone(actor.approvals.waiting())
+        fake = spoken._window()
+        fake._hands_free_act = lambda text: panel.Panel._hands_free_act(fake, text)
+        before = len(spoken.said)
+        with mock.patch.object(panel, "speak", spoken._play), mock.patch("gi.repository.GLib.idle_add", return_value=1):
+            panel.Panel.reject_now(fake)
+            deadline = time.monotonic() + 5
+            while len(spoken.said) == before and time.monotonic() < deadline:
+                time.sleep(0.01)
+        self.assertGreater(len(spoken.said), before, "Reject on the orb said nothing")
+        self.assertIsNone(actor.approvals.waiting())
+        self.assertIsNone(actor.runtime.pending)
+        # The approval was refused: approving now makes nothing.
+        spoken.hands_free("approve")
+        self.assertFalse((home / "Documents" / "robotics-findings.txt").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

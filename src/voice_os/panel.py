@@ -430,7 +430,8 @@ class Panel:
         self.context_line = context_line
         # The orb and the numbers of "show numbers" (voice_os.orb): built here, shown from run().
         self.orb_model = OrbModel()
-        self.orb = OrbWindow(Gtk, Gdk, self.orb_model, on_left=self._flip_listening, on_right=self.toggle_details)
+        self.orb = OrbWindow(Gtk, Gdk, self.orb_model, on_left=self._flip_listening, on_right=self.toggle_details,
+                             on_stop=self.stop_now, on_reject=self.reject_now)
         self.overlay = HintOverlay(Gtk, Gdk)
         # The last error of the follow timer, logged once rather than every 0.7 seconds.
         self._follow_problem = ""
@@ -915,6 +916,11 @@ class Panel:
         else:
             self._show("Idle", "Stopped. The microphone is off.")
         self._apply_board()
+
+    def reject_now(self) -> None:
+        """The orb's Reject control (detailed-b UI-004): the word "reject" through the turn words heard hands-free take
+        (_hands_free_act), on a worker of its own as theirs, so it refuses exactly what the spoken word refuses."""
+        threading.Thread(target=self._hands_free_act, args=("reject",), daemon=True).start()
 
     def toggle_pause(self) -> None:
         if self.actor.paused:

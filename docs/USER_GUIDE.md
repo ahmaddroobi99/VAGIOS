@@ -105,10 +105,15 @@ removes both. The entries start the checkout that wrote them.
 **The orb.** Voice OS shows a small dark pill, the orb, about 380 by 84 pixels. It sits 16 pixels above the bottom
 edge of the window in front, centred under it, and moves with that window (it looks every 0.7 seconds). It grows
 upward to about 380 by 190 while a reply, a question or an approval is showing. The orb never takes the keyboard:
-the window you were using keeps it. While Voice OS works, your clicks pass through the orb.
+the window you were using keeps it. While Voice OS works, your clicks pass through the orb, except on its **Stop**
+box.
 
 - Left click: listening on or off.
 - Right click: show or hide the details window.
+- **Stop** (a red box at the top right, only while Voice OS works): the same as the Stop button (see
+  [Stop](#4-stop)).
+- **Reject** (a grey box in the same place, only while an approval or a question waits): the same as saying
+  `reject`. There is no Approve box: approving stays spoken or typed.
 
 When Voice OS is not working, the orb does catch your own clicks on the strip of the window it covers, and it
 shows over full-screen windows too.
@@ -314,7 +319,8 @@ stop writing
 stop dictation
 ```
 
-Each of them, the **Stop** button in the details window, and Escape in that window do the same:
+Each of them, the **Stop** button in the details window, Escape in that window, and the orb's **Stop** box do the
+same:
 
 - dictation ends;
 - whatever waits for an approval or an answer is dropped, and can no longer be granted;
