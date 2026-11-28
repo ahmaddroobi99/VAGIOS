@@ -23,7 +23,7 @@ from voice_os.agent import is_step, split_steps
 from voice_os.assistant import Assistant
 from voice_os.audit import AuditLog, redact
 from voice_os.authgate import EFFECTS_FILE, EffectLog
-from voice_os.cancel import CancelToken
+from voice_os.cancel import CancelToken, end_signalled
 from voice_os.desktop import Desktop
 from voice_os.lifecycle import (
     SingleInstance,
@@ -1494,6 +1494,9 @@ class Panel:
             self.actor.quit()
         except Exception as exc:
             print(f"quit: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        # The helpers just signalled end before the process does: the SIGKILL timer of one that ignores SIGTERM is a
+        # daemon and would die with it (C2). At most cancel.QUIT_BOUND; nothing when they ended at once.
+        end_signalled()
         self._gtk.main_quit()
 
 
