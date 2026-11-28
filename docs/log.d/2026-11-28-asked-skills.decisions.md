@@ -1,0 +1,71 @@
+# Decisions: batch asked-skills (W6-A), 2026-11-28
+
+Branch `feat/asked-skills`, base `1f8a62e1`. Scope since the re-scope of 2026-11-28 10:15 MST
+(`state/verification/mission-2026-11-25/plan/WAVES.md`, section W6-A; coordinator's note 5): Phase D of the owner's
+`DIRECTIVE_10_FINAL_RELEASE.md` (an approved project found by its own spoken name, on this computer, with no cloud
+question), the wordings of its acceptance tests (panel finding A2), and the clean and dirty repository tests. The
+terminal in a folder, the file copy and the single-file rename are out of this batch: they are not built (the work
+an earlier engineer drafted on them is parked, uncommitted, in the notes folder: `termfolder.py`, `filecopy.py`,
+`test_asked_skills.full.py`). Written before the code, as the project's rule of 2026-11-16 asks for anything the
+person will meet.
+
+## Files, with the coordinator's word
+
+- `src/voice_os/controls.py` (the spoken grammar) in place of `commands.py`: coordinator's answer 1
+  (`state/verification/mission-2026-11-25/asked-skills/coordinator-answer-1.md`): new phrases only, in one block
+  (`_ASKED_*` and `_asked()`, just above `_OPEN_PROJECT`), one call line in `control_command` and one line in
+  `_GRAMMAR`. `commands.py` is not touched.
+- `src/voice_os/agent.py`: one step verb ("check") so the directive's four-step request splits.
+- The module that answers project questions: `src/voice_os/codehelp.py` (`run_project_changes`, registered as
+  `project_changes` in `registry.py`), which finds the project through `src/voice_os/projects.py` (`resolve`,
+  `find_root`, `sounds_like_root`). How a spoken name finds an approved root is in `projects.py` and
+  `files.FileLibrary`; changes there are named under each item below.
+- One change of meaning, allowed by the coordinator's answer 2: "show the git status of …" stops opening a GitHub
+  page (`open_repository`) and is the read-only git summary (`project_changes`).
+
+## Phase D: what the person says, what happens today, the root cause, what will happen
+
+- **Said** (the directive's acceptance phrases): "what changed in voice os", "what changed in the project" (project
+  in view), "show the git status of voice-os", "is my voice os repository clean", "what branch is voice os on",
+  "what changed since the last commit" (project in view).
+- **Today:** live on the owner's desktop on 2026-11-28 (`demo-2026-11-28/live-typed.txt`, main 699b943f) "what changed
+  in voice os" became a plan that first asks to send the person's words to cloud models "to find the folder for voice
+  os project" (`find_folder`, tier 2 consent), then "what changed in the project". Reproduced through the real actor
+  on fakes (`voice_os.__main__.answer_phrase(dry_run=True)`, fake desktop, no model configured;
+  `asked-skills/dry2.txt`): "what changed in voice os", "what changed in classroom os", "is my voice os repository
+  clean", "what branch is voice os on" and "what changed since the last commit" all reach the model path ("No
+  command does that, and answering questions needs a language model"); with a model configured that path is the
+  model's plan or answer, which is what the live run met.
+- **Root cause:** the fixed grammar knows "what changed in the project / this project" but no wording with a
+  project's name, and none of "is … clean", "what branch is … on", "what changed since the last commit". The actor
+  (`ptt.Actor`) hands every phrase the fixed planner does not cover to the model (`_model_plan`: a question goes to
+  `_answer`, anything else to the model's plan, or the autopilot), and the model chose `find_folder` to locate the
+  folder. The lookup itself is already local: `projects.resolve` → `find_root` (`FileLibrary.named` /
+  `by_folder`, whole name with case, spaces and hyphens removed by `files._key`), then `sounds_like_root`.
+- **After:** those wordings are fixed phrases planned as `project_changes` (tier 0, read only) for the named
+  approved project (or the one in view), resolved by `projects.resolve` on this computer: no model is asked and no
+  cloud question is put. A name that is no approved project is answered with `resolve`'s one sentence, "<name> is
+  not an approved project. Approved projects are voice-os, classroomos.", and nothing else is planned. The match is
+  on the whole normalised name: "os" alone matches nothing.
+
+## Item: the directive's own wordings for things that exist (grammar only, no tier moves)
+
+- **Said:** "check the git status", "show the git status of my current repository", "git status of classroom os"
+  (and "check / show the git status of <project>"); "summarize the failures", "summarize the result(s)";
+  "run the existing test suite", "run the test suite".
+- **Today (dry run at base, `asked-skills/dry0.txt`):** "show the git status of my current repository" is planned as
+  `open_repository` (a GitHub page search, tier 1, `controls._OPEN_REPO`); the others are "I did not catch that.".
+- **After:** the git-status wordings plan `project_changes` (tier 0, read only, the project in view for "my current
+  repository", the named approved project otherwise); "summarize the failures / the result" plans `test_results`
+  (tier 0); "run the existing test suite" plans `run_tests` for the project in view at its own tier (2, waits for
+  "approve"). Phrases that open a repository page today ("open the voice os repository", "show me the classroom os
+  repo") still do; a test pins both sides. "check" becomes a step verb in `agent.py`, so "open my project in vs
+  code, check the git status, run the tests, and summarize the failures" is planned as its four steps.
+- **Tier:** unchanged; these are the existing capabilities' tiers (registry). **Undo:** nothing to undo (reads).
+- **Hands-free:** seven of the new phrases are tier 0 reads and so act without her name in hands-free, as "what
+  changed in the project" and "explain the test results" already do (`handsfree.direct`): "check the git status",
+  "show the git status of my current repository", "summarize the failures", "summarize the result", "summarize the
+  results", "summarize the test failures", "summarize the test results". "run the existing test suite" (tier 2)
+  still needs her name. Pins moved, by exactly those seven: `tests/fixtures/direct-phrases.txt` (seven lines added)
+  and `tests/test_c1_contracts.py::HandsFreeConformanceTests::test_the_phrases_that_act_without_her_name_are_the_pinned_ones`
+  (434 to 441, and its hash).

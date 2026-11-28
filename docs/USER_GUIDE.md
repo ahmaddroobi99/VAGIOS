@@ -925,6 +925,12 @@ manager, `how much disk space do i have` and `what is using my memory` give the 
 `show the git status` is the older project read. In a project in view, `which python am i using` uses that
 project's own `.venv` Python.
 
+The wordings of your directive work as said (since 2026-11-28, tried on fakes only): `check the git status`,
+`show the git status of my current repository` and `git status of classroom os` give that read-only git summary;
+`summarize the failures` and `summarize the result` say the last test results; `run the existing test suite` runs
+the project's tests and waits for `approve`. `open my project in vs code, check the git status, run the tests, and
+summarize the failures` is planned as those four steps. `open the voice os repository` still opens the GitHub page.
+
 ### Results lists
 
 After a web search or a YouTube search:

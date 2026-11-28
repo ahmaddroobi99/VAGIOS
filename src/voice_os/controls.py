@@ -443,6 +443,34 @@ _TEST_RESULTS = frozenset(
     {"explain the test results", "explain the results", "which tests failed", "what failed", "read the test results",
      "test results", "what were the test results"}
 )
+# The owner's directive's own wordings for capabilities that exist (DIRECTIVE_4 Phases 5 and 6; batch asked-skills,
+# 2026-11-28). New phrases only, no tier moves: "check the git status", "show the git status of my current
+# repository" and "git status of classroom os" are project_changes (before, "show … repository" opened a GitHub page);
+# "summarize the failures" is test_results; "run the existing test suite" is run_tests, tier 2.
+_ASKED_GIT_STATUS = re.compile(
+    r"^(?:(?:check|show|show me|read|tell me|what is) )?(?:the )?git status"
+    r"(?: of (?:the |my |this )?(?P<name>[a-z0-9][a-z0-9 .'-]{0,40}?)(?: project| repository| repo| folder)?)?$"
+)
+_ASKED_CURRENT = frozenset({"current", "current project", "current repository", "current folder", "repository", "repo"})
+_ASKED_RESULTS = frozenset({"summarize the failures", "summarize the result", "summarize the results",
+                            "summarize the test results", "summarize the test failures"})
+_ASKED_RUN_TESTS = frozenset({"run the existing test suite", "run the test suite", "run the existing tests"})
+_ASKED_GRAMMAR = ("check the git status", "show the git status of my current repository", *sorted(_ASKED_RESULTS),
+                  *sorted(_ASKED_RUN_TESTS))
+
+
+def _asked(phrase: str) -> Control | None:
+    """The directive's wordings above, or None."""
+    if phrase in _ASKED_RESULTS:
+        return Control(TEST_RESULTS, {})
+    if phrase in _ASKED_RUN_TESTS:
+        return Control(RUN_TESTS, {"project": "this"})
+    found = _ASKED_GIT_STATUS.match(phrase)
+    if found is None:
+        return None
+    name = (found.group("name") or "").strip()
+    this = not name or name in _THIS_PROJECT or name in _ASKED_CURRENT
+    return Control(PROJECT_CHANGES, {"project": "this" if this else name})
 # "open classroom os in vs code", "open the voice os project in visual studio code". A trailing
 # "project" stays in the name: "demo project" may be the root's own name (projects.resolve).
 _OPEN_PROJECT = re.compile(
@@ -782,6 +810,9 @@ def control_command(norm: str) -> Control | None:
     if found and _JOINED.search(phrase) is None:
         name = found.group("name").strip()
         return Control(OPEN_PROJECT, {"project": "this" if name in _THIS_PROJECT else name})
+    asked = _asked(phrase)
+    if asked is not None:
+        return asked
     if phrase in _TEST_RESULTS:
         return Control(TEST_RESULTS, {})
     for capability, phrases in _READ_ONLY_HELP.items():
@@ -1430,6 +1461,7 @@ _GRAMMAR = (
     # Common control words as whole phrases: on synthetic speech the free pass heard "click send"
     # as "click sam", "click save as" as "click save us" and "click file" as "play fire" (2026-10-31).
     *(f"click {label}" for label in _CLICK_WORDS),
+    *_ASKED_GRAMMAR,
 )
 
 

@@ -18,6 +18,7 @@ can you open visual studio
 can you open visual studio code
 can you open vs code
 can you open vscode
+check the git status
 close the editor
 close the menu
 compare the answers
@@ -341,6 +342,7 @@ show the console
 show the details
 show the editor settings
 show the extensions
+show the git status of my current repository
 show the history
 show the last five commits
 show the output
@@ -360,6 +362,11 @@ skip ahead two minutes
 sound on
 split the editor
 stop the video
+summarize the failures
+summarize the result
+summarize the results
+summarize the test failures
+summarize the test results
 switch window
 take a screenshot
 toggle the panel

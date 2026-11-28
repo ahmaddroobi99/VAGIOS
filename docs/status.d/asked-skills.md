@@ -1,0 +1,16 @@
+# Batch asked-skills (feat/asked-skills)
+
+- Milestone: the completion run's section W6-A (`state/verification/mission-2026-11-25/plan/WAVES.md`, re-scoped
+  2026-11-28): DIRECTIVE_10 Phase D (an approved project found by its spoken name, locally, with no cloud question),
+  the directive's wordings (panel finding A2), clean and dirty repository tests. Base 1f8a62e1.
+- Checklist (requirement -> test):
+  - [ ] an approved project found by its own name -> tests/test_asked_skills.py::ProjectNameTests
+  - [ ] aliases the owner defines -> ::AliasTests
+  - [ ] the answer to "Say which project" -> ::WhichProjectTests
+  - [x] the directive's git-status and test wordings -> ::WordingTests (grammar in `controls.py` `_asked`, one
+    splitter verb in `agent.py`; no tier moves)
+  - [ ] clean and dirty repositories -> ::CleanDirtyTests
+  - [ ] MANUAL-PENDING steps for the owner in the testlog
+- Out of this batch since the re-scope: the terminal in a folder, the file copy, the single-file rename.
+- Notes and checkpoints: `state/verification/mission-2026-11-25/asked-skills/`.
+- Blockers: none. Not pushed, not merged.
