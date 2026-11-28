@@ -31,11 +31,18 @@
 - Independent verification of 820742e3 by three reviewers (the voice-to-action path, reliability, the person's path
   from install to stop) on 2026-11-27: no release-blocking defect, 21 findings, five of them high. Three fix
   batches are being built (first-run, mic-lost, docs-first-run); the rest is planned and listed in the decisions.
-- **The candidate e153b9ea is not release-ready: its certification is FAIL** (`docs/VOICE_OS_RELEASE_CERTIFICATION.md`).
-  The panel's security reviewer found two release-blocking defects, each reproduced by a second reviewer: text Voice
-  OS reads can steer the autopilot into commands and searches nobody asked for, and a project file's text can reach
-  a cloud model against `cloud_files no`. The fix batch untrusted-steps is started and not merged. Every automated
-  run of e153b9ea passes (3857 tests, 0 failed).
+- **The candidate is not release-ready: its certification is FAIL** (`docs/VOICE_OS_RELEASE_CERTIFICATION.md`, tested
+  commit 4c8b5aa6). The panel's security reviewer found two release-blocking defects, each reproduced by a second
+  reviewer: text Voice OS reads can steer the autopilot into commands and searches nobody asked for, and a project
+  file's text can reach a cloud model against `cloud_files no`. The fix batch untrusted-steps is started and not
+  merged. The automated runs of 4c8b5aa6 that can fail all pass (3857 tests, 0 failed).
+- After the run's deadline (20:17 MST on 2026-11-27) Ahmad pasted a directive for a certification with gates. Its
+  section 14 allows only an inspection of the existing evidence then, so nothing was tested again and nothing was
+  fixed. Five independent readers checked 118 requirement rows against the code of 4c8b5aa6, and four more checked
+  the documents written from their rows. Result, in `docs/`: `VOICE_OS_RELEASE_CERTIFICATION.md` (seven gates: six
+  fail, live desktop acceptance is pending), `VOICE_OS_ACCEPTANCE_MATRIX.md`, `VOICE_OS_KNOWN_LIMITATIONS.md` (72
+  defects, 68 open; 23 of them fail a requirement row), `VOICE_OS_INSTALLATION.md`, `VOICE_OS_USER_GUIDE.md` and
+  `VOICE_OS_V1_RELEASE_NOTES.md`. Decisions D13 to D17 of `2026-11-27-completion-run-6`.
 - The agents were stopped at 17:00 on 2026-11-27. Built on branches and not merged: review-fixes-security,
   first-run, mic-lost, confirm-forgets, task-history, untrusted-steps. Postponed: stop-anywhere, private-fields.
   Deferred: heard-right. `VOICE_OS_CONTINUATION_REPORT.md` has the state of each and the next steps.

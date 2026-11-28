@@ -1,7 +1,7 @@
 # Voice OS continuation report
 
-Written 2026-11-27 17:27 MST by `state/verification/mission-2026-11-25/reports.py` from the files on disk. It describes the local
-branch `integrate/finish-2026-11-22` at `e153b9ea`. Deadline of this run: 2026-11-27 20:17 MST.
+Written 2026-11-27 23:02 MST by `state/verification/mission-2026-11-25/reports.py` from the files on disk. It describes the local
+branch `integrate/finish-2026-11-22` at `4c8b5aa6`. Deadline of this run: 2026-11-27 20:17 MST.
 
 Words used here: **implemented** = committed on a branch; **tested** = its own tests and the gate passed;
 **verified** = an independent reviewer approved it and it is merged into the candidate, whose whole suite passed;
@@ -10,7 +10,7 @@ Words used here: **implemented** = committed on a branch; **tested** = its own t
 
 ## Repository
 
-- Candidate: `integrate/finish-2026-11-22` = `e153b9ead43c97bacd121fbfde913a85b76a56e0` (local only), version 1.0.0.
+- Candidate: `integrate/finish-2026-11-22` = `4c8b5aa66f3f7379f1c66cc94dc2e09751c581f9` (local only), version 1.0.0.
 - `main` = `19b68814`, `origin/main` = `19b68814`. Nothing was merged into `main` and nothing was pushed.
 
 ## Completed tasks (verified: reviewed, merged, whole suite of the candidate passed)
@@ -115,19 +115,19 @@ capabilities (W4-A to W4-H).
 
 ## Tests
 
-Whole suite and static checks on a clean export of `e153b9ea` (`state/verification/mission-2026-11-25/verify-e153b9ea/test-all/summary.md`):
+Whole suite and static checks on a clean export of `4c8b5aa6` (`state/verification/mission-2026-11-25/verify-4c8b5aa6/test-all/summary.md`):
 
 ```text
-# Voice OS test-all, 2026-11-27 17:17 MST
+# Voice OS test-all, 2026-11-27 19:29 MST
 
-Code: `e153b9ea` (clean export of e153b9ea). Mode: full. Time: 16 min 35 s.
+Code: `4c8b5aa6` (clean export of 4c8b5aa6). Mode: full. Time: 16 min 33 s.
 
 | Step | Result | Seconds | Detail |
 |---|---|---|---|
 | ruff | PASS | 0 | ruff exit 0 |
 | mypy | PASS | 24 | Success: no issues found in 185 source files |
 | catalog | PASS | 1 | catalog --check exit 0 |
-| suite | PASS | 969 | 3857 passed, 3 warnings, 10276 subtests passed in 949.56s (0:15:49) |
+| suite | PASS | 968 | 3857 passed, 3 warnings, 10276 subtests passed in 948.18s (0:15:48) |
 | categories | PASS | 0 | per-subsystem table in categories.txt |
 
 ## By subsystem
@@ -144,7 +144,7 @@ Code: `e153b9ea` (clean export of e153b9ea). Mode: full. Time: 16 min 35 s.
 | agents | 10 | 271 | 0 | 0 | 0 |
 | **all** | 201 | 3857 | 0 | 0 | 0 |
 
-JUnit totals: 14133 tests including subtests (3857 test cases, 10276 subtests), 0 failures, 0 errors, 0 skipped, 949.535 s.
+JUnit totals: 14133 tests including subtests (3857 test cases, 10276 subtests), 0 failures, 0 errors, 0 skipped, 948.153 s.
 ```
 
 ## Not covered here: needs a person
@@ -161,26 +161,20 @@ Automated runs use fakes, synthetic speech and dry runs. These stay MANUAL-PENDI
 - the Firefox Bridge (pair it first: ./voice-os bridge pair)
 ```
 
-Simulated and read-only steps (`certification/e153b9ea-final/`; synthetic speech, fakes and dry runs: none of this is a live run):
+Simulated and read-only steps (`certification/4c8b5aa6-final/`; synthetic speech, fakes and dry runs: none of this is a live run):
 
 | Step | Result | Seconds | Detail |
 |---|---|---|---|
-| env | PASS | 1 | all required modules, tools and the command model present; 3134 MiB free |
+| env | PASS | 2 | all required modules, tools and the command model present; 3140 MiB free |
 | health | PASS | 1 | voice-os check exit 0 |
-| e2e | PASS | 6 | 21 passed, 55 subtests passed in 5.38s  |
+| e2e | PASS | 6 | 21 passed, 55 subtests passed in 5.43s  |
 | benchmark | PASS | 5 | workflows 36, passed 36, unsafe_actions 0, false_successes 0, network_attempts 0 |
-| phrases | PASS | 2 | 23 of 23 phrases answered as expected |
-| voice_auto | PASS | 42 | heard: W1 2/2, W2 2/2, W4 1/2, W5 0/2, dictation 11/12 (synthetic voices, scored) |
-| voice_eval | PASS | 216 | commands: 243/252, page : 241/252, searches: 11/12, sentences: 1/2, topics : 20/20 (synthetic voices, scored) |
-| soak | PASS | 182 | 3 min: {"rounds": 210, "minutes": 3.0, "memory_growth_kib_after_warmup": 2136, "peak_rss_kib": 112384, "problems": [] |
-| perf | PASS | 5 | import_s 0.748, actor_ms 1.3, plan_median_us 272.1, rss_mib 47.1 |
-| instance | WARN | 1 | not running |
-
-Simulated and read-only steps (`certification/e153b9ea-idle/`; synthetic speech, fakes and dry runs: none of this is a live run):
-
-| Step | Result | Seconds | Detail |
-|---|---|---|---|
-| env | PASS | 1 | all required modules, tools and the command model present; 3109 MiB free |
+| phrases | PASS | 1 | 23 of 23 phrases answered as expected |
+| voice_auto | PASS | 42 | heard: W1 2/2, W2 2/2, W4 2/2, W5 1/2, dictation 12/12 (synthetic voices, scored) |
+| voice_eval | PASS | 212 | commands: 246/252, page : 244/252, searches: 11/12, sentences: 2/2, topics : 20/20 (synthetic voices, scored) |
+| soak | PASS | 182 | 3 min: {"rounds": 210, "minutes": 3.0, "memory_growth_kib_after_warmup": 2208, "peak_rss_kib": 112472, "problems": [] |
+| perf | PASS | 5 | import_s 0.744, actor_ms 1.4, plan_median_us 269.8, rss_mib 47.1 |
+| instance | WARN | 0 | not running |
 
 ## Security
 
@@ -204,55 +198,58 @@ Simulated and read-only steps (`certification/e153b9ea-idle/`; synthetic speech,
 
 **Status: FAIL.** release-blocking findings of the independent panel stand: B1 Page text steers autopilot decisions and replans into commands and web searches nobody asked for; a project file's words leave the computer in a search address with no question, even with 'providers local' (confirmed by a second reviewer); B2 With cloud_files no a project file's text still reaches the cloud model, and with cloud_files yes it goes without the promised approve: through command output (confirmed by a second reviewer).
 
-## Coordinator's notes (written by hand on 2026-11-27 at 17:27 MST)
+## Coordinator's notes (written by hand on 2026-11-27; last changed at 22:35 MST)
 
 - **Why FAIL.** Two security defects that the independent security reviewer found on `35652896` and that a second
   reviewer reproduced with its own tests (`state/verification/mission-2026-11-25/panel/B/`). Everything automated
-  passes on `e153b9ea`: the whole suite, lint, types, the catalogue check, the commit gate and the simulated steps.
-- **Both defects are older than this run.** A fix batch (untrusted-steps, branch `authz/untrusted-steps`) was
-  started at 16:06 and stopped at 17:00 with the first defect's fix built and tested but not committed. It is not
-  in the candidate and has not been reviewed.
+  passes: the whole suite, lint, types, the catalogue check, the commit gate and the simulated steps, on `e153b9ea`
+  (17:01 to 17:27) and again on `4c8b5aa6` (19:12 to 19:37, by a script, with no agent).
+- **`4c8b5aa6` is `e153b9ea` plus one commit of documents:** the first edition of these reports, two log entries
+  and the status file. No code and no test differs between the two commits.
+- **Both defects are older than this run, and they are in `main` too.** The files they live in (`autopilot.py`,
+  `consent.py`, `stepcheck.py`) are the same in `main` (`19b68814`) and in the candidate. A fix batch
+  (untrusted-steps, branch `authz/untrusted-steps`) was started at 16:06 and stopped at 17:00 with the first
+  defect's fix built and tested but not committed. It is not in the candidate and has not been reviewed.
 - **Until the fix is merged, by settings that are Ahmad's to change:** `cloud_command_output no` in
   `config/agent.txt` stops project file text from reaching a cloud model as command output (the second defect; the
   second reviewer's control run confirmed it). The first defect has no setting: do not ask the autopilot to
   "decide" on a page that is not trusted.
 - **Merged today, each after an independent review:** review-fixes-reliability, bridge-challenge, budget-and-guards,
-  docs-first-run. Six more batches are built on branches and were stopped in review or in a fix round at 17:00,
-  when the agents were stopped to keep usage for this verification.
+  docs-first-run.
+- **Built on branches and not merged.** The agents were stopped at 17:00 to keep usage for the verification. Five
+  batches have commits and were in review or in a fix round: review-fixes-security, first-run, mic-lost,
+  confirm-forgets, task-history. Three more have no commit: untrusted-steps (above), private-fields (uncommitted
+  work of the morning in its worktree) and stop-anywhere (nothing built).
 - **The independent panel** (lenses A the voice-to-action path, B security, C reliability, D the person's path)
   reported 27 findings: 2 release-blocking, 5 high, the rest medium or low. The high ones are being fixed by the
   batches first-run and mic-lost, which are not merged. Lens E (release quality) was not run as a separate
   reviewer.
+- **After the deadline, a certification with gates.** Ahmad pasted a new directive at about 22:08 MST. Its section
+  14 allows only an inspection of the existing evidence once the deadline has passed, so no test was run and
+  nothing was fixed. Five independent readers checked 118 requirement rows of that directive against the code of
+  `4c8b5aa6`, the tests and the recorded runs; three more checked the documents written from their rows. The
+  result is `docs/VOICE_OS_RELEASE_CERTIFICATION.md` (seven gates), `docs/VOICE_OS_ACCEPTANCE_MATRIX.md` and
+  `docs/VOICE_OS_KNOWN_LIMITATIONS.md` (the register of defects), with three shorter pages beside them.
 - **The seven release documents** on the branch `docs/release-candidate` describe `520d5234`, an earlier commit,
   and do not know the panel's findings. They had one independent fact check; its corrections were being made when
   the run stopped. They are not merged into the candidate.
-- **This file was committed in the commit after the one it describes.**
+- **Editions.** This report was first committed in `4c8b5aa6` (written 17:27, describing `e153b9ea`). This edition
+  describes `4c8b5aa6` and is committed one commit later, with documents only. It corrects three things of the
+  first: five batches are built on branches, not six; with a FAIL the next action is the security fix, not the
+  live checklist; the control that quits is labelled "Quit Layla", not "Quit Voice OS".
+- **The run ended at its deadline, 20:17 MST.** No fix work was done after it. Nothing was merged into `main`,
+  pushed or started; no package was installed and no worktree or branch was deleted.
 
 ## Agents
 
-- `build:untrusted-steps#1` (wf_40d21af7-33e): running or interrupted; last transcript write 27.1 min before this report
-- `fix:review-fixes-security#1` (wf_1c4bcfc8-dc4): returned a result; last transcript write 48.0 min before this report
-- `review:confirm-forgets:security` (wf_1c4bcfc8-dc4): returned a result; last transcript write 93.9 min before this report
-- `docs:C` (wf_1c4bcfc8-dc4): returned a result; last transcript write 85.7 min before this report
-- `review:task-history:full` (wf_1c4bcfc8-dc4): returned a result; last transcript write 99.4 min before this report
-- `build:first-run#1` (wf_1c4bcfc8-dc4): returned a result; last transcript write 64.2 min before this report
-- `build:mic-lost#1` (wf_1c4bcfc8-dc4): returned a result; last transcript write 72.5 min before this report
-- `build:docs-first-run#1` (wf_1c4bcfc8-dc4): returned a result; last transcript write 82.4 min before this report
-- `fix:task-history#1` (wf_1c4bcfc8-dc4): returned a result; last transcript write 27.4 min before this report
-- `fix:confirm-forgets#1` (wf_1c4bcfc8-dc4): running or interrupted; last transcript write 27.1 min before this report
-- `factcheck#1` (wf_1c4bcfc8-dc4): returned a result; last transcript write 72.9 min before this report
-- `review:docs-first-run:full` (wf_1c4bcfc8-dc4): returned a result; last transcript write 47.2 min before this report
-- `docs:fix#1` (wf_1c4bcfc8-dc4): running or interrupted; last transcript write 27.1 min before this report
-- `review:mic-lost:full` (wf_1c4bcfc8-dc4): returned a result; last transcript write 34.1 min before this report
-- `review:first-run:full` (wf_1c4bcfc8-dc4): running or interrupted; last transcript write 27.1 min before this report
-- `recheck:review-fixes-security#2` (wf_1c4bcfc8-dc4): running or interrupted; last transcript write 27.1 min before this report
-- `build:stop-anywhere#1` (wf_1c4bcfc8-dc4): returned a result; last transcript write 33.6 min before this report
-- `fix:mic-lost#1` (wf_1c4bcfc8-dc4): running or interrupted; last transcript write 27.1 min before this report
-- `build:private-fields#1` (wf_1c4bcfc8-dc4): running or interrupted; last transcript write 27.1 min before this report
+- `factcheck:numbers` (wf_94099d75-f3c): returned a result; last transcript write 18.2 min before this report
+- `factcheck:commands` (wf_94099d75-f3c): returned a result; last transcript write 18.1 min before this report
+- `factcheck:claims` (wf_94099d75-f3c): returned a result; last transcript write 19.3 min before this report
+- `factcheck:recheck` (wf_8551c68c-f6b): returned a result; last transcript write 2.1 min before this report
 
 ## Next steps (exact)
 
-1. No agent has written for 15 minutes: if before the deadline, relaunch plan/round_workflow.js with `round_state.py --args` (and plan/panel_workflow.js for lenses with no panel/<lens>/result.json)
+1. The run ended at its deadline (2026-11-27 20:17 MST). No agent, workflow or scheduled job is left and nothing restarts by itself. A next run needs Ahmad's word; it then relaunches plan/round_workflow.js with `round_state.py --args` and does the tasks below in this order
 2. untrusted-steps: continue building from its notes folder (workflow)
 3. review-fixes-security: independent review round 2 at a7cadd41 (workflow)
 4. confirm-forgets: fix the blocking findings of review round 1 (workflow)

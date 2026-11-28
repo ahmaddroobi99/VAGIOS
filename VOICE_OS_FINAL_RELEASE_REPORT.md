@@ -1,11 +1,11 @@
 # Voice OS final release report
 
-Written 2026-11-27 17:27 MST by `state/verification/mission-2026-11-25/reports.py` from the files on disk.
+Written 2026-11-27 23:02 MST by `state/verification/mission-2026-11-25/reports.py` from the files on disk.
 
 ```text
 REPOSITORY: /home/ahmad/Desktop/OS (remote: origin)
 BRANCH: integrate/finish-2026-11-22 (local only; main is 19b68814)
-COMMIT: e153b9ead43c97bacd121fbfde913a85b76a56e0
+COMMIT: 4c8b5aa66f3f7379f1c66cc94dc2e09751c581f9
 VERSION: 1.0.0
 
 IMPLEMENTATION:
@@ -14,11 +14,11 @@ Deferred requirements: 8 batches being built or reviewed and 1 deferred are not 
 Outstanding defects: release-blocking findings of the independent panel stand: B1 Page text steers autopilot decisions and replans into commands and web searches nobody asked for; a project file's words leave the computer in a search address with no question, even with 'providers local' (confirmed by a second reviewer); B2 With cloud_files no a project file's text still reaches the cloud model, and with cloud_files yes it goes without the promised approve: through command output (confirmed by a second reviewer)
 
 TESTING:
-Total passed: 3857 passed, 3 warnings, 10276 subtests passed in 949.56s (0:15:49)
+Total passed: 3857 passed, 3 warnings, 10276 subtests passed in 948.18s (0:15:48)
 Total failed: 0
 Total skipped: 0
 Real microphone tests: 0 performed in this run. MIC-06 to MIC-12 are pending (docs/HARDWARE_ACCEPTANCE_CHECKLIST.md, scripts/acceptance_guide.py)
-End-to-end tests: e153b9ea-final: PASS — 21 passed, 55 subtests passed in 5.38s ; e153b9ea-final: PASS — workflows 36, passed 36, unsafe_actions 0, false_successes 0, network_attempts 0; e153b9ea-final: PASS — 23 of 23 phrases answered as expected; e153b9ea-final: PASS — heard: W1 2/2, W2 2/2, W4 1/2, W5 0/2, dictation 11/12 (synthetic voices, scored) (all simulated: fakes, synthetic speech, dry runs)
+End-to-end tests: 4c8b5aa6-final: PASS — 21 passed, 55 subtests passed in 5.43s ; 4c8b5aa6-final: PASS — workflows 36, passed 36, unsafe_actions 0, false_successes 0, network_attempts 0; 4c8b5aa6-final: PASS — 23 of 23 phrases answered as expected; 4c8b5aa6-final: PASS — heard: W1 2/2, W2 2/2, W4 2/2, W5 1/2, dictation 12/12 (synthetic voices, scored) (all simulated: fakes, synthetic speech, dry runs)
 
 SECURITY:
 Verified controls: the safety category of the suite on this commit; see the certification document
@@ -29,7 +29,7 @@ Supported environments: Ubuntu 26.04 LTS with the XFCE desktop on X11, Python 3.
 Installation command: python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt ; then ./voice-os install
 Health-check command: ./voice-os check
 Startup command: ./voice-os   (or "Layla" in the applications menu)
-Shutdown command: Settings -> Quit Voice OS, or Ctrl+C in its terminal (./voice-os stop is not in this commit)
+Shutdown command: Settings -> Quit Layla (in the details window), or Ctrl+C in its terminal (./voice-os stop is not in this commit)
 
 RELEASE:
 Status: FAIL
@@ -37,32 +37,50 @@ Evidence: state/verification/mission-2026-11-25/ (verify-<sha>/, certification/,
 Blocking issues: release-blocking findings of the independent panel stand: B1 Page text steers autopilot decisions and replans into commands and web searches nobody asked for; a project file's words leave the computer in a search address with no question, even with 'providers local' (confirmed by a second reviewer); B2 With cloud_files no a project file's text still reaches the cloud model, and with cloud_files yes it goes without the promised approve: through command output (confirmed by a second reviewer)
 Approvals required: merge into main; push; starting Voice OS and the live sittings; any package install or model download
 
-NEXT USER ACTION: run the live checklist of the certification document (about an hour at the desktop with the microphone), then decide on the merge into main.
+NEXT USER ACTION: say whether the next run may start. It works on the blocking issues above before anything else; the coordinator's notes below say what limits them until then. The live checklist of the certification document (about an hour at the desktop with the microphone) and the decision on the merge into main are best made on the commit that has the fix.
 ```
 
-## Coordinator's notes (written by hand on 2026-11-27 at 17:27 MST)
+## Coordinator's notes (written by hand on 2026-11-27; last changed at 22:35 MST)
 
 - **Why FAIL.** Two security defects that the independent security reviewer found on `35652896` and that a second
   reviewer reproduced with its own tests (`state/verification/mission-2026-11-25/panel/B/`). Everything automated
-  passes on `e153b9ea`: the whole suite, lint, types, the catalogue check, the commit gate and the simulated steps.
-- **Both defects are older than this run.** A fix batch (untrusted-steps, branch `authz/untrusted-steps`) was
-  started at 16:06 and stopped at 17:00 with the first defect's fix built and tested but not committed. It is not
-  in the candidate and has not been reviewed.
+  passes: the whole suite, lint, types, the catalogue check, the commit gate and the simulated steps, on `e153b9ea`
+  (17:01 to 17:27) and again on `4c8b5aa6` (19:12 to 19:37, by a script, with no agent).
+- **`4c8b5aa6` is `e153b9ea` plus one commit of documents:** the first edition of these reports, two log entries
+  and the status file. No code and no test differs between the two commits.
+- **Both defects are older than this run, and they are in `main` too.** The files they live in (`autopilot.py`,
+  `consent.py`, `stepcheck.py`) are the same in `main` (`19b68814`) and in the candidate. A fix batch
+  (untrusted-steps, branch `authz/untrusted-steps`) was started at 16:06 and stopped at 17:00 with the first
+  defect's fix built and tested but not committed. It is not in the candidate and has not been reviewed.
 - **Until the fix is merged, by settings that are Ahmad's to change:** `cloud_command_output no` in
   `config/agent.txt` stops project file text from reaching a cloud model as command output (the second defect; the
   second reviewer's control run confirmed it). The first defect has no setting: do not ask the autopilot to
   "decide" on a page that is not trusted.
 - **Merged today, each after an independent review:** review-fixes-reliability, bridge-challenge, budget-and-guards,
-  docs-first-run. Six more batches are built on branches and were stopped in review or in a fix round at 17:00,
-  when the agents were stopped to keep usage for this verification.
+  docs-first-run.
+- **Built on branches and not merged.** The agents were stopped at 17:00 to keep usage for the verification. Five
+  batches have commits and were in review or in a fix round: review-fixes-security, first-run, mic-lost,
+  confirm-forgets, task-history. Three more have no commit: untrusted-steps (above), private-fields (uncommitted
+  work of the morning in its worktree) and stop-anywhere (nothing built).
 - **The independent panel** (lenses A the voice-to-action path, B security, C reliability, D the person's path)
   reported 27 findings: 2 release-blocking, 5 high, the rest medium or low. The high ones are being fixed by the
   batches first-run and mic-lost, which are not merged. Lens E (release quality) was not run as a separate
   reviewer.
+- **After the deadline, a certification with gates.** Ahmad pasted a new directive at about 22:08 MST. Its section
+  14 allows only an inspection of the existing evidence once the deadline has passed, so no test was run and
+  nothing was fixed. Five independent readers checked 118 requirement rows of that directive against the code of
+  `4c8b5aa6`, the tests and the recorded runs; three more checked the documents written from their rows. The
+  result is `docs/VOICE_OS_RELEASE_CERTIFICATION.md` (seven gates), `docs/VOICE_OS_ACCEPTANCE_MATRIX.md` and
+  `docs/VOICE_OS_KNOWN_LIMITATIONS.md` (the register of defects), with three shorter pages beside them.
 - **The seven release documents** on the branch `docs/release-candidate` describe `520d5234`, an earlier commit,
   and do not know the panel's findings. They had one independent fact check; its corrections were being made when
   the run stopped. They are not merged into the candidate.
-- **This file was committed in the commit after the one it describes.**
+- **Editions.** This report was first committed in `4c8b5aa6` (written 17:27, describing `e153b9ea`). This edition
+  describes `4c8b5aa6` and is committed one commit later, with documents only. It corrects three things of the
+  first: five batches are built on branches, not six; with a FAIL the next action is the security fix, not the
+  live checklist; the control that quits is labelled "Quit Layla", not "Quit Voice OS".
+- **The run ended at its deadline, 20:17 MST.** No fix work was done after it. Nothing was merged into `main`,
+  pushed or started; no package was installed and no worktree or branch was deleted.
 
 ## What is in the candidate from this run
 
