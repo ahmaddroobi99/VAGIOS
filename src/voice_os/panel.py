@@ -194,6 +194,14 @@ def next_hint(hands_free: bool) -> str:
     return "Next: say “what can I say”." if hands_free else "Next: click Start listening, or hold Space and speak."
 
 
+def working_line(loop: HandsFree | None, line: str) -> str:
+    """The Working line; while the hands-free loop listens for a stop over the command it heard (decision S4 of
+    2026-11-28), it says the microphone is on (the lamp's and the orb's red dot), as long as sound is delivered."""
+    if loop is not None and loop.acting and loop.delivering():
+        return f"{line} The microphone is on."
+    return line
+
+
 def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
     """N-best readings and scores when the recognizer offers them, else its one answer."""
     choose = getattr(transcriber, "choices", None)
@@ -1213,6 +1221,11 @@ class Panel:
             say=self._hands_free_hint,
             lost=self._hands_free_lost,
             back=self._hands_free_back,
+            # While a command it heard runs, the stop words alone, decoded with the paused grammar, which logs nothing
+            # (decision S4 of 2026-11-28). Called on the class: the window's stand-ins carry only the state they read.
+            stop_ready=lambda: Panel._stop_ready(self),
+            hear_stop=lambda audio: decode_hold(transcriber, audio, "paused"),
+            on_stop=lambda: Panel._stop_heard(self),
         )
         if self.device is None:
             self.hands_free.missed = 1
@@ -1286,6 +1299,31 @@ class Panel:
             and time.monotonic() >= self._quiet_until
         )
 
+    def _stop_ready(self) -> bool:
+        """Whether the hands-free loop may listen for a stop while the command it heard runs (decision S4 of
+        2026-11-28): hands-free on, the command running, Space not held, no draft, Voice OS not speaking and past the
+        echo guard after she spoke (her own voice must not stop her), and the microphone delivering sound."""
+        loop = self.hands_free
+        return (
+            self.hands_free_on
+            and not self._closed
+            and self._worker_alive
+            and not self.holding
+            and not self.speaking
+            and not self.collect_draft
+            and time.monotonic() >= self._quiet_until
+            and loop is not None
+            and loop.delivering()
+        )
+
+    def _stop_heard(self) -> None:
+        """A stop word heard while a hands-free command runs: its token is cancelled at once (the loop's thread), and
+        the Stop button's own stop_now runs on the window's thread. It can only stop."""
+        from gi.repository import GLib
+
+        self.cancel.cancel()
+        GLib.idle_add(self.stop_now)
+
     def _decode_mode(self) -> str:
         busy = (
             self.collect_draft
@@ -1322,7 +1360,7 @@ class Panel:
         try:
             print(f"heard: {text}", flush=True)
             self._set_heard(text)
-            self._idle_show("Working", f"Heard: {text}")
+            self._idle_show("Working", working_line(self.hands_free, f"Heard: {text}"))
             said = self.actor.accept(text)
             print(f"reply: {said}", flush=True)
             self._idle_board()
@@ -1376,7 +1414,7 @@ class Panel:
         return False
 
     def _idle_plan(self, text: str) -> None:
-        self._idle_show("Working", text)
+        self._idle_show("Working", working_line(self.hands_free, text))
         self._idle_board()
 
     def _idle_board(self) -> None:

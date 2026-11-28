@@ -727,7 +727,7 @@ be paired for any check here.
   absent); no YouTube tab if it stopped before that step.
 - **Pass:** the reply names the completed steps; no step after the stop ran; Mousepad and your terminal are still
   open. **Fail:** a later step ran; the reply claims all steps were done; a window from the before-list is gone.
-- **Note:** if you also say "stop" aloud while it runs, say in your result that it was not heard (speech-01, known).
+- **Note:** a "stop" said aloud while it runs is heard in hands-free mode now (HW-4.13); this item checks the button.
 - **Undo:** close Firefox tabs by hand.
 
 | Status | Run on | Result | In TESTLOG |
@@ -962,6 +962,31 @@ be paired for any check here.
 - **Evidence:** the replies; `wmctrl -l` before and after; audit tail.
 - **Pass:** each step as above; Mousepad and your terminal still open. **Fail:** the Stop box does not stop; a click
   on the text stops the work or is swallowed; Reject lets the window close; an Approve box appears.
+- **Undo:** close Firefox tabs by hand.
+
+| Status | Run on | Result | In TESTLOG |
+|---|---|---|---|
+| pending (not run) | | | |
+
+### HW-4.13 A spoken stop while a command runs (hands-free)
+
+- **From:** S3 of the coordinator (2026-11-28), the owner's row "Stop and cancellation by voice" (batch
+  stop-anywhere, decision S4).
+- **Prerequisites:** hands-free on (the orb is red when idle); `wmctrl -l` saved; scratch Mousepad and your terminal
+  open; Firefox closed by hand.
+- **Steps:**
+  1. "AIOS, open firefox go to my repositories open you tube". While the orb is orange and its line ends "The
+     microphone is on.", and while Layla is silent, say "stop".
+  2. Repeat step 1, and while it works say "open the calculator" and then "approve" instead.
+  3. Ask for something with a long spoken reply ("Layla, what can I say") and say "stop" while she speaks.
+- **Should happen:** 1: within about two seconds of the word the work ends ("Stopped. Still listening."); later
+  steps do not run. 2: neither word acts or shows in the Heard line; the plan runs to its end. 3: her reply is not
+  cut short by her own voice; a "stop" said over it may not be heard (the Stop button is).
+- **Evidence:** the replies; `wmctrl -l` before and after; audit tail (the cancelled step, no later step; no record
+  of the words of step 2); `grep -c calculator state/audit.jsonl state/logs/panel.log` (0 each); no "heard: open the
+  calculator" line in the terminal that started Voice OS.
+- **Pass:** each step as above; Mousepad and your terminal still open. **Fail:** step 1 runs on; a word of step 2
+  acts, shows or is written down; the microphone line says "on" while the lamp shows no red.
 - **Undo:** close Firefox tabs by hand.
 
 | Status | Run on | Result | In TESTLOG |

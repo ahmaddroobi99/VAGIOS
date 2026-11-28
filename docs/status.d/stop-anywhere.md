@@ -12,9 +12,11 @@
     test_a_real_click_on_stop_reaches_it_while_voice_os_works`, `::test_reject_shows_only_while_a_question_waits`,
     `PaintTests::test_the_control_is_drawn_where_it_takes_clicks`, `tests/test_stop_anywhere.py::OrbControlTests`;
     live check HW-4.12 MANUAL-PENDING
-  - [ ] S3 a spoken stop is heard while a command runs in hands-free mode
+  - [x] S3 a spoken stop is heard while a command runs in hands-free mode (decision S4) →
+    `tests/test_stop_anywhere.py::SpokenStopTests` (five tests); live check HW-4.13 MANUAL-PENDING
   - [ ] F4 of the review of mic-lost: the lamp after Stop and Pause with a lost microphone
   - [ ] SEC-3 remainder: the start log says the effect guard's mode
   - DESK-06 (Planning state) deferred by the coordinator on 2026-11-28; `voice-os status` moved to W5-F.
-- Next step: S3 (a spoken stop heard while a command runs in hands-free mode).
-- Resources: no new thread or process.
+- Next step: F4 of the review of mic-lost (the lamp after Stop and Pause with a lost microphone).
+- Resources: no new process; one short-lived thread per hands-free command (S3: the command runs on it while the
+  loop's thread listens for a stop).

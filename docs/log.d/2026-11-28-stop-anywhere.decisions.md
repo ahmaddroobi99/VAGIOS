@@ -69,3 +69,36 @@
   every window search must skip, for the same result); stop on any real click on the working orb (a click meant for
   the window under it would stop the work).
 - **Evidence:** testlog S3.
+
+## S4. A spoken stop is heard while a command runs in hands-free mode (S3 of the coordinator, 2026-11-28), written before the code
+
+Authorisation-visible: it changes when the microphone records.
+
+- **Old behaviour:** in hands-free mode the microphone does not record while a command runs (`Panel._hands_free_ready`
+  is false while `_worker_alive`), so a spoken "stop" is not heard until the command is over; the hands-free loop runs
+  the command on its own thread (`HandsFree.once` calls `act`), so it cannot listen meanwhile.
+- **New behaviour:** in hands-free mode the loop runs the command on a worker thread of its own and, until it is done,
+  records only while `Panel._stop_ready` holds: hands-free on, the window open, the command running, Space not held,
+  not in draft mode, Layla not speaking and not within the echo guard after she spoke (`_quiet_until`), and the
+  microphone delivering sound. What it hears is decoded with the paused grammar (`decode_hold(..., "paused")`: the stop
+  words and her name with resume, nothing logged). A stop word (`handsfree._STOP`, the words `Gate.admit` takes
+  without her name) cancels the command's token at once and runs `Panel.stop_now`, the Stop button's own method, on
+  the window's thread. Every other utterance is dropped where it was decoded: not acted on, not queued, not shown, not
+  printed to the log, not in the history or the audit file. While the command runs and this listening is on, the
+  Working line ends "The microphone is on." (the orb's red dot).
+- **Unchanged:** while Layla speaks, and for the echo guard after, nothing is recorded (her own voice must not stop
+  her): said in `docs/KNOWN_LIMITS.md` §2.3 and `docs/USER_GUIDE.md` §4. Push-to-talk mode (hands-free off) records
+  nothing without the key. A command started by holding Space is not listened over (the loop did not start it).
+  A lost microphone is not tried again until the command is over.
+- **Regression tests:** `tests/test_stop_anywhere.py::SpokenStopTests::test_stop_said_while_a_command_runs_stops_it`,
+  `::test_other_words_heard_while_a_command_runs_are_dropped_and_logged_nowhere`,
+  `::test_nothing_is_heard_while_layla_speaks`, `::test_push_to_talk_does_not_record_while_a_command_runs`,
+  `::test_the_lamp_and_the_orb_say_the_microphone_is_on_meanwhile`; the existing hands-free loop tests
+  (tests/test_handsfree.py, test_layla.py, test_mic_lost.py, test_listening_pins.py, test_ws_voice.py) build the loop
+  without `stop_ready` and keep the old single-thread turn.
+- **Resources:** one short-lived thread per hands-free command (the command's own; the loop's thread listens), as the
+  held button's `_worker` already has; no new process.
+- **Alternatives:** a second, always-on recorder for stop only (two arecord processes on one device, and listening
+  while she speaks); listening for any command meanwhile (a second command would race the first and take the
+  approval's place, reviews of 2026-11-14).
+- **Evidence:** testlog S4; live check MANUAL-PENDING (numbered steps there).

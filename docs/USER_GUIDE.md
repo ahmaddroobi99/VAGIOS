@@ -204,8 +204,9 @@ flowchart LR
   acts, while "so I go to Paris", "now go to the office" and "and I open the calculator" are talk.
 - `that's all` (or `that is all`, `we are done`) ends the conversation at once.
 
-Voice OS does not listen while it speaks (and for 0.6 seconds after), while a command runs, while you hold Space,
-or while listening is paused.
+Voice OS does not listen while it speaks (and for 0.6 seconds after), while you hold Space, or while listening is
+paused (then only for "Layla, resume" and the stop words). While a command runs it listens for the stop words alone
+(section 4); every other word said then is dropped.
 
 ### Hold to talk
 
@@ -347,14 +348,17 @@ Two exceptions:
 - `stop listening` is a stop word, not a microphone switch: in hands-free mode the microphone stays on. To turn it
   off, say `pause listening` or left-click the orb.
 
-**How fast.** A spoken stop is heard only while Voice OS listens, that is, between commands. While a command runs
-or while Voice OS speaks, hands-free listening does not record, and holding Space does not start a recording. So
-during a long step (an autopilot plan, a test run, a web search and its click) use the **Stop** button in the
-details window, Escape there, or `./voice-os stop` (your keyboard shortcut). It cancels at once and also cuts a spoken reply short. Measured so far, without
+**How fast.** In hands-free mode a stop word is heard while a command runs, as long as Voice OS is not speaking:
+the microphone stays on for the stop words alone (the line says "The microphone is on."), and every other word said
+meanwhile is dropped, not acted on, kept or written down. While Voice OS speaks, and for a moment after, nothing is
+recorded, so her own voice cannot stop her; holding Space does not start a recording while a command runs, and in
+push-to-talk mode nothing records without the key. So while she speaks, or in push-to-talk mode, use the **Stop**
+button in the details window, Escape there, the orb's **Stop** box, or `./voice-os stop` (your keyboard shortcut).
+It cancels at once and also cuts a spoken reply short. Measured so far, without
 the microphone: the worker's process group was gone 3.4 ms after a stop (docs/TESTLOG.md, 2026-10-28, S3 cancel),
 and with a fake desktop a stop returned in 201 ms and no later step ran (docs/TESTLOG.md, 2026-10-31, synthetic
 cancellation timing). The Stop button during several steps with the real desktop is MIC-06, still MANUAL-PENDING;
-a spoken stop while a command runs is not heard, so it is not timed.
+a spoken stop while a command runs is not timed yet (HW-4.13, MANUAL-PENDING).
 A command or test run that ignores the polite stop signal (a build or server that traps SIGTERM) is ended with
 SIGKILL 0.3 s later; measured without the microphone, its last write came 280-300 ms after Stop (docs/TESTLOG.md,
 2026-11-11, sec-s2-step-timeouts-and-stop). If a step runs past its time limit you hear "That timed out.". If its
@@ -627,7 +631,8 @@ Known limits:
 
 - In hands-free mode only a simple command needs no name; anything else starts with "Layla". Words that were
   neither a simple command nor addressed show in the details window's Heard line as not for Voice OS.
-- Voice OS does not listen while it speaks, while a command runs, or while paused. Wait for the reply, then speak.
+- Voice OS does not listen while it speaks or while paused, and while a command runs it hears only the stop words.
+  Wait for the reply, then speak.
 - "Say approve or reject." means something waits. Answer it, or say `stop`.
 - "I did not catch that." means the words named no command. Try `what can I say`, `help with sites` (also video,
   writing, windows, code, files, everyday) or `list every command`. The spoken help and the details window's list

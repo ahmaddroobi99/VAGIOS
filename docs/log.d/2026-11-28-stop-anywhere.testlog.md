@@ -33,3 +33,21 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
 - Green, with the change: `flock ... pytest -q tests/test_orb.py tests/test_stop_anywhere.py tests/test_approvals.py
   tests/test_mic_lost.py tests/test_layla.py` → 112 passed, 141 subtests passed in 7.38 s (ui004-pass.txt). PASS.
 - Live: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` HW-4.12, a real mouse click on Stop and on Reject. MANUAL-PENDING.
+
+## S4. A spoken stop heard while a hands-free command runs (S3 of the coordinator)
+
+- Red, at 2acd0e9c with the new tests: `flock ... pytest -q tests/test_stop_anywhere.py -k SpokenStopTests`
+  → 5 failed (s3-fail.txt): `HandsFree.__init__() got an unexpected keyword argument 'stop_ready'`. FAIL as expected.
+- Two tests corrected before the change (the earlier engineer's draft, never green): the dropped-words test now ends
+  her name's follow-up window before its last turn (inside it any words act, by design), and the speaking test makes
+  Layla start speaking when the command starts (speaking before it, the loop never hears the command at all).
+- Green, with the change: `flock ... pytest -q tests/test_stop_anywhere.py tests/test_handsfree.py
+  tests/test_mic_lost.py tests/test_layla.py tests/test_approvals.py tests/test_listening_pins.py tests/test_ws_voice.py
+  tests/test_orb.py` → 168 passed, 274 subtests passed in 10.65 s (s3-pass.txt; the PyGIDeprecationWarning of the
+  base). PASS.
+- Live: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` HW-4.13. MANUAL-PENDING, for the owner:
+  1. Hands-free on; say "AIOS, open firefox go to my repositories open you tube".
+  2. While the orb is orange, its line ends "The microphone is on." and Layla is silent, say "stop".
+  3. Expected: the work ends within about two seconds ("Stopped. Still listening."); later steps do not run.
+  4. Repeat 1; while it works say "open the calculator", then "approve": neither acts, shows or is written down.
+  5. Say "stop" while Layla speaks a reply: her own voice does not stop her; the Stop button does.

@@ -1,10 +1,12 @@
 """Stop from anywhere (W2-D of the 2026-11-25 completion run): ``voice-os stop`` from outside the window (detailed-b
-SEC-007). Nothing here starts Voice OS, a window, the microphone or a desktop program: the running window is a stand-in
-whose timer (voice_os.panel.Panel._follow) and Stop (Panel.stop_now) are the real ones, the request file is in a
-temporary folder, and the only processes are sleepers this test starts and ends."""
+SEC-007), the orb's Stop and Reject (UI-004), and a spoken stop heard while a command runs in hands-free mode (S3).
+Nothing here starts Voice OS, a window, the microphone or a desktop program: the running window is a stand-in whose
+timer (voice_os.panel.Panel._follow) and Stop (Panel.stop_now) are the real ones, the request file is in a temporary
+folder, the recorder and the recognizer are fakes, and the only processes are sleepers this test starts and ends."""
 
 from __future__ import annotations
 
+import inspect
 import io
 import os
 import stat
@@ -208,6 +210,167 @@ class OrbControlTests(unittest.TestCase):
         # The approval was refused: approving now makes nothing.
         spoken.hands_free("approve")
         self.assertFalse((home / "Documents" / "robotics-findings.txt").exists())
+
+
+SPEECH = b"x" * 9600  # handsfree.MIN_AUDIO_BYTES: one stretch of speech
+
+
+class SpokenStopTests(unittest.TestCase):
+    """S3 of the coordinator (2026-11-28): in hands-free mode a spoken stop is heard while a command runs. The loop is
+    the real voice_os.handsfree.HandsFree; the window's parts it is given (Panel._hands_free_ready, _stop_ready,
+    _stop_heard, stop_now) are the real ones on a stand-in; the recorder and the recognizer are fakes, so no
+    microphone opens."""
+
+    def setUp(self) -> None:
+        from voice_os.handsfree import Gate, HandsFree
+
+        self.actor = _actor(Desk())
+        self.token = CancelToken()
+        self.actor.use_cancel(self.token)
+        window = _window(self.actor)
+        window.cancel = self.token
+        window.holding = False
+        window.hands_free_on = True
+        window._worker_alive = False
+        window.speaking = False
+        window.collect_draft = False
+        window._quiet_until = 0.0
+        window.heard = []
+        window._set_heard = window.heard.append
+        self.window = window
+        self.recorded = 0
+        self.during: list[bool] = []
+        self.stop_words: list[str] = []  # what the stop recognizer hears, one per recording while the command runs
+        self.outcome: list[str] = []
+        self.dropped_after = 0  # the command ends by itself after this many recordings while it runs (0: never)
+        self.speaks_while_running = False  # she starts speaking as the command starts (a reply, a progress line)
+        self.recorded_while_running = threading.Event()
+
+        def record(keep_going) -> bytes:
+            if not keep_going():
+                return b""
+            self.recorded += 1
+            running = window._worker_alive
+            self.during.append(running)
+            if running:
+                time.sleep(0.02)
+                if self.dropped_after and self.during.count(True) >= self.dropped_after:
+                    self.recorded_while_running.set()
+            return SPEECH
+
+        def command(text: str) -> None:
+            # The window's turn: the worker is alive until the step ends, by Stop or by itself.
+            if self.speaks_while_running:
+                window.speaking = True
+            window._worker_alive = True
+            try:
+                end = time.monotonic() + 5
+                while time.monotonic() < end:
+                    if self.token.cancelled:
+                        self.outcome.append(f"{text}: stopped")
+                        return
+                    if self.recorded_while_running.is_set():
+                        self.outcome.append(f"{text}: finished")
+                        return
+                    time.sleep(0.01)
+                self.outcome.append(f"{text}: still running")
+            finally:
+                window._worker_alive = False
+
+        window.hands_free = HandsFree(
+            record=record, decode=lambda _audio: "layla run the tests", act=command, ignored=window.heard.append,
+            ready=lambda: panel.Panel._hands_free_ready(window), actor=self.actor, gate=Gate(),
+            sleep=lambda _seconds: None, stop_ready=lambda: panel.Panel._stop_ready(window),
+            hear_stop=lambda _audio: self.stop_words.pop(0) if self.stop_words else "",
+            on_stop=lambda: panel.Panel._stop_heard(window))
+        self.loop = window.hands_free
+        idle = mock.patch("gi.repository.GLib.idle_add", side_effect=lambda call, *args: call(*args))
+        idle.start()
+        self.addCleanup(idle.stop)
+
+    def test_stop_said_while_a_command_runs_stops_it(self):
+        self.stop_words = ["", "stop"]
+        began = time.monotonic()
+        self.assertEqual(self.loop.once(), "acted")
+        self.assertLess(time.monotonic() - began, 3)
+        self.assertEqual(self.outcome, ["run the tests: stopped"])
+        self.assertTrue(self.token.cancelled)
+        self.assertEqual(self.window.stops, 1, "the Stop button's own stop_now did not run")
+        self.assertEqual(self.window.shown[-1], ("Hands-free", "Stopped. Still listening. The microphone is on."))
+        self.assertGreaterEqual(self.during.count(True), 2)
+
+    def test_other_words_heard_while_a_command_runs_are_dropped_and_logged_nowhere(self):
+        self.stop_words = ["open firefox", "layla resume", "delete my files", "approve"]
+        self.dropped_after = 4
+        audit_before = len(self.actor.runtime.audit.records)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(self.actor, "accept", wraps=self.actor.accept) as accept, redirect_stdout(out), \
+                redirect_stderr(err):
+            self.assertEqual(self.loop.once(), "acted")
+        self.assertEqual(self.outcome, ["run the tests: finished"])
+        self.assertFalse(self.token.cancelled)
+        self.assertEqual(self.window.stops, 0)
+        accept.assert_not_called()
+        self.assertEqual(self.window.heard, [])
+        self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
+        self.assertEqual(len(self.actor.runtime.audit.records), audit_before)
+        self.assertIsNone(self.actor.approvals.waiting())
+        # Nothing was kept for later: the next turn hears only what is said then (once her name's follow-up is over).
+        self.loop.gate.follow_until = self.loop.gate.talk_until = 0.0
+        self.window.hands_free.decode = lambda _audio: "this is just people talking"
+        self.assertEqual(self.loop.once(), "ignored")
+        self.assertEqual(self.outcome, ["run the tests: finished"])
+
+    def test_nothing_is_heard_while_layla_speaks(self):
+        self.stop_words = ["stop", "stop", "stop"]
+        self.speaks_while_running = True  # she speaks the whole time the command runs
+        speaking_ends = threading.Timer(0.4, lambda: setattr(self.window, "speaking", False))
+        timer = threading.Timer(0.3, self.recorded_while_running.set)  # the command ends after 0.3 s, while she speaks
+        timer.start()
+        speaking_ends.start()
+        self.addCleanup(timer.cancel)
+        self.addCleanup(speaking_ends.cancel)
+        self.assertEqual(self.loop.once(), "acted")
+        self.assertEqual(self.outcome, ["run the tests: finished"])
+        self.assertEqual(self.during.count(True), 0, "the microphone recorded while she spoke")
+        self.assertEqual(self.window.stops, 0)
+        # The echo guard after she spoke counts as speaking.
+        self.window.speaking = False
+        self.window._quiet_until = time.monotonic() + 60
+        self.window._worker_alive = True
+        self.assertFalse(panel.Panel._stop_ready(self.window))
+
+    def test_push_to_talk_does_not_record_while_a_command_runs(self):
+        self.window.hands_free_on = False
+        self.window._worker_alive = True  # a command from the held button runs
+        self.assertFalse(panel.Panel._stop_ready(self.window))
+        self.assertFalse(panel.Panel._hands_free_ready(self.window))
+        self.assertEqual(self.loop.once(), "waiting")
+        self.assertEqual(self.recorded, 0)
+        # Space held in hands-free mode: the recording is the hold's, not the stop listener's.
+        self.window.hands_free_on, self.window.holding = True, True
+        self.assertFalse(panel.Panel._stop_ready(self.window))
+
+    def test_the_lamp_and_the_orb_say_the_microphone_is_on_meanwhile(self):
+        from voice_os.orb import OrbModel
+
+        self.loop.acting = True
+        line = panel.working_line(self.loop, "Heard: run the tests")
+        self.assertTrue(line.startswith("Heard: run the tests"))
+        self.assertTrue(line.endswith("The microphone is on."), line)
+        model = OrbModel()
+        model.show("Working", line)
+        self.assertTrue(model.view().microphone)
+        # Not listening (no loop command, or a lost microphone): the line says nothing it cannot keep.
+        self.loop.missed = 1
+        self.assertEqual(panel.working_line(self.loop, "Heard: run the tests"), "Heard: run the tests")
+        self.loop.missed, self.loop.acting = 0, False
+        self.assertEqual(panel.working_line(self.loop, "Step 2 of 5"), "Step 2 of 5")
+        self.assertEqual(panel.working_line(None, "Step 2 of 5"), "Step 2 of 5")
+        built = inspect.getsource(panel.Panel._hands_free_act) + inspect.getsource(panel.Panel._idle_plan)
+        self.assertEqual(built.count("working_line(self.hands_free, "), 2)
+        built = inspect.getsource(panel.Panel._start_hands_free)
+        self.assertIn('decode_hold(transcriber, audio, "paused")', built)
 
 
 if __name__ == "__main__":
