@@ -655,7 +655,7 @@ class Panel:
         save_settings(self.settings_path, settings)
         self.ask_box.hide()
         if yes:
-            said = f"{set_autostart(True, self.launcher)} {set_launcher(True, self.launcher)}"
+            said = self._cannot_start() or f"{set_autostart(True, self.launcher)} {set_launcher(True, self.launcher)}"
         else:
             said = "Layla will not start at login. You can change this under Settings."
         self._sync_login_toggle()
@@ -664,9 +664,22 @@ class Panel:
     def _toggle_autostart(self, button: Any) -> None:
         if self._syncing:
             return
-        said = set_autostart(button.get_active(), self.launcher)
+        on = bool(button.get_active())
+        said = (self._cannot_start() if on else "") or set_autostart(on, self.launcher)
         self._sync_login_toggle()
         self._show("Idle", said)
+
+    @staticmethod
+    def _cannot_start() -> str:
+        """The launcher runs ROOT/.venv/bin/python and stops at once without it, so no menu or login entry is written
+        for a tree that has none (D1, the window started the worktree way): the check and the two lines of
+        ./voice-os install (__main__._lifecycle; tests/test_quit_cleanly.py pins them equal). "" when it can start."""
+        python = ROOT / ".venv" / "bin" / "python"
+        if python.is_file() and os.access(python, os.X_OK):
+            return ""
+        return (f"Missing {ROOT}/.venv. Create it with: python3 -m venv --system-site-packages .venv && "
+                ".venv/bin/pip install -r requirements.txt Nothing was added to the menu or to start at login. "
+                "Run this again after that.")
 
     def _sync_login_toggle(self) -> None:
         # The switch shows what is on disk, so a refused write cannot leave it lying.

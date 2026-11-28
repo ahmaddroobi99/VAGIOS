@@ -35,3 +35,21 @@
   page itself (line 14) still says the window shows "The speech model did not load." and is not this batch's file:
   a finding for the integrator (one sentence to change).
 - Evidence: `tests/test_quit_cleanly.py::RecognizerTests` (2 fail at the C2 commit, all pass here).
+
+## D3. The window's first-run question writes no entry that cannot start (D1 rest, W5-A's reviewer)
+
+- Old: "Start Layla at login?" answered yes (`Panel._answer_autostart`) wrote the login and the menu entry, and
+  the start-at-login switch (`Panel._toggle_autostart`, turned on) wrote the login entry, without the check
+  `./voice-os install` and `autostart on` make since W5-A, for example from a worktree with no `.venv`.
+- New: both first ask `Panel._cannot_start()`: when `ROOT/.venv/bin/python` is not an executable file, nothing is
+  written and the window shows the two lines `./voice-os install` prints, joined ("Missing <ROOT>/.venv. Create it
+  with: … Nothing was added to the menu or to start at login. Run this again after that."); the switch then shows
+  what is on disk (off). Turning the switch off, and answering no, are unchanged.
+- The switch is beside the question (the same lines of `panel.py`) and has the same defect, so it gets the same
+  check; the reviewer named the question only.
+- The sentence lives in `__main__._lifecycle` and `NOT_INSTALLED` (not this batch's functions) and now also in
+  `panel.py`: `FirstRunEntryTests::test_no_entry_is_written_when_the_tree_has_no_venv` compares the window's line
+  with what `_lifecycle("install", …)` prints for the same tree, so they cannot drift. A shared home in
+  `lifecycle.py` would remove the copy (not this batch's file: a finding). Importing `voice_os.__main__` from the
+  window was rejected: when run as `python -m voice_os` that module is `__main__`, so the import loads a second copy.
+- Evidence: `tests/test_quit_cleanly.py::FirstRunEntryTests` (testlog).

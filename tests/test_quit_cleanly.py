@@ -16,6 +16,7 @@ import sys
 import threading
 import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from voice_os import cancel
@@ -188,6 +189,66 @@ class RecognizerTests(unittest.TestCase):
         model = vosk.Model(str(COMMAND_MODEL))
         words = "".join(ch if ch.isalpha() or ch == " " else " " for ch in self.SPOKEN.lower()).split()
         self.assertEqual([word for word in words if model.vosk_model_find_word(word) < 0], [])
+
+
+class FirstRunEntryTests(unittest.TestCase):
+    """D1 rest: the window's first-run question (and its start-at-login switch) writes no entry that cannot start,
+    with the same check and the same sentence as ./voice-os install (__main__._lifecycle)."""
+
+    def _window(self, root: Path, shown: list[tuple[str, str]]) -> SimpleNamespace:
+        from voice_os import panel
+
+        return SimpleNamespace(settings_path=root / "settings.json", ask_box=SimpleNamespace(hide=lambda: None),
+                               launcher=root / "voice-os", _syncing=False, _sync_login_toggle=lambda: None,
+                               _show=lambda *line: shown.append(line), _cannot_start=panel.Panel._cannot_start)
+
+    def _run(self, venv: bool, act: str) -> tuple[list[tuple[str, str]], list[str], list[str]]:
+        """Shown lines, entries written, and what ./voice-os install prints for the same tree."""
+        import argparse
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+
+        from voice_os import __main__ as cli, panel, paths
+
+        written: list[str] = []
+        shown: list[tuple[str, str]] = []
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            if venv:
+                python = root / ".venv" / "bin" / "python"
+                python.parent.mkdir(parents=True)
+                python.write_text("#!/bin/sh\n")
+                python.chmod(0o755)
+            window = self._window(root, shown)
+            with mock.patch.object(panel, "ROOT", root), mock.patch.object(paths, "ROOT", root), \
+                    mock.patch.object(panel, "set_autostart", lambda on, _c: written.append(f"autostart {on}") or "A."), \
+                    mock.patch.object(panel, "set_launcher", lambda on, _c: written.append(f"launcher {on}") or "L."), \
+                    mock.patch("voice_os.lifecycle.set_launcher", lambda *_a, **_k: "L."):
+                if act == "answer":
+                    panel.Panel._answer_autostart(window, True)
+                else:
+                    panel.Panel._toggle_autostart(window, SimpleNamespace(get_active=lambda: True))
+                printed = io.StringIO()
+                with contextlib.redirect_stdout(printed):
+                    cli._lifecycle("install", argparse.Namespace(autostart=False))
+        return shown, written, printed.getvalue().splitlines()
+
+    def test_no_entry_is_written_when_the_tree_has_no_venv(self):
+        for act in ("answer", "toggle"):
+            with self.subTest(act=act):
+                shown, written, install = self._run(venv=False, act=act)
+                self.assertEqual(written, [])
+                self.assertEqual(len(install), 2)  # install refused with its two lines
+                self.assertEqual(shown, [("Idle", " ".join(install))])
+
+    def test_both_entries_are_written_when_the_tree_can_start(self):
+        shown, written, _ = self._run(venv=True, act="answer")
+        self.assertEqual(written, ["autostart True", "launcher True"])
+        self.assertEqual(shown, [("Idle", "A. L.")])
+        shown, written, _ = self._run(venv=True, act="toggle")
+        self.assertEqual(written, ["autostart True"])
 
 
 if __name__ == "__main__":

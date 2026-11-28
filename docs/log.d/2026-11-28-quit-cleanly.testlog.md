@@ -26,3 +26,15 @@ Raw outputs are in `state/verification/mission-2026-11-25/quit-cleanly/` of the 
   venv, `pip uninstall vosk`; 2. start Voice OS from that venv; 3. the window says "The speech recognizer (vosk) is
   not installed. Run ./voice-os check."; 4. hold Talk: Layla says "The speech recognizer is not installed. Run voice
   OS check."
+
+## D1 rest: the first-run question writes no entry that cannot start
+
+- Before the change (at a93e5029 with the new tests): `pytest -q tests/test_quit_cleanly.py -k FirstRun` -> the
+  question wrote `['autostart True', 'launcher True']` and the switch `['autostart True']` for a tree with no
+  `.venv` (FAIL, as expected, `d1-red.txt`).
+- With the change: `pytest -q tests/test_quit_cleanly.py tests/test_first_run.py` -> 22 passed, 13 subtests passed
+  (PASS, `d1-green.txt`).
+- MANUAL-PENDING (needs the desktop): 1. from a worktree with no `.venv`, start the window the worktree way
+  (`PYTHONPATH=src /home/ahmad/Desktop/OS/.venv/bin/python -m voice_os`) with `asked_autostart` unset in a copy of
+  the settings; 2. answer yes to "Start Layla at login?"; 3. the window shows "Missing …/.venv. …"; 4.
+  `ls ~/.config/autostart ~/.local/share/applications | grep -i voice` shows no new entry.

@@ -7,7 +7,8 @@
     `tests/test_quit_cleanly.py::ClosingTests` (three tests)
   - [x] D2 rest (the window blames the model when vosk is not installed) ->
     `tests/test_quit_cleanly.py::RecognizerTests` (four tests)
-  - [ ] D1 rest (the window's first-run question writes entries that cannot start)
+  - [x] D1 rest (the window's first-run question writes entries that cannot start) ->
+    `tests/test_quit_cleanly.py::FirstRunEntryTests` (two tests)
   - [ ] FC-1 (a refused start is seen nowhere after a start from the menu)
   - [ ] C5 (`./voice-os listen` takes no single-instance lock)
   - [ ] C6 (the audit log is read whole at every start)
