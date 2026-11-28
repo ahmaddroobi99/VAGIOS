@@ -102,3 +102,75 @@ or shown on the desktop.
   subtests passed. Said: clean "In voice-os. On branch main: nothing has changed since the last commit."; one
   changed file "In voice-os. On branch main: 1 file changed. app.py modified, 1 added and 1 removed."; one new file
   "In voice-os. On branch main: 1 file changed. notes.txt new." PASS.
+
+## MANUAL-PENDING: the phrases of this batch, said at the desktop by the owner
+
+Nothing above was said, heard or shown on the desktop: every row is on fakes. These steps are for Ahmad, with
+Voice OS running from the merged branch, the microphone on, and push-to-talk (in hands-free, start each phrase with
+"Layla"). Every phrase below is a fixed grammar phrase or the "Say which project" answer (`parse` plans it with no
+model; checked on fakes in `tests/test_asked_skills.py`); none of them should ever show a question about sending
+words to a cloud model. If one does, that step FAILS: note the phrase and the reply. The exact words after "On
+branch …:" depend on the real state of the repository; a line about the upstream ("Up to date with origin/main, as
+of the last fetch.") may follow. Status of every step: MANUAL-PENDING.
+
+The directive's wordings (`::WordingTests`):
+
+1. Put the VS Code window of voice-os in front. Say "check the git status". Expect "In voice-os. On branch …" (the
+   files changed, or "nothing has changed since the last commit."); no Firefox page opens.
+2. Same window in front. Say "show the git status of my current repository". Expect the same kind of answer as
+   step 1, and no GitHub page.
+3. Say "git status of classroom os". Expect "In classroomos. On branch …".
+4. In a session where no tests have run yet, say "summarize the failures", then "summarize the result". Expect
+   "No tests have run in this session. Say run the tests." for each.
+5. With voice-os in view, say "run the existing test suite". Expect the question "Say approve to run the declared
+   tests of …, which runs its code here." with the project's name. Say "reject" (the whole suite of voice-os is long and needs memory). Expect
+   "Rejected."
+6. With voice-os in view, say "open my project in vs code, check the git status, run the tests, and summarize the
+   failures". Expect VS Code with voice-os in front, the git answer, then the approve question for the tests (the
+   run stops there and Layla names the step it did not run). Say "reject".
+7. Say "open the voice os repository". Expect the GitHub page of the repository in Firefox, as before this batch
+   (or "Search GitHub first." when no GitHub page is in view), not a git answer.
+
+An approved project found by its own name (`::ProjectNameTests`):
+
+8. Put a window that is not VS Code in front (the file manager, say). Say "what changed in voice os". Expect "In
+   voice-os. On branch …" with no question about a cloud model or a folder.
+9. Say "show the git status of voice os". Expect the same answer as step 8.
+10. Say "is my voice os repository clean". Expect the same answer as step 8.
+11. Say "what branch is voice os on". Expect the same answer as step 8 (it names the branch).
+12. Say "what changed in classroom os". Expect "In classroomos. On branch …".
+13. Put the VS Code window of voice-os in front. Say "what changed in the project", then "what changed since the
+    last commit". Expect "In voice-os. On branch …" for each.
+14. Say "what changed in classroom". Expect "classroom is not an approved project. Approved projects are voice-os,
+    classroomos." Say "what changed in os". Expect "os is not an approved project. Approved projects are voice-os,
+    classroomos." Nothing runs and no model is asked.
+
+The answer to "Say which project" (`::WhichProjectTests`):
+
+15. Put a window that is not VS Code in front. Say "what changed in the project". Expect "Say which project.
+    Approved projects are voice-os, classroomos." Within a minute say "voice os". Expect "In voice-os. On branch …".
+16. As step 15, but answer "classroom os". Expect "In classroomos. On branch …".
+17. As step 15, then say "stop", then "voice os". Expect that "voice os" is not taken as the answer: no git
+    answer. (A bare name that answers nothing is handled as before this batch; if Layla offers to ask a model, say
+    "reject": this step checks only that no git answer comes.)
+18. As step 15, wait more than a minute, then say "voice os". Expect no git answer (as in step 17). Then, as step
+    15 again, say "what time is it" and then "voice os". Expect the time, then "In voice-os. On branch …" (the known
+    gap of the decisions file: a quick answer the actor gives itself does not drop the question).
+19. Hands-free: say "Layla, what changed in the project" with no VS Code window in front. Expect the question.
+    Say "voice os" right after the reply. Expect the git answer of voice-os. Then say "what changed in the project"
+    (without her name) and, after the question, "hey Layla, voice os". Expect the git answer again.
+
+Names the owner gives a project (`::AliasTests`; these steps edit the owner's own config, so only Ahmad does them,
+and step 22 undoes them):
+
+20. Add the line `voice-os: my voice project` to `config/approved-roots.txt` and the line `my voice project` to
+    `config/spoken-names.txt`; quit Voice OS and start it again so the speech model hears the name. Say "what
+    changed in my voice project". Expect "In voice-os. On branch …".
+21. Add the line `classroomos: my voice project` to `config/approved-roots.txt` as well (no restart is needed; the
+    file is read again when it changes). Say "what changed in my voice project". Expect "my voice project could be
+    voice-os or classroomos. Say which project." Say "voice os". Expect "In voice-os. On branch …".
+22. Remove the lines added in steps 20 and 21 from both files (the shipped config gives no project another name,
+    `::AliasTests::test_the_shipped_config_gives_no_project_another_name`), and start Voice OS again.
+
+Clean and dirty (`::CleanDirtyTests`): no desktop step. The directive forbids changing the owner's real
+repository to make a dirty state; steps 8 to 13 read whatever state voice-os and classroomos are in.

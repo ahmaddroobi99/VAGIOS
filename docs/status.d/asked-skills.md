@@ -14,7 +14,8 @@
     splitter verb in `agent.py`; no tier moves)
   - [x] clean and dirty repositories -> ::CleanDirtyTests (test only: `codehelp.run_project_changes` already
     tells the states apart; scratch repositories in a temporary folder, never the person's own)
-  - [ ] MANUAL-PENDING steps for the owner in the testlog
+  - [x] MANUAL-PENDING steps for the owner in the testlog (22 numbered steps, one or more per phrase of
+    `docs/USER_GUIDE.md` this batch added; not run: they need the desktop and the microphone)
 - Out of this batch since the re-scope: the terminal in a folder, the file copy, the single-file rename.
 - Notes and checkpoints: `state/verification/mission-2026-11-25/asked-skills/`.
 - Blockers: none. Not pushed, not merged.
