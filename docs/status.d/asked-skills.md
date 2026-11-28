@@ -6,7 +6,8 @@
 - Checklist (requirement -> test):
   - [x] an approved project found by its own name -> tests/test_asked_skills.py::ProjectNameTests (grammar in
     `controls.py`; whole-name match `files.FileLibrary.spoken`, `projects.spoken_roots`, part rule in `sounds_like_root`)
-  - [ ] aliases the owner defines -> ::AliasTests
+  - [x] aliases the owner defines -> ::AliasTests (`<project>: <name>, …` lines in `config/approved-roots.txt`,
+    read by `files.load_library`; none shipped)
   - [ ] the answer to "Say which project" -> ::WhichProjectTests
   - [x] the directive's git-status and test wordings -> ::WordingTests (grammar in `controls.py` `_asked`, one
     splitter verb in `agent.py`; no tier moves)

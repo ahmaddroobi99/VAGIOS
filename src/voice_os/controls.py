@@ -449,7 +449,7 @@ _TEST_RESULTS = frozenset(
 # "summarize the failures" is test_results; "run the existing test suite" is run_tests, tier 2.
 _ASKED_GIT_STATUS = re.compile(
     r"^(?:(?:check|show|show me|read|tell me|what is) )?(?:the )?git status"
-    r"(?: of (?:the |my |this )?(?P<name>[a-z0-9][a-z0-9 .'-]{0,40}?)(?: project| repository| repo| folder)?)?$"
+    r"(?: of (?P<name>[a-z0-9][a-z0-9 .'-]{0,60}))?$"
 )
 _ASKED_CURRENT = frozenset({"current", "current project", "current repository", "current folder", "repository", "repo"})
 _ASKED_RESULTS = frozenset({"summarize the failures", "summarize the result", "summarize the results",
@@ -458,7 +458,10 @@ _ASKED_RUN_TESTS = frozenset({"run the existing test suite", "run the test suite
 # DIRECTIVE_10 Phase D: a repository question with an approved project's spoken name is answered on this computer
 # ("what changed in voice os", "is my voice os repository clean", "what branch is voice os on"); the name is resolved
 # by projects.resolve, never by a model. "what changed since the last commit" is the project in view.
-_ASKED_NAME = r"(?:the |my |this )?(?P<name>[a-z0-9][a-z0-9 .'-]{0,40}?)(?: project| repository| repo| folder)?"
+# The name is kept as said ("my voice project" may be a name the owner gave, files.load_library); _asked reads "the
+# project", "my repository" and the like as the project in view, and projects.resolve drops "my" and "project".
+_ASKED_NAME = r"(?P<name>[a-z0-9][a-z0-9 .'-]{0,60}?)"
+_ASKED_AROUND = re.compile(r"^(?:(?:the|my|this) )?(?P<core>.*?)(?: (?:project|repository|repo|folder))?$")
 _ASKED_REPO_QUESTIONS = (
     re.compile(rf"^what (?:has )?changed in {_ASKED_NAME}(?: since (?:the |my )?last commit)?$"),
     re.compile(rf"^is {_ASKED_NAME} clean$"),
@@ -486,7 +489,9 @@ def _asked(phrase: str) -> Control | None:
     if found is None:
         return None
     name = (found.group("name") or "").strip()
-    this = not name or name in _THIS_PROJECT or name in _ASKED_CURRENT
+    around = _ASKED_AROUND.match(name)
+    core = around.group("core") if around else name
+    this = not name or not core or core in _THIS_PROJECT or core in _ASKED_CURRENT
     return Control(PROJECT_CHANGES, {"project": "this" if this else name})
 # "open classroom os in vs code", "open the voice os project in visual studio code". A trailing
 # "project" stays in the name: "demo project" may be the root's own name (projects.resolve).

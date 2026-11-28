@@ -114,3 +114,32 @@ person will meet.
   - Regression tests: `tests/test_asked_skills.py::ProjectNameTests::test_a_part_of_a_name_matches_nothing` ("what
     changed in classroom"), `::test_two_projects_that_answer_to_one_name_are_asked_about`;
     `tests/test_projects.py::SoundAlikeTests` unchanged and green.
+
+## Item: names the owner gives a project (aliases)
+
+- **At base:** the approved-projects file (`config/approved-roots.txt`, read by `files.load_library`) takes one name
+  and one path per line and nothing else; `config/spoken-names.txt` only adds grammar phrases so the small model can
+  hear a name, and grants or maps nothing ("This file grants nothing"). So an owner cannot say that "my voice
+  project" means voice-os: added.
+- **New:** in `config/approved-roots.txt` itself, a line `<project>: <spoken name>, <spoken name>` gives a listed
+  project other spoken names, for example `voice-os: my voice project`. The first word with its colon can never be a
+  project line (`files._NAME` has no colon; such a line was ignored before), so every existing file reads as it did.
+  Each spoken name is plain lowercase words, letters and digits, at most four words (hyphens read as spaces), at
+  most eight per project; a line for a project not listed, or a name of other characters, is ignored. They are kept
+  on `ApprovedRoot.spoken_names` and matched by `FileLibrary.spoken` like a listed name: whole, case, spaces and
+  hyphens aside, never a part (the part rule of `sounds_like_root` counts them too). A spoken name given to two
+  projects, or one project's spoken name that is another's listed name, is asked about ("… could be A or B. Say
+  which project."), never guessed. They grant nothing new: only a listed project can be named, and every capability
+  checks the project's path as before.
+- **No alias of our own:** the shipped `config/approved-roots.txt` gains no line; the directive's "AIOS" and "my
+  voice project" are not added, because their mapping is the owner's to verify (a test pins that the shipped file
+  gives no project another name). `docs/USER_GUIDE.md` says how to add one, and that adding it to
+  `config/spoken-names.txt` too lets the small speech model hear it.
+- **Regression tests:** `tests/test_asked_skills.py::AliasTests`; `tests/test_projects.py`, `tests/test_codehelp.py`
+  and `tests/test_file_window_targeting.py` unchanged and green.
+- **The name as said:** the grammar of the first item dropped a first "my" and a last "project" before resolving,
+  so "what changed in my voice project" became "voice". Now `controls._asked` keeps the name as said (it still reads
+  "the project", "my current repository" and the like as the project in view), and `projects.resolve` tries the
+  name as said, then without a first "the", "my" or "this", then without a last "project", "repository", "repo" or
+  "folder" (`projects._said_forms`), and the sound match takes the barest form. The not-approved sentence names the
+  barest form ("my robotics lab repository" → "robotics lab is not an approved project. …").

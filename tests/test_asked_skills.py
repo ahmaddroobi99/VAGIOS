@@ -177,5 +177,50 @@ class ProjectNameTests(_Projects):
         said, _ran, _models = self.say("what changed in voice os")
         self.assertEqual(said, ["In voice-os. On branch main: nothing has changed since the last commit."])
 
+class AliasTests(_Projects):
+    """Other spoken names the owner gives a project, in config/approved-roots.txt itself: "<project>: <name>, <name>"."""
+
+    def test_a_name_the_owner_gave_a_project_finds_it(self) -> None:
+        self.roots.write_text(f"voice-os\t{self.voice}\nclassroomos\t{self.classroom}\nvoice-os: my voice project, lab two\n",
+                              encoding="utf-8")
+        library = load_library(self.roots)
+        self.assertEqual([root.name for root in library.roots], ["voice-os", "classroomos"])
+        self.assertEqual(library.roots[0].spoken_names, ("my voice project", "lab two"))
+        for phrase in ("what changed in my voice project", "what changed in lab two", "what changed in Lab-Two"):
+            with self.subTest(phrase=phrase):
+                said, _ran, models = self.say(phrase)
+                self.assertEqual(said, ["In voice-os. On branch main: nothing has changed since the last commit."])
+                self.assertEqual(models, 0)
+        # A part of a name the owner gave is no name either.
+        said, _ran, _models = self.say("what changed in lab")
+        self.assertEqual(said, ["lab is not an approved project. Approved projects are voice-os, classroomos."])
+
+    def test_a_name_given_to_two_projects_is_asked_about(self) -> None:
+        self.roots.write_text(f"voice-os\t{self.voice}\nclassroomos\t{self.classroom}\n"
+                              "voice-os: my work\nclassroomos: my work\n", encoding="utf-8")
+        said, ran, models = self.say("what changed in my work")
+        self.assertEqual(said, ["my work could be voice-os or classroomos. Say which project."])
+        self.assertEqual(models, 0)
+        # One project's spoken name that is another's listed name is asked about too.
+        self.roots.write_text(f"voice-os\t{self.voice}\nclassroomos\t{self.classroom}\nclassroomos: voice os\n",
+                              encoding="utf-8")
+        said, _ran, _models = self.say("what changed in voice os")
+        self.assertEqual(said, ["voice os could be voice-os or classroomos. Say which project."])
+
+    def test_a_name_for_no_listed_project_or_of_odd_words_is_ignored(self) -> None:
+        self.roots.write_text(f"voice-os\t{self.voice}\nclassroomos\t{self.classroom}\n"
+                              "robotics: my robot\nvoice-os: rm -rf /, five words are far too many, ok name\n",
+                              encoding="utf-8")
+        library = load_library(self.roots)
+        self.assertEqual([root.spoken_names for root in library.roots], [("ok name",), ()])
+        said, _ran, _models = self.say("what changed in my robot")
+        self.assertEqual(said, ["robot is not an approved project. Approved projects are voice-os, classroomos."])
+
+    def test_the_shipped_config_gives_no_project_another_name(self) -> None:
+        from voice_os.paths import ROOT
+
+        self.assertTrue(all(not root.spoken_names for root in load_library(ROOT / "config" / "approved-roots.txt", ROOT).roots))
+
+
 if __name__ == "__main__":
     unittest.main()

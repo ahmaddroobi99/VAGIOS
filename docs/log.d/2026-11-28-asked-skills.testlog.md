@@ -61,3 +61,15 @@ or shown on the desktop.
   1 failed ("robotics" read the first project, spare). FAIL as expected.
 - Focused (`asked-skills/item2c-focused.txt`: test_asked_skills, test_projects, test_file_window_targeting,
   test_codehelp, test_browse, test_agentjobs): 169 passed, 745 subtests passed. PASS. Gate again: `gate6.txt`.
+
+## Item: names the owner gives a project
+
+- Red against an export of 3fe8e33e (`asked-skills/item3-red.txt`): `tests/test_asked_skills.py::AliasTests`, 4
+  failed (no spoken names are read; `ApprovedRoot` has none). FAIL as expected.
+- Focused, first run (`asked-skills/item3-focused-1.txt`): 3 failed: "what changed in my voice project" and "… in my
+  work" reached `resolve` as "voice" and "work" (the grammar dropped "my" and "project"). Fixed in the product (the
+  name is kept as said; `projects._said_forms`, decisions file); the test's expected sentence for an unknown
+  "my robot" changed to name "robot", the barest form, as every other not-approved sentence does.
+- Focused (`asked-skills/item3-focused.txt`: test_asked_skills, test_projects, test_codehelp,
+  test_file_window_targeting, test_browse, test_project_binding, test_bound_targets, test_windows, test_controls,
+  test_voice_regression, test_c1_contracts): 230 passed, 1415 subtests passed. PASS.

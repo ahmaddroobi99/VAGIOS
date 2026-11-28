@@ -14,7 +14,7 @@ import os
 import re
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -161,6 +161,10 @@ _NAME_VALUE = re.compile(r"^(?P<name>[^:=<>]*?)[\"']?[ \t]*(?:=>|:=|[:=])[ \t]*(
 _KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 _KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}")
+# A line "<project>: <spoken name>, <spoken name>" (load_library); no project line can have the colon.
+_SPOKEN_LINE = re.compile(r"(?P<root>[A-Za-z0-9][A-Za-z0-9_-]{0,40}):[ \t]*(?P<names>.*)")
+_SPOKEN_NAME = re.compile(r"[a-z0-9]+(?: [a-z0-9]+){0,3}")
+_SPOKEN_LIMIT = 8
 _SCAN_LIMIT = 4000
 _TEXT_LIMIT = 64 * 1024
 _QUOTE_LIMIT = 160
@@ -170,6 +174,8 @@ _QUOTE_LIMIT = 160
 class ApprovedRoot:
     name: str
     path: Path
+    # Other names the owner says for it ("voice-os: my voice project" in config/approved-roots.txt; load_library).
+    spoken_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -192,7 +198,8 @@ class FileLibrary:
         key = _key(name)
         if not key:
             return ()
-        listed = tuple(root for root in self.roots if _key(root.name) == key)
+        listed = tuple(root for root in self.roots
+                       if _key(root.name) == key or any(_key(spoken) == key for spoken in root.spoken_names))
         return listed or tuple(root for root in self.roots if _key(root.path.name) == key)
 
     def by_folder(self, folder: str) -> ApprovedRoot | None:
@@ -225,9 +232,19 @@ def load_library(path: Path | None = None, base: Path | None = None) -> FileLibr
         return FileLibrary(())
     found: list[ApprovedRoot] = []
     seen: set[str] = set()
+    spoken: dict[str, list[str]] = {}
     for line in source.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
+            continue
+        names = _SPOKEN_LINE.fullmatch(stripped)
+        if names is not None:
+            # "voice-os: my voice project, lab two": other spoken names of a listed project (DIRECTIVE_10 Phase D).
+            given = spoken.setdefault(_key(names.group("root")), [])
+            for raw in names.group("names").split(","):
+                name = " ".join(raw.lower().replace("-", " ").split())
+                if _SPOKEN_NAME.fullmatch(name) and name not in given and len(given) < _SPOKEN_LIMIT:
+                    given.append(name)
             continue
         parts = stripped.split(None, 1)
         if len(parts) != 2 or not _NAME.fullmatch(parts[0]):
@@ -239,7 +256,7 @@ def load_library(path: Path | None = None, base: Path | None = None) -> FileLibr
             continue
         seen.add(_key(parts[0]))
         found.append(ApprovedRoot(parts[0], resolved))
-    return FileLibrary(tuple(found))
+    return FileLibrary(tuple(replace(root, spoken_names=tuple(spoken.get(_key(root.name), ()))) for root in found))
 
 
 def file_command(text: str) -> tuple[str, str]:

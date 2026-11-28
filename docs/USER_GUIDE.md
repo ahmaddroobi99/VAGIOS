@@ -941,6 +941,12 @@ A part of a name is no name: `what changed in classroom` or `… in os` matches 
 approved projects (two folders of that name, neither listed by it), Layla asks: "… could be spare or extra. Say
 which project."
 
+To give a project another spoken name, add a line `<project>: <name>, <name>` to `config/approved-roots.txt`, for
+example `voice-os: my voice project`. Each name is plain words, letters and digits, at most four words, at most
+eight per project; a line for a project that is not listed is ignored, and a name you give two projects is asked
+about, never guessed. Voice OS ships no such name. Add the same name to `config/spoken-names.txt` too, so the small
+speech model can hear it (`what changed in my voice project`).
+
 ### Results lists
 
 After a web search or a YouTube search:
