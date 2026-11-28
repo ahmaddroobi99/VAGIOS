@@ -79,6 +79,14 @@ class _Sound:
         return types.SimpleNamespace(stop=lambda: (run.stop(), stack.stop()))
 
 
+class _QuietRoom(_Sound):
+    """A working microphone in a quiet room: nobody speaks (review r2 R1)."""
+
+    def arecord(self, device: str, **_kwargs: Any) -> _Recorder:
+        self.started.append(device)
+        return _Recorder(QUIET * 200 if device in self.alive else b"")
+
+
 class _Clock:
     def __init__(self) -> None:
         self.now = 0.0
@@ -369,6 +377,107 @@ class HandsFreeTests(unittest.TestCase):
         self.assertEqual(acted, ["what time is it"])
         self.assertEqual(fake.device, ("plughw:1,0", "HD Pro Webcam C920 USB Audio"))
         self.assertTrue(fake.shown[-1][1].endswith("The microphone is on."), fake.shown[-1])
+
+    def _measured(self, fake: types.SimpleNamespace, loop: HandsFree, sound: _Sound,
+                  turns: int) -> tuple[list[str], list[float], list[int]]:
+        """``turns`` hands-free turns in a quiet room: the devices the room was measured on, the threshold each
+        recording was made with, and the length of each stretch sent to the speech model."""
+        calibrated: list[str] = []
+        thresholds: list[float] = []
+        decoded: list[int] = []
+        real_record, real_calibrate = panel.record_utterance, panel.calibrate
+
+        def record(device: str, threshold: float, *args: Any, **kwargs: Any) -> Any:
+            thresholds.append(threshold)
+            return real_record(device, threshold, *args, **kwargs)
+
+        def measure(device: str) -> float:
+            calibrated.append(device)
+            return real_calibrate(device)
+
+        loop.decode = lambda audio: (decoded.append(len(audio)), "")[1]
+        stack = sound.patched()
+        try:
+            with mock.patch.object(panel, "record_utterance", record), mock.patch.object(panel, "calibrate", measure):
+                for _ in range(turns):
+                    loop.once()
+        finally:
+            stack.stop()
+        return calibrated, thresholds, decoded
+
+    def _hold_chooses(self, fake: types.SimpleNamespace, sound: _Sound) -> None:
+        """One press of the button that chooses the device; let go before anything is recorded."""
+        real_pick = panel.pick_device
+
+        def pick() -> Any:
+            chosen = real_pick()
+            fake.holding = False
+            return chosen
+
+        fake.holding = True
+        stack = sound.patched()
+        try:
+            with mock.patch.object(panel, "pick_device", pick):
+                self.assertEqual(panel.Panel._listen_and_act(fake, CancelToken()), "")
+        finally:
+            stack.stop()
+
+    def test_hands_free_started_with_no_device_measures_the_room_once_a_hold_chose_it(self) -> None:
+        """Review r2 R1: hands-free started with no device known measures nothing at start, and the window's threshold
+        is 0.0 (Panel.__init__). A hold then chose the device without measuring, and the loop found the same one, so
+        before, every turn recorded 12 s of a quiet room at threshold 0.0 and sent it to the speech model."""
+        actor = _actor(Desk(), lambda _argv: None)
+        fake = _window(actor, device=None)
+        fake._threshold = 0.0  # as Panel.__init__
+        fake.hands_free_on = True
+        fake._hands_free_record = lambda keep_going: panel.Panel._hands_free_record(fake, keep_going)
+        fake._hands_free_lost = lambda count: panel.Panel._hands_free_lost(fake, count)
+        fake._hands_free_back = lambda: panel.Panel._hands_free_back(fake)
+        fake._hands_free_act, fake._hands_free_ready, fake._hands_free_hint = (lambda _t: None), (lambda: True), (
+            lambda _l: None)
+        sound = _QuietRoom(WEBCAM, alive=set())
+        stack = sound.patched()
+        try:
+            with mock.patch.object(panel.threading, "Thread", lambda target, daemon: mock.Mock(start=lambda: None)):
+                panel.Panel._start_hands_free(fake)
+        finally:
+            stack.stop()
+        loop = fake.hands_free
+        self.assertIsNotNone(loop)
+        loop.sleep = _Clock().sleep
+        sound.alive = {"plughw:1,0"}  # plugged in again
+        self._hold_chooses(fake, sound)
+        self.assertEqual(fake.device, ("plughw:1,0", "HD Pro Webcam C920 USB Audio"))
+        calibrated, thresholds, decoded = self._measured(fake, loop, sound, turns=3)
+        self.assertEqual(calibrated, ["plughw:1,0"])
+        self.assertEqual(len(thresholds), 3)
+        self.assertTrue(all(threshold >= 450.0 for threshold in thresholds), thresholds)
+        self.assertEqual(decoded, [])  # a quiet room is not sent to the speech model
+
+    def test_a_device_a_hold_chose_after_a_loss_is_measured_before_hands_free_records_from_it(self) -> None:
+        """Review r2 R1, the same path after a room was measured: the loss forgot the webcam, it came back under
+        another number and a hold chose it; before, hands-free recorded from it with the old device's threshold."""
+        actor = _actor(Desk(), lambda _argv: None)
+        fake = _window(actor)
+        fake._threshold = 2000.0  # measured on plughw:1,0
+        sound = _QuietRoom(WEBCAM, alive=set())
+        clock = _Clock()
+        loop, _acted = _hands_free(fake, clock)
+        stack = sound.patched()
+        try:
+            for _ in range(handsfree.LOST_SAY_AFTER + 1):
+                self.assertEqual(loop.once(), "lost")
+        finally:
+            stack.stop()
+        self.assertIsNone(fake.device)
+        sound.listing = REPLUGGED
+        sound.alive = {"plughw:2,0"}
+        self._hold_chooses(fake, sound)
+        self.assertEqual(fake.device, ("plughw:2,0", "HD Pro Webcam C920 USB Audio"))
+        calibrated, thresholds, decoded = self._measured(fake, loop, sound, turns=2)
+        self.assertEqual(calibrated, ["plughw:2,0"])
+        self.assertEqual(thresholds, [450.0, 450.0])  # the quiet room, measured on the device recorded from
+        self.assertEqual(decoded, [])
 
     def test_the_lost_sentence_is_said_once_even_after_a_stop_or_a_busy_moment(self) -> None:
         """Review r1 F5: the sentence used the window's token, which stays cancelled after Stop, and was said only at

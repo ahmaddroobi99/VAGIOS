@@ -30,6 +30,11 @@
     on.") whenever hands-free runs, without asking `HandsFree.delivering()`; the next miss redraws the grey line within
     `LOST_MAX_PAUSE` (8 s). The fix: both use `_resting()` (or its grey line) when `not hands_free.delivering()`.
   - [x] F6 the test log's times are the raw outputs' modification times
+- Review r2 of 0dc15555 (2026-11-28; decisions D7):
+  - [x] R1 a device a hold chose is measured before hands-free records from it (the threshold goes with its device) →
+    `HandsFreeTests::test_hands_free_started_with_no_device_measures_the_room_once_a_hold_chose_it`,
+    `::test_a_device_a_hold_chose_after_a_loss_is_measured_before_hands_free_records_from_it`
+  - [x] R3 no rewrite of 2fd50c8d; R1 is a commit of its own. R4 no change (D7)
 - Resources: no new thread or process; a lost microphone costs about 3 short `arecord` starts every 8 s instead of
   about 1800 a second (decisions D2).
 - Every item of W5-B is done; the live check (unplug and re-plug while hands-free listens) is MANUAL-PENDING for

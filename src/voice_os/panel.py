@@ -1189,6 +1189,8 @@ class Panel:
         if self.device is not None:
             self._threshold = calibrate(self.device[0])
             print(f"hands-free threshold: {self._threshold:.0f}", flush=True)
+        else:
+            self._threshold = 0.0  # not measured: the room is measured on the device found (review r2 R1)
         transcriber = self.transcriber
         self.hands_free = HandsFree(
             record=self._hands_free_record,
@@ -1218,7 +1220,7 @@ class Panel:
                 return b""
             chosen = pick_device()
             if chosen is None:
-                self.device = None
+                self.device, self._threshold = None, 0.0  # the room's measure goes with its device
                 return None
             if loop is not None:
                 # From here the room is measured and then recorded: the lamp says the microphone is on (review r1 F1).
@@ -1228,6 +1230,8 @@ class Panel:
             if chosen != device:
                 print(f"microphone: {chosen[1]} ({chosen[0]})", flush=True)
                 self.device = chosen
+            if chosen != device or self._threshold <= 0.0:
+                # 0.0 is "not measured" (calibrate never gives under 450): a hold chose the device (review r2 R1).
                 self._threshold = calibrate(chosen[0])
             device = chosen
         audio = record_utterance(device[0], self._threshold, 12, keep_going)
