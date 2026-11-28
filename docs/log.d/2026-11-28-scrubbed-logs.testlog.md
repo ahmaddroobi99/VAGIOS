@@ -128,3 +128,11 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
 ## Review r1, S1 (E11): E3's residuals named
 
 - Docs only (docs/KNOWN_LIMITS.md 2.5, E11); no test. The gate's checks (gate-s1.txt). MANUAL-PENDING: none.
+
+## Review r1, S7 (E10): the fix-the-tests question says the changes it makes can be undone
+
+- Red, at 0078fefd with the pin moved: `flock ... pytest -q tests/test_autofix.py -k QuestionTests` → 1 failed, 1
+  passed (r1-e10-red.txt): the question still said "and every change can be undone.". FAIL as expected.
+- Focused, with the change: `flock ... pytest -q tests/test_autofix.py tests/test_fixes.py
+  tests/test_voice_regression.py tests/test_c1_contracts.py tests/test_c1_owners.py tests/test_c0_ratchets.py
+  tests/test_size_budget.py tests/test_task_approvals.py` → 125 passed, 1587 subtests passed (r1-e10-focused.txt). PASS.

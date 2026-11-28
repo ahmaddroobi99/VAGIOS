@@ -179,12 +179,14 @@ class QuestionTests(unittest.TestCase):
         # Old: "I will not commit, push, install, or change anything outside calc", which the code run by the tests
         # does not keep.
         self.assertNotIn("change anything outside", said)
+        # Review r1 S7 (E10): only the changes Voice OS makes can be undone, not what the tests' code did.
+        self.assertNotIn("and every change can be undone.", said)
         for words in ("I will work on calc by myself: run its tests, have a model write a fix for what fails, apply it "
                       "without showing it to you first, and run the tests again",
                       f"for up to {autofix.MAX_ROUNDS} rounds or {int(autofix.MAX_SECONDS // 60)} minutes",
                       "The tests run that changed code on this computer as you, so it can do what you can.",
                       "I change only files in calc, and I will not commit, push, or install.",
-                      "A round that does not help is undone, and every change can be undone.",
+                      "A round that does not help is undone, and every change I make can be undone.",
                       "Say approve to let me, or reject."):
             self.assertIn(words, said)
 

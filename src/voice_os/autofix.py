@@ -45,12 +45,13 @@ def question(project: str) -> str:
     """What "approve" grants, said in full before anything runs."""
     return (
         # W5-I B6 (E6): the tests run the model's unseen edit as the person, so the question says that, and promises
-        # only what is enforced: which files are edited, no commit, push or install.
+        # only what is enforced: which files are edited, no commit, push or install; only its own changes can be
+        # undone (review r1 S7, E10).
         f"I will work on {project} by myself: run its tests, have a model write a fix for what fails, apply it "
         f"without showing it to you first, and run the tests again, for up to {MAX_ROUNDS} rounds or "
         f"{int(MAX_SECONDS // 60)} minutes. The tests run that changed code on this computer as you, so it can do "
         f"what you can. I change only files in {project}, and I will not commit, push, or install. A round that "
-        "does not help is undone, and every change can be undone. Say approve to let me, or reject."
+        "does not help is undone, and every change I make can be undone. Say approve to let me, or reject."
     )
 
 
