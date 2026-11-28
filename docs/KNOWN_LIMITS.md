@@ -99,9 +99,14 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
   ([aios/REMAINING_OWNER_ACTIONS.md](aios/REMAINING_OWNER_ACTIONS.md) §2).
 - A page is judged reached on a title match when its address cannot be read; that still counts as success (p7-p8
   REQ-P8-006.8: your decision between keeping it and calling it unverified).
-- Add-on installs: the approval line names the listing and publisher but not its summary, rating or users (base
-  SPEC-1.5); a tie between listings ends in an error instead of a choice (SPEC-1.6, spec-milestones S17.1-8);
-  "which is the official one" is not answered (SPEC-2.2.2).
+- Add-on installs: the tier-3 question says what the listing is (its summary, rating and users, as the store gave
+  them; base SPEC-1.5), listings tied for a name are a choice (SPEC-1.6, spec-milestones S17.1-8), and "which add-on
+  is the official one for …" says the listing named exactly so and only the store's own mark, never "official"
+  because of a name (SPEC-2.2.2). What stays: a look-alike add-on whose publisher is simply named like the real one
+  (for example "Bitwarden Inc.") is read out as such. The store's own user count, said after every listing, and the
+  store's own mark are what tell them apart, and the install stays bound to the listing you approved (its
+  identifier, name and publisher). The "official one" answer was never tried against the live store
+  (MANUAL-PENDING, `docs/log.d/2026-11-26-review-fixes-security.testlog.md`).
 
 ### 2.3 Hearing and speaking
 

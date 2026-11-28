@@ -18,6 +18,15 @@
     three notes, none blocking (decisions D19 of `2026-11-28-completion-run-1`).
   - [x] `feat/task-history-controls` (a1f1b3bd, batch task-history) as d7031079 on 2026-11-28. Review: the first
     round asked for changes, the re-check approved with two notes, none blocking (D19).
+  - [x] `authz/confirm-forgets` (05b87904, batch confirm-forgets) as 12cb3a79 on 2026-11-28. Two reviews asked for
+    changes, the re-check approved with three notes (decisions D22 of `2026-11-28-completion-run-2`).
+  - [x] `fix/mic-lost` (337e9fe4, batch mic-lost) as aba1f147 on 2026-11-28. Approved in the third round, two notes (D22).
+  - [x] `docs/acceptance-procedures` (d7a67750, batch acceptance-procedures) as 84e593a5 on 2026-11-28. Approved in the
+    first round, three notes (D22).
+  - [x] `authz/untrusted-steps` (e3453dfe, batch untrusted-steps) as abcbf30a on 2026-11-28: the two release-blocking
+    defects. Two independent reviews, approved in the third round with two notes (D23).
+  - [x] `fix/phase9-security` (9fe22c88, batch review-fixes-security) as 5a0bb876 on 2026-11-28. Approved in the
+    fourth round with three notes (D24).
 - Handed over by batches and done here:
   - [x] R8 of the architecture-reliability review (from review-fixes-reliability, whose base had no
     `CHANGELOG.md`): the "Upgrading" section no longer says `state/approvals.jsonl` is only appended to. It names
@@ -30,6 +39,10 @@
     person hears, what is not capped).
   - [x] From first-run's review: `docs/architecture/deployment.md` describes what `./voice-os` starts in the words
     of `--help` since that batch (the orb, hands-free listening unless it was turned off).
+  - [x] From untrusted-steps: `docs/USER_GUIDE.md` says what an autopilot step asks before it prints project
+    content and before it runs something the model wrote after reading text, and what `cloud_files no` covers.
+  - [x] From review-fixes-security: the add-on bullet of `docs/KNOWN_LIMITS.md` says what the code does, and the
+    limit that stays (a look-alike publisher is read out as such).
 - The first whole-suite run with budget-and-guards merged (688296d0) had one failure and one error, both from
   that batch's new test helpers meeting the whole suite, neither a product defect: fixed here (decisions D7 and D8
   of `2026-11-27-completion-run-4`). The phrases step of `scripts/test_all.sh` no longer depends on which window
@@ -61,10 +74,12 @@
 - The first whole-suite run with first-run and task-history merged (d7031079) had one error: the capability
   coverage ratchet did not know the new capability `export_task_history`. Not a product defect; fixed here by
   making that batch's own suite one of the runtime's suites (decisions D20).
-- Being built or reviewed on 2026-11-28: untrusted-steps (the two release-blocking defects; built, in review),
-  mic-lost, review-fixes-security, confirm-forgets, acceptance-procedures. Planned behind them: scrubbed-logs,
-  honest-outcomes, stop-anywhere, quit-cleanly, check-by-area, after-merge-pins. Postponed: private-fields.
-  Deferred: heard-right.
+- Seven batches were merged in the night of 2026-11-28. The two release-blocking defects of the certification
+  are fixed in the code of this branch (D23); three smaller gaps their reviews found are items of the batch
+  scrubbed-logs, which is being built. Planned behind it: stop-anywhere, quit-cleanly, honest-outcomes,
+  check-by-area, after-merge-pins, true-words. Not started: private-fields. Deferred: heard-right.
+- Reviewers found defects older than the batches they reviewed, among them one that may be serious: on a full
+  disk Stop does not stop a running agent job. Each has a batch or is listed as open (D25).
 - **The certification in `docs/VOICE_OS_RELEASE_CERTIFICATION.md` still describes 4c8b5aa6 and is FAIL.** It is
   written again when this run's batches are merged and the head has its own whole-suite run.
 - Nothing is merged into `main` and nothing is pushed: both need Ahmad's word.

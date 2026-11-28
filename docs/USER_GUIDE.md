@@ -666,13 +666,27 @@ Known limits:
   a model out of credit), nothing is sent: "The cloud models changed since I asked, so I sent nothing. Say it
   again." OpenRouter's free router and Developers Digest's default model, which pick the model themselves, never
   get them. A schedule of one of these commands says it will ask each time.
+- An autopilot step that prints project content asks first too: a command (`cat`, `head`, `tail`, `grep`, `rg`,
+  `git show`, `git diff`, `git blame`, `git log -p`, a project script) or a plain question such as "show the first
+  lines of plans dot txt". It asks "Step N, …: it prints project files, and the plan's next requests send that text
+  to … Say approve to run it, or reject.", and names every cloud route the text will reach. A project script then
+  asks its own approve to run, as before. One path does not ask yet: the text an autopilot step read from a document
+  goes to the cloud model that checks the step with no question (an open defect; its fix is being built).
+- A step the model wrote after it read a page, the screen, a file, command output or search results, and that you
+  did not ask for in your own words, waits for you before it runs a command, searches, opens an address or starts
+  a program: "Step N, …: the model wrote it after reading …, and you did not ask for it in your own words. Say
+  approve to run it, or reject." This holds with a local model too.
 - A name such as "DeepSeek … through OpenRouter" is the model's maker, not necessarily who runs it: OpenRouter can
   serve one model id from several inference hosts, and Voice OS sets no host preference, so
   `deepseek/deepseek-v4.1-flash` may be run by a company other than DeepSeek. Pinning hosts (OpenRouter's
   `provider` preferences) is an open choice for Ahmad; nothing pins them today.
 - While a rewrite's question waits, `show the plan` lists every model the draft may go to, in order. When the local model would answer, they run as before, on this
   computer, and never fall through to a cloud provider. A model's plan cannot choose the route; it is read from
-  `config/agent.txt` and the keys present when the step starts. With `cloud_files no` nothing of a project leaves.
+  `config/agent.txt` and the keys present when the step starts. With `cloud_files no` no project file is sent, and
+  neither is the output of an autopilot command or question that prints a project file: that output needs
+  `cloud_files` as well as `cloud_command_output`. The report of a build or a test run (`pytest`, `make`, …) is
+  command output only: with `cloud_command_output yes` it can reach a cloud model, and a failing test quotes source
+  lines.
 - Each cloud request adds one line to `state/logs/model-usage.jsonl`: provider, model, purpose, seconds, tokens
   and the reported cost; never the prompt or the answer.
 - With no model ready, the fixed commands still work. Plans say "Complex task planning is unavailable: … Fixed
