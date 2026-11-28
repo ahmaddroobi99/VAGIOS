@@ -472,13 +472,19 @@ def _shown_lines(lines: list[str]) -> list[str]:
 
 
 def _log_text(header: str, output: str) -> str:
-    """What a log may hold: its header line and the output as the reply shows them (_shown_lines)."""
-    return "\n".join(_shown_lines([header, *output.splitlines()])) + "\n"
+    """What a log may hold (W5-I E7): the header, the command and the approved folder as the reply names them, with a
+    key's shape cut (files.scrub_text), since code reads it back (clispeak.verify_cli_answer, agentjobs); and the
+    output through files._withhold: every line with a secret, a named secret's value on the lines after its name, a
+    private key block whole. A line with only a word such as token stays (fixes.failing_files reads its path)."""
+    from voice_os.files import _withhold, scrub_text
+
+    body, _count = _withhold(output, "[withheld]")
+    return "\n".join([scrub_text(header), *([body] if body else [])]) + "\n"
 
 
 def write_log(log: Path, header: str, output: str) -> str:
-    """Write ``log`` (mode 600) through the reply's scrubber, then prune its folder: the log's path, or NOT_SCRUBBED
-    when the scrubber failed and nothing was written (W5-I B4, E4: a log never holds what the reply withholds)."""
+    """Write ``log`` (mode 600) through _log_text, then prune its folder: the log's path, or NOT_SCRUBBED when the
+    scrubber failed and nothing was written (W5-I B4, E4 and E7: a log never holds a secret)."""
     try:
         text = _log_text(header, output)
     except Exception:

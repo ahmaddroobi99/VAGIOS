@@ -264,3 +264,50 @@ edit read aloud is not reviewable.
 
 **Regression tests.** tests/test_autofix.py QuestionTests `test_the_question_says_model_written_code_runs_unseen`; the
 existing pins (`FixLoopTests`, tests/test_planned_steps.py) check its start and end, which stay.
+
+## E7. Review r1 C1, C2 and S2: a log holds no secret, and its header and paths are kept for the code that reads it (replaces E4's scrubber)
+
+**Today (at 1e2e2c02).** E4 wrote both logs through `commands._shown_lines`, the reply's filter, which withholds a
+whole line for a bare word (`token`, `secret`, `password`, `authorization`, `bearer`, `api-key`), the header line
+too. Code reads the logs back: `fixes.failing_files` (the fix loop, explain-failures, the autofix lease) finds the
+files it may change in the `FAILED <path>::` and traceback lines, `clispeak.verify_cli_answer` and
+`agentjobs.latest_test_output` read the header `$ <command>  (in <folder>)`. Review r1 C1: a failing test file
+named `test_tokens.py` gave "The failures name no project source file I may change" (BASE proposed a fix). C2: in a
+folder named `password-manager` every cli_answer was recorded as failed and agentjobs found no test log. S2: the
+reply's filter reads one line at a time, so a value on the line after its name (`password: |`, `password:` then an
+indented value, `API_KEY = (`, `export DB_PASSWORD=\`) was in clear in the log, 4 of 4.
+
+**After** (the coordinator's answer 1, item 2). E4's rule "a log never says more than the reply" is replaced by: a
+log never holds a secret; it may hold an ordinary word that the stricter reply filter withholds, because code reads
+the log back (the fix loop, explain-failures, cli_answer's check, agentjobs).
+
+- The output goes through `files._withhold` (mark `[withheld]`), the filter project files are read through: a line
+  with a secret's shape or a named secret with its value, the lines that hold a named secret's value after its name
+  (`files._value_lines`), and every line of a private key block. A line that only holds such a word is kept.
+- The header is the command and the approved folder as the callers build them, with only a key's shape cut
+  (`files.scrub_text`, spans): what the reply already names ("Ran ... in demo") and the old log held.
+- `files._OPEN_LABEL` also knows a shell variable after `export`, `readonly`, `local`, `declare` or `typeset`
+  (`export DB_PASSWORD=\` then the value): the fourth shape of S2, which `_withhold` (and so a project file's read and
+  every cloud prompt's `scrub_text`) missed. It only withholds more.
+- Fail closed is kept: when the filter raises, no log is written (`NOT_SCRUBBED`), and "test results" now says
+  "Its full output was not kept: its output could not be checked for secrets." instead of naming a path (C4).
+
+**Not changed.** No tier, question or reply changes; the reply and the model's copy keep the stricter filter. They
+also miss the next-line values of S2, in `commands._shown_lines`, `CommandRun.lines` and `observed`, which this
+section does not own: named in the result's findings and remaining.
+
+**Alternatives.** (a) Keep the output of a test run in memory on the TestRun for fixes and codehelp: needs files
+outside the section. (b) Keep `_shown_lines` and add `_withhold` on top (security's S2 fix as written): it closes S2
+but keeps C1 and C2.
+
+**Regression tests.** tests/test_scrubbed_logs.py CommandLogTests
+`test_a_secret_on_the_line_after_its_name_is_not_written_to_the_log` (S2's four shapes),
+`test_a_line_that_only_names_a_secret_word_is_kept_in_the_log`; FixLoopLogTests
+`test_a_failing_test_file_named_test_tokens_still_gets_a_proposal` (C1, the reviewer's probe); CliAnswerLogTests
+`test_a_project_in_a_folder_named_password_manager_is_verified`,
+`test_a_question_in_a_password_manager_project_is_recorded_verified` (C2, the reviewer's probes); TestRunLogTests
+`test_agentjobs_finds_the_test_log_of_a_folder_named_password_manager` (C2),
+`test_when_the_log_was_not_kept_test_results_says_so` (C4); PruneFolderTests
+`test_a_log_folder_that_is_a_link_is_left_alone` (S6, M11); ProviderKeyTests
+`test_csk_inside_a_word_is_not_a_cerebras_key` (C3: the reviewer's "desk-..." case cannot reach the csk- rule, whose
+letters before the dash must be "csk"; a word ending in csk can). Every earlier B4 test is kept as it was.

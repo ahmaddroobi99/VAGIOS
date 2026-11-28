@@ -19,4 +19,10 @@ Checklist (requirement or finding → test):
 - [x] B6 (panel B): the fix-the-tests question says model-written code runs unseen (E6) →
   tests/test_autofix.py::QuestionTests (2 tests)
 
+Review round 1 (reviews r1 correctness and security of 1e2e2c02; the coordinator's answer 1):
+
+- [x] C1, C2, S2, C4, C3, S6 M11, S5 (E7): a log holds no secret, its header and paths are kept →
+  tests/test_scrubbed_logs.py CommandLogTests (2 new), FixLoopLogTests, CliAnswerLogTests (2), TestRunLogTests (2 new),
+  PruneFolderTests, ProviderKeyTests::test_csk_inside_a_word_is_not_a_cerebras_key; docs/KNOWN_LIMITS.md (S5)
+
 Blockers: none. Every item of the section is done; next step: the coordinator's merge. Resource use: no new process, thread or file; tests only.

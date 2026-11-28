@@ -88,3 +88,17 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
   tests/test_actor_gateway.py tests/test_task_approvals.py tests/test_c1_owners.py tests/test_c1_contracts.py
   tests/test_c0_ratchets.py tests/test_voice_regression.py tests/test_cloud_route.py tests/test_schedules.py
   tests/test_size_budget.py` → 212 passed, 1666 subtests passed (b6-focused.txt). PASS.
+
+## Review r1, C1, C2, S2, C4, C3, S6 (M11) (E7): a log holds no secret, its header and paths are kept
+
+- Red, at 1e2e2c02 with the new tests: `flock ... pytest -q tests/test_scrubbed_logs.py` → 10 failed, 11 passed
+  (r1-c1c2-red.txt): the four next-line secrets in the log (yaml_block, yaml_next_line, python_paren,
+  shell_continuation); `FAILED tests/test_tokens.py::test_add` withheld in the log; the test_tokens.py project got "The
+  failures name no project source file I may change"; the password-manager cli_answer not verified, directly and in
+  the audit (`('cli_answer', False)`); agentjobs found no log for that folder; "The full output is in not kept: ...".
+  The C3 look-behind case and the M11 link-folder case pass at 1e2e2c02: they pin code the reviewers' mutations
+  showed unpinned. FAIL as expected.
+- Focused, with the change: `flock ... pytest -q tests/test_scrubbed_logs.py tests/test_secret_withholding.py
+  tests/test_commands.py tests/test_devtools.py tests/test_fixes.py tests/test_codehelp.py tests/test_clispeak.py
+  tests/test_agentjobs.py tests/test_patches.py tests/test_autonomy.py tests/test_addon_store.py` → 315 passed, 1498
+  subtests passed (r1-e7-focused.txt). PASS.

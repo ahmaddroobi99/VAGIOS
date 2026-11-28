@@ -306,7 +306,9 @@ def run_test_results(_arguments: dict[str, str], ctx: Any) -> str:
         return "No tests have run in this session. Say run the tests."
     explained = run.summary()
     if run.failed and run.exit_code != 0:
-        explained += f" The full output is in {run.log}."
+        # A log that was not written says why (commands.NOT_SCRUBBED, W5-I E7), never "is in not kept".
+        explained += f" Its full output was {run.log}." if run.log.startswith("not kept:") else (
+            f" The full output is in {run.log}.")
     elif run.exit_code == 0:
         explained += " Nothing failed."
     return explained

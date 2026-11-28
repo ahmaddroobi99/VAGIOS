@@ -23,15 +23,25 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
+from tests import test_clispeak, test_fixes
 from tests.grants import with_grant
 from tests.test_commands import _Project
-from voice_os import commands, devtools, files
+from tests.test_controls import _actor
+from voice_os import agentjobs, commands, devtools, files
 from voice_os.cancel import CancelToken
-from voice_os.files import KEY_SHAPE, ApprovedRoot, scrub_text
+from voice_os.files import KEY_SHAPE, ApprovedRoot, FileLibrary, scrub_text
 from voice_os.llm import PROVIDERS
 
 SECRET = "hunter2-not-real"
 CONFIG = f"db:\n  user: ahmad\n  password: {SECRET}\n  name: inventory\n"
+# Secrets whose value is on the line after their name (security review r1, S2; its probe
+# test_zz_probe_security_logs.py): the reply's line-by-line filter kept all four, and so did the log.
+NEXT_LINE_SECRETS = {
+    "yaml_block": f"db:\n  password: |\n    {SECRET}\n  name: inventory\n",
+    "yaml_next_line": f"db:\n  password:\n    {SECRET}\n  name: inventory\n",
+    "python_paren": f'API_KEY = (\n    "{SECRET}"\n)\nNAME = "inventory"\n',
+    "shell_continuation": f"export DB_PASSWORD=\\\n  {SECRET}\necho done\n",
+}
 
 
 class CommandLogTests(_Project):
@@ -121,6 +131,109 @@ class CommandLogTests(_Project):
         self.assertTrue(link.is_symlink())
 
 
+    @with_grant("spawn")
+    def test_a_secret_on_the_line_after_its_name_is_not_written_to_the_log(self) -> None:
+        """Review r1 S2: the log goes through files._withhold, which withholds a named secret's value on the lines
+        after its name (files._value_lines); the line after the value stays."""
+        for number, (shape, text) in enumerate(NEXT_LINE_SECRETS.items()):
+            with self.subTest(shape=shape):
+                for old in self.logs():
+                    (self.base / "logs" / old).unlink()
+                (self.root / f"c{number}.txt").write_text(text, encoding="utf-8")
+                self.run_line(f"cat c{number}.txt")
+                logged = self.log_text()
+                self.assertNotIn(SECRET, logged)
+                self.assertIn("inventory" if shape != "shell_continuation" else "echo done", logged)
+
+    @with_grant("spawn")
+    def test_a_line_that_only_names_a_secret_word_is_kept_in_the_log(self) -> None:
+        """Review r1 C1 and C2 (E7): code reads the log back, so a line with a word such as token or password and no
+        secret value is kept; the reply still withholds it."""
+        (self.root / "words.txt").write_text("FAILED tests/test_tokens.py::test_add\nsee password-manager/README\n",
+                                             encoding="utf-8")
+        said = self.run_line("cat words.txt")
+        self.assertNotIn("test_tokens", said)
+        logged = self.log_text()
+        self.assertIn("FAILED tests/test_tokens.py::test_add", logged)
+        self.assertIn("see password-manager/README", logged)
+
+
+class PruneFolderTests(unittest.TestCase):
+    """Review r1 S6 (M11): a log folder that is itself a link is never pruned."""
+
+    def test_a_log_folder_that_is_a_link_is_left_alone(self) -> None:
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        base = Path(held.name)
+        real = base / "elsewhere"
+        real.mkdir()
+        old = time.time() - 30 * 86400
+        for number in range(3):
+            path = real / f"demo-20260101-00000{number}-cat.log"
+            path.write_text("$ cat a  (in x)\n", encoding="utf-8")
+            os.utime(path, (old + number, old + number))
+        folder = base / "logs"
+        folder.symlink_to(real, target_is_directory=True)
+        with mock.patch.object(commands, "KEPT_LOGS", 1):
+            commands.prune_logs(folder)
+        self.assertEqual(len(list(real.iterdir())), 3)
+        with mock.patch.object(commands, "KEPT_LOGS", 1):
+            commands.prune_logs(real)  # the control: the same folder, not through the link, is pruned
+        self.assertEqual(len(list(real.iterdir())), 1)
+
+
+class FixLoopLogTests(unittest.TestCase):
+    """Review r1 C1 (the reviewer's probe FixLoopOnATokenProject): the fix loop finds the files it may change in the
+    test-run log (fixes.failing_files), so a failing test file whose name holds "token" still gets a proposal. The
+    calculator project of tests/test_fixes.FixTests, its test file renamed test_tokens.py."""
+
+    _failing_run = test_fixes.FixTests._failing_run
+    _read = test_fixes.FixTests._read
+
+    def setUp(self) -> None:
+        test_fixes.FixTests.setUp(self)
+
+    def test_a_failing_test_file_named_test_tokens_still_gets_a_proposal(self) -> None:
+        (self.root / "tests" / "test_calc.py").rename(self.root / "tests" / "test_tokens.py")
+        said = test_fixes.FixTests._proposed(self)
+        self.assertTrue(said.startswith("Proposed change to 2 files"), said)
+        logged = Path(self.actor.runtime.notes["tests"].log).read_text(encoding="utf-8")
+        self.assertIn("tests/test_tokens.py", logged)
+        self.assertNotIn("not-real", logged)  # the project's .env key is never in the log
+
+
+class CliAnswerLogTests(unittest.TestCase):
+    """Review r1 C2 (the reviewer's probe CliAnswerVerification): clispeak.verify_cli_answer reads the log's first
+    line, "$ <command>  (in <folder>)", which is written as the command and the approved folder are, so a project in a
+    folder named password-manager is verified, as at BASE."""
+
+    def setUp(self) -> None:
+        test_clispeak.RunTests.setUp(self)
+
+    @with_grant("spawn")
+    def test_a_project_in_a_folder_named_password_manager_is_verified(self) -> None:
+        root = Path(self.folder.name) / "password-manager"
+        root.mkdir()
+        (root / "README.md").write_text("# PM\nhello\n", encoding="utf-8")
+        self.ctx.files = FileLibrary((ApprovedRoot("demo", root),))
+        said, ok, evidence = test_clispeak.RunTests._ask(self, "count the lines in read me dot md")
+        self.assertTrue(ok, evidence)
+        self.assertEqual(Path(self.ctx.notes["command"].log).read_text(encoding="utf-8").splitlines()[0],
+                         f"$ wc -l README.md  (in {root})")
+
+    @with_grant("spawn")
+    def test_a_question_in_a_password_manager_project_is_recorded_verified(self) -> None:
+        """The same through the actor: the audit records the cli_answer step as verified."""
+        root = Path(self.folder.name) / "password-manager"
+        root.mkdir()
+        (root / "README.md").write_text("# PM\nhello\n", encoding="utf-8")
+        actor = _actor(files=FileLibrary((ApprovedRoot("demo", root),)))
+        actor.runtime.notes["project"] = "demo"
+        actor.accept("count the lines in read me dot md")
+        records = [(r.get("capability"), r.get("verified")) for r in actor.runtime.audit.records]
+        self.assertIn(("cli_answer", True), records)
+
+
 class TestRunLogTests(unittest.TestCase):
     """B4: a test run's log (state/test-runs) is written through the same scrubber."""
 
@@ -154,6 +267,32 @@ class TestRunLogTests(unittest.TestCase):
         assert isinstance(run, devtools.TestRun)
         self.assertEqual(run.log, commands.NOT_SCRUBBED)
         self.assertEqual(list((self.base / "runs").iterdir()) if (self.base / "runs").is_dir() else [], [])
+
+    @with_grant("spawn")
+    def test_when_the_log_was_not_kept_test_results_says_so(self) -> None:
+        """Review r1 C4: "test results" names where the full output is, or, when none was written, why."""
+        (self.root / "run.py").write_text("import sys\nprint('FAILED tests/test_a.py::test_one - assert 1 == 2')\n"
+                                          "print('1 failed in 0.01s')\nsys.exit(1)\n", encoding="utf-8")
+        with mock.patch.object(commands, "_log_text", side_effect=RuntimeError("scrubber broke")):
+            run = devtools.execute_tests(ApprovedRoot("demo", self.root), self.command, self.ctx)
+        assert isinstance(run, devtools.TestRun)
+        self.assertTrue(run.failed, run)
+        said = devtools.run_test_results({}, self.ctx)
+        self.assertNotIn("is in not kept", said)
+        self.assertIn(f"Its full output was {commands.NOT_SCRUBBED}.", said)
+
+    @with_grant("spawn")
+    def test_agentjobs_finds_the_test_log_of_a_folder_named_password_manager(self) -> None:
+        """Review r1 C2: agentjobs.latest_test_output knows a folder's log by its first line, kept as written."""
+        root = self.base / "password-manager"
+        root.mkdir()
+        # A script named pytest, so the log's first line names a test command (agentjobs._TEST_COMMAND).
+        (root / "pytest").write_text("print('1 passed')\n", encoding="utf-8")
+        command = files.TestCommand([sys.executable, "pytest"], "pytest")
+        with mock.patch.object(commands, "LOGS", self.base / "logs"):
+            run = devtools.execute_tests(ApprovedRoot("pm", root), command, self.ctx)
+            assert isinstance(run, devtools.TestRun)
+            self.assertEqual(agentjobs.latest_test_output(root), Path(run.log))
 
 
 # The key each cloud provider Voice OS configures takes (voice_os.llm.PROVIDERS by key_env, and the assistant's
@@ -196,6 +335,12 @@ class ProviderKeyTests(unittest.TestCase):
     def test_a_word_that_ends_in_sk_before_a_dash_is_not_a_key(self) -> None:
         """The look-behind that keeps "vosk-model" and "task-list" is kept for the new prefix: "desk-lamp-..." stays."""
         for text in ("vosk-model-small-en-us-0.15", "task-list-of-the-week-ahead", "the desk-lamp-controller-v2"):
+            self.assertEqual(scrub_text(text), text)
+
+    def test_csk_inside_a_word_is_not_a_cerebras_key(self) -> None:
+        """Review r1 C3: the csk- rule's own look-behind. "desk-..." cannot reach it (its letters before the dash are
+        "esk"), so the case is a word that ends in csk before a key-long run of letters and digits."""
+        for text in ("abcsk-a1b2c3d4e5f6g7h8i9j0k", "the tcsk-0123456789abcdefghij build"):
             self.assertEqual(scrub_text(text), text)
 
 

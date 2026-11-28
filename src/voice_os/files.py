@@ -150,7 +150,9 @@ SECRET_SHAPE = re.compile(
 # a triple quote whose string goes on past the line. A plural name opens one only after ":" with a list, a map or a
 # YAML block ('"passwords": [', 'tokens:'), or as an upper-case variable ('SECRETS = {').
 _OPEN_LABEL = re.compile(
-    rf"^(?:.*[{{\[(,][ \t]*)?[ \t]*(?:(?:[\"']?[\w.$-]*?(?:{_LABEL}){_LABEL_END}[\"']?"
+    # A shell variable may follow export, readonly, local, declare or typeset (W5-I E7: 'export DB_PASSWORD=\\').
+    rf"^(?:.*[{{\[(,][ \t]*)?[ \t]*(?:(?:export|readonly|local|declare|typeset)(?:[ \t]+-[A-Za-z]+)*[ \t]+)?"
+    rf"(?:(?:[\"']?[\w.$-]*?(?:{_LABEL}){_LABEL_END}[\"']?"
     r"|[\w.]*?(?-i:\b(?:[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)S?(?:_[A-Z0-9_]*)?\b))"
     r"[ \t]*(?:=>|:=|[:=])[ \t]*(?:(?P<open>[(\[{]|\\|[|>][-+0-9]*|[\"'])"
     r"|(?P<triple>\"\"\"|''')(?:(?!\"\"\"|''')[^\r\n])*)?"
