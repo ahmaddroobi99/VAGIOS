@@ -506,10 +506,14 @@ class SentWhenAllowedTests(PrivateTextTestCase):
             self.assertDeclares(sent, "files", declared=False)
 
     def test_project_files_are_sent_and_declared_when_cloud_files_is_on(self):
-        """Approved data reaches the cloud: with cloud_files yes the check carries the file's text, declared as files."""
+        """Approved data reaches the cloud: with cloud_files yes the check carries the file's text, declared as files,
+        after the approve the step asks first (W5-I S5, docs/log.d/2026-11-28-scrubbed-logs.decisions.md E1)."""
         rig = Rig(self, on=("cloud_files",), project=True)
         rig.answers["plan"] = plan_of("read the file plans dot txt", {"do": "read the file plans dot txt"})
-        rig.say("autopilot read the file plans dot txt")
+        asked = rig.say("autopilot read the file plans dot txt")
+        self.assertIn("it reads project files", asked)
+        self.assertEqual(rig.cloud("check"), [])
+        rig.say("approve")
         [check] = rig.cloud("check")
         self.assertCarries(check, "files")
         self.assertDeclares(check, "files")

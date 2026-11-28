@@ -383,6 +383,61 @@ class ProjectFileOutputTests(unittest.TestCase):
         self.assertEqual(self._hosts_with_file_text(rig), set())
 
 
+class FileReplyTests(unittest.TestCase):
+    """W5-I S5 (review r1 of W5-S): a step whose reply holds project files (read_document, ...) is asked about before
+    its text goes to a cloud model, as docs/AUTONOMY.md's cloud_files row promises ("each time after approve")."""
+
+    STEP = "read the file plans dot txt"
+
+    def _said(self, rig: Rig) -> str:
+        rig.answers["plan"] = plan_of("show my plans", {"do": self.STEP})
+        return rig.say("autopilot show my plans")
+
+    def test_with_cloud_files_yes_a_read_document_step_asks_before_its_text_goes(self) -> None:
+        """The reviewer's probe (ReadDocumentTests, probe4.txt) turned round."""
+        rig, _spawned = _rig(self, on=("cloud_files",), pages={})
+        said = self._said(rig)
+        self.assertIsNotNone(rig.actor.gateway.waiting(), said)
+        self.assertIn(self.STEP, said)
+        self.assertIn("project files", said)
+        self.assertIn("Alpha Cloud", said)  # where the text would go
+        self.assertFalse(traces(said, CANARY["files"]), said)  # not read yet
+        for sent in rig.cloud():
+            self.assertFalse(traces(sent.prompt, CANARY["files"]), sent.kind)
+        said = rig.say("approve")
+        self.assertTrue(traces(said, CANARY["files"]), said)
+        [check] = rig.cloud("check")
+        self.assertTrue(traces(check.prompt, CANARY["files"]), said)
+        self.assertIn("files", str(check.record["sends"]).split(","))
+
+    def test_with_cloud_files_no_no_cloud_request_carries_a_word_of_a_read_document_step(self) -> None:
+        rig, _spawned = _rig(self, on=("cloud_page_text", "cloud_command_output"), pages={})
+        said = self._said(rig)
+        self.assertIsNone(rig.actor.gateway.waiting(), said)  # nothing of it may leave, so nothing is asked
+        self.assertTrue(traces(said, CANARY["files"]), said)  # it ran, and the person hears it
+        self.assertTrue(rig.cloud("check"), said)
+        for sent in rig.cloud():
+            self.assertFalse(traces(sent.prompt, CANARY["files"]), sent.kind)
+
+    def test_a_rejected_read_document_step_sends_nothing(self) -> None:
+        rig, _spawned = _rig(self, on=("cloud_files",), pages={})
+        self.assertIn("Alpha Cloud", self._said(rig))
+        said = rig.say("reject")
+        self.assertFalse(traces(said, CANARY["files"]), said)
+        self.assertIsNone(rig.actor.gateway.waiting(), said)
+        for sent in rig.cloud():
+            self.assertFalse(traces(sent.prompt, CANARY["files"]), sent.kind)
+
+    def test_on_the_local_model_a_read_document_step_runs_as_today(self) -> None:
+        rig, _spawned = _rig(self, on=("cloud_files",), providers="local", pages={})
+        rig.local_answers["plan"] = plan_of("show my plans", {"do": self.STEP})
+        rig.local_answers["check"] = CHECKED
+        said = rig.say("autopilot show my plans")
+        self.assertIsNone(rig.actor.gateway.waiting(), said)
+        self.assertTrue(traces(said, CANARY["files"]), said)
+        self.assertEqual(rig.cloud(), [])
+
+
 class AskFirstGuardTests(unittest.TestCase):
     """Review r1 C4: the two guards of stepcheck.ask_first, each failing closed."""
 

@@ -166,24 +166,38 @@ def prints_files(step: Any) -> bool:
     return bool(step.capability in {RUN_COMMAND, CLI_ANSWER} and prints_content(_line(step)))
 
 
+def _reply_kinds(step: Any) -> frozenset[str]:
+    """What a step's reply may hold (voice_os.consent.reply_kinds of its capability; every kind for one the table does
+    not name), with project files and command output for a line that prints project content (D2)."""
+    from voice_os.consent import FILES, OUTPUT, reply_kinds
+
+    printed = frozenset({FILES, OUTPUT}) if prints_files(step) else frozenset()
+    return reply_kinds([str(step.capability or "")]) | printed
+
+
 def _sends_files(step: Any, model: Any) -> str:
-    """B2 (D2): a command that prints project content, while config/agent.txt lets that text go to a cloud model
-    (cloud_files and cloud_command_output yes) and the plan's next requests (its check, a decision or a replan) go to
-    one: where it would go. On a local route, or with either switch off (the text is then withheld), ""."""
+    """B2 (D2) and W5-I S5 (E1): a step whose reply may hold project files (a line that prints project content, a
+    capability whose reply holds file text such as read_document), while config/agent.txt lets that reply go to a cloud
+    model (every kind it carries allowed: for a command line cloud_files and cloud_command_output) and the plan's next
+    requests (its check, a decision or a replan) go to one: where it would go. On a local route, or with a switch off
+    (the reply is then withheld whole, voice_os.consent.compose), ""."""
+    from voice_os.consent import FILES, _allowed
     from voice_os.controls import route_phrase
     from voice_os.llm import LOCAL_ROUTE, route_label
     from voice_os.report import load_settings
 
-    if model is None or not prints_files(step):
+    kinds = _reply_kinds(step)
+    if model is None or FILES not in kinds:
         return ""
     settings = load_settings()
-    if not (settings.cloud_files and settings.cloud_command_output):
+    if not all(_allowed(kind, settings) for kind in kinds):
         return ""
     inner = getattr(model, "inner", model)  # a gated model's own chain (voice_os.consent.Gated)
     routes = [route for route in dict.fromkeys(route_label(inner, purpose) for purpose in ("check", "plan"))
               if route != LOCAL_ROUTE]
     named = ", and to ".join(route_phrase(route) for route in routes)  # every route, not the first (review r2 R1, D10)
-    return f"it prints project files, and the plan's next requests send that text to {named}" if routes else ""
+    verb = "prints" if prints_files(step) else "reads"
+    return f"it {verb} project files, and the plan's next requests send that text to {named}" if routes else ""
 
 
 def must_ask(goal: str, step: Any, model: Any = None) -> str:
