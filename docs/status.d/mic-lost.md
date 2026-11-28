@@ -25,6 +25,11 @@
     `HandsFreeTests::test_a_recorder_that_gives_a_few_bytes_then_ends_is_retried_with_a_pause`
   - [x] F5 the sentence is said once even after a Stop or a busy moment →
     `HandsFreeTests::test_the_lost_sentence_is_said_once_even_after_a_stop_or_a_busy_moment`
+  - [ ] F4 deferred to W2-D (it owns the Stop controls of `src/voice_os/panel.py`): `Panel.stop_now` shows "Stopped.
+    Still listening. The microphone is on." and `Panel.toggle_pause` shows `PAUSED_LINE` (ends "The microphone is
+    on.") whenever hands-free runs, without asking `HandsFree.delivering()`; the next miss redraws the grey line within
+    `LOST_MAX_PAUSE` (8 s). The fix: both use `_resting()` (or its grey line) when `not hands_free.delivering()`.
+  - [x] F6 the test log's times are the raw outputs' modification times
 - Resources: no new thread or process; a lost microphone costs about 3 short `arecord` starts every 8 s instead of
   about 1800 a second (decisions D2).
 - Every item of W5-B is done; the live check (unplug and re-plug while hands-free listens) is MANUAL-PENDING for
