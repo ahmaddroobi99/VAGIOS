@@ -129,6 +129,11 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
 
 - 24 acting capabilities are reported as successful without an effect check (p7-p8 REQ-P8-006.4; pinned by
   `tests/test_c0_ratchets.py::RatchetTests::test_capabilities_that_act_without_an_effect_check_are_only_the_known_ones`).
+- A key press whose effect Voice OS cannot see (a named key action with no title, window, workspace or save check,
+  and every "press <keys>") still counts as done: Layla says only what she pressed ("Pressed Ctrl+Shift+E in VS
+  Code: explorer."), but the lamp says Done, the audit row is verified with the evidence "<window> is still in
+  front; the effect of the keys is not visible to Voice OS", and the effect log writes "proved" with level
+  "delivered": only the delivery of the keys was checked (A3 of the 2026-11-27 certification).
 - A Stop that comes after a step's run began is recorded on that step as "may have acted" (unconfirmed, not
   cancelled). A single command says "Stopped. It may have taken effect." (a file batch says what it left done
   instead); a task says "Stopped during step N of M. It may have taken effect.", or, for a step that ran on your

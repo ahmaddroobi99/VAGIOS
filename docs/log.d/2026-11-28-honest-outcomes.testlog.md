@@ -82,3 +82,9 @@ Branch `fix/honest-outcomes` from `1f8a62e1`. Raw outputs are in
   tests/test_clicks.py tests/test_cancel_safety.py tests/test_authgate.py tests/test_fixes.py tests/test_m1.py
   tests/test_m2.py tests/test_step_tokens.py tests/test_lifecycle_states.py tests/test_orchestrator.py
   tests/test_browse.py` → 464 passed, 876 subtests passed (`c2-focused2.txt`). PASS.
+
+## Round 1, the A3 record and C4 (decision H8)
+
+- No code changed. The reply of a key press with no visible effect is pinned by the existing
+  `tests/test_keyactions.py::KeyRunTests::test_keys_go_to_the_window_in_use_after_it_is_in_front` and
+  `::test_repeats_are_pressed_one_by_one_and_bounded`: `pytest -q` on the two → 2 passed (`a3-reply.txt`). PASS.
