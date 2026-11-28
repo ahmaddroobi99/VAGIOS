@@ -15,6 +15,16 @@
   - [x] Runbook `docs/runbooks/no-microphone.md`: what is seen, and that plugging in again is enough →
     `RunbookTests::test_the_runbook_says_what_is_seen_and_that_plugging_in_again_is_enough`
   - [x] MANUAL-PENDING steps (unplug and re-plug while hands-free listens) in the testlog (not run)
+- Review r1 of a0557577 (2026-11-28; `docs/log.d/2026-11-27-mic-lost.decisions.md` D6):
+  - [x] F1 the lamp is on before a device found again is measured and recorded →
+    `HandsFreeTests::test_the_lamp_says_the_microphone_is_on_before_a_device_found_again_is_recorded`
+  - [x] F2 hands-free turned on with no device known starts and finds one →
+    `HandsFreeTests::test_hands_free_turned_on_with_no_device_known_starts_and_finds_it`
+  - [x] F3 a recorder that gives a few bytes and ends is not silence →
+    `RecorderTests::test_a_recorder_that_gives_a_few_bytes_then_ends_is_not_silence`,
+    `HandsFreeTests::test_a_recorder_that_gives_a_few_bytes_then_ends_is_retried_with_a_pause`
+  - [x] F5 the sentence is said once even after a Stop or a busy moment →
+    `HandsFreeTests::test_the_lost_sentence_is_said_once_even_after_a_stop_or_a_busy_moment`
 - Resources: no new thread or process; a lost microphone costs about 3 short `arecord` starts every 8 s instead of
   about 1800 a second (decisions D2).
 - Every item of W5-B is done; the live check (unplug and re-plug while hands-free listens) is MANUAL-PENDING for

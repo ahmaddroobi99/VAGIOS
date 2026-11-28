@@ -166,6 +166,15 @@ class RecorderTests(unittest.TestCase):
             self.assertIsNone(listen.record_utterance("plughw:1,0", 450.0))
             self.assertIsNone(listen.record_held("plughw:1,0", lambda: True, CancelToken()))
 
+    def test_a_recorder_that_gives_a_few_bytes_then_ends_is_not_silence(self) -> None:
+        """Review r1 F3: a running arecord never ends by itself, so one that ends before a second of sound is gone."""
+        for sound in (b"\x01\x00" * 50, QUIET * 5):  # 100 bytes; half a second of a quiet room
+            with self.subTest(len(sound)), mock.patch.object(listen, "_arecord", lambda *_a, s=sound, **_k: _Recorder(s)):
+                self.assertIs(listen.record_utterance("plughw:1,0", 450.0), listen.NO_SOUND)
+        # Speech that was delivered before the recorder ended, even under a second, is still the speech.
+        with mock.patch.object(listen, "_arecord", lambda *_a, **_k: _Recorder(QUIET * 2 + LOUD * 5)):
+            self.assertTrue(listen.record_utterance("plughw:1,0", 450.0))
+
 
 class HandsFreeTests(unittest.TestCase):
     def test_a_lost_microphone_is_retried_with_a_pause_and_never_in_a_tight_loop(self) -> None:
@@ -249,6 +258,142 @@ class HandsFreeTests(unittest.TestCase):
         finally:
             stack.stop()
         self.assertEqual(clock.sleeps, [handsfree.LOST_FIRST_PAUSE])
+
+    def test_the_lamp_says_the_microphone_is_on_before_a_device_found_again_is_recorded(self) -> None:
+        """Review r1 F1: the first recording after the microphone came back, which is acted on, is made with the lamp
+        on, from the measuring of the room (calibrate) on; "works again" is said once sound was delivered."""
+        sound = _Sound(WEBCAM, alive=set())
+        clock = _Clock()
+        fake = _window()
+        loop, acted = _hands_free(fake, clock)
+        seen: list[tuple[str, str]] = []
+
+        def watch(real: Any) -> Any:
+            def spy(*args: Any, **kwargs: Any) -> Any:
+                seen.append(fake.shown[-1])  # what the window shows while the microphone records
+                return real(*args, **kwargs)
+            return spy
+
+        stack = sound.patched()
+        try:
+            for _ in range(handsfree.LOST_SAY_AFTER + 1):
+                loop.once()
+            sound.listing = REPLUGGED
+            sound.alive = {"plughw:2,0"}
+            with mock.patch.object(panel, "calibrate", watch(panel.calibrate)), \
+                    mock.patch.object(panel, "record_utterance", watch(panel.record_utterance)):
+                self.assertEqual(loop.once(), "acted")
+        finally:
+            stack.stop()
+        self.assertEqual(acted, ["what time is it"])
+        self.assertEqual(len(seen), 2, seen)  # the room measured, then the speech recorded
+        for state, detail in seen:
+            self.assertEqual(state, "Hands-free")
+            self.assertTrue(detail.endswith("The microphone is on."), detail)
+            self.assertNotIn(panel.MIC_LOST_LINE, detail)
+        self.assertIn(panel.MIC_BACK_LINE, fake.shown[-1][1])
+
+    def test_a_recorder_that_gives_a_few_bytes_then_ends_is_retried_with_a_pause(self) -> None:
+        """Review r1 F3: every device opens, gives under a tenth of a second and ends. Before, 200 turns started 200
+        recorders with no pause, and after a loss the lamp said the microphone works again."""
+        started: list[str] = []
+
+        def arecord(device: str, **_kwargs: Any) -> _Recorder:
+            started.append(device)
+            return _Recorder(b"\x01\x00" * 50)
+
+        sound = _Sound(WEBCAM, alive=set())
+        clock = _Clock()
+        fake = _window()
+        loop, acted = _hands_free(fake, clock, most_turns=10_000)
+        stack = sound.patched()
+        try:
+            with mock.patch.object(listen, "_arecord", side_effect=arecord):
+                while loop.running and clock.now < 60.0:
+                    self.assertEqual(loop.once(), "lost")
+        finally:
+            stack.stop()
+        ceiling = handsfree.LOST_MAX_PAUSE
+        self.assertEqual(clock.sleeps[:4], [1.0, 2.0, 4.0, ceiling])
+        self.assertTrue(all(pause >= handsfree.LOST_FIRST_PAUSE for pause in clock.sleeps), clock.sleeps)
+        # One recording on the first try; then on each try one probe of the webcam and one recording.
+        tries = len(clock.sleeps)
+        self.assertLessEqual(tries, 4 + 60 / ceiling)
+        self.assertEqual(len(started), 1 + 2 * (tries - 1))
+        self.assertEqual(acted, [])
+        self.assertFalse([detail for _state, detail in fake.shown if panel.MIC_BACK_LINE in detail], fake.shown)
+        self.assertIn(panel.MIC_LOST_LINE, fake.shown[-1][1])
+        self.assertEqual(fake.spoken, [panel.MIC_LOST_SAID])
+
+    def test_hands_free_turned_on_with_no_device_known_starts_and_finds_it(self) -> None:
+        """Review r1 F2: a hold forgot the gone device; it is plugged in again and hands-free is turned on (the switch
+        or "Layla, hands free on"). Before, no loop started and nothing was shown or said."""
+        actor = _actor(Desk(), lambda _argv: None)
+        fake = _window(actor)
+        sound = _Sound(WEBCAM, alive=set())
+        stack = sound.patched()
+        try:
+            self.assertEqual(panel.Panel._listen_and_act(fake, CancelToken()), "No microphone is available.")
+        finally:
+            stack.stop()
+        self.assertIsNone(fake.device)
+        acted: list[str] = []
+        fake.hands_free_on = True
+        fake._hands_free_record = lambda keep_going: panel.Panel._hands_free_record(fake, keep_going)
+        fake._hands_free_lost = lambda count: panel.Panel._hands_free_lost(fake, count)
+        fake._hands_free_back = lambda: panel.Panel._hands_free_back(fake)
+        fake._hands_free_act, fake._hands_free_ready, fake._hands_free_hint = acted.append, lambda: True, lambda _l: None
+        threads: list[Any] = []
+        # Turned on while the webcam is still away: the loop starts, and its lamp says the microphone is off.
+        stack = sound.patched()
+        try:
+            with mock.patch.object(panel.threading, "Thread", lambda target, daemon: mock.Mock(
+                    start=lambda: threads.append(target))):
+                panel.Panel._start_hands_free(fake)
+        finally:
+            stack.stop()
+        loop = fake.hands_free
+        self.assertIsNotNone(loop)
+        self.assertEqual(threads, [loop.run])
+        self.assertFalse(loop.delivering())
+        self.assertEqual(fake.shown[-1], ("Idle", panel.MIC_LOST_LINE + " The microphone is off."))
+        # Plugged in again: the first turn chooses it, and what is said is heard.
+        clock = _Clock()
+        loop.sleep, loop.decode = clock.sleep, lambda _audio: "hey layla what time is it"
+        sound.alive = {"plughw:1,0"}
+        stack = sound.patched()
+        try:
+            self.assertEqual(loop.once(), "acted")
+        finally:
+            stack.stop()
+        self.assertEqual(acted, ["what time is it"])
+        self.assertEqual(fake.device, ("plughw:1,0", "HD Pro Webcam C920 USB Audio"))
+        self.assertTrue(fake.shown[-1][1].endswith("The microphone is on."), fake.shown[-1])
+
+    def test_the_lost_sentence_is_said_once_even_after_a_stop_or_a_busy_moment(self) -> None:
+        """Review r1 F5: the sentence used the window's token, which stays cancelled after Stop, and was said only at
+        exactly the third miss, so a command running then meant it was never said."""
+        for case in ("stopped", "busy"):
+            with self.subTest(case):
+                sound = _Sound(WEBCAM, alive=set())
+                clock = _Clock()
+                fake = _window()
+                said: list[tuple[str, CancelToken]] = []
+                # As Panel._speak: a cancelled token says nothing.
+                fake._speak = lambda text, token, said=said: None if token.cancelled else said.append((text, token))
+                loop, _acted = _hands_free(fake, clock)
+                if case == "stopped":
+                    fake.cancel.cancel()  # Stop was pressed before the microphone went away
+                stack = sound.patched()
+                try:
+                    for turn in range(1, handsfree.LOST_SAY_AFTER + 4):
+                        fake._worker_alive = case == "busy" and turn == handsfree.LOST_SAY_AFTER
+                        loop.once()
+                finally:
+                    stack.stop()
+                self.assertEqual([text for text, _token in said], [panel.MIC_LOST_SAID])
+                # Stop reaches it: the token it is said with is the window's.
+                self.assertIs(said[0][1], fake.cancel)
 
 
 class PushToTalkTests(unittest.TestCase):

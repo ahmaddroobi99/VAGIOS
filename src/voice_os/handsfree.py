@@ -396,7 +396,8 @@ class HandsFree:
     ``ignored(words)`` shows speech that was not for Voice OS; ``ready()`` says whether to listen now;
     ``say(line)``, when given, speaks the gate's hint about ignored words (Gate.hint), which grants nothing;
     ``lost(count)``, when given, is told of each recording in a row that delivered no sound, and ``back()`` of the
-    first one that delivers sound again.
+    first one that delivers sound again. While none delivers, ``record`` chooses a device again and calls ``found()``
+    before it records from one, so the lamp says the microphone is on while it records (review r1 F1).
     """
 
     def __init__(
@@ -427,8 +428,12 @@ class HandsFree:
         self.running = True
         # True only while this loop holds the microphone.
         self.recording = False
-        # Recordings in a row that delivered no sound: while this is not 0 the microphone is not on.
+        # Recordings in a row that delivered no sound: while this is not 0 the microphone is not on, unless a device
+        # was found again and is being recorded from (trying).
         self.missed = 0
+        self.trying = False
+        # Whether this loss was said (the window says it once per loss).
+        self.told = False
 
     def once(self) -> str:
         """One turn: "waiting", "lost", "silence", "ignored" or "acted"."""
@@ -443,12 +448,13 @@ class HandsFree:
         if audio is None:
             # No sound delivered: the device is gone or busy. A pause before the next try, never a tight loop.
             self.missed += 1
+            self.trying = False
             if self.lost is not None:
                 self.lost(self.missed)
             self.sleep(min(LOST_FIRST_PAUSE * 2 ** min(self.missed - 1, 16), LOST_MAX_PAUSE))
             return "lost"
         if self.missed:
-            self.missed = 0
+            self.missed, self.trying, self.told = 0, False, False
             if self.back is not None:
                 self.back()
         if len(audio) < MIN_AUDIO_BYTES or not self.ready():
@@ -469,8 +475,14 @@ class HandsFree:
         return "acted"
 
     def delivering(self) -> bool:
-        """Whether the last recording delivered sound; while it did not the microphone is not on."""
-        return self.missed == 0
+        """Whether the last recording delivered sound, or a device found again is being recorded from; otherwise the
+        microphone is not on."""
+        return self.missed == 0 or self.trying
+
+    def found(self) -> None:
+        """A device was chosen again after recordings that delivered no sound, and is recorded from now: the
+        microphone is on. The count of misses stays (the pause still grows) until a recording delivers sound."""
+        self.trying = True
 
     def run(self) -> None:
         while self.running:

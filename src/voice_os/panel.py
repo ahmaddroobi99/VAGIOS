@@ -1181,11 +1181,14 @@ class Panel:
         return ON_SAID if on else OFF_SAID
 
     def _start_hands_free(self) -> None:
-        """Measure the room once, then listen in a thread until the switch goes off."""
-        if self.hands_free is not None or self.transcriber is None or self.device is None or self._closed:
+        """Measure the room once, then listen in a thread until the switch goes off. With no device known (none was
+        found, or a hold forgot a gone one) the loop starts as after a lost microphone: it chooses one on each try,
+        with a pause, and the lamp says the microphone is off until one delivers sound (review r1 F2)."""
+        if self.hands_free is not None or self.transcriber is None or self._closed:
             return
-        self._threshold = calibrate(self.device[0])
-        print(f"hands-free threshold: {self._threshold:.0f}", flush=True)
+        if self.device is not None:
+            self._threshold = calibrate(self.device[0])
+            print(f"hands-free threshold: {self._threshold:.0f}", flush=True)
         transcriber = self.transcriber
         self.hands_free = HandsFree(
             record=self._hands_free_record,
@@ -1198,6 +1201,8 @@ class Panel:
             lost=self._hands_free_lost,
             back=self._hands_free_back,
         )
+        if self.device is None:
+            self.hands_free.missed = 1
         threading.Thread(target=self.hands_free.run, daemon=True).start()
         self._idle_show(*self._resting())
 
@@ -1215,6 +1220,11 @@ class Panel:
             if chosen is None:
                 self.device = None
                 return None
+            if loop is not None:
+                # From here the room is measured and then recorded: the lamp says the microphone is on (review r1 F1).
+                loop.found()
+                if not self._closed:
+                    self._idle_show(*self._resting())
             if chosen != device:
                 print(f"microphone: {chosen[1]} ({chosen[0]})", flush=True)
                 self.device = chosen
@@ -1229,9 +1239,19 @@ class Panel:
         if self._closed:
             return
         self._idle_show(*self._resting())
-        if count == LOST_SAY_AFTER and not self._worker_alive:
-            self._speak(MIC_LOST_SAID, self.cancel)
-            self._idle_show(*self._resting())
+        loop = self.hands_free
+        if count < LOST_SAY_AFTER or loop is None or loop.told:
+            return
+        with self._worker_lock:
+            if self._worker_alive:
+                return  # said at the next miss, when nothing else runs
+            # A token of its own, made the window's so Stop still cuts it short: the last one may be cancelled
+            # already, and a cancelled token says nothing (review r1 F5).
+            token = CancelToken()
+            self.cancel = token
+        loop.told = True
+        self._speak(MIC_LOST_SAID, token)
+        self._idle_show(*self._resting())
 
     def _hands_free_back(self) -> None:
         """Sound again after a lost microphone: the lamp says so, and listening goes on."""

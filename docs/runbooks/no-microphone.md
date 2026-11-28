@@ -22,6 +22,8 @@ While Voice OS runs, a microphone that is unplugged or taken by another program 
   Layla says "The microphone stopped delivering sound." once, and not again while it stays away.
 - Holding the button: the reply is "No microphone is available." and the hint says the same, instead of naming the
   device that went away.
+- Hands-free turned on (or Voice OS started with it on) while no microphone is known: the same grey line, and the
+  same one sentence; it listens as soon as one is plugged in.
 
 ## Cause
 
@@ -70,6 +72,7 @@ can come back under another card number); the next hold of the button chooses it
 `arecord -l` lists a card; `./voice-os check` prints `Microphone: <name> (plughw:<card>,<device>)` and no other
 failure; `./voice-os hear`, Enter, then a command: its level is not "silent". (MANUAL-PENDING: not run for this page.)
 
-After plugging in again while hands-free listens: within about 8 s the lamp turns red and the line starts with "The
+After plugging in again while hands-free listens: within about 8 s the lamp turns red (from the moment the device is
+chosen again, before anything is recorded from it) and, once it delivered sound, the line starts with "The
 microphone works again." Pinned by `tests/test_mic_lost.py::HandsFreeTests::test_sound_coming_back_resumes_listening`
 with fake devices; on the real webcam it is MANUAL-PENDING (steps in `docs/log.d/2026-11-27-mic-lost.testlog.md`).

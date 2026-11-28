@@ -158,6 +158,9 @@ class _NoSound(bytes):
 # C1 and A1, 2026-11-25). It is empty bytes, so a caller that only measures the audio reads it as before; the window
 # tells it apart (``audio is NO_SOUND``) from silence and from a recorder that could not start (None).
 NO_SOUND: bytes = _NoSound()
+# A running arecord never ends by itself, so one that ends with no speech before it delivered this much (one second at
+# 16 kHz, 16-bit, mono) is a device that went away or gave out, not a quiet room (review r1 F3, 2026-11-27).
+_ALIVE_BYTES = 32000
 
 
 def record_utterance(
@@ -165,21 +168,20 @@ def record_utterance(
 ) -> bytes | None:
     """Wait for speech and return it. ``keep_going`` lets the window take the microphone back.
 
-    b"" is silence, or the window took the microphone back; NO_SOUND is a recorder that ended before delivering
-    anything; None is a recorder that could not start (no arecord)."""
+    b"" is silence, or the window took the microphone back; NO_SOUND is a recorder that ended with no speech before it
+    delivered a second of sound (_ALIVE_BYTES); None is a recorder that could not start (no arecord)."""
     process = _arecord(device)
     if process is None or process.stdout is None:
         return None
     stream = process.stdout
-    delivered: list[bool] = []
+    delivered = [0]
     ended: list[bool] = []
 
     def chunks() -> Iterator[bytes]:
         while True:
             data = stream.read(3200)  # 0.1 s at 16 kHz, 16-bit, mono
-            if data:
-                delivered.append(True)
-            elif not delivered:
+            delivered[0] += len(data)
+            if not data and delivered[0] < _ALIVE_BYTES:
                 ended.append(True)
             yield data
 
@@ -187,7 +189,7 @@ def record_utterance(
         audio = segment(chunks(), threshold, keep_going, max_chunks=int(max_seconds / 0.1))
     finally:
         _stop(process)
-    return NO_SOUND if ended else audio
+    return NO_SOUND if ended and not audio else audio
 
 
 def rms(data: bytes) -> float:
