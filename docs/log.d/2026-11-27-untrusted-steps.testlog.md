@@ -67,3 +67,5 @@ under `flock state/pytest.lock`, with a throwaway HOME.
   and `test_a_rejected_project_script_runs_nothing` (the only question was "Say approve to run python3
   tools/report.py."). The pins of S4 / C2, C4 and C5 passed at 74c607aa: the behaviour was right and had no test.
 - Pins (tests only, S4 / C2, C4, C5): the gate's targeted pytest (notes r1-gate1.txt). PASS when the gate exits 0.
+- S1 / C1 (cli_answer prints project files): the gate's targeted pytest (notes r1-gate2.txt), which runs
+  tests/test_untrusted_steps.py with the two red tests of r1-red.txt. PASS when the gate exits 0.

@@ -247,6 +247,38 @@ class ProjectFileOutputTests(unittest.TestCase):
         self.assertTrue(traces(check.prompt, CANARY["output"]), said)
 
 
+    def test_a_plain_question_that_prints_a_file_sends_none_of_it_with_cloud_files_no(self) -> None:
+        """Review r1 S1 / C1: the planner knows the clispeak questions; "show the first lines of <file>" runs head of a
+        project file through run_command (cli_answer)."""
+        for step, heard in (("show the first lines of plans dot txt", True), ("grep for week", False)):
+            with self.subTest(step=step):
+                rig, _spawned = _rig(self, on=("cloud_command_output",), pages={})
+                rig.answers["plan"] = plan_of("show my plans", {"do": step})
+                said = rig.say("autopilot show my plans")
+                self.assertIsNone(rig.actor.gateway.waiting(), said)
+                self.assertTrue(_ran_a_command(rig), said)
+                if heard:
+                    self.assertTrue(traces(said, CANARY["files"]), said)  # it ran, and the person hears the file
+                self.assertTrue(rig.cloud("check"), said)
+                for sent in rig.cloud():
+                    self.assertFalse(traces(sent.prompt, CANARY["files"]), (step, sent.kind))
+
+    def test_a_plain_question_that_prints_a_file_asks_first_with_cloud_files_yes(self) -> None:
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files"), pages={})
+        rig.answers["plan"] = plan_of("show my plans", {"do": "show the first lines of plans dot txt"})
+        said = rig.say("autopilot show my plans")
+        self.assertIsNotNone(rig.actor.gateway.waiting(), said)
+        self.assertIn("show the first lines of plans dot txt", said)
+        self.assertIn("project files", said)
+        self.assertIn("Alpha Cloud", said)
+        self.assertFalse(_ran_a_command(rig), said)
+        for sent in rig.cloud():
+            self.assertFalse(traces(sent.prompt, CANARY["files"]), sent.kind)
+        said = rig.say("approve")
+        [check] = rig.cloud("check")
+        self.assertTrue(traces(check.prompt, CANARY["files"]), said)
+        self.assertIn("files", str(check.record["sends"]).split(","))
+
     def test_on_a_local_route_the_last_command_line_of_a_file_is_project_files(self) -> None:
         """Review r1 C5: on a local route the "last command" line stays, labelled project files as well as command
         output, so a later request that goes to a cloud model with cloud_files no leaves it out."""

@@ -158,8 +158,12 @@ def _from_reading(goal: str, step: Any) -> str:
 
 
 def prints_files(step: Any) -> bool:
-    """B2 (D2): a command step whose line prints project content (voice_os.commands.prints_content)."""
-    return bool(step.capability == RUN_COMMAND and prints_content(_line(step)))
+    """B2 (D2): a command step whose line prints project content (voice_os.commands.prints_content), and a plain
+    question that runs such a line through run_command itself (voice_os.clispeak's cli_answer, "show the first lines of
+    plans dot txt"; review r1 S1, D7)."""
+    from voice_os.clispeak import CLI_ANSWER
+
+    return bool(step.capability in {RUN_COMMAND, CLI_ANSWER} and prints_content(_line(step)))
 
 
 def _sends_files(step: Any, model: Any) -> str:
