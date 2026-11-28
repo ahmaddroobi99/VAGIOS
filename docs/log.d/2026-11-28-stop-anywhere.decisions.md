@@ -19,3 +19,25 @@
 - **Behaviour:** on a healthy disk nothing the person sees changes (the record is written a few microseconds later, after
   the SIGTERM). On a full disk Stop ends the jobs instead of leaving them running.
 - **Evidence:** `docs/log.d/2026-11-28-stop-anywhere.testlog.md` S1.
+
+## S2. `voice-os stop`: a request file the running window answers with its own Stop (detailed-b SEC-007)
+
+- **Decision:** `voice-os stop` writes `state/stop.request` (private: `lifecycle.ask_running_window`, the path the
+  second launch's show-details request takes, folder 700, file 600) and waits up to 2 s (`__main__.STOP_WAIT`) for it
+  to go. The window's 0.7 s timer (`Panel._follow`) takes it (`lifecycle.take_request`) and calls `Panel.stop_now`,
+  the Stop button's own method (cancel token, `Actor.halt`: helper process groups, dictation, waiting approvals,
+  agent jobs). Taken: "Stopped." on stdout, exit 0. Not taken: the command removes its own request, says "Voice OS is
+  not running, so nothing was stopped." on stderr, exit 1. With no state folder nothing is written (no Voice OS can
+  run there: its lock is in that folder). `Panel.run` drops a request left before the start, as it drops a stale
+  show-details request.
+- **Only stops:** the subcommand takes no phrase and no option (argparse refuses extra words), and the window maps the
+  file to `stop_now` and nothing else: it cannot start, approve or confirm. No focus is needed.
+- **Alternatives:** a signal to the pid in `state/panel.lock` (SIGUSR1): a stale pid may be another program's, and
+  GLib signal handlers are already the quit path; a socket or D-Bus name: a new listener and a new attack surface for
+  one bit of information; probing the single-instance lock to learn whether Voice OS runs: holding it even briefly
+  can make a Voice OS that starts at that moment think one is running and exit.
+- **Keyboard shortcut:** documented in `docs/USER_GUIDE.md` §4 (Xfce Application Shortcuts); binding it is Ahmad's
+  desktop setting and is not changed here.
+- **Behaviour:** new command; nothing that exists changes. Live check: `docs/HARDWARE_ACCEPTANCE_CHECKLIST.md` HW-4.11
+  (MANUAL-PENDING).
+- **Evidence:** testlog S2.

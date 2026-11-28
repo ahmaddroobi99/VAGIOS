@@ -81,6 +81,8 @@ from voice_os.sysinfo import SystemInfo
 _COLORS = COLORS
 # A second launch asks the running window to show itself with this file (lifecycle.ask_running_window).
 DETAILS_REQUEST = STATE / "show-details.request"
+# `voice-os stop` (detailed-b SEC-007) asks the running window to press its own Stop with this file, the same way.
+STOP_REQUEST = STATE / "stop.request"
 # Words heard without her name go to the details window only; the orb shows what Voice OS acts on.
 NOT_FOR_ME = " (not for me: no command, and no “Layla”)"
 _OUTCOME_LAMPS = {
@@ -832,6 +834,7 @@ class Panel:
             self.window.show()
         # A request left before this start is stale: this start shows what the setting says.
         take_request(DETAILS_REQUEST)
+        take_request(STOP_REQUEST)  # a stop asked before this start has nothing to stop
         # Placed under the window in front before it is shown, so it never appears anywhere else first.
         self._follow()
         self.orb.show()
@@ -853,11 +856,13 @@ class Panel:
             print(f"agent jobs: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
 
     def _follow(self) -> bool:
-        """Every 0.7 s: a second launch's request, the window in front for the orb and the numbers, and the orb's
+        """Every 0.7 s: a stop request and a second launch's request, the window in front for the orb and the numbers, and the orb's
         own view (a reply folds away after a few seconds). The orb moves only when that window moved."""
         if self._closed:
             return False
         try:
+            if take_request(STOP_REQUEST):
+                self.stop_now()  # `voice-os stop`: the Stop button's own path, and nothing else
             if take_request(DETAILS_REQUEST):
                 self.show_details()
             own = {xid for xid in (self.orb.xid(), self.overlay.xid(), window_xid(self.window)) if xid is not None}

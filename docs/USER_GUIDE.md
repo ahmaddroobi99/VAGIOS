@@ -326,6 +326,14 @@ Each of them, the **Stop** button in the details window, and Escape in that wind
 
 Reminders and timers are kept. The reply is "Stopped." ("Cancelled." for `cancel everything`).
 
+**Stop from anywhere.** `./voice-os stop` in a terminal does the same as the Stop button, with no window in front: it
+leaves a private request file (`state/stop.request`), the running Voice OS takes it within 0.7 seconds and presses
+its own Stop, and the command prints "Stopped." (exit code 0). With no Voice OS running it says "Voice OS is not
+running, so nothing was stopped." (exit code 1) and changes nothing. It can only stop: it takes no words and starts,
+approves or confirms nothing. Your other programs stay open, as with the button. To stop with one key, bind a
+desktop keyboard shortcut to `/home/ahmad/Desktop/OS/voice-os stop` (in Xfce: Settings → Keyboard → Application
+Shortcuts). Voice OS does not set that shortcut for you; it is your desktop setting.
+
 Two exceptions:
 
 - While dictating, `stop dictation`, `stop writing`, `stop dictating` and `done writing` end only the dictation
@@ -336,7 +344,7 @@ Two exceptions:
 **How fast.** A spoken stop is heard only while Voice OS listens, that is, between commands. While a command runs
 or while Voice OS speaks, hands-free listening does not record, and holding Space does not start a recording. So
 during a long step (an autopilot plan, a test run, a web search and its click) use the **Stop** button in the
-details window, or Escape there. It cancels at once and also cuts a spoken reply short. Measured so far, without
+details window, Escape there, or `./voice-os stop` (your keyboard shortcut). It cancels at once and also cuts a spoken reply short. Measured so far, without
 the microphone: the worker's process group was gone 3.4 ms after a stop (docs/TESTLOG.md, 2026-10-28, S3 cancel),
 and with a fake desktop a stop returned in 201 ms and no later step ran (docs/TESTLOG.md, 2026-10-31, synthetic
 cancellation timing). The Stop button during several steps with the real desktop is MIC-06, still MANUAL-PENDING;

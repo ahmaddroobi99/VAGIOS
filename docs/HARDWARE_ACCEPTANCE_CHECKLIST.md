@@ -923,6 +923,29 @@ be paired for any check here.
 |---|---|---|---|
 | pending (not run); Part A has records at 87cc695, Part B has none | | | |
 
+### HW-4.11 Stop from outside the window (`voice-os stop`)
+
+- **From:** detailed-b SEC-007 (batch stop-anywhere, 2026-11-28).
+- **Prerequisites:** `wmctrl -l` saved; scratch Mousepad and your terminal open; the details window closed (only the
+  orb shows). Optional: a keyboard shortcut you bound yourself to `/home/ahmad/Desktop/OS/voice-os stop`.
+- **Steps:**
+  1. "AIOS, open firefox go to my repositories open you tube". While it works, click into your terminal and run
+     `/home/ahmad/Desktop/OS/voice-os stop; echo $?` (or press your shortcut).
+  2. Run the same command again once the orb shows Stopped.
+  3. Quit with Settings → **Quit Layla** and run `/home/ahmad/Desktop/OS/voice-os stop; echo $?` once more.
+- **Should happen:** 1: "Stopped." and `0` within about 2 seconds; the orb shows Stopped; later steps do not run.
+  2: "Stopped." and `0` again; nothing else changes. 3: "Voice OS is not running, so nothing was stopped." and `1`;
+  nothing starts.
+- **Evidence:** the terminal lines; `wmctrl -l` before and after; audit tail (the cancelled step, no later step);
+  `ls state/stop.request` after each run (no such file).
+- **Pass:** each step as above; Mousepad and your terminal still open. **Fail:** a later step ran; the command said
+  "Stopped." with no Voice OS running; a window from the before-list is gone; `state/stop.request` is left behind.
+- **Undo:** start Voice OS again from the menu; close Firefox tabs by hand.
+
+| Status | Run on | Result | In TESTLOG |
+|---|---|---|---|
+| pending (not run) | | | |
+
 ---
 
 ## Sitting 5. M8.1 part 2 target checks (only after that branch is merged)

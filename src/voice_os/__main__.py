@@ -26,6 +26,9 @@ WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue
                "does not run or change it.")
 # install or "autostart on" in a tree whose launcher cannot start (no .venv/bin/python).
 NOT_INSTALLED = "Nothing was added to the menu or to start at login. Run this again after that."
+# `voice-os stop` waits this long for the running window to take its request (it looks every 0.7 s).
+STOP_WAIT = 2.0
+NOT_RUNNING = "Voice OS is not running, so nothing was stopped."
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -66,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="Allow reads of the window and approved files.")
     run.add_argument("--profile", default=argparse.SUPPRESS, help="Throwaway Firefox profile: a folder named state/firefox-<name> in this project. Any other folder is refused.")
     run.add_argument("phrase", nargs="+")
+    sub.add_parser("stop", help="Stop what Voice OS is doing, as its Stop button does. It starts nothing. "
+                                "Exit code 1 when no Voice OS is running.")
 
     args = parser.parse_args(argv)
     command = args.command or "panel"
@@ -88,6 +93,8 @@ def main(argv: list[str] | None = None) -> int:
             return theater_cli.run(args)
         if command == "console":
             return console_cli.run(args)
+        if command == "stop":
+            return _stop()
         if command == "run":
             return _run(
                 " ".join(args.phrase),
@@ -218,6 +225,22 @@ def _bridge(choice: str) -> int:
     print("Paste this line into the Voice OS Bridge add-on's options page. Keep it private:")
     print(f"{PORT} {ensure_token()}")
     return 0
+
+
+def _stop() -> int:
+    """Stop from outside the window (detailed-b SEC-007), for a desktop keyboard shortcut: a private request file the
+    running window takes within 0.7 s and answers with its own Stop (voice_os.panel.Panel.stop_now), the way a second
+    launch asks it to show its details. It can only stop: it takes no phrase, starts nothing and needs no focus. With
+    no state folder no Voice OS runs from this tree (its lock is there), and none is made."""
+    from voice_os import panel
+    from voice_os.lifecycle import ask_running_window
+
+    request = panel.STOP_REQUEST
+    if request.parent.is_dir() and ask_running_window(request, wait=STOP_WAIT):
+        print("Stopped.")
+        return 0
+    print(NOT_RUNNING, file=sys.stderr)
+    return 1
 
 
 def _panel(read_only: bool = False) -> int:
