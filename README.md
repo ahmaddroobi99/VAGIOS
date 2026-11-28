@@ -142,9 +142,11 @@ Voice OS never does any of them itself.
    is on. Without a display it prints `The status window needs a graphical session.`; when one Voice OS already runs it
    prints `Voice OS is already running.` and shows that one's details window. The first time the details window
    shows, it asks **Start Layla when you log in?** (**Yes** or **Not now**).
-8. **First spoken command:** say `what can I say`. It is a simple command, so it needs no name: Layla speaks the list
-   of phrases, and the details window shows it. Then try one with her name: `Layla, search the web for cats`. When
-   nothing happens, see [docs/USER_GUIDE.md](docs/USER_GUIDE.md) section 7, "Nothing happens".
+8. **First spoken command:** say `what can I say`. It is a simple command, so it needs no name: Layla speaks a short
+   overview, who she is, what she can do, and then “Say help with, then a topic: sites, video, writing, windows, code,
+   files, or everyday.” `help with sites` speaks one topic's commands, `Layla, list every command` (it needs her
+   name) speaks them all, and the details window lists every phrase. Then try one with her name:
+   `Layla, search the web for cats`. When nothing happens, see [docs/USER_GUIDE.md](docs/USER_GUIDE.md) section 7, "Nothing happens".
 9. **Quit:** right-click the orb, then Settings → **Quit Layla** in the details window. Started from a terminal,
    Ctrl+C there quits too (`panel.py` handles SIGINT, SIGTERM and SIGHUP). Closing the details window only hides it.
 

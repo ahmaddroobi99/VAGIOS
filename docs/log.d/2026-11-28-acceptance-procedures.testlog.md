@@ -38,3 +38,11 @@
   63 passed, 122 subtests passed (notes ros-green.txt). PASS.
 - Live: say `Layla, search the ros docs for launch files`, see a DuckDuckGo search limited to docs.ros.org in a
   focused Firefox tab; say `Layla, open ros docs`, see docs.ros.org. MANUAL-PENDING.
+
+## docs-first-run-r1-C2 (README step 8)
+
+- `python -m pytest -q tests/test_acceptance_procedures.py -k FirstRunTests` with README as at 358b142b: 1 failed
+  ("the list of phrases" in step 8). Expected red.
+- `python -m pytest -q tests/test_acceptance_procedures.py tests/test_release_docs.py tests/test_m6.py tests/test_layla.py`:
+  68 passed, 111 subtests passed (notes firstrun-green.txt). PASS.
+- Live: say `what can I say` after the first start and compare with step 8. MANUAL-PENDING.

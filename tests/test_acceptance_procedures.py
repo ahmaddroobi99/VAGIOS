@@ -235,3 +235,27 @@ class WorkflowTests(unittest.TestCase):
             with self.subTest(path=path.name):
                 for said in (ROS_SEARCH, ROS_OPEN):
                     self.assertTrue(f"`{said}`" in text, f"{path.name} does not give {said!r}")
+
+
+class FirstRunTests(unittest.TestCase):
+    """docs-first-run-r1-C2: README's step 8 says what "what can I say" speaks (sites.help_speech(): a short overview
+    and the topics), not that it speaks the list of phrases."""
+
+    def test_step_8_says_what_the_first_command_speaks(self) -> None:
+        from voice_os.sites import help_speech
+
+        desk, _firefox, _page = _desk()
+        reply = _actor(desk).accept("what can i say")
+        self.assertEqual(reply, help_speech())
+        text = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        step = re.search(r"8\. \*\*First spoken command:\*\*(.*?) 9\. \*\*", text)
+        assert step is not None, "README has no step 8"
+        self.assertNotIn("the list of phrases", step.group(1))
+        topics = re.search(r"Say help with, then a topic: [^.]+\.", reply)
+        assert topics is not None, reply
+        self.assertIn(topics.group(0), step.group(1))
+        # The topic phrase acts without her name (handsfree.direct); the whole list needs it.
+        self.assertTrue(direct("help with sites"))
+        self.assertFalse(direct("list every command"))
+        for said in ("`help with sites`", "`Layla, list every command`"):
+            self.assertIn(said, step.group(1))

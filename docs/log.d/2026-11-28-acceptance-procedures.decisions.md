@@ -84,3 +84,14 @@
   gate (handsfree.Gate.admit) and runtime.plan; it passes at 926c6f5d (the behaviour exists).
   test_the_guides_give_the_ros_documentation_phrases fails at 926c6f5d (notes ros-red.txt) and passes after the change
   (notes ros-green.txt). The voice run stays MANUAL-PENDING.
+
+## D6. README step 8 says what "what can I say" speaks (docs-first-run-r1-C2)
+
+- Decision: step 8 now says Layla speaks a short overview (who she is, what she can do) and then quotes the topics
+  sentence of sites.help_speech() word for word; `help with sites` speaks one topic, `Layla, list every command` speaks
+  them all, and the details window lists every phrase. The name is written on "list every command" because
+  handsfree.direct does not admit it without the name, while "help with sites" is admitted (handsfree._HELP_WITH).
+- Alternatives: quote the whole reply (it is long and would go stale with every wording change of the opening).
+- Reason: the owner checks step 8 at the desktop against what he hears.
+- Evidence: FirstRunTests compares the actor's reply to "what can i say" with help_speech() and holds step 8 to its
+  topics sentence; it fails at 358b142b (notes firstrun-red.txt) and passes after the change (notes firstrun-green.txt).
