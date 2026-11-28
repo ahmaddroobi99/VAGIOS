@@ -1620,21 +1620,44 @@ def _everything(ctx: Any) -> list[Entry]:
     return memory.everything() if memory is not None else []
 
 
+def _set_aside_left(ctx: Any) -> list[Path]:
+    """The damaged copies of the memory file still on disk, which "forget the context" deletes with the rest."""
+    left = getattr(getattr(ctx, "memory", None), "set_aside_left", None)
+    return list(left()) if callable(left) else []
+
+
 def preview_forget_all(_arguments: dict[str, str], ctx: Any) -> tuple[str, bool]:
     """What "forget the context" will forget, said before its approval: a count, never a name (its replies name no
-    item)."""
+    item), and the damaged copies set aside when there are any, in its reply's words (review r1 S2)."""
     count = len(_everything(ctx))
+    copies = ", and the damaged copies of the memory file I had set aside" if _set_aside_left(ctx) else ""
     return (f"I will forget everything I keep about the work in hand: {count} remembered item"
-            f"{'' if count == 1 else 's'}, and this session's folder, file, options and likes."), True
+            f"{'' if count == 1 else 's'}, and this session's folder, file, options and likes{copies}."), True
+
+
+def _all_bound(ctx: Any) -> str:
+    """The fingerprint "forget the context" is bound to: every item's, and with damaged copies on disk, their names
+    and sizes too (review r1 S2); with none, exactly the items' fingerprint."""
+    bound = fingerprint(_everything(ctx))
+    copies: list[tuple[str, int]] = []
+    for copy in _set_aside_left(ctx):
+        try:
+            size = copy.stat().st_size
+        except OSError:
+            size = -1
+        copies.append((copy.name, size))
+    if not copies:
+        return bound
+    return hashlib.sha256(json.dumps([bound, sorted(copies)]).encode("utf-8")).hexdigest()[:16]
 
 
 def bind_forget_all(arguments: dict[str, str], ctx: Any) -> str:
-    arguments[FORGET_BOUND] = fingerprint(_everything(ctx))
+    arguments[FORGET_BOUND] = _all_bound(ctx)
     return ""
 
 
 def forget_all_changed(arguments: dict[str, str], ctx: Any) -> bool:
-    return forget_changed(arguments, _everything(ctx))
+    return arguments.get(FORGET_BOUND) != _all_bound(ctx)
 
 
 def age_said(seconds: float) -> str:

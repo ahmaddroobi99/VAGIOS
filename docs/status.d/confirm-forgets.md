@@ -33,8 +33,11 @@
   - [x] C2, a forget's "also ..." part names a hidden file by its role only →
     `tests/test_contextstore.py::ForgetTests::test_a_hidden_file_is_named_by_its_role_only_in_the_preview_and_the_reply`
     (decisions D8).
+  - [x] S2, "forget the context" names the set-aside damaged copies in its question and binds them →
+    `tests/test_contextstore.py::DamageTests` (`test_forget_the_context_names_the_set_aside_copies_in_its_question`,
+    `test_a_copy_set_aside_after_the_question_is_not_deleted_on_that_approve`; decisions D9).
   - Waiting, non-blocking (D7): C3 (re-ask needs `Runtime.approve`), C4 (age on seen lines), S1 (other projects'
-    items in a forget's question), S2 (set-aside copies in "forget the context"'s question).
+    items in a forget's question).
 - What the person meets: "forget that", "that is wrong", "clear this task context", "forget this project" and
   "forget the context" say what they will forget and wait for "approve" (tier 2; they were tier 0); "discard the
   change" names the proposed change and waits too, and read-only mode now blocks it. Read-only,

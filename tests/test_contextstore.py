@@ -26,8 +26,8 @@ from tests.test_m1 import Desk
 from voice_os.audit import AuditLog
 from voice_os.cancel import CancelToken
 from voice_os.contextstore import (
-    OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, bind_forget_all, clean_link, clean_path, clean_text,
-    opened_page, planner_notes,
+    FORGET_CHANGED, OPENED_FILE, OPENED_PAGE, RETENTION_SECONDS, ContextStore, bind_forget_all, clean_link, clean_path,
+    clean_text, opened_page, planner_notes, preview_forget_all,
 )
 from voice_os.fileagent import run_forget_context, verify_forget_context
 from voice_os.options import place
@@ -937,6 +937,47 @@ class DamageTests(Base):
         self.assertEqual(verify_forget_context({}, ctx, said)[0], True)
         # With none left, nothing about them is said.
         self.assertNotIn("set aside", _forget_context(SimpleNamespace(notes={}, memory=self.store())))
+
+    def test_forget_the_context_names_the_set_aside_copies_in_its_question(self):
+        # Review r1 S2: the copies hold remembered items and the approval deletes them, so the question says so, in
+        # the reply's own words; with none on disk it is word for word as before.
+        self._garbage()
+        store = self.store()
+        self.assertEqual(len(self.copies()), 1)
+        ctx = SimpleNamespace(notes={}, memory=store)
+        shown, ready = preview_forget_all({}, ctx)
+        self.assertTrue(ready)
+        self.assertEqual(shown, "I will forget everything I keep about the work in hand: 0 remembered items, and this "
+                                "session's folder, file, options and likes, and the damaged copies of the memory file "
+                                "I had set aside.")
+        for name in self.copies():
+            (self.state / name).unlink()
+        self.assertEqual(preview_forget_all({}, ctx)[0],
+                         "I will forget everything I keep about the work in hand: 0 remembered items, and this "
+                         "session's folder, file, options and likes.")
+
+    @with_grant("memory")
+    def test_a_copy_set_aside_after_the_question_is_not_deleted_on_that_approve(self):
+        # Review r1 S2: the approval covers the copies its question named, and no other.
+        store = self.store()
+        store.sync({OPENED_FILE: "/home/a/Documents/notes.txt"})
+        ctx = SimpleNamespace(notes={}, memory=store)
+        arguments = _bound(bind_forget_all, ctx)
+        self.assertEqual(self.copies(), [])
+        copy = self.state / "context.sqlite3.corrupt-20261101T000000Z"
+        copy.write_bytes(b"held")
+        self.assertEqual(run_forget_context(arguments, ctx), FORGET_CHANGED)
+        self.assertTrue(copy.exists())
+        self.assertEqual(len(store.everything()), 1)
+        # A copy that changed while the question waited ends the approval too.
+        arguments = _bound(bind_forget_all, ctx)
+        copy.write_bytes(b"held, and more")
+        self.assertEqual(run_forget_context(arguments, ctx), FORGET_CHANGED)
+        self.assertTrue(copy.exists())
+        # Bound again over the copy as it is, the approval deletes it with the rest.
+        self.assertIn("and the damaged copies of the memory file I had set aside", _forget_context(ctx))
+        self.assertFalse(copy.exists())
+        self.assertEqual(store.everything(), [])
 
     @with_grant("memory")
     def test_a_copy_that_could_not_be_deleted_fails_the_check_of_forget_the_context(self):

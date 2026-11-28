@@ -285,3 +285,26 @@ in use goes too). No new word is spoken ("also the file in use" is made of words
 `ForgetTests::test_a_hidden_file_is_named_by_its_role_only_in_the_preview_and_the_reply` (the reviewer's probe, plus
 the reply and a made file); `test_a_forgotten_file_leaves_every_item_that_names_it_and_what_is_left_keeps_its_place`
 still pins the names of kept files.
+
+## D9. Review r1 S2: "forget the context" names and binds the damaged copies it deletes (2026-11-28)
+
+Written before the code (the rule of 2026-11-16: this adds a case to a refusal the person meets).
+
+**Finding (security, low).** `forget_all` deletes every set-aside damaged copy of the memory file and of the forgets
+file (`prune_set_aside(..., keep=0)`), and the reply says so, but the question (`preview_forget_all`) neither named
+nor counted them and the approval's fingerprint (`bind_forget_all`) did not cover them: a copy set aside while the
+question waited was deleted on that "approve". BASE deleted them at tier 0 with no question. **Old behaviour.** The
+question: "I will forget everything I keep about the work in hand: 1 remembered item, and this session's folder,
+file, options and likes." whether copies are on disk or not; the binding covers the remembered items only.
+**New behaviour.** When copies are on disk (`ContextStore.set_aside_left`), the question ends ", and the damaged
+copies of the memory file I had set aside." (the reply's own words: no new word is spoken); with none, it is word for
+word as before. The binding covers the copies too (their names and sizes, hashed with the items' fingerprint; with no
+copies the fingerprint is exactly the items' one, so every existing pin holds): a copy that appears, goes or changes
+while the question waits ends the approval with the same FORGET_CHANGED reply as a changed memory, and nothing is
+forgotten. **Alternatives.** Count the copies in the question (rejected: the reply does not count them, and the
+preview says exactly what the reply will); leave the copies out of `forget_all` (rejected: they hold remembered
+items, and "everything I keep" must cover them). **Regression tests (first, failing).**
+`DamageTests::test_forget_the_context_names_the_set_aside_copies_in_its_question`,
+`DamageTests::test_a_copy_set_aside_after_the_question_is_not_deleted_on_that_approve`; the question without copies
+stays pinned by `tests/test_confirm_forgets.py` CASES and `tests/test_fileagent.py:114`; tier, hands-free and
+read-only rules are unchanged.
