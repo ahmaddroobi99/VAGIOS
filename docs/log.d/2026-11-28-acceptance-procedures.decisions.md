@@ -38,3 +38,15 @@
   of panel.PAUSED_LINE ("The microphone is on.").
 - Evidence: Mic10Tests fail at the branch's previous commit 94759d6d, as expected (notes mic10-red.txt), and run
   without failure on the branch (notes mic10-green.txt).
+
+## D3. The checklist and the changelog name the controls as the window shows them (D6 rest)
+
+- Decision: every "Quit Voice OS" in docs/HARDWARE_ACCEPTANCE_CHECKLIST.md (five places) and CHANGELOG.md ("Upgrading")
+  now reads Settings → **Quit Layla** (panel.py: `Gtk.Button(label="Quit Layla")`); "Turn Listen on" reads
+  Settings → **Hands-free: listen for commands** (the CheckButton's label); section 0.1 says the applications-menu entry
+  is **Layla** (lifecycle.entry_text, `Name=Layla`). Where "Voice OS" names the program (start Voice OS again), it is
+  kept: the program and its folder keep that name (README).
+- Alternatives: a list of controls in the checklist's preface (more to read, and the steps would still be wrong).
+- Reason: the owner follows these steps at the desktop and must find each control by the words on the screen.
+- Evidence: ControlNameTests reads the labels from panel.py and the entry name from lifecycle.entry_text; it fails at
+  d1cdfdfe (notes d6-red.txt) and runs without failure after the change (notes d6-green.txt).

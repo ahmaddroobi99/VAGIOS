@@ -51,11 +51,12 @@ at the end maps all twenty back.
    touches only eight files under `docs/`, so the code is that of 4b3efc8, the build FINAL was written against.
    The safety fixes REQ-P7-001 to 005 are in `main` since e1b9358.
 3. **Check the running instance is that build.** `tail -n 3 state/logs/panel.log`: the last "Voice OS started" line
-   must be later than the commit's time. If it is older, quit it (details window, Settings, Quit Voice OS) and start
-   it from the applications menu, or with `cd /home/ahmad/Desktop/OS && ./voice-os`. Start from the menu, not from
+   must be later than the commit's time. If it is older, quit it (details window, Settings → **Quit Layla**) and
+   start it from the applications menu (its entry is **Layla**), or with `cd /home/ahmad/Desktop/OS && ./voice-os`. Start from the menu, not from
    VS Code's terminal (GUIDE section 1; an AppArmor rule there blocks the browser's player controls).
 4. **One instance.** `./voice-os memory` lists every Voice OS process; one window is expected.
-5. Show the details window (right-click the orb). Turn Listen on: the lamp is red while it listens.
+5. Show the details window (right-click the orb). If Settings → **Hands-free: listen for commands** is off, turn it
+   on: the lamp is red while it listens.
 6. **Work from `/home/ahmad/Desktop/OS`.** All `state/...` paths are relative to the checkout that runs.
 
 ### 0.2 Things to have ready
@@ -103,7 +104,7 @@ The raw form is `tail -n 8 state/audit.jsonl | cut -c1-300`; for full evidence t
 - The approval words: tier 2 is `approve`; tier 3 is `approve submit`; `reject` or Stop drops the request; `yes`
   never approves (GUIDE section 5).
 - Stop (the button in the details window, or Escape there) is always the recovery. If a window is in a bad state,
-  quit Voice OS from Settings and start it from the menu.
+  quit with Settings → **Quit Layla** and start it from the menu.
 - A spoken "stop" is **not** heard while a command runs (audit finding speech-01, deferred to Phase 8). Use the Stop
   button for anything running. A spoken "stop" works while Voice OS waits for an approval.
 - Say "AIOS" first (hands-free), or hold Space in the details window and speak without the name.
@@ -168,7 +169,7 @@ need the pairing from 1.1, and 1.6 needs the Voice OS window closed.
   2. Open the add-on's options. If it says "Not paired.", run `./voice-os bridge pair` and save the line again.
   3. Wait 10 seconds and reopen the options page.
   4. On a page with an icon button say "AIOS, what can I click".
-  5. Quit Voice OS, wait 10 seconds and look at the options page again; start Voice OS again.
+  5. Quit with Settings → **Quit Layla**, wait 10 seconds and look at the options page again; start Voice OS again.
 - **Should happen:** step 3: "Paired with Voice OS on port 47863. Voice OS proved it has the pairing token, so the
   add-on answers it." Step 4: named icon buttons, as in HW-1.1. Step 5: "... Nothing answers on that port: Voice OS
   is not running, or its bridge is off.", and the first line again within about 10 seconds of the restart.
@@ -431,7 +432,7 @@ MIC-06 is in sitting 4 (HW-4.2), with the Stop button.
 - **Steps:**
   1. "AIOS, search the web for kalman filter"; "open the second result"; "summarize this page".
   2. "AIOS, what do you remember." Expect the search and the page opened, by title.
-  3. Quit Voice OS (Settings, Quit Voice OS) and start it from the menu.
+  3. Quit with Settings → **Quit Layla** and start it from the menu.
   4. "AIOS, what do you remember." The page is still named. "AIOS, open it again." A new tab opens that page.
   5. "AIOS, forget that." Then "AIOS, what do you remember." The page is gone.
   6. `strings state/context.sqlite3 | grep -i kalman` prints nothing for the forgotten item.
@@ -553,7 +554,7 @@ MIC-06 is in sitting 4 (HW-4.2), with the Stop button.
 - **Prerequisites:** the microphone. A spreadsheet with two sheets, `Sheet1` and `Budget`, open in LibreOffice Calc
   (or in Google Sheets in Firefox), with cells you may type into. Field and sheet resume exist only in the
   open-microphone mode `./voice-os listen` (`src/voice_os/dictate.py`; the writing target is kept in
-  `state/session.json`, so it survives a restart). Quit the Voice OS window first (Settings → **Quit Voice OS**), so
+  `state/session.json`, so it survives a restart). Quit the Voice OS window first (Settings → **Quit Layla**), so
   only one program listens.
 - **Steps:**
   1. In a terminal: `cd /home/ahmad/Desktop/OS && ./voice-os listen`. Wait for "Layla is listening. Say Layla, then
@@ -898,7 +899,7 @@ be paired for any check here.
   1. "AIOS, autopilot open my documents folder and tell me what windows are open".
   2. Press Pause in the details window as soon as it starts ("Paused the plan after 1 of N steps ..."). If it
      finished first, repeat (the middle state is a timing matter).
-  3. `ls -l state/autopilot.json`. Quit Voice OS (Settings, Quit Voice OS) and start it from the menu.
+  3. `ls -l state/autopilot.json`. Quit with Settings → **Quit Layla** and start it from the menu.
   4. "AIOS, task history" and "AIOS, continue the plan". Expect a question naming what is done and what is next; a
      step that was running is "... was running when it stopped and may have happened; check it first. Say approve to
      continue from step N, or reject."

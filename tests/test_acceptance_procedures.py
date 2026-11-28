@@ -145,3 +145,30 @@ class Mic10Tests(unittest.TestCase):
                 self.assertIn("Pause does not turn the microphone off", text)
                 self.assertNotIn("pause turns the microphone off", text.lower())
                 self.assertNotIn("stops microphone processing", text)
+
+
+class ControlNameTests(unittest.TestCase):
+    """D6: the checklist and the changelog name the window's controls and the menu entry as the screen shows them
+    (panel.py's labels, lifecycle.entry_text's Name=)."""
+
+    def test_the_checklist_names_controls_as_the_screen_does(self) -> None:
+        from voice_os.lifecycle import entry_text
+
+        source = (ROOT / "src" / "voice_os" / "panel.py").read_text(encoding="utf-8")
+        labels = set(re.findall(r'Gtk\.(?:Button|CheckButton|Expander)\(label="([^"]+)"\)', source))
+        labels |= set(re.findall(r'set_label\("([^"]+)"\)', source))
+        self.assertIn("Quit Layla", labels)
+        entry = re.search(r"^Name=(.+)$", entry_text(Path("/x/voice-os"), autostart=False), re.MULTILINE)
+        assert entry is not None
+        for path in (CHECKLIST, ROOT / "CHANGELOG.md"):
+            text = " ".join(path.read_text(encoding="utf-8").split())
+            with self.subTest(path=path.name):
+                for stale in ("Quit Voice OS", "Turn Listen on"):
+                    self.assertFalse(stale in text, f"{path.name} still says {stale!r}")
+                named = re.findall(r"Settings → \*\*([^*]+)\*\*", text)
+                self.assertTrue(named, f"{path.name} names no Settings control")
+                for name in named:
+                    self.assertIn(name, labels, f"{path.name} names a control the window does not have: {name!r}")
+        checklist = " ".join(CHECKLIST.read_text(encoding="utf-8").split())
+        wanted = f"applications menu (its entry is **{entry.group(1)}**)"
+        self.assertTrue(wanted in checklist, f"the checklist does not say {wanted!r}")

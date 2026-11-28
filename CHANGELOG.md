@@ -39,8 +39,8 @@ integrator adds them when it lands this branch.
 ## Upgrading
 
 From any earlier checkout to 1.0.0. No dependency changed (`vosk==0.3.45`, `anthropic==1.15.0`; the build requirement
-`setuptools==84.1.0`), and nothing is installed or downloaded by Voice OS. Close Voice OS first (Settings → **Quit Voice
-OS**), and copy `state/` aside: the migrations below run when Voice OS opens each file and do not copy it first.
+`setuptools==84.1.0`), and nothing is installed or downloaded by Voice OS. Close Voice OS first (Settings → **Quit
+Layla**), and copy `state/` aside: the migrations below run when Voice OS opens each file and do not copy it first.
 
 The `.venv`'s editable install still carries the old number in its metadata (`voice_os-0.1.0.dist-info`) until the
 package is installed again (`.venv/bin/python -m pip install -e .`, which needs Ahmad's word). Nothing in `src/` or

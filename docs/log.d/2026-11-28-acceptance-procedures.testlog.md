@@ -14,3 +14,9 @@
   (no quoted phrase in the guide's MIC-10; its title says the microphone is turned off). Expected red.
 - `python -m pytest -q tests/test_acceptance_procedures.py tests/test_release_docs.py`: 21 passed, 61 subtests passed. PASS.
 - Live MIC-10 / HW-2.3 at the desktop: MANUAL-PENDING (the four numbered steps in docs/PHASE7_MICROPHONE_ACCEPTANCE.md).
+
+## D6 rest (control names)
+
+- `python -m pytest -q tests/test_acceptance_procedures.py -k ControlName` with the documents as at d1cdfdfe: FAIL
+  ("Quit Voice OS" in both files; no menu entry name). Expected red.
+- `python -m pytest -q tests/test_acceptance_procedures.py tests/test_release_docs.py`: 22 passed, 63 subtests passed. PASS.
