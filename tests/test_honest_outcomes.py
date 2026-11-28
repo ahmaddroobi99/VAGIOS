@@ -1,0 +1,148 @@
+"""Voice OS records and says only what it knows (batch W5-C, honest-outcomes; the owner's rule that nothing is
+reported as done or verified without evidence).
+
+- A step that may have acted after its time limit is UNKNOWN: never FAILED, never tried again, and its reply does
+  not offer to try again as if nothing had happened (A5).
+
+Steps are fake capabilities on the fake desktop, or plain orchestrator hooks; nothing touches the real desktop.
+"""
+
+from __future__ import annotations
+
+import ast
+import time
+import unittest
+from pathlib import Path
+
+from tests.faults import FAKE_CONTRACT
+from tests.gateways import memory_gateway
+from tests.test_m1 import Desk
+from tests.test_m2 import step
+from tests.test_supervise import Flaky, _spec
+from voice_os import runtime as runtime_module
+from voice_os.cancel import CancelToken
+from voice_os.contracts import Outcome, classify, result_from_records
+from voice_os.registry import Capability
+from voice_os.runtime import PART_WAY_EVIDENCE, Runtime
+from voice_os.task import Task
+from voice_os.taskstore import TaskStore
+
+# Every evidence string voice_os.runtime writes into a step's record, by whether the step may have acted. A new one
+# fails test_every_runtime_evidence_string_is_named until it is put in one of these two sets.
+MAY_HAVE_HAPPENED = frozenset({
+    "timeout", "error", PART_WAY_EVIDENCE,
+    # Its worker was refused its notes write after its limit: it did its work then (Runtime._once, Runtime._late).
+    "outcome unknown after its time limit",
+    # The rows a worker writes when it ends after its step was reported timed out (Runtime._late): one that finished
+    # did act; one that stopped at its own check after the limit may have acted before it.
+    "finished after its time limit; not verified", "ended after its time limit",
+})
+DID_NOT_ACT = frozenset({
+    "spec no longer matches the registry", "target changed", "cancelled", "15s", "rejected", "unknown capability",
+    "blocked", "dry run", "waiting", "target unavailable", "nothing to do", "read only", "effect log unavailable",
+    "not run", "still running", "context stale", "gateway {}", "approval {}", "scheduled {} tier {}, now {} tier {}",
+})
+
+
+def _strings(node: ast.AST) -> set[str]:
+    """The evidence strings an expression can be: its literals, both arms of a conditional, either side of an or, a
+    runtime module constant it names, and an f-string as its literal parts with {} for each value."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return {node.value}
+    if isinstance(node, ast.IfExp):
+        return _strings(node.body) | _strings(node.orelse)
+    if isinstance(node, ast.BoolOp):
+        return set().union(*(_strings(value) for value in node.values))
+    if isinstance(node, ast.JoinedStr):
+        return {"".join(part.value if isinstance(part, ast.Constant) else "{}" for part in node.values)}
+    if isinstance(node, ast.Name):
+        value = getattr(runtime_module, node.id, None)
+        return {value} if isinstance(value, str) else set()
+    if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+        value = getattr(getattr(runtime_module, node.value.id, None), node.attr, None)
+        return {value} if isinstance(value, str) else set()
+    return set()
+
+
+def runtime_evidence() -> set[str]:
+    """Collected from the code of voice_os.runtime, so a new evidence string cannot be forgotten: every ``evidence=``
+    of a call, every assignment to ``evidence`` (alone or in a tuple), and the evidence each return of ``_once``
+    gives (its third element)."""
+    tree = ast.parse(Path(runtime_module.__file__).read_text(encoding="utf-8"))
+    found: set[str] = set()
+    for function in ast.walk(tree):
+        if not isinstance(function, ast.FunctionDef):
+            continue
+        for node in ast.walk(function):
+            if isinstance(node, ast.Call):
+                found |= set().union(*(_strings(word.value) for word in node.keywords if word.arg == "evidence"))
+            elif isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "evidence":
+                        found |= _strings(node.value)
+                    elif isinstance(target, ast.Tuple) and isinstance(node.value, ast.Tuple):
+                        found |= set().union(*(_strings(value) for name, value in zip(target.elts, node.value.elts, strict=False)
+                                               if isinstance(name, ast.Name) and name.id == "evidence"))
+            elif (function.name == "_once" and isinstance(node, ast.Return) and isinstance(node.value, ast.Tuple)
+                  and len(node.value.elts) == 3):
+                found |= _strings(node.value.elts[2])
+    return found
+
+
+def _wait_for(condition, seconds: float = 3.0) -> bool:
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if condition():
+            return True
+        time.sleep(0.01)
+    return condition()
+
+
+class TimeLimitTests(unittest.TestCase):
+    def test_every_runtime_evidence_string_is_named(self):
+        found = runtime_evidence()
+        # The walk finds the strings this batch is about: if it found none, it would prove nothing.
+        self.assertTrue({"timeout", "outcome unknown after its time limit", "ended after its time limit"} <= found)
+        self.assertEqual(found - MAY_HAVE_HAPPENED - DID_NOT_ACT, set(),
+                         "a new evidence string in voice_os.runtime: say whether the step may have acted")
+        self.assertEqual(MAY_HAVE_HAPPENED & DID_NOT_ACT, set())
+
+    def test_every_may_have_happened_evidence_is_unknown(self):
+        for evidence in sorted(MAY_HAVE_HAPPENED):
+            with self.subTest(evidence=evidence):
+                record = {"capability": "x", "approval": "not_required", "verified": False, "evidence": evidence}
+                self.assertIs(classify(record), Outcome.UNKNOWN)
+
+    def test_a_step_whose_notes_write_came_after_its_limit_is_unknown(self):
+        def run(_arguments: dict[str, str], ctx) -> str:
+            ctx.cancel.check()
+            time.sleep(0.25)
+            # Its work is done; the notes write after it is refused (StepNotes): what it did may have happened.
+            ctx.notes["made"] = ("folder", "/tmp/never", "")
+            return "Made the folder."
+
+        slow = Capability("inspect_active_window", 0, 0.1, 0, False, frozenset(), run,
+                          lambda *_: (True, ""), **FAKE_CONTRACT)
+        runtime = Runtime(Desk(), CancelToken(), capabilities={"inspect_active_window": slow}, gateway=memory_gateway())
+        said = runtime.execute(Task("t", "Make a folder.", 0, [step("inspect_active_window", {})]))
+        self.assertIn("it may have finished just after", said)
+        self.assertTrue(_wait_for(lambda: bool(runtime.audit.records)))
+        self.assertEqual(runtime.audit.records[-1]["evidence"], "outcome unknown after its time limit")
+        self.assertIs(result_from_records(runtime.audit.records, said).outcome, Outcome.UNKNOWN)
+
+    def test_a_step_that_ran_out_of_time_is_not_retried(self):
+        # An idempotent tier 0 step whose words would class it as a page that may load on a second try: the
+        # orchestrator's recovery would try it again if it read FAILED.
+        flaky = Flaky("The page did not load in time, and it may have finished just after.", 1, _spec(tier=0),
+                      evidence="outcome unknown after its time limit")
+        store = TaskStore(None)
+        said = flaky.orchestrator(store).start("goal", ["open git hub", "open its read me"])
+        self.assertEqual(flaky.ran, ["open git hub"])
+        self.assertEqual(flaky.slept, [])
+        self.assertNotIn("try again", said)
+        self.assertNotIn("resume the task", said)
+        self.assertIn("I could not confirm it, so I stopped and will not repeat it.", said)
+
+
+if __name__ == "__main__":
+    unittest.main()

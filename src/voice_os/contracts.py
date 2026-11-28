@@ -86,6 +86,10 @@ _UNCONFIRMED = frozenset({
     "form still there after submit", "form gone, no new title after submit", "form not read after submit",
     # RFC-01's effect guard refused a later effect of a step that had started (enforce mode, A9; voice_os.authgate).
     "permission ended part way",
+    # A step's worker past its time limit (voice_os.runtime.Runtime._once and _late): refused its notes write after
+    # its work, it finished unchecked, or it stopped at its own check after acting for its whole limit. Each may
+    # have acted; tests/test_honest_outcomes.py collects every evidence the runtime writes so none is forgotten.
+    "outcome unknown after its time limit", "finished after its time limit; not verified", "ended after its time limit",
 })
 
 
