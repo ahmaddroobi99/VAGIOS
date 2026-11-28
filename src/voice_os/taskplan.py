@@ -110,6 +110,9 @@ class PlanStep:
     # What its words may reveal: the kinds of the request the model answer that wrote them answered (voice_os.consent,
     # GATE-2 fix round 2); None when unknown, read as every kind.
     kinds: frozenset[str] | None = None
+    # The person said approve to this step's own words after Voice OS asked about it (voice_os.stepcheck.ask_first);
+    # kept in memory only, so a plan continued after a restart asks again.
+    approved: bool = False
 
     @property
     def approval(self) -> str:

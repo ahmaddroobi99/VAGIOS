@@ -85,6 +85,103 @@ def check_step(item: Any, plan: Callable[[str], Any]) -> Checked | str:
     return Checked(phrase, tier, step.capability, capability.idempotent, spec_from(task, phrase, tier, capability))
 
 
+# B1 (panel B, 2026-11-27; docs/log.d/2026-11-27-untrusted-steps.decisions.md D1): what a step can do that a page's
+# words must never start unasked: run a command line, or reach out (a search, an address, a program).
+_REACHES = frozenset({"network", "spawn"})
+# Arguments the fixed planner fills from its own grammar (a result's number, one of its own words), which cannot carry a
+# word of a page or a file (a number of seconds too); every other argument is the step's own words.
+_GRAMMAR = frozenset({"index", "action", "kind", "change", "seconds"})
+
+
+def _read(step: Any) -> frozenset[str]:
+    """The text Voice OS read that the model answer which wrote ``step`` was shown: every kind beyond the person's own
+    words and window titles (unknown: every kind)."""
+    from voice_os.consent import FREE, step_kinds
+
+    return step_kinds(step) - FREE
+
+
+def _line(step: Any) -> str:
+    spec = getattr(step, "spec", None)
+    line = str(spec.arguments.get("line", "")) if spec is not None else ""
+    return line or str(step.phrase).removeprefix("run command ")
+
+
+def _free_words(step: Any) -> list[str]:
+    """The words a step chose itself: a command line's (without the flags its allowlist rule names exactly), a
+    capability's argument values (without the planner's own grammar: a step that only picks among what is shown has
+    none), or, for a capability that takes no arguments, its phrase without its action verb."""
+    from voice_os.taskplan import _ACTIONS, words
+
+    if step.capability == RUN_COMMAND:
+        checked = parse_line(_line(step))
+        if isinstance(checked, str):
+            return ["?"]
+        flags = {flag for flag in checked.rule.flags if not flag.endswith("*")}
+        return words(" ".join(token for token in checked.argv
+                              if token not in flags and not re.fullmatch(r"-\d{1,4}", token)))
+    spec = getattr(step, "spec", None)
+    if spec is None or not spec.arguments:
+        return [word for word in words(str(step.phrase or step.text)) if word not in _ACTIONS]
+    bound = CAPABILITIES[spec.capability].bound_arguments if spec.capability in CAPABILITIES else frozenset()
+    return words(" ".join(str(value) for key, value in spec.arguments.items() if key not in _GRAMMAR | bound))
+
+
+def _stems(found: list[str]) -> set[str]:
+    """Words compared with their plural ending gone (taskplan.words drops an "s": "repositories" and "repository")."""
+    return {word[:-2] + "y" if word.endswith("ie") else word for word in found}
+
+
+def _reaches(step: Any) -> bool:
+    capability = CAPABILITIES.get(step.capability)
+    return step.capability == RUN_COMMAND or (capability is not None and not _REACHES.isdisjoint(capability.effects))
+
+
+def must_ask(goal: str, step: Any) -> str:
+    """Why ``step`` must wait for the person's approve before it runs, or "" (D1): a step below tier 2 (tiers 2 and 3
+    ask already, in the step's words) that runs a command line or reaches out, which a model wrote after it was shown
+    text Voice OS read, and whose own words the person did not all say."""
+    from voice_os.consent import SPOKEN
+    from voice_os.taskplan import words
+
+    if step.kind == "decide" or step.approved or step.tier >= 2 or not _reaches(step):
+        return ""
+    read = _read(step)
+    if not read or _stems(_free_words(step)) <= _stems(words(goal)):
+        return ""
+    shown = sorted(SPOKEN.get(kind, kind.replace("_", " ")) for kind in read)
+    named = (shown[0] if len(shown) == 1 else " and ".join(shown) if len(shown) == 2 else
+             "text Voice OS read on this computer")
+    return f"the model wrote it after reading {named}, and you did not ask for it in your own words"
+
+
+def ask_first(self: Any, session: Any, step: Any) -> str | None:
+    """None when ``step`` may run now; else the plan waits and the person is asked, in the step's own words, through
+    the actor's plan question (Hooks.ask, decided and recorded by the gateway). Approve runs that step at its own tier
+    and the plan goes on; reject runs nothing. With no way to ask, the step is not run and the plan ends (fail
+    closed). ``self`` is the Autopilot: this is its own step, moved out of voice_os.autopilot, which must not
+    grow, and its question is the hooks' (tests/test_consent_fixes.QUESTION_ASKS: a question, never a model)."""
+    reason = must_ask(session.goal, step)
+    if not reason:
+        return None
+    steps = session.plan.steps
+    named = f"Step {steps.index(step) + 1}, {step.phrase or step.text}: {reason}"
+    if self.hooks.ask is None:
+        session.refused.append(step.id)
+        return str(self._finish(session, f"I did not run it. {named}, and I cannot ask you to approve it here."))
+
+    def approved() -> str:
+        if self.last is not session or self.paused is not None or step not in steps:
+            return "That plan was replaced, so I did not continue it."
+        step.approved = True
+        return str(self._go_on(session, steps.index(step)))
+
+    session.state = "waiting"
+    session.note(step.id, "waiting for approve")
+    self.save(session)
+    return str(self.hooks.ask(f"{named}. Say approve to run it, or reject.", approved))
+
+
 def actor_step(phrase: str) -> Checked | None:
     """Phrases the actor itself handles that a plan may use: the bounded fix job (it asks its own approve),
     starting dictation, and the clock. Anything else the fixed planner does not know is refused."""

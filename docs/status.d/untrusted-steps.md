@@ -1,0 +1,14 @@
+# untrusted-steps (W5-S, branch authz/untrusted-steps, base 35652896)
+
+Completion run 2026-11-25, wave 5, security review lens B (2026-11-27): B1, B2 release-blocking, B3 medium.
+Decisions: docs/log.d/2026-11-27-untrusted-steps.decisions.md. Test log: docs/log.d/2026-11-27-untrusted-steps.testlog.md.
+
+| Item | Requirement | Test | State |
+|---|---|---|---|
+| B1 a step written after reading text asks before it runs a command or reaches out | DIRECTIVE_4 Phase 5; AGENTS.md section 4; SEC-002 | tests/test_untrusted_steps.py InjectedStepsAskTests, OwnWordsRunTests; tests/test_ws_recovery.py ReplanBoundTests (pin moved) | done |
+| B2 a command that prints project content is project files | USER_GUIDE "With cloud_files no nothing of a project leaves"; AUTONOMY.md cloud_files row | tests/test_untrusted_steps.py ProjectFileOutputTests; tests/test_commands.py | not started |
+| B3 delete-named targets are tier 3 | AGENTS.md section 6 | tests/test_commands.py | not started |
+| MANUAL-PENDING for Ahmad | live page with an instruction | testlog, numbered steps | written with B1 |
+
+Code: src/voice_os/stepcheck.py (must_ask, ask_first), src/voice_os/autopilot.py (two call sites, no growth),
+src/voice_os/taskplan.py (PlanStep.approved).

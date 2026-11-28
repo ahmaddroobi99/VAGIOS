@@ -252,7 +252,23 @@ class ReplanBoundTests(unittest.TestCase):
                               {"id": "s2", "part": 2, "do": "play the second video", "needs": ["s1"]}]}
                    for word in words]
         model = Scripted(ENGINE_FULL, *replans)
-        said = Autopilot(model, runs.hooks()).start(ENGINE_GOAL)
+        # W5-S B1 (coordinator's answer 1, 2026-11-27): a replanned search is written after the model was shown text
+        # (this scripted model's answers carry no kinds, read as every kind), so one whose words the person did not
+        # say asks first. The person says approve to each; every such question is recorded and pinned below.
+        asked: list[str] = []
+
+        def ask(question: str, action: Any) -> str:
+            asked.append(question)
+            return str(action())
+
+        hooks = runs.hooks()
+        hooks.ask = ask
+        said = Autopilot(model, hooks).start(ENGINE_GOAL)
+        not_the_persons = [f"search you tube for kalman filter {word}" for word in words[:autopilot.MAX_REPLANS]
+                           if word not in ENGINE_GOAL]
+        self.assertEqual(len(asked), len(not_the_persons), asked)  # one question per such search that ran, no more
+        for search, question in zip(not_the_persons, asked, strict=True):
+            self.assertIn(search, question)
         self.assertEqual(len(runs.calls), 1 + autopilot.MAX_REPLANS)  # the first round and one per replan, no more
         self.assertEqual(runs.calls[1:], [[f"search you tube for kalman filter {word}", "play the second video"]
                                           for word in words[:autopilot.MAX_REPLANS]])

@@ -59,7 +59,7 @@ from voice_os.consent import (HALTED, WORDS, Part, Prompt, answer_kinds, block, 
 from voice_os.contracts import ActionSpec
 from voice_os.llm import for_purpose, scrub
 # A model's step checked into its phrase, tier, tool and ActionSpec; imported from here by older callers and tests.
-from voice_os.stepcheck import Checked, check_step
+from voice_os.stepcheck import Checked, ask_first, check_step, must_ask
 from voice_os.taskplan import (CHECK_SYSTEM, DECIDE_SYSTEM, PLAN_SYSTEM, REPLAN_SYSTEM, PlanStep, TaskPlan, build_plan,
                                checker_words, depends_on, goal_problems, parse_json, read_steps, summary_file_problems)
 from voice_os.paths import write_private
@@ -636,14 +636,16 @@ class Autopilot:
             if step.id in session.blocked or step.id in session.failed:
                 session.position += 1
                 continue
+            # A step written after reading a page asks first when it runs a command or reaches out (stepcheck, B1).
+            stop = self._decide(session, step) if step.kind == "decide" else ask_first(self, session, step)
+            if stop is not None:
+                return stop
             if step.kind == "decide":
-                stop = self._decide(session, step)
-                if stop is not None:
-                    return stop
                 continue
             segment: list[PlanStep] = []
             for later in plan.steps[session.position :]:
-                if later.kind == "decide" or later.id in session.blocked or len(segment) >= SEGMENT:
+                if later.kind == "decide" or later.id in session.blocked or len(segment) >= SEGMENT or must_ask(
+                        session.goal, later):
                     break
                 segment.append(later)
             if session.steps_run + len(segment) > MAX_TOTAL_STEPS:
@@ -700,8 +702,6 @@ class Autopilot:
                 continue
             if state in {"failed", "running"}:
                 session.steps_run += 1
-                failed_at = offset
-                break
             failed_at = offset
             break
         if failed_at is None:

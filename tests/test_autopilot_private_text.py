@@ -570,6 +570,10 @@ class LocalOnlyTests(PrivateTextTestCase):
                                             {"do": "read this page"})
         rig.local_answers["check"] = CHECKED
         said = rig.say("autopilot show my notes and read this page")
+        # W5-S B1: the local model planned the command after reading the screen's words, and "cat" is not the
+        # person's word, so it waits for approve first (tests/test_untrusted_steps.py); then the plan runs as before.
+        self.assertIn("Say approve to run it", said)
+        said = rig.say("approve")
         self.assertIn(EVERY_PART, said)
         self.assertEqual(rig.cloud(), [])
         self.assertEqual([sent.kind for sent in rig.locally()], ["plan", "check"])
