@@ -52,7 +52,8 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from voice_os import recovery
-from voice_os.contracts import APPROVALS, VERIFY_LEVELS, ActionResult, ActionSpec, Outcome, result_from_records
+from voice_os.contracts import (APPROVALS, STOPPED_PART_WAY, VERIFY_LEVELS, ActionResult, ActionSpec, Outcome,
+                                result_from_records)
 from voice_os.snapshot import ContextSnapshot
 from voice_os.taskstore import Budget, StepCheckpoint, StoredTask, TaskStore
 
@@ -317,6 +318,11 @@ class Orchestrator:
                 done.append(said)
                 previewed = True
                 continue
+            if records and STOPPED_PART_WAY in result.evidence:
+                # Stop came while this step ran: it may have acted, so it stays "running" (may have happened), never
+                # failed, and the cancelled task is not offered for resume (decision H4a of honest-outcomes).
+                self.store.move(task, "cancelled", self.hooks.screen())
+                return f"Stopped during step {index + 1} of {total}. It may have taken effect."
             if records and result.outcome is Outcome.UNKNOWN:
                 # A timeout also trips the stop token; this was not the person saying stop. Left "running": unknown.
                 self.store.move(task, "failed", self.hooks.screen())

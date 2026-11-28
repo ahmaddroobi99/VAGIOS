@@ -8,6 +8,7 @@ Branch `fix/honest-outcomes` from `1f8a62e1` (the integration branch after W2-0a
 | A5 | outcome verification: a step that may have acted after its time limit is UNKNOWN | `tests/test_honest_outcomes.py::TimeLimitTests` (4 tests) | done |
 | A3 | keys whose effect is not seen are delivered, not proved | none committed (tried: `a3-tried.patch` in the notes) | deferred: decision H2b |
 | N-tasks-2 | a self-reported result is not logged "proved" | `::SelfReportedTests` (3 tests) | done: decision H3a |
-| N-tasks-1 | a Stop during a step names it and says it may have acted | `::StopTests::test_a_stop_during_a_step_names_the_step_and_says_it_may_have_acted` | open |
+| N-tasks-1 | a Stop during a step names it and says it may have acted | `::StopTests` (4 tests) | done: decision H4a |
+| false successes (DIRECTIVE_11 §6) | each case of the owner's list has a test | named in decision H5 | open |
 
-Next step: N-tasks-1 (decision H4a), then the owner's list of false successes. Resource use: unit tests only, no measurement needed.
+Next step: the owner's list of false successes (decision H5). Resource use: unit tests only, no measurement needed.

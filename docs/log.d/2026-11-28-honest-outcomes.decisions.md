@@ -104,3 +104,34 @@ in the effect log today, and after the change. A pin moves towards saying less, 
 - Alternatives: verification "" with the level in `verify_level` (no claim, but a reader must infer it: the
   coordinator preferred an explicit word); "not_proved" (means its check did not prove it, which a reader reads
   as failed: rejected).
+
+## H4a. N-tasks-1 settled: a Stop while a step's effect ran is recorded on that step as may-have-acted
+
+- Today. Stop while a step's capability is running (`Runtime._once`: the run returns or raises after the token was
+  cancelled) raises `Cancelled`; `Runtime._stopped` logs one row with no step (`step_id` "", no capability),
+  approval `cancelled`, evidence `cancelled`, so `contracts.classify` reads it CANCELLED (the console counts a
+  cancel). The person hears "Stopped." for a single command. In a task the orchestrator marks the running step
+  `failed`, the task `cancelled`, and says "Stopped after K of N steps." (K counts the steps done before it, so the
+  stopped step reads as not done, and `failed` reads as "it did not happen"). The effect log is right already
+  (`cancelled` with execution `cancelled`, or `unknown` for a notes write after the work; the gateway's record).
+- After. When the step's run had begun (its grant's `executing` block was entered and `capability.run` called), the
+  row names the step (`step_id`, `capability` and its contract keys, as every step row) with evidence
+  `stopped while it ran` (`contracts.STOPPED_PART_WAY`, in `_UNCONFIRMED`), approval still `cancelled`, verified
+  false; `classify` reads that evidence UNKNOWN before it looks at the approval, so the lamp says Unconfirmed, not
+  Cancelled. A single command still says "Stopped." (or what a file batch said it left done). In a task the
+  orchestrator says "Stopped during step 2 of 3. It may have taken effect.", leaves that step `running` (the task
+  store's "may have happened", as after an UNKNOWN step), and moves the task `cancelled`.
+- Kept. A Stop that came before the run began (before the gateway's attempted record, between steps, while an
+  approval was asked, the gateway refusing a stopped grant) is still the plain row with no step, CANCELLED, and the
+  task still says "Stopped after K of N steps." with the step marked `failed` as before.
+- Resume: unchanged, none. The task is `cancelled`, which `TaskStore.resumable` does not offer (`RESUMABLE` is
+  interrupted, failed, awaiting approval). A resume would run the stopped step again, and it may have acted: in
+  doubt, no resume (the section's rule). The person can say the step again after checking it.
+- Alternatives: approval of the step's own run (`auto`, `spoken`) with the new evidence (the row would then not
+  say Stop came; rejected); a flag on the runtime set before the raise (state that outlives a Cancelled caught
+  elsewhere; rejected for a `Cancelled` subclass that carries the step, `runtime.StoppedDuring`); marking the step
+  `failed` with the new words (the task list would still say it did not happen; rejected).
+- Moved pin (found by the focused run, `n1-focused.txt`): `tests/test_browse.py::StepTests::test_stop_during_a_step_ends_the_run`
+  ("Stopped after 1 of 3 steps." → "Stopped during step 2 of 3. It may have taken effect."): its Stop comes after
+  the click of step 2 was made, so the old words said the step had not happened when it had. The pin moves towards
+  saying less (it no longer implies the click did nothing); `desk.pasted` and the run's end are unchanged.

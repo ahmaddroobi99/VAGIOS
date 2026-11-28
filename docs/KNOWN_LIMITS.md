@@ -129,8 +129,9 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
 
 - 24 acting capabilities are reported as successful without an effect check (p7-p8 REQ-P8-006.4; pinned by
   `tests/test_c0_ratchets.py::RatchetTests::test_capabilities_that_act_without_an_effect_check_are_only_the_known_ones`).
-- A Stop during a running step is logged without the step and counted as cancelled, not as "may have acted" (p7-p8
-  REQ-P8-006.10).
+- A Stop during a running step is recorded on that step as "may have acted" and a task says "Stopped during step N
+  of M. It may have taken effect."; such a task is not offered for resume, so check the step and ask again (p7-p8
+  REQ-P8-006.10; `tests/test_honest_outcomes.py::StopTests`).
 - After a restart a resumed plan does not reopen the page an earlier step produced (p7-p8 REQ-P8-004.4); a Firefox
   that closed mid-plan is started again only by a step that starts it, with no crash class, headroom check or page
   reopen (REQ-P8-004.5). Nothing re-runs on its own: interrupted tasks wait for you.

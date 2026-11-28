@@ -20,7 +20,7 @@ from voice_os.authgate import ASKS, PART_WAY, UNRECORDED, Gateway, Refused, Stop
 from voice_os.authz import AuthorisationRequest, Decision, Grant, Refusal, Verdict, owner_tier
 from voice_os.commands import RUN_COMMAND, parse_line, spoken_line
 from voice_os.contextstore import ContextStore
-from voice_os.contracts import APPROVALS, STALE_SPEC, ActionSpec, contract_keys, expected, target_for
+from voice_os.contracts import APPROVALS, STALE_SPEC, STOPPED_PART_WAY, ActionSpec, contract_keys, expected, target_for
 from voice_os.dictation import words_digest
 from voice_os.report import PHRASES as REPORT_PHRASES
 from voice_os.cancel import CancelToken, Cancelled, tracking
@@ -61,6 +61,15 @@ class NotesRevoked(Cancelled):
     gateway records its end as unknown, never as cancelled (``may_have_acted``, the C2 review's C2-5)."""
 
     may_have_acted = True
+
+
+class StoppedDuring(Cancelled):
+    """Stop came after ``step``'s run had begun (its grant's effect block was entered): it may have acted before it saw
+    Stop, so Runtime._stopped records it on that step as may-have-acted (N-tasks-1), never as a plain cancel."""
+
+    def __init__(self, step: Step, *said: str) -> None:
+        super().__init__(*said)
+        self.step = step
 
 
 class StepNotes(dict[str, Any]):
@@ -529,6 +538,10 @@ class Runtime:
         said = str(stop) or "Stopped."
         task.status = "cancelled"
         self.plan_text = describe(task)
+        if isinstance(stop, StoppedDuring):
+            # Its run had begun: the row names that step and says it may have acted (contracts: UNKNOWN).
+            self._log(task, stop.step, approval="cancelled", outcome=said, verified=False, evidence=STOPPED_PART_WAY)
+            return said
         self._log(task, None, approval="cancelled", outcome=said, verified=False, evidence="cancelled")
         return said
 
@@ -920,6 +933,7 @@ class Runtime:
                 # limit end them (GATE-3 step 0, entry 85: the runtime's steps were time-limited but untracked).
                 with self.gateway.executing(grant, frozenset(capability.effects), stopped=lambda: token.cancelled and (
                         "stopped" if utterance.cancelled else "timed_out")), tracking(token):
+                    box["began"] = True  # past the gateway's last look at Stop: from here it may act
                     box["said"] = capability.run(step.arguments, self)
             except Stopped:
                 box["cancelled"] = True
@@ -966,7 +980,8 @@ class Runtime:
             overdue = "; finished after its time limit"
         if box.get("cancelled") or self.cancel.cancelled:
             stopped = box.get("cancelled")
-            raise Cancelled(*([stopped] if isinstance(stopped, str) else []))
+            left = [stopped] if isinstance(stopped, str) else []
+            raise StoppedDuring(step, *left) if box.get("began") else Cancelled(*left)
         if box.get("interrupted"):
             # Its permission ended while it ran: some of it may have been done, so it is never called not run.
             return PART_WAY, False, PART_WAY_EVIDENCE

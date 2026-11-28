@@ -30,3 +30,18 @@ Branch `fix/honest-outcomes` from `1f8a62e1`. Raw outputs are in
   tests/test_studio.py tests/test_console_live.py tests/test_e2e_scenarios.py tests/test_single_schedule_cancel.py
   tests/test_step_tokens.py tests/test_c0_ratchets.py tests/test_authgate.py tests/test_m1.py tests/test_m2.py
   tests/test_contracts.py tests/test_orchestrator.py` → 471 passed, 1794 subtests passed (`n2-focused3.txt`). PASS.
+
+## N-tasks-1 (decision H4a)
+
+- Before the change: `pytest -q tests/test_honest_outcomes.py` → 3 failed, 8 passed (`n1-fail.txt`): the
+  may-have-acted evidence classified FAILED; the Stop row had no step (`('', '')`); the task said "Stopped after 1
+  of 3 steps.". FAIL, as expected.
+- After, first run: `pytest -q tests/test_honest_outcomes.py tests/test_browse.py tests/test_orchestrator.py
+  tests/test_supervise.py tests/test_fileops.py tests/test_e2e_scenarios.py tests/test_contracts.py tests/test_m1.py
+  tests/test_m2.py tests/test_c1_contracts.py tests/test_step_tokens.py tests/test_console_live.py
+  tests/test_console_dashboard.py tests/test_effect_events.py tests/test_effect_guard.py
+  tests/test_single_schedule_cancel.py tests/test_actor_gateway.py` → 1 failed, 377 passed (`n1-focused.txt`): the
+  moved pin `tests/test_browse.py::StepTests::test_stop_during_a_step_ends_the_run` (its Stop comes after step 2's
+  click). Pin moved as decision H4a says.
+- After the pin moved and a race-at-the-end test was added: `pytest -q tests/test_honest_outcomes.py
+  tests/test_browse.py` → 38 passed, 15 subtests passed (`n1-focused2.txt`). PASS.

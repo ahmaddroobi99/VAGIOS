@@ -4,6 +4,8 @@ reported as done or verified without evidence).
 - A step that may have acted after its time limit is UNKNOWN: never FAILED, never tried again, and its reply does
   not offer to try again as if nothing had happened (A5).
 - A capability whose result is its own reply is logged "reported", never "proved" (N-tasks-2).
+- A Stop that comes while a step's effect runs is recorded on that step as may-have-acted, and a task says so in
+  plain words (N-tasks-1).
 
 Steps are fake capabilities on the fake desktop, or plain orchestrator hooks; nothing touches the real desktop.
 """
@@ -24,7 +26,8 @@ from tests.test_supervise import Flaky, _spec
 from voice_os import authgate, authz
 from voice_os import runtime as runtime_module
 from voice_os.cancel import CancelToken
-from voice_os.contracts import Outcome, classify, result_from_records
+from voice_os.contracts import STOPPED_PART_WAY, Outcome, classify, result_from_records
+from voice_os.orchestrator import Hooks, Orchestrator
 from voice_os.registry import Capability
 from voice_os.runtime import PART_WAY_EVIDENCE, Runtime
 from voice_os.task import Task
@@ -34,6 +37,8 @@ from voice_os.taskstore import TaskStore
 # fails test_every_runtime_evidence_string_is_named until it is put in one of these two sets.
 MAY_HAVE_HAPPENED = frozenset({
     "timeout", "error", PART_WAY_EVIDENCE,
+    # Stop came while the step's run had begun (Runtime._stopped): it may have acted before it saw the Stop.
+    STOPPED_PART_WAY,
     # Its worker was refused its notes write after its limit: it did its work then (Runtime._once, Runtime._late).
     "outcome unknown after its time limit",
     # The rows a worker writes when it ends after its step was reported timed out (Runtime._late): one that finished
@@ -195,3 +200,81 @@ class SelfReportedTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StopTests(unittest.TestCase):
+    """A Stop that comes while a step's effect runs: its record names the step and says it may have acted, and the
+    task says so in plain words; one that came before the step began says nothing of the kind (N-tasks-1)."""
+
+    def runtime(self, cancel: CancelToken, stop_inside: bool) -> tuple[Runtime, list[str]]:
+        acted: list[str] = []
+
+        def run(_arguments: dict[str, str], ctx) -> str:
+            acted.append("began")
+            if stop_inside:
+                cancel.cancel()  # the person says stop while the step's effect runs
+            ctx.cancel.check()
+            return "Looked."
+
+        fake = Capability("inspect_active_window", 0, 2.0, 0, False, frozenset(), run, lambda *_: (True, "seen"),
+                          **FAKE_CONTRACT)
+        return Runtime(Desk(), cancel, capabilities={"inspect_active_window": fake}, gateway=memory_gateway()), acted
+
+    def test_a_stop_during_a_step_is_recorded_on_that_step_as_may_have_acted(self):
+        cancel = CancelToken()
+        runtime, acted = self.runtime(cancel, stop_inside=True)
+        said = runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})]))
+        self.assertEqual((said, acted), ("Stopped.", ["began"]))
+        record = runtime.audit.records[-1]
+        self.assertEqual((record["step_id"], record["capability"]), ("inspect_active_window", "inspect_active_window"))
+        self.assertEqual((record["verified"], record["evidence"]), (False, STOPPED_PART_WAY))
+        self.assertIs(classify(record), Outcome.UNKNOWN)
+
+    def test_a_stop_that_races_the_end_of_a_step_is_may_have_acted(self):
+        # Stop comes as the step's run returns: its effect is done, so the row is never a plain cancel.
+        cancel = CancelToken()
+
+        def run(_arguments: dict[str, str], _ctx) -> str:
+            cancel.cancel()
+            return "Looked."
+
+        fake = Capability("inspect_active_window", 0, 2.0, 0, False, frozenset(), run, lambda *_: (True, "seen"),
+                          **FAKE_CONTRACT)
+        runtime = Runtime(Desk(), cancel, capabilities={"inspect_active_window": fake}, gateway=memory_gateway())
+        self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])), "Stopped.")
+        record = runtime.audit.records[-1]
+        self.assertEqual((record["step_id"], record["verified"], record["evidence"]),
+                         ("inspect_active_window", False, STOPPED_PART_WAY))
+        self.assertIs(classify(record), Outcome.UNKNOWN)
+
+    def test_a_stop_before_a_step_began_is_still_a_plain_stop(self):
+        cancel = CancelToken()
+        runtime, acted = self.runtime(cancel, stop_inside=False)
+        cancel.cancel()
+        self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])), "Stopped.")
+        self.assertEqual(acted, [])
+        record = runtime.audit.records[-1]
+        self.assertEqual((record["step_id"], record["evidence"]), ("", "cancelled"))
+        self.assertIs(classify(record), Outcome.CANCELLED)
+
+    def test_a_stop_during_a_step_names_the_step_and_says_it_may_have_acted(self):
+        cancel = CancelToken()
+        runtime, acted = self.runtime(cancel, stop_inside=True)
+
+        def run_step(words: str) -> tuple[str, list[dict]]:
+            if words != "look at the window":
+                return f"Did {words}.", [{"capability": "x", "verified": True, "outcome": f"Did {words}.", "tier": 0}]
+            before = len(runtime.audit.records)
+            said = runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})]))
+            return said, list(runtime.audit.records)[before:]
+
+        hooks = Hooks(run=run_step, cancelled=lambda: cancel.cancelled, waiting=lambda: False, drafting=lambda: False)
+        store = TaskStore(None)
+        said = Orchestrator(hooks, store).start("the demo", ["open firefox", "look at the window", "open git hub"])
+        self.assertEqual(said, "Stopped during step 2 of 3. It may have taken effect.")
+        self.assertEqual(acted, ["began"])
+        task = store.recent(1)[0]
+        # The step that may have acted is left "running" (may have happened), never "failed"; the task is cancelled
+        # and, as before, not offered for resume.
+        self.assertEqual((task.status, task.step_states), ("cancelled", ["verified", "running", "pending"]))
+        self.assertIsNone(store.resumable())
