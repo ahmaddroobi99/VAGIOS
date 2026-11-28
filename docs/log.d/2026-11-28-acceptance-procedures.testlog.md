@@ -28,3 +28,13 @@
 - `python -m pytest -q tests/test_acceptance_procedures.py tests/test_release_docs.py tests/test_faults.py`: 30 passed,
   63 subtests passed. PASS.
 - Live HW-1.1a (the challenge with the real add-on) and HW-1.4: MANUAL-PENDING.
+
+## N-controllers-3 (the ROS 2 documentation phrase)
+
+- `python -m pytest -q tests/test_acceptance_procedures.py -k WorkflowTests` with the guides as at 926c6f5d: 2 failed
+  (README.md and USER_GUIDE.md do not give the phrase), 2 passed (the phrases plan search_web_site and open_site on
+  ros_docs, tier 1). Expected red for the documents only.
+- `python -m pytest -q tests/test_acceptance_procedures.py tests/test_release_docs.py tests/test_m6.py tests/test_e2e_scenarios.py`:
+  63 passed, 122 subtests passed (notes ros-green.txt). PASS.
+- Live: say `Layla, search the ros docs for launch files`, see a DuckDuckGo search limited to docs.ros.org in a
+  focused Firefox tab; say `Layla, open ros docs`, see docs.ros.org. MANUAL-PENDING.

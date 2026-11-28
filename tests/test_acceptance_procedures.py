@@ -193,3 +193,45 @@ class BridgeLimitTests(unittest.TestCase):
             self.assertFalse(stale in check, f"HW-1.4 still says {stale!r}")
         for said in ("did not answer in time", "is not connected"):
             self.assertTrue(said in check, f"HW-1.4 does not say {said!r}")
+
+
+# Workflow 02, "search ROS 2 documentation", as README.md and docs/USER_GUIDE.md give it (N-controllers-3).
+ROS_SEARCH = "Layla, search the ros docs for launch files"
+ROS_OPEN = "Layla, open ros docs"
+
+
+class WorkflowTests(unittest.TestCase):
+    """N-controllers-3: the owner's second workflow has a documented phrase, and the phrase plans the catalog's ROS 2
+    Documentation site (webcatalog ros_docs): a search limited to docs.ros.org, or the site itself."""
+
+    def setUp(self) -> None:
+        desk, _firefox, _page = _desk()
+        self.actor = _actor(desk)
+
+    def test_the_ros_documentation_phrase_plans_a_search(self) -> None:
+        from voice_os.runtime import plan
+        from voice_os.task import Task
+
+        for said, capability, query in ((ROS_SEARCH, "search_web_site", "launch files"), (ROS_OPEN, "open_site", None)):
+            with self.subTest(said=said):
+                heard = _heard(said)
+                # The phrase carries your words or a catalog site, so it is not a simple command: it needs her name.
+                self.assertFalse(direct(_heard(said.removeprefix("Layla, "))), said)
+                command = Gate(Clock()).admit(heard, self.actor)
+                self.assertIsNotNone(command, said)
+                assert command is not None
+                task = plan(command, library=None)
+                self.assertIsInstance(task, Task, f"{said!r} plans {task!r}")
+                assert isinstance(task, Task)
+                self.assertEqual([step.capability for step in task.steps], [capability], said)
+                self.assertEqual(task.steps[0].arguments.get("site"), "ros_docs", said)
+                if query is not None:
+                    self.assertEqual(task.steps[0].arguments.get("query"), query, said)
+                self.assertEqual(task.risk, 1, said)
+
+    def test_the_guides_give_the_ros_documentation_phrases(self) -> None:
+        for path in (ROOT / "README.md", ROOT / "docs" / "USER_GUIDE.md"):
+            text = " ".join(path.read_text(encoding="utf-8").split())
+            with self.subTest(path=path.name):
+                for said in (ROS_SEARCH, ROS_OPEN):
+                    self.assertTrue(f"`{said}`" in text, f"{path.name} does not give {said!r}")

@@ -67,3 +67,20 @@
 - Reason: a reader was told a security boundary that exists was missing, and a fixed defect was open.
 - Evidence: BridgeLimitTests reads MAX_CONNECTIONS and CONNECTED_SECONDS from bridge.py; it fails at 910e6d2c (notes
   bridge-red.txt) and runs without failure after the change (notes bridge-green.txt), with tests/test_faults.py.
+
+## D5. Workflow 02, "search ROS 2 documentation", has its phrase in README and USER_GUIDE (N-controllers-3)
+
+- Decision: README.md (section "Sites and apps by name", after the catalog paragraph) and docs/USER_GUIDE.md (the
+  "Sites and apps by name" table) give `Layla, search the ros docs for launch files` and `Layla, open ros docs`, say
+  both need her name, and say "docs", not "documentation". No capability was added: the catalog site `ros_docs`
+  (webcatalog.py:119-120, searchable by a DuckDuckGo search limited to docs.ros.org) already plans both.
+- Dry runs through runtime.plan (notes spike/spike1.py, spike2.py): "search the ros docs for nodes", "search ross docs
+  for launch files" -> search_web_site {site: ros_docs}; "open ros docs", "open ross docs" -> open_site {site: ros_docs};
+  tier 1. "search ros documentation for nodes" and "search ros two docs for nodes" are not taken as this search
+  (they ask to name a project), "open ros documentation" goes to the web fallback: hence "docs".
+- Alternatives: add "ros documentation" as an alias (product code, outside this batch); write the phrase without the
+  name (the hands-free gate does not admit it: it is not on the safe direct list).
+- Evidence: WorkflowTests::test_the_ros_documentation_phrase_plans_a_search drives each phrase through the hands-free
+  gate (handsfree.Gate.admit) and runtime.plan; it passes at 926c6f5d (the behaviour exists).
+  test_the_guides_give_the_ros_documentation_phrases fails at 926c6f5d (notes ros-red.txt) and passes after the change
+  (notes ros-green.txt). The voice run stays MANUAL-PENDING.
