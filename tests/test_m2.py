@@ -187,7 +187,7 @@ class RuntimeTests(unittest.TestCase):
             ],
         )
         try:
-            self.assertEqual(runtime.execute(task), "Stopped.")
+            self.assertEqual(runtime.execute(task), "Stopped. It may have taken effect.")
             self.assertEqual(spawned, [APPS["mousepad"].launch])
             self.assertEqual(desk.activated, [])
             # The Mousepad that started stays running (REQ-P7-001.3); only the steps after it are stopped.

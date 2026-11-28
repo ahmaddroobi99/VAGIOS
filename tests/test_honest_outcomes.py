@@ -20,6 +20,7 @@ from pathlib import Path
 
 from tests.faults import FAKE_CONTRACT
 from tests.gateways import memory_gateway
+from tests.test_authgate import _capability, _stop_during_the_sync, _task
 from tests.test_m1 import Desk
 from tests.test_m2 import step
 from tests.test_supervise import Flaky, _spec
@@ -205,7 +206,9 @@ class TimeLimitTests(unittest.TestCase):
     def test_a_step_whose_notes_write_came_after_its_limit_is_unknown(self):
         def run(_arguments: dict[str, str], ctx) -> str:
             ctx.cancel.check()
-            time.sleep(0.25)
+            # Its work goes on until its 0.1 s limit cancels its token (no fixed sleep: round 1, C5), inside the 0.4 s
+            # the runtime waits after the limit.
+            _wait_for(lambda: ctx.cancel.cancelled)
             # Its work is done; the notes write after it is refused (StepNotes): what it did may have happened.
             ctx.notes["made"] = ("folder", "/tmp/never", "")
             return "Made the folder."
@@ -279,9 +282,6 @@ class SelfReportedTests(unittest.TestCase):
         self.assertFalse(authz.conforms({**check, "verification": "fine"}))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
 
 class StopTests(unittest.TestCase):
     """A Stop that comes while a step's effect runs: its record names the step and says it may have acted, and the
@@ -305,7 +305,7 @@ class StopTests(unittest.TestCase):
         cancel = CancelToken()
         runtime, acted = self.runtime(cancel, stop_inside=True)
         said = runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})]))
-        self.assertEqual((said, acted), ("Stopped.", ["began"]))
+        self.assertEqual((said, acted), ("Stopped. It may have taken effect.", ["began"]))
         record = runtime.audit.records[-1]
         self.assertEqual((record["step_id"], record["capability"]), ("inspect_active_window", "inspect_active_window"))
         self.assertEqual((record["verified"], record["evidence"]), (False, STOPPED_PART_WAY))
@@ -322,7 +322,8 @@ class StopTests(unittest.TestCase):
         fake = Capability("inspect_active_window", 0, 2.0, 0, False, frozenset(), run, lambda *_: (True, "seen"),
                           **FAKE_CONTRACT)
         runtime = Runtime(Desk(), cancel, capabilities={"inspect_active_window": fake}, gateway=memory_gateway())
-        self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])), "Stopped.")
+        self.assertEqual(runtime.execute(Task("t", "Look.", 0, [step("inspect_active_window", {})])),
+                         "Stopped. It may have taken effect.")
         record = runtime.audit.records[-1]
         self.assertEqual((record["step_id"], record["verified"], record["evidence"]),
                          ("inspect_active_window", False, STOPPED_PART_WAY))
@@ -359,3 +360,63 @@ class StopTests(unittest.TestCase):
         # and, as before, not offered for resume.
         self.assertEqual((task.status, task.step_states), ("cancelled", ["verified", "running", "pending"]))
         self.assertIsNone(store.resumable())
+
+    def test_a_stop_during_an_approved_step_names_it_says_it_may_have_acted_and_is_not_offered(self):
+        # Round 1, C2 (the reviewer's probe): a task's tier 2 step waits for approve; the approve runs it, Stop comes
+        # inside its run, and the task goes on through Orchestrator.after_approval with the approve's records, as
+        # ptt._continue_task calls it (which says the approve's reply, then what after_approval returns).
+        cancel = CancelToken()
+        acted: list[str] = []
+
+        def run(_arguments: dict[str, str], ctx) -> str:
+            acted.append("began")
+            cancel.cancel()  # the person says stop while the approved step's effect runs
+            ctx.cancel.check()
+            return "Saved."
+
+        save = _capability("save_it", 2, run, effects=frozenset({"keys"}))
+        runtime = Runtime(Desk(), cancel, capabilities={"save_it": save}, gateway=memory_gateway())
+
+        def run_step(words: str) -> tuple[str, list[dict]]:
+            if words != "save it":
+                return f"Did {words}.", [{"capability": "x", "verified": True, "outcome": f"Did {words}.", "tier": 0}]
+            before = len(runtime.audit.records)
+            said = runtime.execute(_task("save_it", 2))
+            return said, list(runtime.audit.records)[before:]
+
+        store = TaskStore(None)
+        orchestrator = Orchestrator(Hooks(run=run_step, cancelled=lambda: cancel.cancelled,
+                                          waiting=lambda: runtime.pending is not None, drafting=lambda: False), store)
+        asked = orchestrator.start("the demo", ["open firefox", "save it", "open git hub"])
+        self.assertIn("Say approve to save it.", asked)
+        before = len(runtime.audit.records)
+        orchestrator.approving()
+        said = runtime.approve("approve")
+        records = list(runtime.audit.records)[before:]
+        rest = orchestrator.after_approval(records, said)
+        self.assertEqual(acted, ["began"])
+        self.assertIn(STOPPED_PART_WAY, [record["evidence"] for record in records])
+        self.assertIs(result_from_records(records, said).outcome, Outcome.UNKNOWN)
+        self.assertEqual(f"{said} {rest}", "Stopped. It may have taken effect. That was step 2 of 3, save it. "
+                                           "I did not run: open git hub.")
+        task = store.recent(1)[0]
+        self.assertEqual((task.status, task.step_states), ("cancelled", ["verified", "running", "pending"]))
+        self.assertIsNone(store.resumable())
+
+    def test_a_stop_the_gateway_sees_before_the_run_is_a_plain_stop(self):
+        # Round 1, C3: Stop while the step's "attempted" is written, the gateway's last look before the run. The
+        # run never began, so the row is the plain one with no step, CANCELLED, and the reply is "Stopped.".
+        ran: list[str] = []
+        note = _capability("note_it", 1, lambda _a, _c: ran.append("ran") or "Noted.")
+        runtime = Runtime(Desk(), CancelToken(), capabilities={"note_it": note}, gateway=memory_gateway())
+        stopper = _stop_during_the_sync(runtime.gateway, runtime.cancel)
+        said = runtime.execute(_task("note_it", 1))
+        stopper.join()
+        self.assertEqual((said, ran), ("Stopped.", []))
+        record = runtime.audit.records[-1]
+        self.assertEqual((record["step_id"], record["approval"], record["evidence"]), ("", "cancelled", "cancelled"))
+        self.assertIs(classify(record), Outcome.CANCELLED)
+
+
+if __name__ == "__main__":
+    unittest.main()

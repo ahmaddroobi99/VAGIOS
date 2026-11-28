@@ -64,3 +64,21 @@ Branch `fix/honest-outcomes` from `1f8a62e1`. Raw outputs are in
   tests/test_supervise.py tests/test_orchestrator.py tests/test_c1_contracts.py tests/test_console_live.py
   tests/test_lifecycle_states.py tests/test_audit_log.py` → 172 passed, 1362 subtests passed (`c1-focused.txt`).
   PASS.
+
+## Round 1, C2, C3, C5 and the single command's Stop (decision H7)
+
+- Before the change (code of `7306486b`, the new and moved StopTests): `pytest -q tests/test_honest_outcomes.py` →
+  3 failed, 13 passed (`c2-fail.txt`): a Stop during an approved step said "Stopped. I did not run: open git hub.";
+  a single command stopped after its run began said "Stopped." (twice). The C3 test passed, as a test of a boundary
+  the code already keeps should. FAIL, as expected.
+- The C3 test kills the reviewer's mutation M2 (`box["began"] = True` moved to the first line of `body()`, in an
+  export of the changed tree): `pytest -q tests/test_honest_outcomes.py -k StopTests` → 1 failed
+  (`test_a_stop_the_gateway_sees_before_the_run_is_a_plain_stop`), 5 passed (`c3-mutation.txt`). PASS (the mutant
+  dies).
+- After, first run, the 34 test files that pin "Stopped." and the neighbours (`c2-focused.txt`): 13 failed, 1091
+  passed: twelve reply pins of a Stop after the run began, and the lifecycle conformance test that runs two of them
+  again. Pins moved as decision H7 names them.
+- After the pins moved: `pytest -q tests/test_honest_outcomes.py tests/test_agentpipes.py tests/test_agentjobs.py
+  tests/test_clicks.py tests/test_cancel_safety.py tests/test_authgate.py tests/test_fixes.py tests/test_m1.py
+  tests/test_m2.py tests/test_step_tokens.py tests/test_lifecycle_states.py tests/test_orchestrator.py
+  tests/test_browse.py` → 464 passed, 876 subtests passed (`c2-focused2.txt`). PASS.

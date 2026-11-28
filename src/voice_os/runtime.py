@@ -535,8 +535,8 @@ class Runtime:
 
     def _stopped(self, task: Task, stop: Cancelled) -> str:
         """What is said and logged when you said stop: "Stopped.", or what a step that was part way through said it
-        left done (a file batch: voice_os.fileops)."""
-        said = str(stop) or "Stopped."
+        left done (a file batch: voice_os.fileops). A step whose run had begun says it may have acted (round 1, C2)."""
+        said = str(stop) or ("Stopped. It may have taken effect." if isinstance(stop, StoppedDuring) else "Stopped.")
         task.status = "cancelled"
         self.plan_text = describe(task)
         if isinstance(stop, StoppedDuring):

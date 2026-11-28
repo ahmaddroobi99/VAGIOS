@@ -185,7 +185,7 @@ class FixTests(unittest.TestCase):
 
         with patch.object(patches.patchfiles, "replace", side_effect=stop_on_second):
             self.actor.accept("apply the change")
-            self.assertEqual(self.actor.accept("approve"), "Stopped.")
+            self.assertEqual(self.actor.accept("approve"), "Stopped. It may have taken effect.")
         self.assertEqual((self._read("ops.py"), self._read("fmt.py")), (OPS, FMT))
 
     def test_tests_still_failing_after_the_change_are_reported_and_undo_works(self):

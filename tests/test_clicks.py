@@ -360,7 +360,7 @@ class ClickTests(unittest.TestCase):
         desk.on_point = lambda _x, _y: setattr(actor.runtime.screen, "accessible_controls", recheck)
         with patch("voice_os.clicks.CHANGE_SECONDS", 0):
             said = _clicked(actor, "click save")
-        self.assertEqual(said, "Stopped.")
+        self.assertEqual(said, "Stopped. It may have taken effect.")  # its run had begun (honest-outcomes H7)
         self.assertEqual(desk.clicks, [])
 
     def test_what_can_i_click_names_the_accessible_controls_by_kind(self):
@@ -393,7 +393,7 @@ class ClickTests(unittest.TestCase):
     def test_stop_before_the_click_means_no_click(self):
         desk, wid, actor = _setup(SAVE_BAR)
         desk.on_point = lambda x, y: actor.cancel.cancel()
-        self.assertEqual(_clicked(actor, "click save"), "Stopped.")
+        self.assertEqual(_clicked(actor, "click save"), "Stopped. It may have taken effect.")
         self.assertEqual(desk.clicks, [])
 
     def test_page_changed_during_ocr_is_not_pointed_at_or_clicked(self):
@@ -450,7 +450,7 @@ class ClickTests(unittest.TestCase):
             return SAVE_BAR
 
         with patch.object(actor.runtime.screen, "control_words", side_effect=read):
-            self.assertEqual(_clicked(actor, "click save"), "Stopped.")
+            self.assertEqual(_clicked(actor, "click save"), "Stopped. It may have taken effect.")
         self.assertEqual((desk.points, desk.clicks), ([], []))
 
     def test_stop_while_the_words_are_read_ends_the_read_at_once(self):

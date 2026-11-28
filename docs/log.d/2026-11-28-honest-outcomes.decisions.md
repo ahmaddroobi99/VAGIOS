@@ -190,3 +190,67 @@ each case had one.
   and the console shows the evidence: rejected); adding each joined string to `_UNCONFIRMED` (every unconfirmed
   string twice, and the next suffix forgotten: rejected).
 - Moved pins: none.
+
+## H7. Round 1, C2 and the coordinator's answer 2 (points 2 and 3): a Stop during a step says it may have acted, on every path
+
+Written before the code (coordinator's answer 2: a written yes for `Orchestrator.after_approval`, beyond lines 299
+to 342, as far as this needs).
+
+- Found by the review of `e552a412` (C2, blocking): a Stop that comes while a task's approved step runs (every tier
+  2 or 3 step of a task: `ptt._continue_task` calls `Orchestrator.after_approval` with the approve's records) was
+  recorded right (the step named, `stopped while it ran`, UNKNOWN), but the person heard "Stopped. I did not run:
+  open git hub.", the task was moved `failed` with the step `running`, and `TaskStore.resumable` offered it
+  (`review-r1-full/probe1.txt`). `docs/KNOWN_LIMITS.md` and H4a claimed the wording and the no-resume of
+  `Orchestrator._run` for it.
+- Today (at `e552a412`), three paths:
+  1. A single command stopped after its run began: the reply is "Stopped." (or what a file batch said it left
+     done); the row names the step, UNKNOWN; the lamp Unconfirmed.
+  2. A task's step that ran without an approve (`Orchestrator._run`): "Stopped during step N of M. It may have taken
+     effect."; step `running`, task `cancelled`, not offered for resume.
+  3. A task's step that ran after its approve (`after_approval`): "Stopped. I did not run: <rest>."; step `running`,
+     task `failed`, offered by "resume the task" (which warns first, since the step is `running`).
+- After:
+  1. A single command whose run had begun: "Stopped. It may have taken effect." (`Runtime._stopped`, the reply the
+     panel speaks to confirm the stop: `panel._worker` and `_hands_free_act` say a cancelled command's reply). A step that
+     said what it left done keeps its own words (a file batch: "Stopped after 2 of 5 files. ..."). A Stop before
+     the run began is still "Stopped." with the plain row. Coordinator's answer 2, point 3: done in the runtime,
+     `ptt.py` is not touched.
+  2. Unchanged.
+  3. The approve's reply, then the step named and the steps not run: "Stopped. It may have taken effect. That was
+     step 2 of 3, save it. I did not run: open git hub." The step stays `running` (may have happened), the task is
+     moved `cancelled`, as on path 2, so "resume the task" does not offer it (`TaskStore.resumable` offers only
+     interrupted, failed and waiting tasks). Resume: none, as on path 2 (H4a: a resume would run the step again,
+     and it may have acted; in doubt, no resume). The person checks the step and says it again.
+- Kept: an approved step that ran and could not be confirmed for another reason (not a Stop) is as before: left
+  `running`, task `failed`, "I did not run: <rest>." A Stop the gateway saw before the run (while its `attempted`
+  record was written) is a plain cancel: the row has no step, `cancelled`, CANCELLED, "Stopped." (round 1, C3: now
+  tested).
+- Alternatives: the after-approval reply "Stopped during step N of M. It may have taken effect." as on path 2 (the
+  person would hear "Stopped." twice, since ptt says the approve's reply first: rejected); the phrase only in the
+  orchestrator, not in the runtime (a single command would still say only "Stopped.": rejected by the
+  coordinator's point 3).
+- Moved pins (towards saying less: the old reply let "Stopped." read as nothing happened):
+  `tests/test_honest_outcomes.py::StopTests::test_a_stop_during_a_step_is_recorded_on_that_step_as_may_have_acted`
+  and `::test_a_stop_that_races_the_end_of_a_step_is_may_have_acted` ("Stopped." → "Stopped. It may have taken
+  effect."), and twelve found by the focused run (`c2-focused.txt`), each a Stop that came after the step's run
+  had been called, so the runtime cannot know the step did nothing (only the reply string moves; what each test
+  asserts about what did or did not happen stays):
+  `tests/test_agentpipes.py::StopRaceTests::test_a_stop_that_lands_as_the_pipeline_begins_starts_no_step`,
+  `tests/test_agentjobs.py::CancelTests::test_a_stop_that_lands_while_the_job_starts_ends_it`,
+  `tests/test_clicks.py::ClickTests::test_stop_before_the_click_means_no_click` (the pointer had moved),
+  `::test_stop_during_accessible_recheck_means_no_click`, `::test_stop_during_ocr_means_no_pointer_movement_or_click`,
+  `tests/test_cancel_safety.py::StopDuringAPlan::test_stop_during_a_later_step_stops_the_plan_and_leaves_the_opened_app_running`,
+  `tests/test_authgate.py::ChildProcessTests::test_stop_kills_the_child_and_the_run_ends_cancelled`,
+  `tests/test_authgate.py::RuntimeTests::test_a_stop_part_way_is_cancelled_and_said_as_before` (its name keeps "as
+  before": the record and the effect log are as before; the reply is not),
+  `tests/test_fixes.py::FixTests::test_stop_part_way_puts_the_written_file_back`,
+  `tests/test_m1.py::ActorTests::test_stop_during_launch_does_not_focus` (Mousepad had started: it did take effect),
+  `tests/test_m2.py::RuntimeTests::test_cancel_stops_the_next_step`,
+  `tests/test_step_tokens.py::StepTimeoutTests::test_stop_during_a_step_still_ends_the_steps_helper`; and
+  `tests/test_lifecycle_states.py::ConformanceTests::test_every_transition_the_code_makes_is_allowed`, which runs
+  two of them again (no pin of its own moves).
+- Where this says more than is so: a capability that looked for Stop before its effect and did nothing (the OCR
+  read before a click, a pipeline that started no step) is still "It may have taken effect.", because the runtime
+  cannot tell its check came before its effect. It errs towards saying less. Such a capability could say so: raise
+  `cancel.Ended(started=False)`, which the gateway already records `not_started`, with `Runtime._once` reading it
+  as not begun. The capabilities are outside this batch's files: in the result's "remaining".
