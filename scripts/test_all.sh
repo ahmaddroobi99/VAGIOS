@@ -297,7 +297,8 @@ EOF
 
 step_voice_auto() {
   # Recognition of synthetic speech is measured, not required: a miss is a score here, never a failure; the step fails
-  # only when the script does (a workflow planned to the wrong capability, or a crash).
+  # only when the script does (a workflow's dry run planned other capabilities, a step was not a dry run, a program
+  # was started, or a crash).
   (cd "$TREE" && locked timeout 1800 "$PY" scripts/acceptance_auto.py 1)
   local rc=$?
   local heard dictated total

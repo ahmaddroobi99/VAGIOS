@@ -2,7 +2,14 @@
 ROOT=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 if [ ! -x "$ROOT/.venv/bin/python" ]; then
-  echo "Missing $ROOT/.venv. Create it with: python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt" >&2
+  MISSING="Missing $ROOT/.venv. Create it with: python3 -m venv --system-site-packages .venv && .venv/bin/pip install -r requirements.txt"
+  echo "$MISSING" >&2
+  # Started from the menu or at login (no terminal): leave the reason where the window keeps its errors. A log that
+  # cannot be written changes nothing else.
+  if [ ! -t 1 ] && [ ! -t 2 ]; then
+    (umask 077 && mkdir -p "$ROOT/state/logs" &&
+      printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$MISSING" >> "$ROOT/state/logs/panel.log") 2>/dev/null
+  fi
   exit 1
 fi
 exec "$ROOT/.venv/bin/python" -m voice_os "$@"

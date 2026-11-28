@@ -24,6 +24,8 @@ from voice_os.theater import cli as theater_cli
 # "continue the plan" on the command line while the window keeps a plan.
 WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue the plan there; the command line "
                "does not run or change it.")
+# install or "autostart on" in a tree whose launcher cannot start (no .venv/bin/python).
+NOT_INSTALLED = "Nothing was added to the menu or to start at login. Run this again after that."
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -33,7 +35,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", help="Throwaway Firefox profile: a folder named state/firefox-<name> in this project. Any other folder is refused.")
     sub = parser.add_subparsers(dest="command")
 
-    sub.add_parser("panel", help="Show the push-to-talk window. This is the default.")
+    sub.add_parser("panel", help="Show the orb and listen hands-free, unless you turned listening off. "
+                                 "This is the default.")
     sub.add_parser("listen", help="Open-microphone mode from the prototype. Say computer, then the request.")
     sub.add_parser("check", help="Check the microphone, speech model, and desktop tools.")
     sub.add_parser("memory", help="Summarize the memory log and show memory free now.")
@@ -173,6 +176,14 @@ def _lifecycle(command: str, args: argparse.Namespace) -> int:
         state = "on" if autostart_enabled() else "off"
         print(f"Start at login is {state}. Entry: {autostart_path()}")
         return 0
+    # The launcher runs ROOT/.venv/bin/python and stops at once without it: no entry for one that cannot start (D1).
+    python = ROOT / ".venv" / "bin" / "python"
+    adding = command == "install" or (command == "autostart" and args.choice == "on")
+    if adding and not (python.is_file() and os.access(python, os.X_OK)):
+        print(f"Missing {ROOT}/.venv. Create it with: python3 -m venv --system-site-packages .venv && "
+              ".venv/bin/pip install -r requirements.txt")
+        print(NOT_INSTALLED)
+        return 1
     if command == "autostart":
         lines = [set_autostart(args.choice == "on", launcher)]
     elif command == "install":
@@ -359,6 +370,15 @@ def _run(phrase: str, *, dry_run: bool, read_only: bool, profile: str | None) ->
 
 
 def _check() -> int:
+    import importlib.util
+
+    def importable(package: str) -> bool:
+        """Whether this interpreter can import ``package``, found without importing it."""
+        try:
+            return importlib.util.find_spec(package) is not None
+        except (ImportError, ValueError):
+            return False
+
     ok = True
     print(f"Session file: {SESSION}")
     if (COMMAND_MODEL / "conf").is_dir():
@@ -414,6 +434,18 @@ def _check() -> int:
     except Exception:
         print("GTK: MISSING")
         ok = False
+    # Found by its import spec: nothing is imported and no model loaded. The window cannot hear without vosk (D2).
+    if importable("vosk"):
+        print("Speech recognizer (vosk): available")
+    else:
+        print("Speech recognizer (vosk): MISSING. Run: .venv/bin/pip install -r requirements.txt")
+        ok = False
+    # Only "ask claude" answers need it, so it never changes the exit code.
+    if importable("anthropic"):
+        print("Claude library (anthropic): available")
+    else:
+        print("Claude library (anthropic): MISSING; “ask claude” answers need it. Run: .venv/bin/pip install -r "
+              "requirements.txt")
     _check_optional()
     return 0 if ok else 1
 

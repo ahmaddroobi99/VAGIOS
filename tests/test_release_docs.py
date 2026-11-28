@@ -197,6 +197,9 @@ CHECK_FAILURES = {
     "MISSING": "tool-missing.md",
     "Microphone: none listed": "no-microphone.md",
     "GTK: MISSING": "tool-missing.md",
+    # The seventh failure (2026-11-27, W5-A first-run): the package that reads the speech models.
+    "Speech recognizer (vosk): MISSING. Run: .venv/bin/pip install -r requirements.txt":
+        "speech-recognizer-missing.md",
 }
 # What else check and the Bridge report that leaves a feature unusable, with the code that says it. The two host lines
 # are the sixth failure of check (exit code 1): its words come from sysinfo.host_lines ("Tier: none (<reason>)"), not
@@ -224,7 +227,7 @@ class RunbookTests(unittest.TestCase):
 
     def test_every_check_failure_has_a_runbook(self) -> None:
         source = ast.get_source_segment(read(MAIN), check_function()) or ""
-        self.assertEqual(failure_branches(), 6, "a new failure in _check needs its runbook here and in docs/runbooks")
+        self.assertEqual(failure_branches(), 7, "a new failure in _check needs its runbook here and in docs/runbooks")
         self.assertIn("host.tier is None", source, "the sixth failure: no host tier (OTHER_FAILURES has its words)")
         for words, name in CHECK_FAILURES.items():
             with self.subTest(words):

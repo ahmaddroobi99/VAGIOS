@@ -162,8 +162,13 @@ class LifecycleTests(unittest.TestCase):
 
         from voice_os.__main__ import main
 
+        # A tree whose launcher can start (an executable .venv/bin/python): install refuses one that cannot (D1).
+        python = self.root / "tree" / ".venv" / "bin" / "python"
+        python.parent.mkdir(parents=True)
+        python.write_text("#!/bin/sh\n", encoding="utf-8")
+        python.chmod(0o755)
         out = io.StringIO()
-        with patch.dict(os.environ, self.env), redirect_stdout(out):
+        with patch.dict(os.environ, self.env), patch("voice_os.paths.ROOT", self.root / "tree"), redirect_stdout(out):
             self.assertEqual(main(["install", "--autostart"]), 0)
             self.assertEqual(main(["autostart", "status"]), 0)
             self.assertEqual(main(["uninstall"]), 0)
