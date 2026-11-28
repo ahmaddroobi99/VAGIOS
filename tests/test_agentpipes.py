@@ -560,6 +560,98 @@ class StopTests(PipelineFixture):
         rows = [row for row in self.actor.runtime.audit.records if row.get("capability") == agentpipes.CANCEL]
         self.assertEqual((rows[-1]["verified"], rows[-1]["evidence"]), (True, note))
 
+    def test_a_cancel_whose_wait_for_a_starting_step_runs_out_says_it_may_have_started_and_is_not_verified(self):
+        # R3 of the re-check of 2026-11-28: a start still under way when the cancel's wait (START_WAIT) runs out ends
+        # its job itself; the cancel must not say that step never started, nor record "process groups gone: True".
+        from voice_os import agentpipes
+
+        self.configure("claude", mode="sleep")
+        real = agentjobs.launch
+        replies: list[str] = []
+        workers: list[threading.Thread] = []
+
+        def cancel() -> None:
+            replies.append(self.actor.accept("cancel the pipeline"))
+
+        def launch(arguments, *args, **kwargs):
+            started = real(arguments, *args, **kwargs)
+            if arguments["agent"] == "claude":
+                self.assertTrue(_wait(lambda: self.record("claude") is not None, 5))
+                worker = threading.Thread(target=cancel)
+                workers.append(worker)
+                worker.start()
+                pipes: agentpipes.Pipelines = self.actor.runtime.agent_pipelines
+                self.assertTrue(_wait(lambda: pipes.running() == [], 5))
+                worker.join(5)  # the start is held past the cancel's wait (as a slow effect-log write would hold it)
+            return started
+
+        with mock.patch.object(agentpipes, "START_WAIT", 0.5), \
+                mock.patch.object(agentjobs, "launch", side_effect=launch):
+            self.approve()
+            self.assertTrue(_wait(lambda: bool(workers), 10))
+            workers[0].join(10)
+            for thread in threading.enumerate():
+                if thread.name.startswith("agent-pipeline-"):
+                    thread.join(10)  # the start ends its job, then saves the step's job id
+            saved = self.settled()
+        self.assertEqual(replies, ["Cancelled the pipeline on Robotics-Sim; step 2 of 2, Claude Code, may have started "
+                                   "and is being ended."])
+        note = self.actor.runtime.notes.get(agentpipes.CANCEL_NOTE, "")
+        self.assertEqual(note, "step 2 was still starting after 0.5 s; it ends its own job; not verified")
+        rows = [row for row in self.actor.runtime.audit.records if row.get("capability") == agentpipes.CANCEL]
+        self.assertEqual((rows[-1]["verified"], rows[-1]["evidence"]), (False, note))
+        claude = {job.agent: job for job in self.board.jobs()}["claude"]
+        self.assertEqual((saved["steps"][1]["job"], claude.state), (claude.id, "cancelled"))
+        self.assertTrue(_wait(lambda: _gone(claude.pid), 5))
+        self.assertEqual(self.board.running(), [])
+
+    def test_a_cancel_whose_own_save_fails_leaves_no_starting_step_s_job_running(self):
+        # R5 of the re-check of 2026-11-28: the cancel claims the job a later step is starting, then its own save fails
+        # (a full disk): the claim is given back, so the start ends its job as it does for Stop.
+        from voice_os import agentpipes
+
+        self.configure("claude", mode="sleep")
+        real_launch = agentjobs.launch
+        real_save = agentpipes.Pipelines.save
+        replies: list[str] = []
+        workers: list[threading.Thread] = []
+        failed: list[str] = []
+
+        def save(pipes, pipe):
+            if (pipe.error == "you cancelled it" and not failed
+                    and not threading.current_thread().name.startswith("agent-pipeline-")):
+                failed.append(threading.current_thread().name)
+                raise OSError(28, "No space left on device")
+            return real_save(pipes, pipe)
+
+        def cancel() -> None:
+            replies.append(self.actor.accept("cancel the pipeline"))
+
+        def launch(arguments, *args, **kwargs):
+            started = real_launch(arguments, *args, **kwargs)
+            if arguments["agent"] == "claude":
+                self.assertTrue(_wait(lambda: self.record("claude") is not None, 5))
+                worker = threading.Thread(target=cancel, name="test-cancel")
+                workers.append(worker)
+                worker.start()
+                worker.join(5)  # the cancel marked the pipeline and its save failed before this start hands its job on
+            return started
+
+        with mock.patch.object(agentpipes.Pipelines, "save", save), \
+                mock.patch.object(agentjobs, "launch", side_effect=launch):
+            self.approve()
+            self.assertTrue(_wait(lambda: bool(workers), 10))
+            workers[0].join(10)
+            for thread in threading.enumerate():
+                if thread.name.startswith("agent-pipeline-"):
+                    thread.join(10)
+        self.assertEqual((len(failed), replies), (1, ["That did not finish."]))  # the cancel's own save failed
+        claude = {job.agent: job for job in self.board.jobs()}["claude"]
+        self.assertTrue(_wait(lambda: self.board.running() == [], 5), "the claimed job runs on with no pipeline")
+        self.assertEqual(self.board.get(claude.id).state, "cancelled")
+        self.assertTrue(_wait(lambda: _gone(claude.pid), 5))
+        self.assertEqual(self.actor.runtime.agent_pipelines._handed, {})
+
     def test_a_failed_or_timed_out_step_stops_the_pipeline_and_says_which_step_and_why(self):
         reason = "it ended with exit code 3: starting [withheld] see the docs"
         cases = (

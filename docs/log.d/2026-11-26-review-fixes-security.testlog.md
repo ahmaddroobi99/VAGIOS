@@ -54,6 +54,7 @@ store's search is patched, the installer is a fake; nothing left the machine and
 | 11-28 | the fixed code with `_OWN_MARKS = ()` (R4's mutant), `ListingTextTests::test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out` (`fix-r2-r4-mutant.txt`) | FAIL as intended (the mutant is killed): the subtests "bw-team; Bitwarden Inc." and "bw-team: Bitwarden Inc." fail, the rest pass |
 | 11-28 | `pytest tests/test_addon_store.py tests/test_agentpipes.py tests/test_addon_prompt.py tests/test_addon_lookup_gateway.py tests/test_m3.py tests/test_dormant_paths.py tests/test_effect_guard.py tests/test_effect_enforce.py tests/test_choose.py`, after the changes (`fix-r2-pass.txt`) | 1 FAILED, 226 passed, 351 subtests passed in 44.55 s: the R3 test read the save before the pipeline's thread saved the step's job id (a race in the test; every reply, note and audit assertion before it held). The test now joins the pipeline threads first, as the S3 test does |
 | 11-28 | `pytest tests/test_agentpipes.py tests/test_addon_store.py` again (`fix-r2-pass2.txt`); `mypy src/voice_os/amo.py src/voice_os/installcap.py src/voice_os/agentpipes.py` (`fix-r2-mypy.txt`); `ruff check` on the five files (`fix-r2-ruff.txt`) | PASS: 65 passed, 87 subtests passed in 25.20 s; mypy: no issues found in 3 source files; ruff: all checks passed |
+| 11-28 | `scripts/gate.py --targeted` on the staged R1, R2, R4 change (`gate14.txt`; the working tree also held the R3/R5 change) | PASS, exit 0 (advisories only). Committed as ed4490ad |
 
 ## MANUAL-PENDING
 

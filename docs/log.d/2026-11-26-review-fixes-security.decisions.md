@@ -458,3 +458,23 @@ for changes. Each entry below was written before its code; each finding was repr
 - **Regression test:** `tests/test_addon_store.py::ListingTextTests::test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out`
   (the re-check's probes; "bw-team; Bitwarden Inc." and "bw-team: Bitwarden Inc.", whose only tell is the separator,
   for R4; accented names, "Bitwarden, Inc.", "Example Co., Ltd." and several authors still read).
+
+## D20. R3 and R5: a cancel that cannot settle a starting step's job says so and never leaves it running
+
+- **R3 (found by the re-check, non-blocking, confirmed):** when the start a cancel claimed (D12) was still under way
+  after `START_WAIT`, the cancel said "… before step 2 of 2, Claude Code, started." and noted "cancelled between
+  steps; process groups gone: True" (verified), while that start then made and ended its job itself. **New:** when the
+  wait runs out with the start still under way, the reply is "Cancelled the pipeline on … ; step N of M, <agent>, may
+  have started and is being ended." and the note "step N was still starting after <START_WAIT> s; it ends its own job;
+  not verified", which `verify_cancel` does not accept (the audit row says unverified). The bound is `START_WAIT`
+  (5 s); within it D12's reply is unchanged.
+- **R5 (found by the re-check, non-blocking, confirmed):** a cancel whose own save failed after `_mark` claimed a start
+  left that claim in `_handed`; the start then handed its job over to nobody and the job ran on, watched by no
+  pipeline, until Stop or `JOB_SECONDS`. **New:** on any exception from `_mark`, `Pipelines.cancel` withdraws its claim
+  under the lock (a job already handed over is ended as the start ends one for Stop) and re-raises, so the start ends
+  its own job. The reply is still "That did not finish." (the cancel did not finish).
+- **Alternatives:** waiting longer (no bound is long enough for a held effect-log write); `_mark` saving only after
+  the claim is settled (moves Stop's save order too).
+- **Regression tests:** `tests/test_agentpipes.py::StopTests::test_a_cancel_whose_wait_for_a_starting_step_runs_out_says_it_may_have_started_and_is_not_verified`,
+  `::test_a_cancel_whose_own_save_fails_leaves_no_starting_step_s_job_running` (the re-check's probes).
+- **R6 (info):** no change asked; this round's commits keep one finding group each.

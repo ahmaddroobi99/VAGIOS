@@ -65,6 +65,10 @@
     `::test_the_tier_3_question_and_a_tie_s_offer_are_made_from_the_cleaned_words` (pin moved; D18)
   - [x] R2 look-alike letters, the other mark's words and a clause of its own are not read out; R4 the ";" / ":" rule
     pinned → `ListingTextTests::test_look_alike_letters_and_the_other_mark_s_words_are_not_read_out` (D19)
+  - [x] R3 a cancel whose wait for a starting step runs out says that step may have started, unverified →
+    `tests/test_agentpipes.py::StopTests::test_a_cancel_whose_wait_for_a_starting_step_runs_out_says_it_may_have_started_and_is_not_verified` (D20)
+  - [x] R5 a cancel whose own save fails leaves no starting step's job running →
+    `tests/test_agentpipes.py::StopTests::test_a_cancel_whose_own_save_fails_leaves_no_starting_step_s_job_running` (D20)
   - [x] R6 (info) no change asked
 - MANUAL-PENDING: 1 (the store's `promoted` value read from the live store; steps in the test log).
 - Blockers: none. Not pushed, not merged.

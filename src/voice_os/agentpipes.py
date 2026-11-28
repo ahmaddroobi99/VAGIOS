@@ -68,7 +68,8 @@ WAITING, SKIPPED = "waiting", "skipped"
 POLL_SECONDS = 0.05
 # The most "cancel the pipeline" waits for a step's job being started as it marks the pipeline (S2 of the review of
 # 2026-11-27): that start makes a job and hands it on in well under a second; a start held longer than this ends its job
-# itself, as it does for Stop.
+# itself, as it does for Stop, and the cancel says that step may have started, unverified (R3 of the re-check of
+# 2026-11-28).
 START_WAIT = 5.0
 BOARD_ITEMS = 5
 COMPARE_LINES = 2
@@ -486,30 +487,43 @@ class Pipelines:
             self.save(live)
         return live, job
 
-    def cancel(self, pipe_id: str) -> tuple[Pipeline | None, Job | None, float | None]:
+    def cancel(self, pipe_id: str) -> tuple[Pipeline | None, Job | None, float | None, bool]:
         """"cancel the pipeline": marked first, then its running step's process group ended and waited for
         (agentjobs.Board.cancel). The pipeline as cancelled (None when it was not running), the job that was running
-        (None between steps) and the seconds until its group was gone (None when that job had already ended before
-        the cancel reached it: nothing was ended, so nothing was measured)."""
-        live, job = self._mark(pipe_id, CANCELLED, "you cancelled it", claim=True)
+        (None between steps), the seconds until its group was gone (None when that job had already ended before
+        the cancel reached it: nothing was ended, so nothing was measured), and whether a step's start it waited for
+        was settled (False: still under way after START_WAIT, so that start ends its own job, unmeasured; R3)."""
+        try:
+            live, job = self._mark(pipe_id, CANCELLED, "you cancelled it", claim=True)
+        except BaseException:
+            # The mark's save failed after it claimed a start (R5 of the re-check of 2026-11-28): the claim is given
+            # back, so that start ends its own job as it does for Stop; one it already handed over is ended here.
+            with self._lock:
+                handed = self._handed.pop(pipe_id, None)
+            if handed is not None:
+                try:
+                    self.jobs.cancel(handed)
+                except Exception:  # noqa: BLE001 - the mark's own failure is what the cancel reports
+                    pass
+            raise
+        settled = True
         if live is not None and job is None:
-            job = self._started(pipe_id)
+            job, settled = self._started(pipe_id)
         if live is None or job is None:
-            return (copy.deepcopy(live) if live is not None else None), None, None
+            return (copy.deepcopy(live) if live is not None else None), None, None, settled
         took = self.jobs.cancel(job)
         with self._lock:
-            return copy.deepcopy(live), job, took
+            return copy.deepcopy(live), job, took, True
 
-    def _started(self, pipe_id: str) -> Job | None:
+    def _started(self, pipe_id: str) -> tuple[Job | None, bool]:
         """The job a step was starting when a cancel marked its pipeline (``_mark``'s claim), once that start has kept,
         refused or ended it, waited for at most START_WAIT seconds; None when it made none (or took longer: it then
-        ends its job itself)."""
+        ends its job itself). And whether that start was settled within the wait (True when there was none)."""
         with self._lock:
             gate = self._starting.get(pipe_id) if pipe_id in self._handed else None
-        if gate is not None:
-            gate.wait(START_WAIT)
+        settled = gate is None or gate.wait(START_WAIT)
         with self._lock:
-            return self._handed.pop(pipe_id, None)
+            return self._handed.pop(pipe_id, None), settled
 
     def stop_all(self, *, quitting: bool = False) -> list[Pipeline]:
         """Stop (cancelled) and quitting (interrupted): every running pipeline is marked at once, in memory, so none
@@ -702,13 +716,20 @@ def run_cancel(_arguments: dict[str, str], ctx: Any) -> str:
     ctx.notes.pop(CANCEL_NOTE, None)
     pipes = pipelines(ctx)
     running = pipes.running()
-    pipe, job, took = pipes.cancel(running[0].id) if running else (None, None, None)
+    pipe, job, took, settled = pipes.cancel(running[0].id) if running else (None, None, None, True)
     if pipe is None:
         ctx.notes[CANCEL_NOTE] = "none running"
         latest = pipes.latest()
         last = f" The last one, on {latest.where()}, is {latest.state}." if latest is not None else ""
         return f"No pipeline is running.{last}"
     index, at = _at(pipe)
+    if job is None and not settled:
+        # The step's start was still under way when the wait ran out: it ends the job it makes itself, unmeasured, so
+        # nothing here is verified (R3 of the re-check of 2026-11-28).
+        ctx.notes[CANCEL_NOTE] = (f"step {index + 1} was still starting after {START_WAIT:g} s; it ends its own job; "
+                                  "not verified")
+        return (f"Cancelled the pipeline on {pipe.where()}; step {index + 1} of {len(pipe.steps)}, "
+                f"{pipe.steps[index].label}, may have started and is being ended.{_not_run(pipe, index)}")
     if job is None:
         ctx.notes[CANCEL_NOTE] = "cancelled between steps; process groups gone: True"
         return f"Cancelled the pipeline on {pipe.where()} {at}.{_not_run(pipe, index)}"
