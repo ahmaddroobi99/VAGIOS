@@ -12,6 +12,8 @@
     reviews (security and correctness): approved, with low and info notes only (decisions D3).
   - [x] `feat/budget-and-test-guards` (88107254, batch budget-and-guards) as 080bf045 on 2026-11-27. Review (full
     lens): approved with three low notes (decisions D5 of `2026-11-27-completion-run-3`).
+  - [x] `docs/first-run` (b655ebb2, batch docs-first-run) as e153b9ea on 2026-11-27. Review (full lens): approved,
+    five low wording notes (decisions D11 of `2026-11-27-completion-run-5`).
 - Handed over by batches and done here:
   - [x] R8 of the architecture-reliability review (from review-fixes-reliability, whose base had no
     `CHANGELOG.md`): the "Upgrading" section no longer says `state/approvals.jsonl` is only appended to. It names
@@ -29,6 +31,14 @@
 - Independent verification of 820742e3 by three reviewers (the voice-to-action path, reliability, the person's path
   from install to stop) on 2026-11-27: no release-blocking defect, 21 findings, five of them high. Three fix
   batches are being built (first-run, mic-lost, docs-first-run); the rest is planned and listed in the decisions.
+- **The candidate e153b9ea is not release-ready: its certification is FAIL** (`docs/VOICE_OS_RELEASE_CERTIFICATION.md`).
+  The panel's security reviewer found two release-blocking defects, each reproduced by a second reviewer: text Voice
+  OS reads can steer the autopilot into commands and searches nobody asked for, and a project file's text can reach
+  a cloud model against `cloud_files no`. The fix batch untrusted-steps is started and not merged. Every automated
+  run of e153b9ea passes (3857 tests, 0 failed).
+- The agents were stopped at 17:00 on 2026-11-27. Built on branches and not merged: review-fixes-security,
+  first-run, mic-lost, confirm-forgets, task-history, untrusted-steps. Postponed: stop-anywhere, private-fields.
+  Deferred: heard-right. `VOICE_OS_CONTINUATION_REPORT.md` has the state of each and the next steps.
 - Not done yet: the other batches of this run are still being built or reviewed (their own status files say where
   each is). Nothing is merged into `main` and nothing is pushed: both need Ahmad's word.
 - MANUAL-PENDING: none of the integrator's own. Each merged batch lists its own in its test log.
