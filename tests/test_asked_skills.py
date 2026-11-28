@@ -320,5 +320,41 @@ class WhichProjectTests(_Projects):
         self.assertEqual(gate.admit("voice os", actor), "voice os")
 
 
+class CleanDirtyTests(_Projects):
+    """The directive: clean and dirty git states in controlled repositories, never the person's own repository."""
+
+    def _git_status(self, root: Path) -> str:
+        return subprocess.run(["git", "-C", str(root), "status", "--porcelain=v1"], capture_output=True, text=True,
+                              check=True).stdout
+
+    def test_a_clean_and_a_changed_repository_are_told_apart(self) -> None:
+        # The scratch repository is the approved project voice-os of this test only (a temporary folder).
+        self.assertTrue(str(self.voice).startswith(str(self.base)))
+        clean = "In voice-os. On branch main: nothing has changed since the last commit."
+        changed = "In voice-os. On branch main: 1 file changed. app.py modified, 1 added and 1 removed."
+        new = "In voice-os. On branch main: 1 file changed. notes.txt new."
+        states = [("clean", clean, ""), ("one changed file", changed, " M app.py\n"),
+                  ("one new file", new, "?? notes.txt\n")]
+        for state, expected, porcelain in states:
+            if state == "one changed file":
+                (self.voice / "app.py").write_text("x = 2\n", encoding="utf-8")
+            elif state == "one new file":
+                subprocess.run(["git", "-C", str(self.voice), "checkout", "-q", "--", "app.py"], check=True)
+                (self.voice / "notes.txt").write_text("a new file\n", encoding="utf-8")
+            self.assertEqual(self._git_status(self.voice), porcelain)
+            for phrase in ("what changed in voice os", "is my voice os repository clean"):
+                with self.subTest(state=state, phrase=phrase):
+                    said, ran, models = self.say(phrase)
+                    self.assertEqual(said, [expected])
+                    self.assertEqual([name for name, _arguments in ran], ["project_changes"])
+                    self.assertEqual(models, 0)
+            # Reading the state changes nothing in the repository.
+            self.assertEqual(self._git_status(self.voice), porcelain)
+        # The other approved project was never touched and is still clean.
+        self.assertEqual(self._git_status(self.classroom), "")
+        said, _ran, _models = self.say("what changed in classroom os")
+        self.assertEqual(said, ["In classroomos. On branch main: nothing has changed since the last commit."])
+
+
 if __name__ == "__main__":
     unittest.main()

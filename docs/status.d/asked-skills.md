@@ -12,7 +12,8 @@
     `"voice_os.projectask"` at the end of `packs.MODULES`; coordinator's answer 6)
   - [x] the directive's git-status and test wordings -> ::WordingTests (grammar in `controls.py` `_asked`, one
     splitter verb in `agent.py`; no tier moves)
-  - [ ] clean and dirty repositories -> ::CleanDirtyTests
+  - [x] clean and dirty repositories -> ::CleanDirtyTests (test only: `codehelp.run_project_changes` already
+    tells the states apart; scratch repositories in a temporary folder, never the person's own)
   - [ ] MANUAL-PENDING steps for the owner in the testlog
 - Out of this batch since the re-scope: the terminal in a folder, the file copy, the single-file rename.
 - Notes and checkpoints: `state/verification/mission-2026-11-25/asked-skills/`.

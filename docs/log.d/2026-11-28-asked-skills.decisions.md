@@ -180,3 +180,20 @@ person will meet.
   opens no window, so the answer then needs her name too.
 - **Regression tests:** `tests/test_asked_skills.py::WhichProjectTests`; `tests/test_packs.py` (the pack rules),
   `tests/test_handsfree.py` unchanged and green.
+
+## Item: clean and dirty repositories (test only)
+
+- **Decision:** no product change. `codehelp.run_project_changes` (the reader of `project_changes`) already reads
+  `git status --porcelain=v1 --branch` and `git diff --numstat HEAD` and says a clean, a changed and a new file
+  apart (`codehelp.changes_line`). What was missing is the directive's test: "Test both clean and dirty Git states
+  using controlled test repositories. Never modify the user's real repository merely to create a dirty-state test."
+- **The test:** `tests/test_asked_skills.py::CleanDirtyTests::test_a_clean_and_a_changed_repository_are_told_apart`
+  builds the approved project voice-os as a scratch repository in a temporary folder (`_repository()`, as the other
+  classes of the file do) and puts it in three states: clean, one changed file (`app.py`), one new file
+  (`notes.txt`, the change undone). For each it asserts git's own porcelain line (so the state is what the test
+  says), what Layla says to "what changed in voice os" and to "is my voice os repository clean", that only
+  `project_changes` ran and no model was asked, and that reading changed nothing in the repository. The second
+  approved project stays clean and is said clean.
+- **Alternatives:** a fake git (a mocked subprocess) was not chosen: the directive asks for controlled
+  repositories, and the neighbouring tests of this file and of `tests/test_codehelp.py` already run the real git,
+  read only, on scratch folders. A staged-only state was left out: the section names three states.

@@ -92,3 +92,13 @@ or shown on the desktop.
 - Focused (`asked-skills/item4-focused.txt`: test_asked_skills, test_packs, test_handsfree, test_projects,
   test_codehelp, test_c1_contracts, test_c1_owners, test_c0_ratchets, test_capability_contract, test_size_budget,
   test_contextstore): 280 passed, 2418 subtests passed. PASS. Gate: `gate8.txt`.
+
+## Item: clean and dirty repositories
+
+- No red run: the item is test only (decisions file); the product already tells the states apart. The new test
+  `tests/test_asked_skills.py::CleanDirtyTests::test_a_clean_and_a_changed_repository_are_told_apart` passed at
+  first run against the unchanged product, which is the evidence that the behaviour was already met.
+- Focused (`asked-skills/item5-focused.txt`: `flock … pytest -q tests/test_asked_skills.py`): 21 passed, 56
+  subtests passed. Said: clean "In voice-os. On branch main: nothing has changed since the last commit."; one
+  changed file "In voice-os. On branch main: 1 file changed. app.py modified, 1 added and 1 removed."; one new file
+  "In voice-os. On branch main: 1 file changed. notes.txt new." PASS.
