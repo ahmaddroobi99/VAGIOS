@@ -496,6 +496,11 @@ when it stopped and may have happened; check it first." Look at the screen, then
 `forget my task history` deletes stored data, so it waits for `approve submit`, and deletes only the tasks it
 counted when it asked; the audit log is kept.
 
+`export my task history` writes the stored tasks to a new file, `task-history-<UTC time>.json`, in your Documents
+folder (your home folder when there is none), readable only by you, and says where it is and how many tasks it
+holds. It changes no existing file. The file holds each task's goal, status and times and each step's words, state
+and outcome; a private step's words and its task's goal are withheld, and no step's arguments or evidence are in it.
+
 ### Long tasks, their budget and how far along they are (Phase 11)
 
 ```text
@@ -708,8 +713,8 @@ Known limits:
   `git show`, `git diff`, `git blame`, `git log -p`, a project script) or a plain question such as "show the first
   lines of plans dot txt". It asks "Step N, …: it prints project files, and the plan's next requests send that text
   to … Say approve to run it, or reject.", and names every cloud route the text will reach. A project script then
-  asks its own approve to run, as before. One path does not ask yet: the text an autopilot step read from a document
-  goes to the cloud model that checks the step with no question (an open defect; its fix is being built).
+  asks its own approve to run, as before. The approve covers the cloud models the question named and no other: a
+  model that becomes reachable only afterwards gets none of that text.
 - A step the model wrote after it read a page, the screen, a file, command output or search results, and that you
   did not ask for in your own words, waits for you before it runs a command, searches, opens an address or starts
   a program: "Step N, …: the model wrote it after reading …, and you did not ask for it in your own words. Say

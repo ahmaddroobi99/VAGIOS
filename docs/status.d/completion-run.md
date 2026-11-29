@@ -31,6 +31,10 @@
     round with three notes (decisions D28 of `2026-11-28-completion-run-3`).
   - [x] `feat/asked-skills` (92ab5031, batch asked-skills) as 8432b5ec on 2026-11-28. Approved in the second round with
     notes (D28).
+  - [x] `fix/scrubbed-logs` (d14032b7, batch scrubbed-logs) as 62458e77 on 2026-11-28. Approved in the third round
+    with four notes (decisions D30 of `2026-11-28-completion-run-4`).
+  - [x] `feat/stop-anywhere` (86674a86, batch stop-anywhere) as 4602c5d4 on 2026-11-28. Approved in the third round
+    with five notes (D31).
 - Handed over by batches and done here:
   - [x] R8 of the architecture-reliability review (from review-fixes-reliability, whose base had no
     `CHANGELOG.md`): the "Upgrading" section no longer says `state/approvals.jsonl` is only appended to. It names
@@ -79,13 +83,14 @@
   coverage ratchet did not know the new capability `export_task_history`. Not a product defect; fixed here by
   making that batch's own suite one of the runtime's suites (decisions D20).
 - Seven batches were merged in the night of 2026-11-28, and that head (1f8a62e1) went into `main` in the morning on
-  the owner's word (pull request 70). Two more were merged in the afternoon: honest-outcomes and asked-skills (D28).
-  In review or being fixed: scrubbed-logs, stop-anywhere. Being built: quit-cleanly. Not built: check-by-area,
-  after-merge-pins, true-words. Parked by the owner's directive (no new features in this release): new-skills.
-  Postponed: private-fields. Deferred: heard-right.
+  the owner's word (pull request 70). Four more were merged in the afternoon and evening: honest-outcomes,
+  asked-skills (D28), scrubbed-logs (D30) and stop-anywhere (D31). The batch agents were stopped at 19:09 (D33).
+  Built and not reviewed: quit-cleanly (`fix/quit-cleanly`, c3546d6a). Being built, nothing committed:
+  after-merge-pins. Not built: check-by-area, true-words. Parked by the owner's directive (no new features in this
+  release): new-skills. Postponed: private-fields. Deferred: heard-right.
 - The whole suite of 8432b5ec had one failing test, which was the test's own check and not a defect (D29).
-- Reviewers found defects older than the batches they reviewed, among them one that may be serious: on a full
-  disk Stop does not stop a running agent job. Each has a batch or is listed as open (D25).
+- Open low defects the last reviews left: what the command log still keeps and what it withholds too much (D30),
+  and Stop's record when what was running cannot be read (D31).
 - **The certification in `docs/VOICE_OS_RELEASE_CERTIFICATION.md` still describes 4c8b5aa6 and is FAIL.** It is
   written again when this run's batches are merged and the head has its own whole-suite run.
 - Nothing is merged into `main` and nothing is pushed: both need Ahmad's word.
