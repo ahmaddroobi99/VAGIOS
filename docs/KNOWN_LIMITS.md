@@ -145,6 +145,13 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
   reopen (REQ-P8-004.5). Nothing re-runs on its own: interrupted tasks wait for you.
 - Audit records lack the plan id, the failure class and a before/after summary of the window, title and address (p7-p8
   REQ-P8-006.9).
+- To the autopilot's step check a terminal's window title is your own words, as VS Code's and an editor's are: a
+  program running in the terminal can set that title, and a command a model then writes from it runs without the
+  page-text question a Firefox tab's title gets (W5-I E3; review r1 S1). A tab's title said back by "switch to the
+  ... tab" is page text (E8).
+- With `cloud_page_text no`, the planner of a single request (not the autopilot) still sends the front window's title
+  to a cloud planner, a Firefox tab's title included; the plan it makes is said to you whole before anything runs
+  (W5-I review r1 S1).
 
 ### 2.6 Models, cost and privacy
 
@@ -152,6 +159,15 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
   amounts are yours).
 - Task history keeps the newest 200 tasks; there is no retention setting or export, and the audit log is not rotated
   (detailed-b MEM-006, next-steps F-5).
+- The logs of commands and test runs (`state/commands`, `state/test-runs`) keep the newest 200 in each folder (a log
+  changed in the last 16 minutes is never removed). A line that holds a key or a password with its value (after
+  ":" or "=", or after its name and a space, as in `--password X`), a value on the lines after its name, and a
+  private key block are `[withheld]` in them; such a word inside a path or a test id (a test file called
+  `test_tokens.py`) is kept, because the fix loop reads the failing files from it, though the reply withholds it.
+  There is no retention setting (W5-I B4, E7, E12).
+- Logs written before that change hold their raw output, secrets included: up to 200 in each of those two folders stay
+  until 200 newer logs push them out (about two months of use). To be rid of them now, remove
+  `state/commands/*.log` and `state/test-runs/*.log` once (W5-I review r1 S5).
 - Files and folders in `state/` that existed before Voice OS made its own private keep their old modes until you
   `chmod` them (README "Private state"; detailed-b MEM-001).
 

@@ -847,7 +847,11 @@ class DeveloperFlowTests(unittest.TestCase):
                            files=FileLibrary((ApprovedRoot("perception", root),)))
             actor.runtime.notes["project"] = "perception"
             said = actor.accept("autopilot find the todos in my tracker and run the simulation")
-            # The read-only grep ran alone; running the script waits for approve.
+            # W5-I S3 (E3): Firefox's tab title in front is page text, so the grep the model wrote ("grep", "rn", not
+            # the person's words) asks first; then the read-only grep runs alone and running the script waits.
+            self.assertIn("after reading page text", said)
+            self.assertIn("grep -rn TODO src", said)
+            said = actor.accept("approve")
             self.assertIn("approve", said.casefold())
             self.assertIn("tune the Kalman gain", said)
             self.assertIsNotNone(actor.autopilot.paused)

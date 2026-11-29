@@ -103,9 +103,12 @@ _PRIVATE_KEY_BLOCK = (
     r"(?s:-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z))"
 )
 _PREFIXED_KEYS = (
-    # Keys and tokens by their prefixes: OpenAI and Anthropic (not inside a word such as vosk-model), Groq, Google,
-    # GitHub, AWS, Slack, GitLab, Stripe, Hugging Face, npm, PyPI, SendGrid, DigitalOcean, Shopify.
-    r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|\bya29\.[A-Za-z0-9_-]{20,}"
+    # Keys and tokens by their prefixes: OpenAI and Anthropic (not inside a word such as vosk-model), Cerebras (csk-,
+    # which the sk- rule's look-behind lets through; W5-I B5, E5), Groq, Google, GitHub, AWS, Slack, GitLab, Stripe,
+    # Hugging Face, npm, PyPI, SendGrid, DigitalOcean, Shopify. tests/test_scrubbed_logs.py walks every configured
+    # provider's key shape.
+    r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}|(?<![A-Za-z0-9])csk-[A-Za-z0-9]{20,}"
+    r"|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|\bya29\.[A-Za-z0-9_-]{20,}"
     r"|gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|\bASIA[0-9A-Z]{16}\b"
     r"|xox[abeprs][.-][A-Za-z0-9.-]{10,}|\bxapp-[A-Za-z0-9-]{10,}|\bgl(?:pat|ptt|dt|rt)-[A-Za-z0-9_-]{16,}"
     r"|\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|\bhf_[A-Za-z0-9]{30,}|\bnpm_[A-Za-z0-9]{30,}"
@@ -147,7 +150,9 @@ SECRET_SHAPE = re.compile(
 # a triple quote whose string goes on past the line. A plural name opens one only after ":" with a list, a map or a
 # YAML block ('"passwords": [', 'tokens:'), or as an upper-case variable ('SECRETS = {').
 _OPEN_LABEL = re.compile(
-    rf"^(?:.*[{{\[(,][ \t]*)?[ \t]*(?:(?:[\"']?[\w.$-]*?(?:{_LABEL}){_LABEL_END}[\"']?"
+    # A shell variable may follow export, readonly, local, declare or typeset (W5-I E7: 'export DB_PASSWORD=\\').
+    rf"^(?:.*[{{\[(,][ \t]*)?[ \t]*(?:(?:export|readonly|local|declare|typeset)(?:[ \t]+-[A-Za-z]+)*[ \t]+)?"
+    rf"(?:(?:[\"']?[\w.$-]*?(?:{_LABEL}){_LABEL_END}[\"']?"
     r"|[\w.]*?(?-i:\b(?:[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)S?(?:_[A-Z0-9_]*)?\b))"
     r"[ \t]*(?:=>|:=|[:=])[ \t]*(?:(?P<open>[(\[{]|\\|[|>][-+0-9]*|[\"'])"
     r"|(?P<triple>\"\"\"|''')(?:(?!\"\"\"|''')[^\r\n])*)?"

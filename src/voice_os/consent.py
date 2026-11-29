@@ -49,6 +49,9 @@ CHOICES = "choices"
 SWITCHES[CHOICES] = ("cloud_choice_text",)
 SPOKEN[CHOICES] = "lists of your files, folders and choices"
 ALL_KINDS = frozenset({SCREEN, OUTPUT, RESULTS, PAGE, FILES, CHOICES})
+# W5-I S3 (E3): the kinds of window (voice_os.dictation.classify) whose title may be a page's own <title>: Firefox, and
+# a program Voice OS does not know (it may draw a page: Chromium, an Electron app). Their titles are page text too.
+PAGE_WINDOWS = frozenset({"browser", "other"})
 # What a step's spoken reply may reveal beyond the person's words and window titles, by its capability (GATE-2 fix
 # round 1, H-1): the autopilot puts earlier replies into its next requests, so each reply goes with its kinds. A
 # capability this table does not name counts as revealing every kind (fail closed); a pin keeps every registered and
@@ -62,15 +65,16 @@ ALL_KINDS = frozenset({SCREEN, OUTPUT, RESULTS, PAGE, FILES, CHOICES})
 # (tests/test_consent_fixes.DelegationTests) keeps every capability whose handler runs another's at least as wide.
 _CONFIRMS = """focus_application hide_details hide_hints media_seek nudge_pointer open_coding_agent open_editor_settings
 open_library open_readme open_section open_site page_control search_github search_maps search_research search_site
-search_web search_web_site set_volume show_details switch_tab volume_status""".split()
+search_web search_web_site set_volume show_details volume_status""".split()
 REPLY_KINDS: dict[str, frozenset[str]] = {name: frozenset() for name in _CONFIRMS}
 for _kind, _names in ((SCREEN, """copy_selection describe_screen inspect_active_window list_controls locate_control
 read_explorer read_options read_status_bar read_window_tabs screen_report where_am_i click_control click_hint
 click_pointer close_window install_option key_action launch_application list_windows media_control media_status
 menu_key move_pointer open_own_repository open_repository open_web_place press_keys scroll_pointer send_message
 show_hints submit_form use_option window_control"""),
+                      # switch_tab says a tab's title back, a page's own words (W5-I E8).
                       (PAGE, "find_on_page read_page read_selection summarize_page summarize_it click_control open_again "
-                             "open_web_place"),
+                             "open_web_place switch_tab"),
                       (OUTPUT, """cli_answer run_command run_tests test_results app_status force_stop_app restart_app
 stop_app system_status open_console install_extension forget_context set_editor_setting set_os_setting start_agent_job
 start_agent_pipeline undo_editor_setting undo_os_setting"""),
@@ -476,6 +480,30 @@ def _screened(actor: Any, prompt: str, cloud: bool, settings: Any) -> tuple[str,
     return compose(parts, cloud, settings, held if isinstance(held, list) else [])
 
 
+def bind_files(session: Any, routes: Iterable[str]) -> None:
+    """W5-I R5 (docs/log.d/2026-11-28-scrubbed-logs.decisions.md E2): an approve of voice_os.stepcheck's destination
+    question names the cloud models a step's project files may reach; the plan (``session``, in memory only) keeps
+    them, and with two such approves the models both named."""
+    from voice_os.llm import ROUTE_SEPARATOR
+
+    named = frozenset(entry for route in routes for entry in route.split(ROUTE_SEPARATOR) if entry)
+    before = getattr(session, "files_bound", None)
+    session.files_bound = named if not isinstance(before, frozenset) else before & named
+
+
+def _files_bound(actor: Any, route: str, settings: Any) -> Any:
+    """``settings`` for an autopilot request on ``route``: project files go to a cloud route only when an approve of the
+    plan named every model of it (``bind_files``); otherwise cloud_files reads no for that request (E2)."""
+    from voice_os.llm import LOCAL_ROUTE, ROUTE_SEPARATOR
+
+    if route == LOCAL_ROUTE or not getattr(settings, "cloud_files", False):
+        return settings
+    bound = getattr(getattr(getattr(actor, "autopilot", None), "last", None), "files_bound", None)
+    if isinstance(bound, frozenset) and set(route.split(ROUTE_SEPARATOR)) <= bound:
+        return settings
+    return replace(settings, cloud_files=False)
+
+
 def _grams(text: str) -> set[tuple[str, ...]]:
     words = text.split()
     return {tuple(words[i:i + WINDOW]) for i in range(max(0, len(words) - WINDOW + 1))}
@@ -532,6 +560,7 @@ class Gated:
 
         actor = self.actor
         kinds = self.kinds
+        screened = ""  # the route an autopilot request was screened for (W5-I E9)
         if kinds is None:
             # The autopilot's: what the prompt really carries (H-1), with what the switches keep here taken out.
             from voice_os.llm import LOCAL_ROUTE, route_label
@@ -539,8 +568,9 @@ class Gated:
 
             # The autopilot's (fix round 2): a request built from parts, each with the kinds of where its text came
             # from; on a cloud route a part a switch keeps here is left out whole, and what it carries is declared.
-            cloud = route_label(self.inner, self.purpose) != LOCAL_ROUTE
-            prompt, kinds = _screened(actor, prompt, cloud, load_settings())
+            screened = route = route_label(self.inner, self.purpose)
+            cloud = route != LOCAL_ROUTE
+            prompt, kinds = _screened(actor, prompt, cloud, _files_bound(actor, route, load_settings()))
         # The gateway computes the consent with the policy it was given, and accepts only that one (M-1).
         consent = actor.gateway.consent(self.inner, self.purpose, kinds, owner="actor", capability=self.action)
         decision: Decision = actor.gateway.authorise(AuthorisationRequest(
@@ -551,6 +581,10 @@ class Gated:
             consent=consent, task_id=_task(actor) if self.kinds is None else ""))
         if decision.grant is None:
             return Answer(problem=refusal(decision, consent))
+        if screened and consent.route != screened:
+            # Screened for one route, decided on another (review r1 S4): it was never screened for this one.
+            actor.gateway.release(decision.grant, "changed")
+            return Answer(problem=ROUTE_CHANGED)
         bound, problem = bound_model(self.inner, {"route": consent.route}, self.purpose)
         if bound is None:
             # Nothing ready on this computer when nothing may leave it: the reply and the record say so (I-5).
@@ -629,7 +663,8 @@ def _task(actor: Any) -> str:
 
 
 def observe(actor: Any) -> Prompt:
-    """What the autopilot may see now (Actor._observe): window titles always; the rest as config/agent.txt allows
+    """What the autopilot may see now (Actor._observe): window titles always (a page's, page text too: W5-I S3, E3); the
+    rest as config/agent.txt allows
     (contextstore.planner_notes, the command output and the screen text switches). Each line is a Part with the kinds it
     reveals (fix round 2), and is kept for the second check (``disclose``); the kinds are on the actor too
     (``observed``)."""
@@ -642,18 +677,26 @@ def observe(actor: Any) -> Prompt:
     cloud = is_cloud(actor.runtime.agent_model)
     lines: list[Part] = []
     front = actor._screen_note()
-    lines.append(Part(f"Front window: {front or 'unknown'}", {TITLE}))
+    # W5-I S3 (docs/log.d/2026-11-28-scrubbed-logs.decisions.md E3): the title of a window that may show a page is the
+    # page's own words (its <title>), so it is page text as well as a title; its kind word stays free.
+    kind, _colon, title = (front or "").partition(": ")
+    if kind in PAGE_WINDOWS and title:
+        lines.append(Prompt([own(f"Front window: {kind}: "), Part(title, {TITLE, PAGE})]))
+    else:
+        lines.append(Part(f"Front window: {front or 'unknown'}", {TITLE}))
     try:
         listed = open_window_labels(actor.desktop)[:12]
     except Exception:
         listed = []
+    fixed = _fixed_labels()
     if listed:
+        # E3: a name taken from the title of a program Voice OS does not know may be a page's title: page text too.
         # A window named by its class name (WM_CLASS), not its title, is screen text, as round 3 counts it (fix round
         # 4, B1 sweep's D1): its part is withheld whole while cloud_screen_text is off.
         named: list[Part] = [own("Open windows: ")]
         for number, (name, by_class) in enumerate(listed):
             named += [own(", ")] if number else []
-            named.append(Part(name, {TITLE, SCREEN} if by_class else {TITLE}))
+            named.append(Part(name, {TITLE, SCREEN} if by_class else {TITLE} if name in fixed else {TITLE, PAGE}))
         lines.append(Prompt(named))
     notes = actor.runtime.notes
     for line in planner_notes(notes, actor.memory, cloud=cloud, settings=settings):
@@ -679,6 +722,14 @@ def observe(actor: Any) -> Prompt:
     for number, line in enumerate(lines):
         parts += [own("\n"), line] if number else [line]
     return Prompt(parts)
+
+
+def _fixed_labels() -> frozenset[str]:
+    """The names voice_os.dictation.classify gives the windows of programs Voice OS knows (the terminal, VS Code,
+    Firefox, the editors): fixed words, never a window's title."""
+    from voice_os.dictation import _EDITORS, classify
+
+    return frozenset(classify(name)[1] for name in ("xterm", "code", "firefox", *_EDITORS))
 
 
 def _screen_text(actor: Any) -> str:

@@ -72,6 +72,13 @@ LOGS = STATE / "commands"
 NOT_KEPT = "not kept: this session changes no files"
 READ_SECONDS = 30.0
 WORK_SECONDS = 900.0
+# How many logs each log folder keeps (state/commands, state/test-runs), the newest by their last change (W5-I B4,
+# docs/log.d/2026-11-28-scrubbed-logs.decisions.md E4).
+KEPT_LOGS = 200
+# A log changed more recently than the longest a command or a test run may take may still be written: never removed.
+RUNNING_SECONDS = WORK_SECONDS + 60.0
+# A run's log when its output could not be scrubbed: none is written (fail closed).
+NOT_SCRUBBED = "not kept: its output could not be checked for secrets"
 SPOKEN_LINES = 4
 OBSERVED_CHARS = 2400
 MAX_LINE = 200
@@ -419,8 +426,10 @@ class CommandRun:
     timed_out: bool = False
 
     def lines(self) -> list[str]:
-        """Every non-empty output line, scrubbed: a secret-looking line, and each line of a private key, is "[withheld]"."""
-        return _shown_lines([line for line in self.output.splitlines() if line.strip()])
+        """Every non-empty output line, scrubbed: a secret-looking line, a named secret's value on the lines after its
+        name, and each line of a private key, is "[withheld]". Scrubbed whole, then the blank lines dropped (E13)."""
+        output = self.output.splitlines()
+        return [shown for line, shown in zip(output, _shown_lines(output), strict=True) if line.strip()]
 
     def tail(self, lines: int = SPOKEN_LINES) -> list[str]:
         return self.lines()[-lines:]
@@ -453,15 +462,83 @@ def _shown(line: str) -> str:
 
 
 def _shown_lines(lines: list[str]) -> list[str]:
-    """Each line as _shown gives it, and every line of a private key block withheld, from its first line to its last."""
+    """Each line as _shown gives it, the lines that hold a named secret's value after its name withheld (as project
+    files and the log are: files._value_lines, W5-I E13), and every line of a private key block withheld, from its
+    first line to its last."""
+    from voice_os.files import _value_lines
+
+    values = _value_lines(lines)
     shown: list[str] = []
     inside = False
-    for line in lines:
+    for index, line in enumerate(lines):
         inside = inside or _KEY_BEGIN.search(line) is not None
-        shown.append("[withheld]" if inside else _shown(line))
+        shown.append("[withheld]" if inside or index in values else _shown(line))
         if inside and _KEY_END.search(line):
             inside = False
     return shown
+
+
+def _log_text(header: str, output: str) -> str:
+    """What a log may hold (W5-I E7): the header, the command and the approved folder as the reply names them, with a
+    key's shape cut (files.scrub_text), since code reads it back (clispeak.verify_cli_answer, agentjobs); and the
+    output through files._withhold: every line with a secret, a named secret's value on the lines after its name, a
+    private key block whole; and a line where a secret's name stands alone (_names_a_secret, E12: "--password X",
+    "token X"). A word such as token inside a path or a test id stays (fixes.failing_files reads its path)."""
+    from voice_os.files import _withhold, scrub_text
+
+    body, _count = _withhold(output, "[withheld]")
+    body = "\n".join("[withheld]" if _names_a_secret(line) else line for line in body.split("\n"))
+    return "\n".join([scrub_text(header), *([body] if body else [])]) + "\n"
+
+
+def _names_a_secret(line: str) -> bool:
+    """True when a _SECRET_LINE name stands alone in ``line`` (W5-I E12): no letter, digit, "." or "_" touches it, and
+    the run of characters between spaces it is in holds no "/" or "::", so it is not part of a path or a test id."""
+    for chunk in line.split():
+        if "/" in chunk or "::" in chunk:
+            continue
+        for found in _SECRET_LINE.finditer(chunk):
+            near = chunk[found.start() - 1:found.start()] + chunk[found.end():found.end() + 1]
+            if not any(mark.isalnum() or mark in "._" for mark in near):
+                return True
+    return False
+
+
+def write_log(log: Path, header: str, output: str) -> str:
+    """Write ``log`` (mode 600) through _log_text, then prune its folder: the log's path, or NOT_SCRUBBED when the
+    scrubber failed and nothing was written (W5-I B4, E4 and E7: a log never holds a secret)."""
+    try:
+        text = _log_text(header, output)
+    except Exception:
+        return NOT_SCRUBBED
+    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
+        handle.write(text)
+    prune_logs(log.parent)
+    return str(log)
+
+
+def prune_logs(folder: Path) -> None:
+    """Remove the oldest ``*.log`` files in ``folder`` beyond the newest KEPT_LOGS: only regular files directly in it (a
+    link is never followed or removed; a folder that is a link is left alone), never one changed in the last
+    RUNNING_SECONDS, which a run may still be writing. A failure leaves the logs."""
+    try:
+        if folder.is_symlink():
+            return
+        logs: list[tuple[float, str]] = []
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if entry.name.endswith(".log") and entry.is_file(follow_symlinks=False):
+                    logs.append((entry.stat(follow_symlinks=False).st_mtime, entry.name))
+    except OSError:
+        return
+    logs.sort(reverse=True)
+    recent = time.time() - RUNNING_SECONDS
+    for changed, name in logs[KEPT_LOGS:]:
+        if changed < recent:
+            try:
+                (folder / name).unlink()
+            except OSError:
+                continue
 
 
 def _command_environment() -> dict[str, str]:
@@ -661,9 +738,8 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     if keeps(ctx):
         # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod. A
         # read-only session keeps no log (voice_os.policy.persists): the output is said and held for the session.
-        with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
-            handle.write(f"$ {checked.shown()}  (in {folder})\n{output}")
-        kept = str(log)
+        # Written through _log_text (W5-I E7, E12), or not written at all, and the folder pruned (B4, E4).
+        kept = write_log(log, f"$ {checked.shown()}  (in {folder})", output)
     ctx.cancel.check()
     run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, kept, timed_out)
     ctx.notes["command"] = run
