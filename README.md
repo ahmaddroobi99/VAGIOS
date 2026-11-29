@@ -26,14 +26,12 @@ More to read:
 - [docs/runbooks/](docs/runbooks/README.md): what to do when `./voice-os check` reports a failure.
 
 **Where this work stands (2026-11-28).** Version 1.0.0 ([CHANGELOG.md](CHANGELOG.md)). The code this README
-describes is commit `0f1412d3` of the branch `integrate/finish-2026-11-22` (in `main` on GitHub since pull request 71 of
-2026-11-28), and two batches merged later the same evening after their reviews approved them: the fixes for a clean
-shutdown (`fix/quit-cleanly`) and a batch of tests (`test/after-merge-pins`). Release status: **BLOCKED**. At
-`0f1412d3`, 17 of 118 requirement rows failed; the rows the clean-shutdown fixes concern were not checked again
-after that merge, and two release batches are not built (the health check by area, and the corrected sentences
-about Pause and the spoken help). The gates and their evidence are in
+describes is commit `c10aa255` of the branch `integrate/finish-2026-11-22`; it is in `main` on GitHub since pull request
+73 of 2026-11-28. Release status: **BLOCKED**: 14 of 118 requirement rows fail, 48 defects are open, two release
+batches are not built (the health check by area, and the corrected sentences about Pause and the spoken help), and no
+guided microphone item was spoken yet. The gates and their evidence are in
 [docs/VOICE_OS_RELEASE_REPORT.md](docs/VOICE_OS_RELEASE_REPORT.md). Automated tests run on fakes: the whole suite of
-`0f1412d3` has 4131 tests, all passed; every run is in [docs/TESTLOG.md](docs/TESTLOG.md) and the entries not yet
+that commit has 4159 tests, all passed; every run is in [docs/TESTLOG.md](docs/TESTLOG.md) and the entries not yet
 collected into it, `docs/log.d/*.testlog.md`. Typed commands were tried on the real desktop on 2026-11-28; a typed
 command is not a microphone test. Microphone and guided desktop acceptance remains MANUAL-PENDING
 ([docs/HARDWARE_ACCEPTANCE_CHECKLIST.md](docs/HARDWARE_ACCEPTANCE_CHECKLIST.md)); what is missing or limited is in
@@ -780,7 +778,7 @@ The Stop button, Escape, the Stop box on the orb (shown while Voice OS works), `
 
 This section describes the system as the code has it. Two independent readers went through the code at commit `1f8a62e1` with no permission to run or change anything, and wrote down every component, flow and state machine with the file and line it comes from. The text and diagrams 2 to 10 below are generated from their results, so nothing is shown here that neither reader found in the code. Files and symbols are named, line numbers are not (they move with every commit). Diagram 1 is drawn by hand from the component list.
 
-Four reviewed batches were merged after that commit (honest outcomes, questions about a named project, scrubbed logs, Stop from anywhere). Two further readers compared every sentence and diagram of this section with what those merges changed, at commit `0f1412d3`, and their corrections are applied below. The parts of the section those merges did not touch were not read a second time. No reader ran the program: what is described here is what the code says, and what was tried on a real desktop or with a real microphone is recorded in [docs/VOICE_OS_SYSTEM_SPECIFICATION.md](docs/VOICE_OS_SYSTEM_SPECIFICATION.md).
+Six reviewed batches were merged after that commit (honest outcomes, questions about a named project, scrubbed logs, Stop from anywhere, a clean shutdown, and a batch of tests). Three further readers compared the sentences and diagrams of this section with what those merges changed, the last of them at commit `c10aa255`, and their corrections are applied below. The parts of the section those merges did not touch were not read a second time. No reader ran the program: what is described here is what the code says, and what was tried on a real desktop or with a real microphone is recorded in [docs/VOICE_OS_SYSTEM_SPECIFICATION.md](docs/VOICE_OS_SYSTEM_SPECIFICATION.md).
 
 ### Overview
 
@@ -871,7 +869,7 @@ Starts Voice OS from the project's own.venv and dispatches subcommands; with no 
 
 - **Files:** `voice-os`, `src/voice_os/__main__.py`
 - **Interfaces:**
-  - `voice-os (shell script)` (`voice-os`): takes argv; gives exec of $ROOT/.venv/bin/python -m voice_os with PYTHONPATH=$ROOT/src; exit 1 with a message when.venv is missing, also appended to state/logs/panel.log when there is no terminal (voice-os)
+  - `voice-os (shell script)` (`voice-os`): takes argv; gives exec of $ROOT/.venv/bin/python -m voice_os with PYTHONPATH=$ROOT/src; exit 1 with a message when.venv is missing, also appended to state/logs/panel.log as a dated line when there is no terminal (voice-os)
   - `main` (`src/voice_os/__main__.py`): takes argv: panel (default) | listen | check | memory | hear | install | uninstall | autostart | bridge | console | studio | theater | run <phrase> | stop; flags --dry-run, --read-only, --profile; gives exit code
   - `build_actor` (`src/voice_os/__main__.py`): takes dry_run, read_only, profile, optional desktop/audit/spawn; gives a ptt.Actor wired like the window's, but with AuditLog source 'command line', no task store file, and CommandLinePilot (no plan file)
   - `answer_phrase / _run` (`src/voice_os/__main__.py`): takes one typed phrase; gives the reply, printed and spoken; exit 1 when the reply starts 'could not' or contains 'did not'
@@ -885,7 +883,7 @@ Starts Voice OS from the project's own.venv and dispatches subcommands; with no 
 - **When it fails:** KeyboardInterrupt prints 'Stopped.' and returns 0; any other exception prints its text to stderr and returns 1 (src/voice_os/__main__.py). --dry-run with panel or listen is refused with exit 2 (src/voice_os/__main__.py). install/autostart on refuse when.venv/bin/python is missing (src/voice_os/__main__.py).
 - **State it keeps:** none of its own; 'bridge on/off' writes browser_bridge to state/settings.json (src/voice_os/__main__.py)
 - **Tests:** `tests/test_first_run.py::LauncherTests`, `tests/test_first_run.py::InstallTests`, `tests/test_cli_check.py::CheckTests`, `tests/test_autonomy.py::CommandLinePlanTests`, `tests/test_aios.py (test_command_line_install_status_and_uninstall)`
-- **Limits to know:** 'listen' (src/voice_os/__main__.py) is the older open-microphone prototype: it drives voice_os.engine.Engine through listen.run_voice, not the Actor the window uses, and needs the large model (stt.ensure_model). 'hear' records about 4 s and prints both recognizer passes; nothing is saved (src/voice_os/__main__.py).
+- **Limits to know:** 'listen' (src/voice_os/__main__.py) is the older open-microphone prototype: it drives voice_os.engine.Engine through listen.run_voice, not the Actor the window uses, and needs the large model (stt.ensure_model). It takes the window's lock state/panel.lock first: beside a running window it is refused with exit 1 ('Voice OS is already running. Quit it first, then run ./voice-os listen again.'), and a window started while it runs is refused in turn (__main__._listen, lifecycle.SingleInstance). 'hear' records about 4 s and prints both recognizer passes; nothing is saved (src/voice_os/__main__.py).
 
 #### Window (panel) and its lifecycle
 
@@ -893,17 +891,17 @@ The GTK process: one instance per user, builds the Actor with every on-disk stor
 
 - **Files:** `src/voice_os/panel.py`, `src/voice_os/lifecycle.py`
 - **Interfaces:**
-  - `run_panel` (`src/voice_os/panel.py`): takes read_only; gives exit code; 1 without DISPLAY or GTK 3; 0 when another instance holds the lock (that one is asked to show its details window)
+  - `run_panel` (`src/voice_os/panel.py`): takes read_only; gives exit code; 1 without DISPLAY or GTK 3; 0 when another instance holds the lock (that one is asked to show its details window); each refusal goes to stderr and, when stdout is not a terminal, is also appended to state/logs/panel.log as a dated 'Voice OS did not start: ...' line, without rotating the log (run_panel.refuse)
   - `SingleInstance.acquire/release` (`src/voice_os/lifecycle.py`): takes state/panel.lock; gives True if fcntl.flock(LOCK_EX|LOCK_NB) succeeded; the pid is written into the file; the kernel frees it on crash
   - `ask_running_window / take_request` (`src/voice_os/lifecycle.py`): takes state/show-details.request; gives a second launch writes the request file and waits 1.5 s for the running window to remove it; else raise_window by title via xdotool (src/voice_os/lifecycle.py)
   - `quiet_output` (`src/voice_os/lifecycle.py`): takes state/logs/panel.log; gives without a terminal: fd 1 to /dev/null (heard words are not kept), fd 2 appended to panel.log (mode 600, rotated once past 1,000,000 bytes)
   - `Panel.__init__` (`src/voice_os/panel.py`): takes read_only, context_line; gives the Actor with tasks.sqlite3, approvals.jsonl, effects file, context.sqlite3, schedules.json, form-drafts.jsonl, profile.json (src/voice_os/panel.py); autopilot.store = state/autopilot.json (src/voice_os/panel.py)
   - `Panel.run` (`src/voice_os/panel.py`): takes nothing; gives adopts coding-agent jobs, starts threads _load_model, _watch_screen, schedules (keep_ticking), shows the orb, installs 0.7 s follow timer, 60 s memory timer and SIGTERM/SIGHUP/SIGINT handlers, then Gtk.main
-  - `Panel._on_destroy` (`src/voice_os/panel.py`): takes GTK destroy; gives marks closed, stops schedule thread, cancels the window's and the actor's tokens, actor.quit (ends coding-agent jobs, src/voice_os/ptt.py), Gtk.main_quit
+  - `Panel._on_destroy` (`src/voice_os/panel.py`): takes GTK destroy; gives marks closed, stops schedule thread, cancels the window's and the actor's tokens, actor.quit (ends coding-agent jobs, src/voice_os/ptt.py), cancel.end_signalled (waits for the helpers just signalled and SIGKILLs those still running, at most cancel.QUIT_BOUND, 0.6 s), Gtk.main_quit
 - **Inputs:** X11 session, state/settings.json (hands_free, ui, browser_bridge, asked_autostart), config/agent.txt (effect_guard, models, sharing)
 - **Outputs:** the details window and orb; lines on stdout (heard:, reply:, microphone:) and stderr (errors, start/stop)
 - **Depends on:** GTK 3 / GdkX11 (python gi); Orb; Actor; Hands-free activation; Audio capture; Speech recognition; Speech output; bridge.py when browser_bridge is on (src/voice_os/panel.py)
-- **When it fails:** Start and stop are written to stderr with the reason: '<time> Voice OS started, pid N' and 'stopped: <reason>' where reason is 'window closed', 'Quit in the details window', 'signal SIGTERM|SIGHUP|SIGINT' or 'error: <type>: <msg>' (src/voice_os/panel.py). A config/agent.txt that consents to nothing is logged at start, and so is the effect guard's mode, 'Effect guard (config/agent.txt): <mode>' (src/voice_os/panel.py). Each Stop writes 'stop requested' with what was running (a command, dictation, a waiting question, coding-agent jobs: kinds only), then 'stopped: ...' and 'not stopped yet: ...'; a command still ending is logged 'stopped: a command, N s after the stop request' when it ends, or 'not stopped 5 s after the stop request: a command' once (Panel.stop_now, Panel._watch_stop). These lines are written after the cancelling, and a line that cannot be written is lost, never raised (panel._logged). A failure adopting agent jobs is logged and the window starts anyway (src/voice_os/panel.py). An exception in the follow timer is logged once per distinct message and the timer keeps running (src/voice_os/panel.py). A command that raises in a worker is said as 'That did not finish.' (src/voice_os/panel.py).
+- **When it fails:** Start and stop are written to stderr with the reason: '<time> Voice OS started, pid N' and 'stopped: <reason>' where reason is 'window closed', 'Quit in the details window', 'signal SIGTERM|SIGHUP|SIGINT' or 'error: <type>: <msg>' (src/voice_os/panel.py). A config/agent.txt that consents to nothing is logged at start, and so is the effect guard's mode, 'Effect guard (config/agent.txt): <mode>' (src/voice_os/panel.py). Each Stop writes 'stop requested' with what was running (a command, dictation, a waiting question, coding-agent jobs: kinds only), then 'stopped: ...' and 'not stopped yet: ...'; a command still ending is logged 'stopped: a command, N s after the stop request' when it ends, or 'not stopped 5 s after the stop request: a command' once (Panel.stop_now, Panel._watch_stop). These lines are written after the cancelling, and a line that cannot be written is lost, never raised (panel._logged). A failure adopting agent jobs is logged and the window starts anyway (src/voice_os/panel.py). An exception in the follow timer is logged once per distinct message and the timer keeps running (src/voice_os/panel.py). A command that raises in a worker is said as 'That did not finish.' (src/voice_os/panel.py). A yes to the first-run question and turning on the start-at-login switch write no menu or login entry when ROOT/.venv/bin/python is missing or not executable; the window says how to create the .venv instead (Panel._cannot_start).
 - **State it keeps:** state/panel.lock (pid), state/show-details.request and state/stop.request (transient; a stop request left from before this start is removed unread), state/stop.done.<token> (the answer to one `voice-os stop`, removed by that command once read), state/settings.json (hands_free, ui, asked_autostart written here: src/voice_os/panel.py), state/logs/panel.log, state/logs/memory.log (one line a minute unless read-only: src/voice_os/panel.py)
 - **Tests:** `tests/test_aios.py (test_one_window_at_a_time, test_without_a_terminal_errors_are_logged_and_heard_words_are_not)`, `tests/test_private_state.py`, `tests/test_mic_lost.py::PushToTalkTests`, `tests/test_mic_lost.py::HandsFreeTests`, `tests/test_listening_pins.py`, `tests/test_browse.py (decode_hold cases near line 536)`
 - **Limits to know:** Closing the details window only hides it (src/voice_os/panel.py); Quit is the 'Quit Layla' button in Settings (src/voice_os/panel.py). Holding to talk is the Space key while the details window has focus (src/voice_os/panel.py); the big talk button and the orb's left click toggle hands-free listening, they do not record while held (src/voice_os/panel.py). Only one command runs at a time: _worker_lock/_worker_alive is taken by the hold, hands-free, the draft insert and the schedule thread (src/voice_os/panel.py). Low memory releases a local model that answered (src/voice_os/panel.py).
@@ -963,7 +961,7 @@ Offline Vosk/Kaldi transcription with optional JSON grammars and n-best readings
 - **Inputs:** PCM from Audio capture; grammar from parse.command_grammar / page_grammar / paused_grammar
 - **Outputs:** text
 - **Depends on:** vosk (python); models/vosk-model-small-en-us-0.15 (COMMAND_MODEL, src/voice_os/paths.py); models/vosk-model-en-us-0.22-lgraph if present (MODEL, src/voice_os/paths.py; used by 'listen'); Fixed grammar
-- **When it fails:** Panel._load_model: no model folder -> 'The speech model is missing.'; constructor error -> 'The speech model did not load.' and the microphone stays off (src/voice_os/panel.py). Malformed recognizer JSON yields '' (src/voice_os/stt.py).
+- **When it fails:** Panel._load_model: no model folder -> 'The speech model is missing.'; vosk cannot be imported -> 'The speech recognizer (vosk) is not installed. Run ./voice-os check. The microphone is off.'; any other constructor error -> 'The speech model did not load.' and the microphone stays off (src/voice_os/panel.py). Malformed recognizer JSON yields '' (src/voice_os/stt.py).
 - **State it keeps:** the loaded model in memory
 - **Tests:** `tests/test_voice_regression.py::GrammarTests`, `tests/test_voice_regression.py::VocabularyTests`, `tests/test_voice_regression.py::DictationReadingTests`, `tests/test_listening_pins.py::MemoryGuardTests`, `tests/test_cli_check.py::RecognizerTests`, `tests/test_browse.py (decode_hold)`
 - **Limits to know:** The window always uses the small model (src/voice_os/panel.py). Mode choice: 'free' while dictating/writing/a page draft/add-on wait/brainstorm session, 'page' in site mode, 'paused' while paused (src/voice_os/panel.py). A free pass is run in addition to the grammar pass in commands mode, so one hold may be decoded twice (src/voice_os/panel.py).
@@ -1343,7 +1341,7 @@ One State enum onto which the five existing vocabularies (Task.status, stored ta
 
 #### Cancellation (Stop)
 
-A token per utterance with a child per step; cancelling it signals the helper process groups Voice OS started for the task (SIGTERM, then SIGKILL after 0.3 s), never programs opened for the person.
+A token per utterance with a child per step; cancelling it signals the helper process groups Voice OS started for the task (SIGTERM, then SIGKILL after 0.3 s), never programs opened for the person. At Quit the window waits for the helpers it signalled, a bounded time, and kills what is left (cancel.end_signalled).
 
 - **Files:** `src/voice_os/cancel.py`, `src/voice_os/ptt.py (Actor.halt, Actor.quit)`
 - **Interfaces:**
@@ -1358,7 +1356,7 @@ A token per utterance with a child per step; cancelling it signals the helper pr
 - **When it fails:** Cancelling twice is a no-op (cancel.py).
 - **State it keeps:** none persistent
 - **Tests:** `tests/test_cancel_safety.py::test_stop_after_an_app_opened_leaves_it_running`, `tests/test_cancel_safety.py::test_a_firefox_started_for_a_page_survives_stop`, `tests/test_step_tokens.py`, `tests/test_helper_tracking.py`, `tests/test_undo_cancel_gateway.py`
-- **Limits to know:** A step past its time limit cancels only its own child token (runtime.py), so the spoken reply and the rest of the utterance go on. GRACE_SECONDS 0.3 (cancel.py) keeps Stop's last side effect under 500 ms.
+- **Limits to know:** A step past its time limit cancels only its own child token (runtime.py), so the spoken reply and the rest of the utterance go on. GRACE_SECONDS 0.3 (cancel.py) keeps Stop's last side effect under 500 ms. That SIGKILL comes from a daemon timer, which dies with the process, so Quit (and SIGTERM, SIGHUP, SIGINT, which destroy the window) calls cancel.end_signalled: a helper signalled less than 0.3 s ago is waited for until its grace time is over, one still running then gets SIGKILL and up to 0.3 s more, at most QUIT_BOUND 0.6 s in all; a helper that ended on SIGTERM costs no wait. Only a helper's first process is waited for: a process in its group that ignores SIGTERM after that first process ended can survive Quit.
 
 #### Target binding and desktop snapshot
 
@@ -1443,7 +1441,7 @@ What Voice OS keeps on disk under state/ (mode 600 files in 700 folders, voice_o
 
 - **Files:** `src/voice_os/audit.py`, `src/voice_os/taskstore.py`, `src/voice_os/contextstore.py`, `src/voice_os/authgate.py (EffectLog)`, `src/voice_os/approvals.py`, `src/voice_os/session.py`, `src/voice_os/paths.py`, `src/voice_os/policy.py`
 - **Interfaces:**
-  - `AuditLog.append` (`src/voice_os/audit.py`): takes record; gives state/audit.jsonl (paths.py): one JSON line per step outcome, redacted (audit.redact, audit.py) before it is kept; append only, no rotation; KEEP 2000 in memory (audit.py)
+  - `AuditLog.append` (`src/voice_os/audit.py`): takes record; gives state/audit.jsonl (paths.py): one JSON line per step outcome, redacted (audit.redact, audit.py) before it is kept; append only, no rotation; KEEP 2000 in memory (audit.py); at start only the newest whole record is read back, from the end of the file in 64 KiB pieces and at most 1 MiB, and a torn or unreadable last line is skipped for the whole line before it (AuditLog._load_last)
   - `EffectLog` (`src/voice_os/authgate.py`): takes path, redact; gives state/effects.jsonl: every gateway decision and effect, names/ids/closed sets only; 'attempted' fsync'd; rotated to effects.jsonl.1 past 2,000,000 bytes (authgate.py); inter-process flock on effects.jsonl.lock
   - `TaskStore` (`src/voice_os/taskstore.py`): takes path, persist; gives state/tasks.sqlite3 (schema 4, taskstore.py): goal, steps, ActionSpecs, status, step states, checkpoints, budgets, confirmations; every write checked against the lifecycle tables; no spoken replies, page text or dictated words
   - `ContextStore` (`src/voice_os/contextstore.py`): takes path, task, persist; gives state/context.sqlite3: an allowlist of notes (folder/file in use, last search, page and file opened, summaries, what was made) cleaned by a sanitizer, expiring after 7 days (contextstore.py)
@@ -1551,14 +1549,14 @@ The boundaries the readers found, with the file that enforces each:
 | file confinement (reads) | Project reads only inside roots listed in config/approved-roots.txt; a root may not be /, /home, /tmp, /etc, /usr, /var, /proc, /sys, /dev, /root or the home folder; no '..'. | `src/voice_os/files.py` |
 | file confinement (changes) | File plans touch only visible files inside home, looked up with O_NOFOLLOW at every level; moves never replace (RENAME_NOREPLACE); nothing is deleted; new files use O_EXCL/O_NOFOLLOW. | `src/voice_os/fileplan.py`, `src/voice_os/filejournal.py`, `src/voice_os/makefiles.py` |
 | Bridge access | Loopback host header only, no web-page Origin, Bearer token compared in constant time, server proves the token first; bodies size-limited; page content is data. | `src/voice_os/bridge.py` |
-| privacy of records | Audit records are redacted (secret keys and secret-shaped values); a private capability's words are replaced by a length; effect events hold only names, ids and closed sets; the approvals trail holds digests, never arguments. The logs of commands and test runs (state/commands, state/test-runs) are written through the scrubber: secret-looking lines, a named secret's value on the lines after its name and a private key block are [withheld] (some shapes stay, docs/KNOWN_LIMITS.md 2.6), and when the scrubber fails no log is written. | `src/voice_os/audit.py`, `src/voice_os/runtime.py`, `src/voice_os/authz.py`, `src/voice_os/commands.py` |
+| privacy of records | Audit records are redacted (secret keys and secret-shaped values); a private capability's words are replaced by a length; effect events hold only names, ids and closed sets; the approvals trail holds digests, never arguments. The logs of commands and test runs (state/commands, state/test-runs) are written through the scrubber: secret-looking lines, a named secret's value on the lines after its name and a private key block are [withheld] (some shapes stay, docs/KNOWN_LIMITS.md 2.6), and when the scrubber fails no log is written. The task-history export keeps no step arguments, evidence or results; a step of a private capability, a step with no stored spec and a step whose capability is no longer registered have their words and their task's goal withheld, and every kept word is redacted as the audit log redacts it. | `src/voice_os/audit.py`, `src/voice_os/runtime.py`, `src/voice_os/authz.py`, `src/voice_os/commands.py`, `src/voice_os/taskexport.py` |
 | Stop | Stop cancels the utterance token (helpers SIGTERM then SIGKILL after 0.3 s), removes every live grant and waiting question in memory before any disk write; coding-agent jobs are signalled before their records are saved; programs opened for the person stay open. | `src/voice_os/ptt.py`, `src/voice_os/authgate.py`, `src/voice_os/cancel.py` |
 | stop from outside the window | `voice-os stop` writes a new private request file (mode 600, O_EXCL, O_NOFOLLOW) that the running window takes and answers with its own Stop; it takes no phrase and starts nothing; the answer is read without following a link | `src/voice_os/__main__.py`, `src/voice_os/panel.py` |
 | the orb's control | Stop while Voice OS works, Reject while a question waits, no Approve; Voice OS's own pointer actions step the orb aside first, and one it could not step aside for is not made (OrbInTheWay) | `src/voice_os/orb.py`, `src/voice_os/panel.py` |
 
 | Boundary | Rule | Enforced in |
 |---|---|---|
-| one window per user | only the process holding the flock on state/panel.lock runs the window; it alone keeps tasks.sqlite3 and autopilot.json | `src/voice_os/panel.py`, `src/voice_os/lifecycle.py`, `src/voice_os/__main__.py` |
+| one window per user | only the process holding the flock on state/panel.lock runs the window or `voice-os listen` (one recorder on the microphone, one actor on the desktop); the window alone keeps tasks.sqlite3 and autopilot.json | `src/voice_os/panel.py`, `src/voice_os/lifecycle.py`, `src/voice_os/__main__.py` |
 | heard words are not kept on disk by the window | without a terminal stdout (heard:, reply:) goes to /dev/null; only stderr is logged | `src/voice_os/lifecycle.py`, `src/voice_os/panel.py` |
 | what acts without her name in hands-free | stop words (also while a command it heard runs, when every other word is dropped), answers while an approval waits, dictation while dictating, follow-up/conversation commands, and direct phrases (tier 0-1, no click, no writing, no data change) | `src/voice_os/handsfree.py` |
 | tier 3 by voice needs her name | 'approve submit' is admitted only with 'Layla' in the same words or alone just before, never within 2.5 s after the hint | `src/voice_os/handsfree.py` |
@@ -1758,10 +1756,12 @@ sequenceDiagram
     participant N8 as Actor.quit
     N1->>N2: DISPLAY and GTK 3 checked
     N2->>N3: flock state/panel.lock, if held, ask the running window to show its details...
+    N2->>N4: a refused start, no DISPLAY, no GTK 3 or the lock held, is a dated did not start line when there is no terminal
     N2->>N4: without a terminal stdout goes to /dev/null and stderr to panel.log, 'started, pid N' written
     N2->>N5: Panel builds the Actor (interrupted tasks are marked and reported), Panel.run starts threads...
     N6->>N7: window.destroy with exit_reason set
-    N7->>N8: closed flag, schedule stop, tokens cancelled, coding-agent jobs ended, Gtk.main_quit
+    N7->>N8: closed flag, schedule stop, tokens cancelled, coding-agent jobs ended
+    N7->>N7: cancel.end_signalled waits at most 0.6 s for the signalled helpers and kills what is left, then Gtk.main_quit
     N2->>N4: finally: 'stopped: (reason)' and lock released
 ```
 
