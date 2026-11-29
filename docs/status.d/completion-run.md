@@ -91,7 +91,12 @@
 - The whole suite of 8432b5ec had one failing test, which was the test's own check and not a defect (D29).
 - Open low defects the last reviews left: what the command log still keeps and what it withholds too much (D30),
   and Stop's record when what was running cannot be read (D31).
-- **The certification in `docs/VOICE_OS_RELEASE_CERTIFICATION.md` still describes 4c8b5aa6 and is FAIL.** It is
-  written again when this run's batches are merged and the head has its own whole-suite run.
-- Nothing is merged into `main` and nothing is pushed: both need Ahmad's word.
+- **Release status at 0f1412d3: BLOCKED** (`docs/VOICE_OS_RELEASE_REPORT.md`, decisions D36 of
+  `2026-11-28-completion-run-5`): 17 of 118 requirement rows fail and four release batches are not merged. The
+  state of every requirement is in `docs/VOICE_OS_SYSTEM_SPECIFICATION.md`. The certification of 2026-11-27 in
+  `docs/VOICE_OS_RELEASE_CERTIFICATION.md` describes 4c8b5aa6 and is marked superseded (D37).
+- `main` on GitHub holds 0f1412d3 since pull request 71 of 2026-11-28 (D34); before it, 1f8a62e1 by pull request
+  70. Each merge into `main` was made on the owner's word and after the whole suite of that head passed.
+- Next step: one review round for `fix/quit-cleanly`, then the health check by area; after them the owner's guided
+  microphone sitting (specification, section 2.3).
 - MANUAL-PENDING: none of the integrator's own. Each merged batch lists its own in its test log.
