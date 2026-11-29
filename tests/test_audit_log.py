@@ -92,5 +92,94 @@ class LastFailureTests(unittest.TestCase):
                          "The click did not change the page. Evidence: nothing changed after click.")
 
 
+class LastLineTests(unittest.TestCase):
+    """C6: a new AuditLog keeps the log's last record without reading the whole file, and a last line that was only
+    half written (a crash, a full disk) still leaves the whole line before it, not nothing."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.path = Path(folder.name) / "audit.jsonl"
+
+    def _write(self, records: list[dict[str, object]], tail: bytes = b"") -> None:
+        with self.path.open("wb") as file:
+            for record in records:
+                file.write(json.dumps(record).encode("ascii") + b"\n")
+            file.write(tail)
+
+    def _load(self) -> tuple[AuditLog, int]:
+        """The log as a new session loads it, and how many bytes it read from any file it opened."""
+        import builtins
+        import io
+        from unittest import mock
+
+        opened = io.open
+        read: list[int] = []
+
+        class Counting:
+            def __init__(self, file):
+                self.file = file
+
+            def read(self, size=-1):
+                data = self.file.read(size)
+                read.append(len(data))
+                return data
+
+            def __getattr__(self, name):
+                return getattr(self.file, name)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_exc):
+                self.file.close()
+
+        def counting_open(*args, **kwargs):
+            return Counting(opened(*args, **kwargs))
+
+        with mock.patch.object(io, "open", counting_open), mock.patch.object(builtins, "open", counting_open):
+            log = AuditLog(self.path)
+        return log, sum(read)
+
+    def test_a_torn_last_line_yields_the_line_before(self):
+        first = {"capability": "open_app", "outcome": "Opened Files.", "verified": True}
+        second = {"capability": "close_window", "outcome": "Closed the window.", "verified": True}
+        for case, tail in (
+            ("cut in a value", b'{"capability": "click", "outc'),
+            ("cut in a character", '{"outcome": "café'.encode("utf-8")[:-1]),
+            ("cut, then blank lines", b'{"capability": "click"\n\n'),
+        ):
+            with self.subTest(case):
+                self._write([first, second], tail)
+                log, _ = self._load()
+                self.assertEqual(log.records, [second])
+                self.assertEqual(log.count, 1)
+                self.assertIn("close_window", log.latest())
+
+    def test_a_large_log_is_not_read_whole(self):
+        filler = {"capability": "open_app", "outcome": "Opened Files.", "verified": True, "evidence": "x" * 400}
+        last = {"capability": "close_window", "outcome": "Closed the window.", "verified": True}
+        self._write([filler] * 20000 + [last])
+        size = self.path.stat().st_size
+        self.assertGreater(size, 8_000_000)
+        log, read = self._load()
+        self.assertEqual(log.records, [last])
+        self.assertGreater(read, 0)
+        self.assertLess(read, 1_200_000)  # the newest pieces only, never the whole log
+
+    def test_a_last_record_longer_than_one_piece_is_kept_whole(self):
+        long = {"capability": "files.read", "outcome": "Read it.", "verified": True, "evidence": "y" * 300_000}
+        self._write([{"capability": "open_app"}, long], b"\n")
+        log, _ = self._load()
+        self.assertEqual(log.records, [long])
+
+    def test_an_empty_or_unreadable_log_keeps_nothing(self):
+        for case, tail in (("empty", b""), ("only a torn line", b'{"capability": "cli')):
+            with self.subTest(case):
+                self._write([], tail)
+                log, _ = self._load()
+                self.assertEqual((log.records, log.count), ([], 0))
+
+
 if __name__ == "__main__":
     unittest.main()

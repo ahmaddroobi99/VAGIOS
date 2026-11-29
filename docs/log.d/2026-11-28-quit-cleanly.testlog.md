@@ -66,3 +66,12 @@ Raw outputs are in `state/verification/mission-2026-11-25/quit-cleanly/` of the 
   `state/panel.lock` (`gate6-voice-file.txt`). That test now uses a temporary state folder (decisions D5).
 - After that: `pytest -q tests/test_voice_os.py tests/test_quit_cleanly.py` -> 41 passed, 7 subtests passed, the
   tree's `state/` unchanged (PASS, `c5-green2.txt`).
+
+## C6: the audit log's last record without reading the whole log
+
+- Before the change (at 9e6e50da with the new tests): `pytest -q tests/test_audit_log.py` -> 4 failed, 8 passed:
+  a 9.8 MB log was read whole (9780082 bytes, bound 1200000); each torn tail kept nothing; a tail cut inside a UTF-8
+  character raised `UnicodeDecodeError` out of `AuditLog(...)` (FAIL, as expected, `c6-red.txt`).
+- With the change: `pytest -q tests/test_audit_log.py tests/test_cli_flags.py tests/test_m2.py
+  tests/test_lifecycle_states.py tests/test_size_budget.py` -> 62 passed, 38 subtests passed; ruff clean (PASS,
+  `c6-green.txt`).

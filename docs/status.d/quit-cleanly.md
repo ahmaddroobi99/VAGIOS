@@ -13,7 +13,8 @@
     `tests/test_quit_cleanly.py::RefusalTests` (three tests)
   - [x] C5 (`./voice-os listen` takes no single-instance lock) ->
     `tests/test_quit_cleanly.py::ListenTests` (three tests)
-  - [ ] C6 (the audit log is read whole at every start)
+  - [x] C6 (the audit log is read whole at every start) ->
+    `tests/test_audit_log.py::LastLineTests` (four tests)
   - [ ] C1 of W5-A's review (the launcher's dated line has no `T`)
 - Live checks: none run here; see the testlog for MANUAL-PENDING steps.
 - Resources: no new process or thread; Quit now waits at most `cancel.QUIT_BOUND` (0.6 s) on the GTK thread.

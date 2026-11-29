@@ -92,3 +92,18 @@ commit of its own.
   "listen"])`; listen now takes `state/panel.lock`, which made the test write the tree's `state/` (the suite's
   NFR-006.2 guard failed the module). The test now points `voice_os.paths.STATE` at a temporary folder; what it
   pins (the flag reaches the engine) is unchanged.
+
+## D6. A new audit log keeps its last whole record, read from the end in bounded pieces (C6)
+
+- Old: `AuditLog._load_last` read the whole of `state/audit.jsonl` (it grows for the life of the install) at every
+  start to keep one record. A last line that was only half written (a crash, a full disk) kept nothing ("There is
+  no log."), and one cut inside a UTF-8 character raised `UnicodeDecodeError` out of `AuditLog(...)` (not an
+  `OSError`, so not caught).
+- New: it reads from the end in pieces of 64 KiB, at most 1 MiB in all, and keeps the newest line that is a whole
+  JSON object; a torn or undecodable line is passed over for the one before it. A record longer than one piece is
+  joined across pieces; a log with no whole record in its last 1 MiB keeps none (as an empty log does). What is
+  kept, `count` and what is written are otherwise unchanged; the file is never written by the load.
+- Alternatives: `collections.deque(file, maxlen=1)` (still reads the whole file); `mmap` and `rfind` (a whole-file
+  mapping on a machine with little memory, and the same torn-line handling still needed); a fixed tail of N bytes
+  without joining (a long record, a file read with evidence, would be lost).
+- Evidence: `tests/test_audit_log.py::LastLineTests` (four tests; testlog).
