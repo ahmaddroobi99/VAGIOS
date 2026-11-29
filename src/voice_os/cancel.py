@@ -4,7 +4,8 @@ The token tracks only helpers Voice OS starts for the task itself: an allowliste
 microphone recording, the spoken reply, the short-lived client that hands an address to a Firefox or VS Code
 already open. Stop, Escape and the Voice OS window closing cancel it, and each tracked process group gets SIGTERM,
 then SIGKILL after GRACE_SECONDS when its leader has not ended (a build or server that traps SIGTERM), so Stop's last
-side effect stays under 500 ms (AGENTS.md section 4); a step past its time limit cancels its own token only (below). A program a step opens for you (Firefox, a terminal, an editor, a file
+side effect stays under 500 ms (AGENTS.md section 4). That SIGKILL comes from a daemon timer, which dies with the
+process, so Quit waits for the helpers it signalled, a bounded time, and kills what is left (``end_signalled``); a step past its time limit cancels its own token only (below). A program a step opens for you (Firefox, a terminal, an editor, a file
 manager, an app from the menu) is never tracked, so none of those ends it (REQ-P7-001.3, 001.5): Stop keeps it
 from being brought forward and stops the steps after it, and the program stays open.
 
@@ -20,6 +21,7 @@ import os
 import signal
 import subprocess
 import threading
+import time
 import weakref
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -29,6 +31,9 @@ from dataclasses import dataclass
 # How long a signalled helper has to end on SIGTERM before its process group gets SIGKILL: Stop -> last side effect
 # must stay under 500 ms (AGENTS.md section 4).
 GRACE_SECONDS = 0.3
+# The longest the closing path (end_signalled) holds Quit: GRACE_SECONDS for SIGTERM, then as long again for SIGKILL
+# to take. A helper cannot hold the window open longer, however many there are.
+QUIT_BOUND = 2 * GRACE_SECONDS
 
 
 class Cancelled(Exception):
@@ -160,13 +165,50 @@ def _signal(helper: Helper) -> None:
         os.killpg(helper.pgid, signal.SIGTERM)
     except OSError:
         return
+    with _SIGNALLED_LOCK:
+        _SIGNALLED[helper.process.pid] = (helper, time.monotonic())
+    # A daemon: it dies with the process, so Quit does not rely on it (end_signalled).
     timer = threading.Timer(GRACE_SECONDS, _kill, (helper,))
     timer.daemon = True
     timer.start()
 
 
+# Helpers sent SIGTERM whose SIGKILL timer has not run yet: process id -> the helper and when it was signalled.
+_SIGNALLED: dict[int, tuple[Helper, float]] = {}
+_SIGNALLED_LOCK = threading.Lock()
+
+
+def end_signalled() -> list[int]:
+    """Quit (voice_os.panel.Panel._on_destroy, after it cancelled): the helpers signalled less than GRACE_SECONDS ago
+    are waited for until their grace time is over, and each one still running then gets SIGKILL and up to
+    GRACE_SECONDS more to end, so none outlives Voice OS with no parent (C2 of the reliability lens, 2026-11-26).
+    Bounded by QUIT_BOUND; a helper that ended on SIGTERM costs no wait. The process ids that needed SIGKILL."""
+    with _SIGNALLED_LOCK:
+        pending = list(_SIGNALLED.values())
+        _SIGNALLED.clear()
+    left = [helper for helper, at in pending if not _waited(helper.process, at + GRACE_SECONDS)]
+    for helper in left:
+        _kill(helper)
+    deadline = time.monotonic() + GRACE_SECONDS
+    for helper in left:
+        _waited(helper.process, deadline)
+    return [helper.process.pid for helper in left]
+
+
+def _waited(process: subprocess.Popen[bytes], deadline: float) -> bool:
+    """Whether the helper's leader ended by ``deadline`` (time.monotonic)."""
+    try:
+        process.wait(timeout=max(0.0, deadline - time.monotonic()))
+    except subprocess.TimeoutExpired:
+        return False
+    return True
+
+
 def _kill(helper: Helper) -> None:
     """SIGKILL to a signalled helper's group, only while it is its own group and its leader was never waited for."""
+    with _SIGNALLED_LOCK:
+        if _SIGNALLED.get(helper.process.pid, (None, 0.0))[0] is helper:
+            del _SIGNALLED[helper.process.pid]
     process = helper.process
     if helper.pgid != process.pid or process.returncode is not None:
         return

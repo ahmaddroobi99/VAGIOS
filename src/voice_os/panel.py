@@ -27,7 +27,7 @@ from voice_os.agent import is_step, split_steps
 from voice_os.assistant import Assistant
 from voice_os.audit import AuditLog, redact
 from voice_os.authgate import EFFECTS_FILE, EffectLog
-from voice_os.cancel import CancelToken
+from voice_os.cancel import CancelToken, end_signalled
 from voice_os.desktop import Desktop
 from voice_os.lifecycle import (
     SingleInstance,
@@ -396,8 +396,29 @@ def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], 
 
 
 def run_panel(read_only: bool = False) -> int:
+    def refuse(sentence: str) -> None:
+        print(sentence, file=sys.stderr, flush=True)
+        if sys.stdout.isatty():
+            return
+        # Started from the menu or at login no terminal shows it: a dated start/stop line (the form of _life) in the
+        # log the window keeps its errors in (FC-1). Not through quiet_output: this start must not rotate the log a
+        # running Voice OS writes. A log that cannot be written changes nothing else.
+        from voice_os.paths import private_dir
+
+        log = STATE / "logs" / "panel.log"
+        line = f"{time.strftime('%Y-%m-%dT%H:%M:%S')} Voice OS did not start: {sentence}\n"
+        try:
+            private_dir(log.parent)
+            descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+            try:
+                os.write(descriptor, line.encode())
+            finally:
+                os.close(descriptor)
+        except OSError:
+            pass
+
     if not os.environ.get("DISPLAY"):
-        print("The status window needs a graphical session.", file=sys.stderr)
+        refuse("The status window needs a graphical session.")
         return 1
     try:
         import gi
@@ -406,13 +427,13 @@ def run_panel(read_only: bool = False) -> int:
         gi.require_version("Gtk", "3.0")
         from gi.repository import Gtk  # noqa: F401 - imported only to prove GTK 3 loads
     except Exception as exc:
-        print(f"The status window needs GTK 3, which did not load: {exc}", file=sys.stderr)
+        refuse(f"The status window needs GTK 3, which did not load: {exc}")
         return 1
     lock = SingleInstance(STATE / "panel.lock")
     if not lock.acquire():
         # The running Voice OS shows its details window; one from before the orb is raised by its title.
         raised = ask_running_window(DETAILS_REQUEST) or raise_window()
-        print("Voice OS is already running." + (" Its window is in front." if raised else ""), file=sys.stderr)
+        refuse("Voice OS is already running." + (" Its window is in front." if raised else ""))
         return 0
     if not sys.stdout.isatty():
         # Started from the menu or at login: errors go to state/logs, heard words go nowhere.
@@ -808,7 +829,7 @@ class Panel:
         save_settings(self.settings_path, settings)
         self.ask_box.hide()
         if yes:
-            said = f"{set_autostart(True, self.launcher)} {set_launcher(True, self.launcher)}"
+            said = self._cannot_start() or f"{set_autostart(True, self.launcher)} {set_launcher(True, self.launcher)}"
         else:
             said = "Layla will not start at login. You can change this under Settings."
         self._sync_login_toggle()
@@ -817,9 +838,22 @@ class Panel:
     def _toggle_autostart(self, button: Any) -> None:
         if self._syncing:
             return
-        said = set_autostart(button.get_active(), self.launcher)
+        on = bool(button.get_active())
+        said = (self._cannot_start() if on else "") or set_autostart(on, self.launcher)
         self._sync_login_toggle()
         self._show("Idle", said)
+
+    @staticmethod
+    def _cannot_start() -> str:
+        """The launcher runs ROOT/.venv/bin/python and stops at once without it, so no menu or login entry is written
+        for a tree that has none (D1, the window started the worktree way): the check and the two lines of
+        ./voice-os install (__main__._lifecycle; tests/test_quit_cleanly.py pins them equal). "" when it can start."""
+        python = ROOT / ".venv" / "bin" / "python"
+        if python.is_file() and os.access(python, os.X_OK):
+            return ""
+        return (f"Missing {ROOT}/.venv. Create it with: python3 -m venv --system-site-packages .venv && "
+                ".venv/bin/pip install -r requirements.txt Nothing was added to the menu or to start at login. "
+                "Run this again after that.")
 
     def _sync_login_toggle(self) -> None:
         # The switch shows what is on disk, so a refused write cannot leave it lying.
@@ -1351,8 +1385,15 @@ class Panel:
 
             self.transcriber = Transcriber(path)
         except Exception as exc:
-            self.model_error = "The speech model did not load."
             print(str(exc), file=sys.stderr)
+            if isinstance(exc, ImportError) and (exc.name or "").split(".")[0] == "vosk":
+                # The model is there; the library that reads it is not (D2, ./voice-os check says the same). "vosk"
+                # and "./voice-os" are no words of the small speech model, so push-to-talk says a shorter sentence.
+                self.model_error = "The speech recognizer is not installed. Run voice OS check."
+                self._idle_show("Idle", "The speech recognizer (vosk) is not installed. Run ./voice-os check. "
+                                        "The microphone is off.")
+                return
+            self.model_error = "The speech model did not load."
             self._idle_show("Idle", self.model_error + " The microphone is off.")
             return
         self.device = pick_device()
@@ -1756,6 +1797,9 @@ class Panel:
             self.actor.quit()
         except Exception as exc:
             print(f"quit: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        # The helpers just signalled end before the process does: the SIGKILL timer of one that ignores SIGTERM is a
+        # daemon and would die with it (C2). At most cancel.QUIT_BOUND; nothing when they ended at once.
+        end_signalled()
         self._gtk.main_quit()
 
 
