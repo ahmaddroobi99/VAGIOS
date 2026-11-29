@@ -276,3 +276,20 @@ Authorisation-visible: it changes when the microphone records.
 - **Regression tests:** `tests/test_orb.py::WindowTests::test_the_orb_steps_aside_for_voice_os_s_own_pointer_actions`,
   `tests/test_stop_anywhere.py::OwnClickTests::test_voice_os_s_pointer_actions_run_with_the_orb_aside`,
   `::test_a_click_the_orb_could_take_is_refused_not_reported`.
+
+## S12. Stop first, records last, and no record can stop a Stop (finding R1 of review r2, the coordinator's answer 2)
+
+- **Found:** round 1 (C1) put the "stop requested" start-log line first in `Panel.stop_now`, before the token was
+  cancelled and before `Actor.halt`. In a menu start stderr is `state/logs/panel.log`, on the state folder's disk:
+  with that disk full the write raised OSError and the Stop ended with nothing cancelled, on every path (the button,
+  Escape, the orb's box, a spoken stop, `voice-os stop`). `_follow`'s own error lines raised the same way, so GLib
+  dropped the 0.7 s timer and later stop requests were never taken.
+- **Decision:** `stop_now` reads what is running (memory only; a failure to read it gives "nothing"), then cancels
+  the token and runs `Actor.halt`, and writes its lines after that. Every start-log line goes through `_logged`,
+  which loses a line it cannot write (OSError, a closed stream) instead of raising: `_life`, `_follow`'s two error
+  lines and `answer_stop`'s. The order and wording of the lines are unchanged.
+- **Alternatives:** keep the line first and catch only there (the other lines on the same path would still raise);
+  write the log elsewhere (another file on the same disk fails the same way).
+- **Regression tests:** `tests/test_stop_anywhere.py::FullDiskStopTests::
+  test_stop_with_its_log_on_a_full_disk_still_cancels_the_step_and_ends_its_helper` (the reviewer's probe, stderr on
+  `/dev/full`), `::test_voice_os_stop_on_a_full_disk_is_taken_and_the_timer_goes_on`.

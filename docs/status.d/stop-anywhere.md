@@ -33,6 +33,8 @@
   - [x] Review r1 S2: the orb steps aside for Voice OS's own clicks, so none lands on its Stop box; one it cannot
     step aside for is refused (decision S11) → `tests/test_orb.py::WindowTests::
     test_the_orb_steps_aside_for_voice_os_s_own_pointer_actions`, `tests/test_stop_anywhere.py::OwnClickTests`
+  - [x] Review r2 R1: Stop first, records last; a start-log line that cannot be written never raises (decision S12)
+    → `tests/test_stop_anywhere.py::FullDiskStopTests` (two tests)
   - DESK-06 (Planning state) deferred by the coordinator on 2026-11-28; `voice-os status` moved to W5-F.
 - Next step: none in this section; review and merge by the coordinator. Live checks HW-4.11, HW-4.12, HW-4.13 are
   MANUAL-PENDING for the owner.

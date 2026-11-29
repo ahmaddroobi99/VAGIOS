@@ -153,3 +153,19 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
      the page (for example "show numbers" and a number under the orb's top right).
   2. Expected: the click lands on the page (the link or button there reacts), Voice OS does not stop, and the step
      says what it clicked; the orb's Stop box takes your own click again right after.
+
+## S12. Review r2 R1: Stop first, records last
+
+- Red (r2-red.txt, r2-red2.txt; a clean export of cff6a20d with the new tests): `tests/test_stop_anywhere.py::
+  FullDiskStopTests::test_stop_with_its_log_on_a_full_disk_still_cancels_the_step_and_ends_its_helper` →
+  `OSError(28, 'No space left on device') is not None : a log line that could not be written raised out of Stop`;
+  `::test_voice_os_stop_on_a_full_disk_is_taken_and_the_timer_goes_on` → `the timer tick raised OSError(28, ...)`.
+  FAIL as expected.
+- Green (r2-green.txt, all round-2 changes together): `flock ... pytest -q tests/test_stop_anywhere.py
+  tests/test_agentjobs.py tests/test_handsfree.py tests/test_orb.py tests/test_reliability.py tests/test_approvals.py
+  tests/test_consent_fixes.py tests/test_effect_guard.py tests/test_voice_regression.py tests/test_mic_lost.py
+  tests/test_cancel_safety.py tests/test_agentpipes.py` → 370 passed, 1430 subtests passed in 112 s. PASS. The
+  reviewer's probes `test_zz_probe_recheck_fulldisk.py` and `test_zz_probe_recheck_stopwriting.py`, run on an export
+  of the fixed tree (r2-probes-after.txt) → 25 passed ("stop_now raised: None"; "accept('stop') -> 'Stopped.' raised
+  None states cancelled cancelled"; "during a chunk: full Stops 0 agents stopped: 0 chunk cancelled: True"). PASS.
+  Each commit's own state is checked by its gate.

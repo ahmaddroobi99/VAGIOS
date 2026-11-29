@@ -6,6 +6,7 @@ folder, the recorder and the recognizer are fakes, and the only processes are sl
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import io
 import os
@@ -1005,6 +1006,98 @@ class EffectGuardStartLineTests(unittest.TestCase):
                 self.assertTrue(lines[0].endswith(f"Voice OS Effect guard (config/agent.txt): {mode}"), lines[0])
         # The same words as `voice-os check` (voice_os.__main__).
         self.assertIn('"Effect guard (config/agent.txt): ', inspect.getsource(main_module))
+
+
+@contextlib.contextmanager
+def _full_stderr():
+    """stderr on a full disk: /dev/full, whose every write fails with ENOSPC, as the start log (state/logs/panel.log in
+    a menu start) does once the state folder's disk is full."""
+    full = open("/dev/full", "w", buffering=1)
+    try:
+        with redirect_stderr(full):
+            yield
+    finally:
+        with contextlib.suppress(OSError):
+            full.close()
+
+
+class FullDiskStopTests(unittest.TestCase):
+    """R1 of review r2 and the coordinator's answer 2: Stop first, records last, and no record can stop a Stop. With
+    the start log on a full disk every Stop path still cancels the step and ends its helper, and the window's timer
+    goes on taking stop requests. The step, the helper and the person's own program are sleepers this test starts."""
+
+    def setUp(self) -> None:
+        self.state = Path(tempfile.mkdtemp())
+        self.request = self.state / "stop.request"
+        patcher = mock.patch.object(panel, "STOP_REQUEST", self.request)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_stop_with_its_log_on_a_full_disk_still_cancels_the_step_and_ends_its_helper(self):
+        """The reviewer's probe FullDiskStopNowProbe (review r2 R1), with dictation on as well."""
+        from tests.test_reliability import _form
+
+        processes = Processes(self)
+        _desk, _name, _comment, actor = _form()
+        token = CancelToken()
+        actor.use_cancel(token)
+        window = _window(actor)
+        window.cancel = token
+        actor.accept("start dictation")
+        self.assertTrue(actor.field.drafting)
+        helper, yours = processes.start(), processes.start()
+        token.track(helper)
+        stopped = threading.Event()
+
+        def step() -> None:
+            try:
+                while True:
+                    token.check()
+                    time.sleep(0.01)
+            except Cancelled:
+                stopped.set()
+
+        threading.Thread(target=step, daemon=True).start()
+        raised = None
+        with _full_stderr():
+            try:
+                panel.Panel.stop_now(window)
+            except Exception as exc:  # noqa: BLE001 - what escaped is the finding
+                raised = exc
+        self.assertIsNone(raised, "a log line that could not be written raised out of Stop")
+        self.assertTrue(stopped.wait(2), "Stop on a full disk did not cancel the running step")
+        self.assertTrue(ended(helper), "the step's helper outlived Stop on a full disk")
+        self.assertTrue(running(yours), "Stop signalled a program Voice OS never started")
+        self.assertFalse(actor.field.drafting, "Stop on a full disk left dictation on")
+        self.assertEqual(window.shown[-1], ("Idle", "Stopped. The microphone is off."))
+
+    def test_voice_os_stop_on_a_full_disk_is_taken_and_the_timer_goes_on(self):
+        """`voice-os stop` (Panel._follow) with the start log on a full disk, and a Stop whose own part fails: the
+        token is cancelled first, the failure is answered to the command, the tick does not raise (GLib would drop the
+        timer for good), and a later request is still taken."""
+        actor = _actor(Desk())
+        token = CancelToken()
+        actor.use_cancel(token)
+        window = _window(actor)
+        window.cancel = token
+        actor.halt = mock.Mock(side_effect=OSError(28, "No space left on device"))
+        self.request.write_text("feedc0de\n", encoding="utf-8")
+        with _full_stderr():
+            try:
+                kept = panel.Panel._follow(window)
+            except Exception as exc:  # noqa: BLE001 - what escaped is the finding
+                self.fail(f"the timer tick raised {exc!r}: GLib drops a timer whose callback raises")
+        self.assertTrue(kept)
+        self.assertTrue(token.cancelled, "the step's token was not cancelled before Stop's records")
+        self.assertEqual(window.stops, 1)
+        self.assertEqual(panel.stop_answer("feedc0de", wait=0), "failed OSError: [Errno 28] No space left on device")
+        self.assertFalse(self.request.exists())
+        actor.halt = mock.Mock()
+        self.request.write_text("c0ffee00\n", encoding="utf-8")
+        with _full_stderr():
+            self.assertTrue(panel.Panel._follow(window))
+        self.assertEqual(window.stops, 2, "a later stop request was not taken")
+        self.assertEqual(panel.stop_answer("c0ffee00", wait=0), "stopped")
 
 
 if __name__ == "__main__":

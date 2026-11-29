@@ -9,6 +9,7 @@ step and waiting approval goes to both.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import os
@@ -288,8 +289,9 @@ def answer_stop(token: str, outcome: str) -> None:
             os.close(fd)
         os.replace(temporary, path)
     except OSError as exc:
-        print(f"stop: the answer to voice-os stop was not written: {exc}", file=sys.stderr, flush=True)
-        temporary.unlink(missing_ok=True)
+        _logged(f"stop: the answer to voice-os stop was not written: {exc}")
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
 
 
 def stop_answer(token: str, wait: float) -> str | None:
@@ -441,7 +443,16 @@ def screen_context(desktop: Any) -> str:
 
 
 def _life(event: str) -> None:
-    print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} Voice OS {event}", file=sys.stderr, flush=True)
+    _logged(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} Voice OS {event}")
+
+
+def _logged(line: str) -> None:
+    """One line on stderr, the start log (state/logs/panel.log in a menu start). A line that cannot be written (that
+    log on a full disk) is lost, never raised: no record can stop a Stop (R1 of review r2)."""
+    try:
+        print(line, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
 
 
 class Panel:
@@ -1005,7 +1016,7 @@ class Panel:
                     self.stop_now()  # `voice-os stop`: the Stop button's own path, and nothing else
                 except Exception as exc:
                     # Logged and answered; the rest of this tick still runs (C3 of review r1).
-                    print(f"stop: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+                    _logged(f"stop: {type(exc).__name__}: {exc}")
                     answer_stop(asked, f"failed {type(exc).__name__}: {exc}")
                 else:
                     self._stop_asked.append(asked)
@@ -1022,7 +1033,7 @@ class Panel:
             # GLib drops a timer whose callback raises: one bad reading must not stop the orb following for good.
             problem = f"orb: {type(exc).__name__}: {exc}"
             if problem != self._follow_problem:
-                print(problem, file=sys.stderr, flush=True)
+                _logged(problem)  # a line that cannot be written must not end the timer either (R1 of review r2)
                 self._follow_problem = problem
         return True
 
@@ -1054,9 +1065,12 @@ class Panel:
         """The Stop button, Escape, the orb's Stop box, a stop said while a hands-free command runs, and `voice-os
         stop`. The start log tells a requested Stop apart from what it stopped (the owner's Stop cases, 2026-11-28):
         "stop requested" with what was running, then "stopped" with what ended and "not stopped yet" with what did
-        not; a command still ending is followed by the 0.7 s timer (_watch_stop)."""
-        found = stop_targets(self.actor, self._worker_alive)
-        _life("stop requested; " + (f"running: {', '.join(found.values())}" if found else "nothing was running"))
+        not; a command still ending is followed by the 0.7 s timer (_watch_stop). Those lines are written after the
+        cancelling, and a line that cannot be written is lost, never raised (R1 of review r2)."""
+        try:
+            found = stop_targets(self.actor, self._worker_alive)  # memory only, read before anything ends
+        except Exception:
+            found = {}
         token = self.cancel
         self.holding = False
         self._space_down = False
@@ -1065,8 +1079,12 @@ class Panel:
             # The same reset as a spoken stop; this button once left field dictation on.
             self.actor.halt()
         except Exception as exc:
+            _life("stop requested; " + (f"running: {', '.join(found.values())}" if found else "nothing was running"))
             _life(f"stop failed part way: {type(exc).__name__}: {exc}")
             raise
+        # Stop first, records last (R1 of review r2): the lines below are written once everything is cancelled, and
+        # one that cannot be written (_life) never raises.
+        _life("stop requested; " + (f"running: {', '.join(found.values())}" if found else "nothing was running"))
         left = stop_targets(self.actor, self._worker_alive)
         ended = [name for kind, name in found.items() if kind not in left]
         still = [name for kind, name in found.items() if kind in left]
