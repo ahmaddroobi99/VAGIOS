@@ -8,7 +8,7 @@ if [ ! -x "$ROOT/.venv/bin/python" ]; then
   # cannot be written changes nothing else.
   if [ ! -t 1 ] && [ ! -t 2 ]; then
     (umask 077 && mkdir -p "$ROOT/state/logs" &&
-      printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$MISSING" >> "$ROOT/state/logs/panel.log") 2>/dev/null
+      printf '%s %s\n' "$(date '+%Y-%m-%dT%H:%M:%S')" "$MISSING" >> "$ROOT/state/logs/panel.log") 2>/dev/null
   fi
   exit 1
 fi

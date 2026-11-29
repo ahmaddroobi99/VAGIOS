@@ -75,3 +75,13 @@ Raw outputs are in `state/verification/mission-2026-11-25/quit-cleanly/` of the 
 - With the change: `pytest -q tests/test_audit_log.py tests/test_cli_flags.py tests/test_m2.py
   tests/test_lifecycle_states.py tests/test_size_budget.py` -> 62 passed, 38 subtests passed; ruff clean (PASS,
   `c6-green.txt`).
+
+## C1 of W5-A's review: the launcher's dated line
+
+- Before the change (at c0786343 with the moved pin): `pytest -q tests/test_first_run.py -k Launcher` -> 1 failed,
+  3 passed: the line began `2026-11-28 18:49:15 Missing …` (FAIL, as expected, `c1-red.txt`).
+- With the change: `pytest -q tests/test_first_run.py tests/test_quit_cleanly.py` -> 28 passed, 16 subtests passed
+  (PASS, `c1-green.txt`).
+- MANUAL-PENDING (needs the desktop): 1. in a copy of the tree with no `.venv`, start Voice OS from the applications
+  menu; 2. `tail -1 state/logs/panel.log` begins `YYYY-MM-DDTHH:MM:SS Missing …`; 3. the console's log view shows
+  that line with its time.

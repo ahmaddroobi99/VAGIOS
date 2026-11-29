@@ -15,6 +15,7 @@
     `tests/test_quit_cleanly.py::ListenTests` (three tests)
   - [x] C6 (the audit log is read whole at every start) ->
     `tests/test_audit_log.py::LastLineTests` (four tests)
-  - [ ] C1 of W5-A's review (the launcher's dated line has no `T`)
+  - [x] C1 of W5-A's review (the launcher's dated line has no `T`) ->
+    `tests/test_first_run.py::LauncherTests::test_a_menu_start_without_the_venv_leaves_a_line_in_the_panel_log`
 - Live checks: none run here; see the testlog for MANUAL-PENDING steps.
 - Resources: no new process or thread; Quit now waits at most `cancel.QUIT_BOUND` (0.6 s) on the GTK thread.

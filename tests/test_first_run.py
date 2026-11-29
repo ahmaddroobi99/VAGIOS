@@ -133,10 +133,14 @@ class LauncherTests(_Tree):
         # The message itself is unchanged.
         self.assertEqual(err.splitlines(), [_missing_line(self.tree)])
         log = self.tree / "state" / "logs" / "panel.log"
-        dated = r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} " + re.escape(_missing_line(self.tree)) + "$"
+        # The window's own form (panel.py, %Y-%m-%dT%H:%M:%S), the only one the console reads a time from (C1, W5-D).
+        dated = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2} " + re.escape(_missing_line(self.tree)) + "$"
         lines = log.read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(lines), 1, lines)
         self.assertRegex(lines[0], dated)
+        from voice_os.console.live import panel_line
+
+        self.assertEqual(panel_line(lines[0])["ts"], lines[0].split(" ", 1)[0])
         self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(log.parent.stat().st_mode), 0o700)
         # Each start adds one line; the window's own lines stay.

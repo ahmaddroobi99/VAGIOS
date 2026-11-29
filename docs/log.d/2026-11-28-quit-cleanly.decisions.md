@@ -107,3 +107,15 @@ commit of its own.
   mapping on a machine with little memory, and the same torn-line handling still needed); a fixed tail of N bytes
   without joining (a long record, a file read with evidence, would be lost).
 - Evidence: `tests/test_audit_log.py::LastLineTests` (four tests; testlog).
+
+## D7. The launcher's dated line uses the window's time form (C1 of W5-A's review)
+
+- Old: `voice-os` (the shell script, line 11) wrote its "Missing .venv" line to `state/logs/panel.log` with
+  `date '+%Y-%m-%d %H:%M:%S'`; the window writes `%Y-%m-%dT%H:%M:%S`, and the console's `panel_line`
+  (`console/live.py` `_PANEL_TIME`) reads a time only from that form, so the dashboard showed the launcher's line
+  with no time.
+- New: the launcher writes `%Y-%m-%dT%H:%M:%S` (local time, as the window). Nothing else changes.
+- Alternatives: widen `_PANEL_TIME` to accept a space (not this batch's file, and two forms in one log stay).
+- Pin moved: `tests/test_first_run.py::LauncherTests::test_a_menu_start_without_the_venv_leaves_a_line_in_the_panel_log`
+  expects the `T` form and that `panel_line` reads the line's time (the reviewer's probe
+  `first-run/review-r1-full/test_zz_probe_full_firstrun.py::LauncherLineTests`).
