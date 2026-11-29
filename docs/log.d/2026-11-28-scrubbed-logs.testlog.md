@@ -146,3 +146,15 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
 - Focused, with the change: `flock ... pytest -q tests/test_scrubbed_logs.py tests/test_fixes.py
   tests/test_clispeak.py tests/test_agentjobs.py tests/test_devtools.py tests/test_commands.py tests/test_codehelp.py
   tests/test_secret_withholding.py tests/test_autofix.py` → 222 passed, 1291 subtests passed (r2-e12-focused.txt). PASS.
+
+## Review r2, R2 (E13): the reply and the model's copy withhold a value on the lines after its name
+
+- Red: in r2-red.txt (above): `ReplyNextLineTests::test_a_value_on_the_line_after_its_name_is_in_no_reply_shown_line_or_model_copy`
+  4 subtests failed ("Last lines: db: / [withheld] /     hunter2-not-real / ..."), and
+  `test_an_autopilot_steps_reply_takes_no_next_line_value_to_a_cloud_model` 4 subtests failed (the cloud "check"
+  request carried the value, cloud_command_output and cloud_files yes). The ordinary-line pin passes at 702523bc.
+  FAIL as expected.
+- Focused, with the change: `flock ... pytest -q tests/test_scrubbed_logs.py tests/test_commands.py
+  tests/test_injection.py tests/test_autonomy.py tests/test_autopilot_private_text.py tests/test_untrusted_steps.py
+  tests/test_clispeak.py tests/test_secret_withholding.py tests/test_consent_fixes.py tests/test_listening_pins.py
+  tests/test_fixes.py` → 316 passed, 1027 subtests passed (r2-e13-focused.txt). PASS.

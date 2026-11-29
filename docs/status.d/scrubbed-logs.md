@@ -43,3 +43,6 @@ Review round 2 (re-check of 702523bc; the coordinator's answer 2):
 - [x] R1 (E12): a log withholds a secret written after its name and a space; paths and test ids stay →
   tests/test_scrubbed_logs.py CommandLogTests::test_a_secret_written_after_its_name_and_a_space_is_not_written_to_the_log,
   ::test_the_paths_of_test_files_named_for_a_secret_word_stay_in_the_log
+- [x] R2 (E13): the reply, the lines shown and the model's copy of a command's output withhold a value on the lines
+  after its name (it reached a cloud model with cloud_command_output yes) → tests/test_scrubbed_logs.py
+  ReplyNextLineTests (3 tests: the four shapes, the same through the actor to a cloud request, the ordinary-line pin)

@@ -293,8 +293,9 @@ the log back (the fix loop, explain-failures, cli_answer's check, agentjobs).
   "Its full output was not kept: its output could not be checked for secrets." instead of naming a path (C4).
 
 **Not changed.** No tier, question or reply changes; the reply and the model's copy keep the stricter filter. They
-also miss the next-line values of S2, in `commands._shown_lines`, `CommandRun.lines` and `observed`, which this
-section does not own: named in the result's findings and remaining.
+also missed the next-line values of S2, in `commands._shown_lines`, `CommandRun.lines` and `observed`. This sentence
+said they were named in the result's findings and remaining; they were not (review r2 R2). With the coordinator's
+written yes (answer 2, item 2), E13 fixes them.
 
 **Alternatives.** (a) Keep the output of a test run in memory on the TestRun for fixes and codehelp: needs files
 outside the section. (b) Keep `_shown_lines` and add `_withhold` on top (security's S2 fix as written): it closes S2
@@ -428,3 +429,37 @@ a `FAILED` line, but a value written before its name ("hunter2 is the password")
 `cat` and through `_log_text`), `test_the_paths_of_test_files_named_for_a_secret_word_stay_in_the_log` (the
 reviewer's sweep of nine file names), and the round-1 tests FixLoopLogTests, CliAnswerLogTests,
 `test_a_line_that_only_names_a_secret_word_is_kept_in_the_log`, kept as they were.
+
+## E13. Review r2 R2: the reply and the model's copy of a command's output withhold a value on the lines after its name (written before the code)
+
+**Today (at 702523bc).** The reply (`CommandRun.summary`'s last lines), the lines shown (`CommandRun.lines`) and the
+model's copy (`CommandRun.observed`, the "last command" line consent gives a model, sent to a cloud model when
+`cloud_command_output` is yes) go through `commands._shown_lines`, which reads one line at a time. A secret whose value
+is on the line after its name (`password: |`, `password:` then an indented value, `API_KEY = (`, `export
+DB_PASSWORD=\`) had its name line withheld and its value line in clear, 4 of 4 shapes (review r1 S2's probe, re-run
+by review r2: "LEAKED IN REPLY/MODEL COPY"). A cloud prompt's own scrub (`llm.scrub`) cannot find the value then,
+because the name line before it is already `[withheld]`. E7 said this residual was named in the result's findings and
+remaining; it was not (R2).
+
+**After** (the coordinator's answer 2, item 2: fix the leak). `_shown_lines` also withholds the lines
+`files._value_lines` finds for the whole output (the rule project files, every cloud prompt's `scrub_text` and the
+log already use), and `CommandRun.lines` applies it to the whole output before it drops the blank lines, so a YAML
+value after a blank line is found as the file reader finds it. Every line `_shown` withheld before is still
+withheld; only value lines after a secret's name are added.
+
+**What the person will notice.** In "Ran ... Last lines: ...", a value printed on the line after a secret's name is
+said as "[withheld]" instead of the value; the model is given "[withheld]" for it too. An ordinary line is said and
+given as before (pinned).
+
+**Not changed.** No tier, question or consent switch; nothing more is sent anywhere.
+
+**Alternatives.** (a) Run `_shown_lines`' output through `files._withhold`: also withholds every line `_withhold`
+flags, the same lines plus the value lines, but at the cost of a second full scan; `_value_lines` alone is the part
+that was missing. (b) Record the residual only (R2's other option): it left a secret going to a cloud model.
+
+**Regression tests.** tests/test_scrubbed_logs.py ReplyNextLineTests
+`test_a_value_on_the_line_after_its_name_is_in_no_reply_shown_line_or_model_copy` (the four shapes: the spoken reply,
+`lines()`, `observed()` and the "last command" line through `llm.scrub`),
+`test_an_autopilot_steps_reply_takes_no_next_line_value_to_a_cloud_model` (the four shapes through the actor with
+`cloud_command_output` and `cloud_files` yes: no cloud request carries the value), and the pin
+`test_ordinary_lines_are_shown_as_before`.

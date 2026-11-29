@@ -426,8 +426,10 @@ class CommandRun:
     timed_out: bool = False
 
     def lines(self) -> list[str]:
-        """Every non-empty output line, scrubbed: a secret-looking line, and each line of a private key, is "[withheld]"."""
-        return _shown_lines([line for line in self.output.splitlines() if line.strip()])
+        """Every non-empty output line, scrubbed: a secret-looking line, a named secret's value on the lines after its
+        name, and each line of a private key, is "[withheld]". Scrubbed whole, then the blank lines dropped (E13)."""
+        output = self.output.splitlines()
+        return [shown for line, shown in zip(output, _shown_lines(output), strict=True) if line.strip()]
 
     def tail(self, lines: int = SPOKEN_LINES) -> list[str]:
         return self.lines()[-lines:]
@@ -460,12 +462,17 @@ def _shown(line: str) -> str:
 
 
 def _shown_lines(lines: list[str]) -> list[str]:
-    """Each line as _shown gives it, and every line of a private key block withheld, from its first line to its last."""
+    """Each line as _shown gives it, the lines that hold a named secret's value after its name withheld (as project
+    files and the log are: files._value_lines, W5-I E13), and every line of a private key block withheld, from its
+    first line to its last."""
+    from voice_os.files import _value_lines
+
+    values = _value_lines(lines)
     shown: list[str] = []
     inside = False
-    for line in lines:
+    for index, line in enumerate(lines):
         inside = inside or _KEY_BEGIN.search(line) is not None
-        shown.append("[withheld]" if inside else _shown(line))
+        shown.append("[withheld]" if inside or index in values else _shown(line))
         if inside and _KEY_END.search(line):
             inside = False
     return shown

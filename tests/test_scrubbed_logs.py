@@ -25,12 +25,13 @@ from unittest import mock
 
 from tests import test_clispeak, test_fixes
 from tests.grants import with_grant
+from tests.test_autopilot_private_text import Rig, plan_of
 from tests.test_commands import _Project
 from tests.test_controls import _actor
 from voice_os import agentjobs, commands, devtools, files
 from voice_os.cancel import CancelToken
 from voice_os.files import KEY_SHAPE, ApprovedRoot, FileLibrary, scrub_text
-from voice_os.llm import PROVIDERS
+from voice_os.llm import PROVIDERS, scrub
 
 SECRET = "hunter2-not-real"
 CONFIG = f"db:\n  user: ahmad\n  password: {SECRET}\n  name: inventory\n"
@@ -192,6 +193,56 @@ class CommandLogTests(_Project):
                           f"FAILED tests/{name}::test_add - assert -1 == 3\n")
                 self.assertEqual(commands._log_text("$ pytest  (in /tmp/password-manager)", output),
                                  "$ pytest  (in /tmp/password-manager)\n" + output)
+
+
+class ReplyNextLineTests(_Project):
+    """Review r2 R2 (E13; the coordinator's answer 2, item 2): the reply, the lines shown and the model's copy of a
+    command's output (CommandRun.lines, .observed) withhold a named secret's value on the lines after its name, as
+    project files and the log do (files._value_lines); an ordinary line is shown as before."""
+
+    @with_grant("spawn")
+    def test_a_value_on_the_line_after_its_name_is_in_no_reply_shown_line_or_model_copy(self) -> None:
+        for number, (shape, text) in enumerate(NEXT_LINE_SECRETS.items()):
+            with self.subTest(shape=shape):
+                (self.root / f"n{number}.txt").write_text(text, encoding="utf-8")
+                said = self.run_line(f"cat n{number}.txt")
+                run = self.ctx.notes["command"]
+                self.assertNotIn(SECRET, said)
+                self.assertFalse([line for line in run.lines() if SECRET in line], run.lines())
+                self.assertNotIn(SECRET, run.observed())
+                # What consent's context carries to a cloud model with cloud_command_output yes (the "last command"
+                # line), after the cloud prompt's own scrub.
+                self.assertNotIn(SECRET, scrub(f"Last command, {run.command}, exit code 0:\n{run.observed()}"))
+                self.assertIn("inventory" if shape != "shell_continuation" else "echo done", run.observed())
+
+    @with_grant("spawn")
+    def test_ordinary_lines_are_shown_as_before(self) -> None:
+        """The pin of what stays: lines under a name that is not a secret's (a YAML block, an empty value, a bracket,
+        a continuation), and blank lines are shown and given to the model as they were."""
+        text = ("db:\n  user: ahmad\n  notes: |\n    keep the inventory small\n  hosts:\n    - lab\n\n"
+                "NAMES = (\n    \"alpha\",\n)\nexport PATH_EXTRA=\\\n  /opt/bin\nlast line\n")
+        (self.root / "plain.txt").write_text(text, encoding="utf-8")
+        said = self.run_line("cat plain.txt")
+        run = self.ctx.notes["command"]
+        self.assertEqual(run.lines(), [line.rstrip() for line in text.splitlines() if line.strip()])
+        self.assertEqual(run.observed(), "\n".join(line.rstrip() for line in text.splitlines()))
+        self.assertIn("/opt/bin / last line", said)
+        self.assertNotIn("[withheld]", said)
+
+    def test_an_autopilot_steps_reply_takes_no_next_line_value_to_a_cloud_model(self) -> None:
+        """Through the public path: with cloud_command_output and cloud_files yes, a step's "cat" prints a next-line
+        secret; no cloud request carries its value, and the person hears the step ran."""
+        for number, (shape, text) in enumerate(NEXT_LINE_SECRETS.items()):
+            with self.subTest(shape=shape):
+                rig = Rig(self, on=("cloud_command_output", "cloud_files"), project=True)
+                (rig.folder / "demo" / f"s{number}.txt").write_text(text, encoding="utf-8")
+                rig.answers["plan"] = plan_of("show my config", {"run": f"cat s{number}.txt"})
+                said = rig.say("autopilot show my config")
+                if rig.actor.gateway.waiting() is not None:
+                    said += " || " + rig.say("approve")
+                self.assertIn(f"Ran cat s{number}.txt", said)
+                self.assertTrue(rig.cloud(), said)
+                self.assertFalse([sent.kind for sent in rig.cloud() if SECRET in sent.text], said)
 
 
 class PruneFolderTests(unittest.TestCase):
