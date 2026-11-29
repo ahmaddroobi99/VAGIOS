@@ -160,19 +160,13 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
 - "What changed" does not say how many commits are not pushed or whether the branch is merged (detailed-a DEV-012,
   detailed-b AT-N); "explain this project" does not name the test command (base SPEC-10.4); there is no dependency
   diagram (SPEC-10.5); the apply reply does not list remaining risks (SPEC-10.9).
-- Your directive's own developer examples do not run as worded, though the capabilities exist under other words
-  (checked at `820742e3` by dry runs on fakes, review panel lens A finding A2; never tried live):
-  - "Show the Git status of my current repository" is taken as opening a GitHub repository page by that name in
-    Firefox (`open_repository`, which answers "Search GitHub first." when no GitHub page is in view), not as a git
-    read. Say "show the git status" or "what changed in the project" (`project_changes`, read-only), or
-    "run command git status".
-  - "Check the Git status", "summarize the failures" and "run the existing test suite and summarize the result" are
-    not caught. Say "show the git status", "run the tests" (waits for approve) and "which tests failed" or "explain
-    the test results".
-  - "Open my project in VS Code, check the Git status, run the tests, and summarize the failures" is refused as a
-    whole with "I cannot open that.", and that reply never goes on to the model planner, which is tried only after
-    "I did not catch that." (`ptt.py` `Actor`). The same task in the documented words runs as four steps: "open
-    classroom os in vs code, show the git status, run the tests and explain the test results".
+- Your directive's own developer examples run as worded since the batch asked-skills (2026-11-28; dry runs on fakes,
+  `tests/test_asked_skills.py::WordingTests`; never tried live): "check the git status", "show the git status of my
+  current repository" and "git status of classroom os" are the read-only git summary (`project_changes`; "show the
+  git status of …" no longer opens a GitHub page, while "open the voice os repository" still does); "summarize the
+  failures" and "summarize the result" say the last test results (`test_results`); "run the existing test suite"
+  runs the tests after approve (`run_tests`, tier 2); and "open my project in vs code, check the git status, run the
+  tests, and summarize the failures" is planned as those four steps.
 
 ### 2.8 Measurements
 

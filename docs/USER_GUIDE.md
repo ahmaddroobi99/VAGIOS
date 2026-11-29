@@ -925,6 +925,38 @@ manager, `how much disk space do i have` and `what is using my memory` give the 
 `show the git status` is the older project read. In a project in view, `which python am i using` uses that
 project's own `.venv` Python.
 
+The wordings of your directive work as said (since 2026-11-28, tried on fakes only): `check the git status`,
+`show the git status of my current repository` and `git status of classroom os` give that read-only git summary;
+`summarize the failures` and `summarize the result` say the last test results; `run the existing test suite` runs
+the project's tests and waits for `approve`. `open my project in vs code, check the git status, run the tests, and
+summarize the failures` is planned as those four steps. `open the voice os repository` still opens the GitHub page.
+
+Ask about an approved project by its name (since 2026-11-28, tried on fakes only): `what changed in voice os`,
+`show the git status of voice os`, `is my voice os repository clean`, `what branch is voice os on`, and the same
+with `classroom os`. With the project in view, `what changed in the project` and `what changed since the last
+commit`. The name is looked up on this computer in `config/approved-roots.txt` by the whole name (capitals, spaces
+and hyphens do not matter: `voice os` is `voice-os`); no model is asked and nothing is sent anywhere. Words that
+say they mean a project but name no approved one (`what changed in the robotics project`, `the git status of
+robotics`) are answered with "… is not an approved project. Approved projects are voice-os, classroomos." Other
+words are not taken for a project's name and go where they went before: `what changed in my files` is still what
+Voice OS did to your files, and `what changed in python` is a question like any other. A part of a name is no
+name: `what changed in the classroom project` or `… in the os project` matches nothing. The name never takes the
+next command with it: `what changed in voice os and run the tests` is two steps. When a name fits two approved
+projects (two folders of that name, neither listed by it), Layla asks: "… could be spare or extra. Say which
+project." Say the one you mean next.
+
+When no approved project is in view, `what changed in the project` asks "Say which project. Approved projects are
+voice-os, classroomos."; say the project's name next (`voice os`) and the question runs for it, with its own
+approval if it needs one. The name counts for one minute; another command that runs a step, or `stop`, drops the
+question (a quick answer such as `what time is it` does not). In hands-free, say `hey Layla, voice os`, or `Layla`
+and then the name, unless you asked with her name a moment before.
+
+To give a project another spoken name, add a line `<project>: <name>, <name>` to `config/approved-roots.txt`, for
+example `voice-os: my voice project`. Each name is plain words, letters and digits, at most four words, at most
+eight per project; a line for a project that is not listed is ignored, and a name you give two projects is asked
+about, never guessed. Voice OS ships no such name. Add the same name to `config/spoken-names.txt` too, so the small
+speech model can hear it (`what changed in my voice project`).
+
 ### Results lists
 
 After a web search or a YouTube search:

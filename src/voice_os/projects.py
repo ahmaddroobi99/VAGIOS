@@ -94,6 +94,31 @@ def find_root(library: FileLibrary, name: str) -> ApprovedRoot | None:
     return found
 
 
+def spoken_roots(library: FileLibrary, name: str) -> tuple[ApprovedRoot, ...]:
+    """The approved roots a spoken name means as a whole (FileLibrary.spoken), with or without a last word such as
+    "project"; more than one when the name is one project's and another's folder (resolve asks which)."""
+    for said in _said_forms(name):
+        found = library.spoken(said)
+        if found:
+            return found
+    return ()
+
+
+_LEADS = ("the ", "my ", "this ")
+
+
+def _said_forms(name: str) -> list[str]:
+    """A spoken name as said, then without a first "the", "my" or "this", then each without a last word such as
+    "project": "my voice os repository" is tried as itself, "voice os repository", "my voice os" and "voice os"."""
+    bare = next((name[len(lead):].strip() for lead in _LEADS if name.startswith(lead)), "")
+    forms = [name, bare] if bare else [name]
+    for form in list(forms):
+        stem = next((form[: -len(word)].strip() for word in _KIND_WORDS if form.endswith(word)), "")
+        if stem:
+            forms.append(stem)
+    return forms
+
+
 # Letters the small speech model trades for each other in names.
 _ALIKE = str.maketrans({"c": "k", "q": "k", "x": "k", "g": "k", "j": "k", "z": "s", "v": "f", "p": "b", "d": "t"})
 
@@ -129,6 +154,12 @@ def sounds_like_root(library: FileLibrary, name: str) -> ApprovedRoot | None:
     spoken = sound_key(name)
     if not spoken:
         return None
+    # A part of a name is no name (DIRECTIVE_10 Phase D): "classroom" is not classroomos, "os" is not voice-os.
+    letters = re.sub(r"[^a-z0-9]", "", name.casefold())
+    for root in library.roots:
+        for whole in {re.sub(r"[^a-z0-9]", "", text.casefold()) for text in (root.name, root.path.name, *root.spoken_names)}:
+            if letters != whole and letters in whole:
+                return None
     scored: list[tuple[int, ApprovedRoot]] = []
     for root in library.roots:
         keys = {sound_key(root.name), sound_key(root.path.name)} - {""}
@@ -182,11 +213,26 @@ def resolve(arguments: dict[str, str], ctx: Any) -> tuple[ApprovedRoot | None, s
     if wanted == "this":
         here = current_project(getattr(ctx, "desktop", None), library, str(ctx.notes.get("project", "")))
         root = library.named(here.root) if here.root else None
-        return (root, "") if root is not None else (None, unknown_line(here, library))
-    root = find_root(library, wanted) or sounds_like_root(library, wanted)
+        if root is not None:
+            return root, ""
+        if not here.seen:
+            # "Say which project. …": the project's name said next answers it (voice_os.projectask).
+            from voice_os.projectask import note
+
+            note(ctx, arguments)
+        return None, unknown_line(here, library)
+    found = spoken_roots(library, wanted)
+    if len(found) > 1:
+        # "… Say which project.": the project's name said next answers this too (voice_os.projectask).
+        from voice_os.projectask import note
+
+        note(ctx, arguments)
+        listed = [item.name for item in found]
+        return None, f"{wanted} could be {', '.join(listed[:-1])} or {listed[-1]}. Say which project."
+    root = found[0] if found else sounds_like_root(library, _said_forms(wanted)[-1])
     if root is None:
         names = ", ".join(item.name for item in library.roots) or "none"
-        shown = next((wanted[: -len(word)] for word in _KIND_WORDS if wanted.endswith(word)), wanted).strip() or wanted
+        shown = _said_forms(wanted)[-1] or wanted
         return None, f"{shown} is not an approved project. Approved projects are {names}."
     return root, ""
 

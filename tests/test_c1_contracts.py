@@ -440,9 +440,14 @@ class HandsFreeConformanceTests(unittest.TestCase):
         # 406 at the base; 429 with the 23 tier 0 and 1 phrases of the editor-extension, desktop-settings and console
         # packs (feat/aios-general-os), each reviewed at integration: reads and opens, none above tier 1. 434 with the
         # five phrases of "export my task history" (feat/task-history-controls, MEM-006 a): tier 1, one new private
-        # file in Documents, nothing that exists changed, deleted or sent.
-        self.assertEqual(len(found), 434)
-        self.assertEqual(hashlib.sha256("\n".join(found).encode()).hexdigest()[:16], "7d0a967dfd13c6cd")
+        # file in Documents, nothing that exists changed, deleted or sent. 441 with the seven tier 0 reads of the
+        # directive's own wordings (feat/asked-skills): "check the git status" and "show the git status of my current
+        # repository" (project_changes), five "summarize the …" (test_results). 452 with eleven more tier 0 reads of
+        # project_changes by a project's spoken name (DIRECTIVE_10 Phase D): "what changed in", "is my … repository
+        # clean", "what branch is … on", "show the git status of" for voice os and classroom os, and three "what
+        # changed since the last commit".
+        self.assertEqual(len(found), 452)
+        self.assertEqual(hashlib.sha256("\n".join(found).encode()).hexdigest()[:16], "7ae02434469f6ba7")
 
     def test_a_capability_that_acts_without_her_name_declares_no_deciding_effect(self):
         table = _table()

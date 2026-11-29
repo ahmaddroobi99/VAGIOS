@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from voice_os.apps import _ALIASES, resolve_app
-from voice_os.controls import control_command, control_phrases
+from voice_os.controls import ASKED_NAMED, control_command, control_phrases
 from voice_os.files import file_command
 from voice_os.layla import phrases as setting_phrases
 from voice_os.sites import (
@@ -671,6 +671,9 @@ def command_phrases() -> list[str]:
         add(f"find my {name} repository")
         add(f"open my {name} repository")
         add(f"open {name} in vs code")
+        # The directive's repository questions by name (voice_os.controls, batch asked-skills).
+        for form in ASKED_NAMED:
+            add(form.format(name=name))
     for alias in _ALIASES:
         add(f"open {alias}")
         add(f"open the {alias}")

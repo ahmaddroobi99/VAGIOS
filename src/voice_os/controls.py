@@ -443,6 +443,97 @@ _TEST_RESULTS = frozenset(
     {"explain the test results", "explain the results", "which tests failed", "what failed", "read the test results",
      "test results", "what were the test results"}
 )
+# The owner's directive's own wordings for capabilities that exist (DIRECTIVE_4 Phases 5 and 6; batch asked-skills,
+# 2026-11-28). New phrases only, no tier moves: "check the git status", "show the git status of my current
+# repository" and "git status of classroom os" are project_changes (before, "show … repository" opened a GitHub page);
+# "summarize the failures" is test_results; "run the existing test suite" is run_tests, tier 2.
+_ASKED_GIT_STATUS = re.compile(
+    r"^(?:(?:check|show|show me|read|tell me|what is) )?(?:the )?git status"
+    r"(?: of (?P<name>[a-z0-9][a-z0-9 .'-]{0,60}))?$"
+)
+_ASKED_CURRENT = frozenset({"current", "current project", "current repository", "current folder", "repository", "repo"})
+_ASKED_RESULTS = frozenset({"summarize the failures", "summarize the result", "summarize the results",
+                            "summarize the test results", "summarize the test failures"})
+_ASKED_RUN_TESTS = frozenset({"run the existing test suite", "run the test suite", "run the existing tests"})
+# DIRECTIVE_10 Phase D: a repository question with an approved project's spoken name is answered on this computer
+# ("what changed in voice os", "is my voice os repository clean", "what branch is voice os on"); the name is resolved
+# by projects.resolve, never by a model. "what changed since the last commit" is the project in view.
+# The name is kept as said ("my voice project" may be a name the owner gave, files.load_library); _asked reads "the
+# project", "my repository" and the like as the project in view, and projects.resolve drops "my" and "project".
+# The words are a project's name only when they say so (the coordinator's answer 7, after review round 1): "the X
+# project", "the project X", "my X repo", "the git status of X", or a name the grammar holds (_asked_known). Other
+# words ("what changed in my files", "what changed in python", "is it clean") are left to what planned them before,
+# and words that are an approved project's name only by the library's list are taken by voice_os.projectask. The
+# name never takes "and …" or "then …" with it: "what changed in the project and run the tests" is two steps.
+_ASKED_NAME = r"(?P<name>[a-z0-9][a-z0-9 .'-]{0,60}?)"
+_ASKED_AROUND = re.compile(r"^(?:(?:the|my|this) )?(?:(?P<lead>project) )?(?P<core>.*?)"
+                           r"(?: (?P<kind>project|repository|repo))?$")
+_ASKED_THIS = frozenset({"", "project", "repository", "repo", "current", "current project", "current repository",
+                         "current repo", "current folder"})
+# This repository's own approved root (config/approved-roots.txt "voice-os ."); the other names the grammar holds are
+# those of config/spoken-names.txt (parse.spoken_names).
+_ASKED_OWN = ("voice os",)
+_ASKED_REPO_QUESTIONS = (
+    re.compile(rf"^what (?:has )?changed in {_ASKED_NAME}(?: since (?:the |my )?last commit)?$"),
+    re.compile(rf"^is {_ASKED_NAME} clean$"),
+    re.compile(rf"^(?:what|which) branch is {_ASKED_NAME} on$"),
+)
+_ASKED_SINCE = frozenset({"what changed since the last commit", "what has changed since the last commit",
+                          "what changed since my last commit"})
+# Phrases for the grammar with the name of a project; parse.command_phrases adds them for each spoken name too.
+ASKED_NAMED = ("what changed in {name}", "is my {name} repository clean", "what branch is {name} on",
+               "show the git status of {name}")
+_ASKED_GRAMMAR = ("check the git status", "show the git status of my current repository", *sorted(_ASKED_RESULTS),
+                  *sorted(_ASKED_RUN_TESTS), *sorted(_ASKED_SINCE), *(form.format(name="voice os") for form in ASKED_NAMED))
+
+
+def _asked(phrase: str) -> Control | None:
+    """The directive's wordings above, or None."""
+    if phrase in _ASKED_RESULTS:
+        return Control(TEST_RESULTS, {})
+    if phrase in _ASKED_RUN_TESTS:
+        return Control(RUN_TESTS, {"project": "this"})
+    if phrase in _ASKED_SINCE:
+        return Control(PROJECT_CHANGES, {"project": "this"})
+    status = _ASKED_GIT_STATUS.match(phrase)
+    found = status or next((match for match in (form.match(phrase) for form in _ASKED_REPO_QUESTIONS) if match), None)
+    if found is None:
+        return None
+    name = (found.group("name") or "").strip()
+    around = _ASKED_AROUND.match(name)
+    if _JOINED.search(name) or around is None:
+        return None
+    core = around.group("core").strip()
+    if (around.group("kind") and core in _ASKED_THIS) or (not around.group("lead") and core in _ASKED_THIS) or (
+            status is not None and name in _THIS_PROJECT):
+        return Control(PROJECT_CHANGES, {"project": "this"})
+    if around.group("lead"):
+        # "the project robotics lab": the name is the words after "project".
+        name = core if not around.group("kind") else f"{core} {around.group('kind')}"
+    if status is not None or around.group("lead") or around.group("kind") or _asked_known(core):
+        return Control(PROJECT_CHANGES, {"project": name})
+    return None
+
+
+def asked_name(phrase: str) -> str:
+    """The words a repository question names that the grammar left alone ("what changed in lab seven"), for
+    voice_os.projectask to look up among the approved projects; "" for any other phrase."""
+    found = next((match for match in (form.match(phrase) for form in _ASKED_REPO_QUESTIONS) if match), None)
+    if found is None or _asked(phrase) is not None:
+        return ""
+    name = found.group("name").strip()
+    around = _ASKED_AROUND.match(name)
+    if _JOINED.search(name) or around is None or around.group("lead") or around.group("kind"):
+        return ""
+    return name
+
+
+def _asked_known(core: str) -> bool:
+    """A name the command grammar holds: this repository's, or one of config/spoken-names.txt."""
+    from voice_os.parse import spoken_names
+
+    said = " ".join(core.replace("-", " ").split())
+    return said in _ASKED_OWN or said in spoken_names()
 # "open classroom os in vs code", "open the voice os project in visual studio code". A trailing
 # "project" stays in the name: "demo project" may be the root's own name (projects.resolve).
 _OPEN_PROJECT = re.compile(
@@ -782,6 +873,9 @@ def control_command(norm: str) -> Control | None:
     if found and _JOINED.search(phrase) is None:
         name = found.group("name").strip()
         return Control(OPEN_PROJECT, {"project": "this" if name in _THIS_PROJECT else name})
+    asked = _asked(phrase)
+    if asked is not None:
+        return asked
     if phrase in _TEST_RESULTS:
         return Control(TEST_RESULTS, {})
     for capability, phrases in _READ_ONLY_HELP.items():
@@ -1430,6 +1524,7 @@ _GRAMMAR = (
     # Common control words as whole phrases: on synthetic speech the free pass heard "click send"
     # as "click sam", "click save as" as "click save us" and "click file" as "play fire" (2026-10-31).
     *(f"click {label}" for label in _CLICK_WORDS),
+    *_ASKED_GRAMMAR,
 )
 
 

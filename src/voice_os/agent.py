@@ -53,6 +53,8 @@ _VERBS = (
     "fix",
     "write",
     "create",
+    # The owner's directive (batch asked-skills): "open my project in vs code, check the git status, run the tests".
+    "check",
 )
 _JOINERS = frozenset({"and", "then", "also"})
 # One phrase that means two commands in a row: each part still runs and is checked on its own.
