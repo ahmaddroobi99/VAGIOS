@@ -39,3 +39,11 @@ Raw outputs: state/verification/mission-2026-11-25/after-merge-pins/ (main check
   passed` (`a4-run3.txt`). PASS.
 - MANUAL-PENDING: none (the script itself loads the speech model and both voices; it was not run here, by the
   memory rule; its tests stand the model in).
+
+## R1 of task-history (taskexport)
+
+- Test first: `flock ... pytest -q -p no:cacheprovider tests/test_task_history.py -k SpecLess`: `1 failed, 1 passed`,
+  the goal and words "show me the python files in zebraquartz" exported with `withheld: false` (`r1-run1.txt`). FAIL
+  as expected.
+- After the change: `flock ... pytest -q -p no:cacheprovider tests/test_task_history.py`: `12 passed` (`r1-run2.txt`).
+  PASS.

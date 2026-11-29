@@ -15,8 +15,8 @@
   - [x] A4 rest (C2 of first-run review r1: acceptance_auto's W1 help answer, a refused step) ->
     `tests/test_first_run.py::AcceptanceAutoTests::test_the_first_workflow_needs_the_help_answer_itself`,
     `::test_a_refused_step_fails_the_script`, `::test_the_real_dry_run_names_a_refused_step`
-  - [ ] R1 of task-history review r2 (unregistered capability's words exported)
+  - [x] R1 of task-history review r2 (unregistered capability's words exported) ->
+    `tests/test_task_history.py::SpecLessRowTests::test_a_step_whose_capability_is_no_longer_registered_has_its_words_withheld`
 - Live checks: none; nothing here runs at the desktop.
 - Resources: no new process, thread or dependency.
-- Next: R1 of task-history (its own commit: `src/voice_os/taskexport.py` `_private` fails closed for an
-  unregistered capability; test in `tests/test_task_history.py`).
+- Next: nothing of W5-K is left; deferred: the root cause of the six order-dependent capabilities (UNSTABLE).

@@ -85,3 +85,18 @@
   (read only), as every Mousepad test with tests/test_dictation.py's Desk does.
 - Alternatives: recording a refusal without failing (the review's optional wording; the section asks for a problem);
   matching W1's answer by a literal sentence (W5-L true-words changes help_speech's wording).
+
+## D5. R1 of the task-history re-check: a step whose capability is no longer registered is withheld in the export
+
+- Old behaviour: `voice_os.taskexport._private` looked the stored spec's capability up in `ctx.capabilities`; a name
+  the table no longer holds (renamed or removed by an upgrade) gave None and read "not private", so the step's words
+  and its task's goal were written to the file verbatim (review r2 probe: `old_private_reader_gone`).
+- New behaviour: a name the table does not hold is private (`found is None or found.private`), as a step with no
+  stored spec already was: its words are "", its task's goal is "" and the task is marked `withheld`; the capability's
+  name is still written. Nothing the person is asked changes; the export holds less for such a task.
+- Why: fail closed, the rule the module's docstring states for an unknown capability. The audit log keeps such a
+  task's goal anyway (the review's note), so the harm was low.
+- Test: `tests/test_task_history.py::SpecLessRowTests::test_a_step_whose_capability_is_no_longer_registered_has_its_words_withheld`.
+- Alternatives: `capability not in table` in `history` beside `spec is None` (the same decision in a second place);
+  dropping the step from the file (the history would lose a step).
+- Its own commit, revertable alone.

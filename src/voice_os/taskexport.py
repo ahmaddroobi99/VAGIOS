@@ -11,7 +11,8 @@ voice_os.longtask.LongTasks): its id, goal, where it came from, its status, when
 Never a step's planned arguments, its evidence, what it produced or the screen: what the export is for is the
 history, not the session's data. A step of a private capability (Capability.private, whose words the audit log does
 not keep, voice_os.runtime.Runtime._log) has its words withheld, and so has its task's goal, which holds the same
-words; the task is marked ``withheld``. So is a step whose capability is not known (no spec stored). Every word
+words; the task is marked ``withheld``. So is a step whose capability is not known (no spec stored, or a stored spec
+whose capability is no longer registered). Every word
 kept is redacted as the audit log redacts it (voice_os.audit.redact_text).
 
 Verified by reading the file back: a regular file, mode 600, holding exactly the bytes written. Read-only mode blocks it and a
@@ -47,17 +48,20 @@ def _when(seconds: float) -> str:
 
 
 def _private(ctx: Any, capability: str) -> bool:
+    """Whether a step's words are withheld: a private capability's, and one this table does not hold (renamed or
+    removed by an upgrade, or no name), whose privacy cannot be told (fail closed)."""
     table = getattr(ctx, "capabilities", None) or {}
     found = table.get(capability) if capability else None
-    return bool(getattr(found, "private", False))
+    return found is None or bool(getattr(found, "private", False))
 
 
 def history(store: Any, ctx: Any) -> list[dict[str, Any]]:
     """Every stored task, newest first, as the export writes it (the module's docstring says what is left out).
 
     Every stored word is redacted as the audit log redacts it (voice_os.audit.redact_text: a spoken password, a URL's
-    token). A step with no spec (a schema-1 row, or a spec that could not be read back) has an unknown capability,
-    so whether it is private cannot be told: its words and its task's goal are withheld (fail closed)."""
+    token). A step with no spec (a schema-1 row, or a spec that could not be read back), or whose capability is no
+    longer registered, has an unknown capability, so whether it is private cannot be told: its words and its task's
+    goal are withheld (fail closed)."""
     from voice_os.audit import redact_text
 
     tasks = []
