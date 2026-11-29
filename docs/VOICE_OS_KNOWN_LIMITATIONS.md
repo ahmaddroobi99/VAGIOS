@@ -1,5 +1,10 @@
 # Voice OS known limitations and the register of unresolved defects
 
+> **Superseded on 2026-11-28.** This document describes commit `4c8b5aa6` as certified on 2026-11-27 and is kept as the
+> record of that certification. The current state of every requirement, the known limits and the release status are in
+> [VOICE_OS_SYSTEM_SPECIFICATION.md](VOICE_OS_SYSTEM_SPECIFICATION.md) and
+> [VOICE_OS_RELEASE_REPORT.md](VOICE_OS_RELEASE_REPORT.md).
+
 Written 2026-11-27 23:02 MST for the owner's certification directive of 2026-11-27. Tested commit: `4c8b5aa66f3f7379f1c66cc94dc2e09751c581f9`
 (local branch `integrate/finish-2026-11-22`, version 1.0.0). Release decision for that commit: **FAIL**
 ([VOICE_OS_RELEASE_CERTIFICATION.md](VOICE_OS_RELEASE_CERTIFICATION.md)).

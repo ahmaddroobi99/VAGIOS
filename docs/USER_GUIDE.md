@@ -7,9 +7,12 @@ older commands are all in [README.md](../README.md); the morning setup is in [MO
 
 ## Status
 
-- **Code described:** version 1.0.0 ([CHANGELOG.md](../CHANGELOG.md)), checked on 2026-11-27 against the
-  integration branch `integrate/finish-2026-11-22` at `820742e3`, a local branch of this laptop. Merging it into
-  `main` and pushing wait for your word.
+- **Code described:** version 1.0.0 ([CHANGELOG.md](../CHANGELOG.md)). The guide was checked on 2026-11-27 against
+  the integration branch `integrate/finish-2026-11-22` at `820742e3`; the sections the batches merged since then
+  touch were updated with each merge, up to `0f1412d3`, which is in `main` on GitHub since pull request 71 of
+  2026-11-28. The state of every requirement at that commit, and the release status, are in
+  [VOICE_OS_SYSTEM_SPECIFICATION.md](VOICE_OS_SYSTEM_SPECIFICATION.md) and
+  [VOICE_OS_RELEASE_REPORT.md](VOICE_OS_RELEASE_REPORT.md).
 - **Automated checks** run on fakes, never on the real desktop. This guide keeps no counts, because they go stale:
   each run, with its command, commit and result, is in [TESTLOG.md](TESTLOG.md) and, until the integrator collects
   them there, in `docs/log.d/*.testlog.md`. Passing tests do not prove anything said by voice, shown on the screen or

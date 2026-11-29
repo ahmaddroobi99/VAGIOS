@@ -1,5 +1,10 @@
 # Voice OS release certification
 
+> **Superseded on 2026-11-28.** This document describes commit `4c8b5aa6` as certified on 2026-11-27 and is kept as the
+> record of that certification. The current state of every requirement, the known limits and the release status are in
+> [VOICE_OS_SYSTEM_SPECIFICATION.md](VOICE_OS_SYSTEM_SPECIFICATION.md) and
+> [VOICE_OS_RELEASE_REPORT.md](VOICE_OS_RELEASE_REPORT.md).
+
 Written 2026-11-27 23:02 MST by `state/verification/mission-2026-11-25/certify.py` from the files on disk, for the owner's certification
 directive of 2026-11-27. It replaces the edition written at 17:27 that day.
 
