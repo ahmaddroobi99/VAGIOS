@@ -15,7 +15,12 @@ including permission checks runs without touching a window.
 Recognition is a score and never fails the run. The script exits 1 when a
 workflow's dry run logs other capabilities than expected (PLAN_CAPABILITY
 maps a parser name to the capability the actor logs), when a step was not a
-dry run, or when a program was started.
+dry run, when a step was refused (its record is neither a dry run's preview
+nor, by voice_os.contracts.classify, succeeded: "The editor is not in focus."
+would not have run), when a program was started, or when the first
+workflow's answer is not the help answer itself (help logs no capability).
+The fake desktop holds a Mousepad window under the Voice OS window, the one
+"start dictation" writes in.
 
 This is not human acceptance: a real microphone, the speakers and the live
 desktop are not used, and the guide (scripts/acceptance_guide.py) stays the
@@ -39,11 +44,13 @@ from scripts.voice_eval import SPOKEN_PROJECT, pcm16k, project_of  # noqa: E402
 from voice_os import speech  # noqa: E402
 from voice_os.agent import split_steps  # noqa: E402
 from voice_os.audit import AuditLog  # noqa: E402
+from voice_os.contracts import Outcome, classify  # noqa: E402
 from voice_os.handsfree import addressed  # noqa: E402
 from voice_os.panel import decode_hold  # noqa: E402
 from voice_os.parse import parse  # noqa: E402
 from voice_os.paths import COMMAND_MODEL  # noqa: E402
 from voice_os.ptt import _HELP  # noqa: E402
+from voice_os.sites import help_speech  # noqa: E402
 from voice_os.stt import Transcriber  # noqa: E402
 from voice_os.text import apply_punctuation  # noqa: E402
 
@@ -76,12 +83,16 @@ def planned(expected: list[str]) -> list[str]:
 
 
 def plan_problems(expected: list[str], plan: dict[str, Any]) -> list[str]:
-    """What is wrong with a workflow's dry run: other capabilities, a step not dry-run, a program started."""
+    """What is wrong with a workflow's dry run: other capabilities, a step not dry-run or refused, a program started,
+    a help request not answered with the help answer."""
     problems = []
     if plan["capabilities"] != planned(expected):
         problems.append(f"planned {plan['capabilities']}, expected {planned(expected)}")
+    if "help" in expected and not (plan["said"] and help_speech().startswith(plan["said"])):
+        problems.append(f"said {plan['said'][:60]!r}, not the help answer")
     if not plan["all_dry_run"]:
         problems.append("not every step was a dry run")
+    problems.extend(f"refused {step}" for step in plan["refused"])
     if plan["programs_started"]:
         problems.append(f"{plan['programs_started']} program(s) started")
     return problems
@@ -112,19 +123,34 @@ def repositories_ok(rest: str) -> bool:
     return True
 
 
-def dry_run(request: str) -> dict[str, Any]:
-    """The request through the real actor, dry-run, on a fake desktop: the capabilities it logged, nothing started."""
+def dry_run(request: str, editor: bool = True) -> dict[str, Any]:
+    """The request through the real actor, dry-run, on a fake desktop: the capabilities it logged, the steps it
+    refused, nothing started. ``editor``: a Mousepad window under the Voice OS window, to dictate in."""
     import voice_os.__main__ as cli
-    from tests.test_dictation import Desk
+    from tests.test_dictation import Box, Desk
 
     desk = Desk()
+    if editor:
+        desk.add("mousepad mousepad", "notes - Mousepad", [Box()])
     desk.add("voice-os voice-os", "Voice OS")
     started: list[tuple[str, ...]] = []
     audit = AuditLog(Path(tempfile.mkdtemp()) / "audit.jsonl")
     said = cli.answer_phrase(request, dry_run=True, desktop=desk, audit=audit, spawn=lambda argv: started.append(tuple(argv)))
     records = [record for record in audit.records if record.get("capability")]
     return {"said": said[:300], "capabilities": [record["capability"] for record in records],
-            "all_dry_run": all(record.get("dry_run") for record in records), "programs_started": len(started)}
+            "all_dry_run": all(record.get("dry_run") for record in records), "programs_started": len(started),
+            "refused": [f"{record['capability']}: {record.get('outcome', '')} ({record.get('evidence', '')})"
+                        for record in records if refused(record)]}
+
+
+# The evidence of a dry run's preview (the runtime's, voice_os.writing's): the step was planned, nothing ran.
+PREVIEW = frozenset({"dry run", "dry-run"})
+
+
+def refused(record: dict[str, Any]) -> bool:
+    """A step the dry run did not plan: not a preview, and not succeeded (a mode turned on, such as writing in
+    Mousepad, is succeeded) by the audit's own judgement of a record."""
+    return record.get("evidence") not in PREVIEW and classify(record) is not Outcome.SUCCEEDED
 
 
 def main(argv: list[str] | None = None) -> int:
