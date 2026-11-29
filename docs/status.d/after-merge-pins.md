@@ -12,8 +12,11 @@
   - [x] The integrator's two changes of the coverage ratchet (35652896 UNSTABLE, 3211106d T6_SUITES) -> reviewed
     (D3: neither lets a capability lose its test or run without a grant); the older hole that the lists could grow is
     pinned by `tests/test_after_merge_pins.py::RatchetListTests` (2 tests); root cause of the six deferred
+  - [x] A4 rest (C2 of first-run review r1: acceptance_auto's W1 help answer, a refused step) ->
+    `tests/test_first_run.py::AcceptanceAutoTests::test_the_first_workflow_needs_the_help_answer_itself`,
+    `::test_a_refused_step_fails_the_script`, `::test_the_real_dry_run_names_a_refused_step`
   - [ ] R1 of task-history review r2 (unregistered capability's words exported)
-  - [ ] A4 rest (acceptance_auto: help answer, refused step)
 - Live checks: none; nothing here runs at the desktop.
 - Resources: no new process, thread or dependency.
-- Next: A4 rest, then R1 of task-history.
+- Next: R1 of task-history (its own commit: `src/voice_os/taskexport.py` `_private` fails closed for an
+  unregistered capability; test in `tests/test_task_history.py`).

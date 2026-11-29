@@ -26,3 +26,16 @@ Raw outputs: state/verification/mission-2026-11-25/after-merge-pins/ (main check
   FAILS; a swap (open_file off, export_task_history on) -> FAILS; open_file taken off NEVER_RUN -> passes. PASS.
 - `flock -w 3600 state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_after_merge_pins.py
   tests/test_capability_coverage.py`: `9 passed, 106 subtests passed` (`ratchet-run1.txt`). PASS.
+
+## A4 rest (acceptance_auto)
+
+- Tests first: `flock ... pytest -q -p no:cacheprovider tests/test_first_run.py -k AcceptanceAuto` at ffb9d560 + the
+  new tests: `4 failed, 4 passed` (the three new tests and their subtests: no help-answer check, no `refused`, no
+  `editor` parameter) (`a4-run1.txt`). FAIL
+  as expected.
+- With "evidence is not dry run" as the refusal rule: W3's real dry run with the editor was called refused
+  ("Writing in Mousepad. (active mousepad)") (`a4-run2.txt`); the rule became the audit's classify.
+- After the change: `flock ... pytest -q -p no:cacheprovider tests/test_first_run.py`: `16 passed, 11 subtests
+  passed` (`a4-run3.txt`). PASS.
+- MANUAL-PENDING: none (the script itself loads the speech model and both voices; it was not run here, by the
+  memory rule; its tests stand the model in).

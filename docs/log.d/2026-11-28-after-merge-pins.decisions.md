@@ -63,3 +63,25 @@
   state in the process).
 - Alternatives: a count only (a swap of one name for another would pass); a check in tests/test_capability_coverage.py
   itself (not this batch's file).
+
+## D4. A4 rest (C2 of the review of W5-A first-run): the acceptance script's plan check can fail W1 and W3
+
+- Decision: in `scripts/acceptance_auto.py` (test tooling) `plan_problems` also says (a) a workflow whose steps
+  include `help` and whose dry run did not answer with the help answer itself (`said` must be a non-empty start of
+  `voice_os.sites.help_speech()`; the dry run keeps 300 characters), and (b) each step the dry run refused: a record
+  whose evidence is not a preview ("dry run", or voice_os.writing's "dry-run") and that `voice_os.contracts.classify`
+  does not judge succeeded. `dry_run` returns the refused steps as `refused`.
+- The fake desktop now holds a Mousepad window under the Voice OS window (`dry_run(editor=True)`, the default): W3's
+  dry run said "The editor is not in focus." because the fake had nothing to write in, and only passed because the
+  check looked at the logged capability. With the editor the step is "Writing in Mousepad." (`active mousepad`,
+  verified: turning the writing mode on is not an effect; what would be typed stays a preview).
+- Why the audit's classify and not "evidence is not dry run": start_writing's own dry run is a mode switched on and
+  is recorded as succeeded with the evidence "active mousepad"; the blunter rule called it refused (`a4-run2.txt`).
+- Tests: `tests/test_first_run.py::AcceptanceAutoTests::test_the_first_workflow_needs_the_help_answer_itself`,
+  `::test_a_refused_step_fails_the_script`, `::test_the_real_dry_run_names_a_refused_step` (the real actor, no
+  editor on the fake desktop); `_right` now gives the help answer for W1 and `refused: []`. The real-dry-run test
+  (`test_the_expected_capabilities_are_what_the_real_dry_run_plans`) now also holds W1's answer and W3's refusal.
+- Host note: voice_os.writing checks the fake window's process (the fake's pid 4242) by reading /proc/4242/cmdline
+  (read only), as every Mousepad test with tests/test_dictation.py's Desk does.
+- Alternatives: recording a refusal without failing (the review's optional wording; the section asks for a problem);
+  matching W1's answer by a literal sentence (W5-L true-words changes help_speech's wording).
