@@ -366,6 +366,19 @@ moment.
 `test_two_approves_bind_only_the_models_both_named` (review r1 S6, M10: a pin of E2's intersection of two approves,
 which no test held).
 
+## E10. Review r1 S7: the fix-the-tests question says which changes can be undone (written before the code)
+
+**Today (at the E9 commit).** The question of E6 ends "The tests run that changed code on this computer as you, so it
+can do what you can. ... A round that does not help is undone, and every change can be undone." Only the changes Voice
+OS makes to the project's files can be undone (fixes, undo_change); what the tests' code did when it ran cannot.
+Review r1 S7: after "it can do what you can", "every change" may be heard as covering that too.
+
+**After.** "... A round that does not help is undone, and every change I make can be undone." The question only says
+more exactly what approve grants: approve grants the same lease, no tier moves, no question is added or removed.
+
+**Pin moved.** tests/test_autofix.py QuestionTests `test_the_question_says_model_written_code_runs_unseen` holds the
+new sentence, and that the unqualified "and every change can be undone." is gone.
+
 ## E11. Review r1 S1: E3's two residuals, where they stand
 
 E3 named two residuals "in the result's findings", and the result of 1e2e2c02 did not hold them (review r1 S1). They
@@ -383,19 +396,6 @@ are now in the result's findings and in docs/KNOWN_LIMITS.md 2.5:
 Also named (review r1 security's notes): the planner of a single request (ptt.py, planning.plan_request) sends the
 front window's title as `title` to a cloud planner with `cloud_page_text no`. Its plan is confirmed whole before it
 runs; ptt.py is outside this batch's files and may not grow (tests/test_size_budget.py).
-
-## E10. Review r1 S7: the fix-the-tests question says which changes can be undone (written before the code)
-
-**Today (at the E9 commit).** The question of E6 ends "The tests run that changed code on this computer as you, so it
-can do what you can. ... A round that does not help is undone, and every change can be undone." Only the changes Voice
-OS makes to the project's files can be undone (fixes, undo_change); what the tests' code did when it ran cannot.
-Review r1 S7: after "it can do what you can", "every change" may be heard as covering that too.
-
-**After.** "... A round that does not help is undone, and every change I make can be undone." The question only says
-more exactly what approve grants: approve grants the same lease, no tier moves, no question is added or removed.
-
-**Pin moved.** tests/test_autofix.py QuestionTests `test_the_question_says_model_written_code_runs_unseen` holds the
-new sentence, and that the unqualified "and every change can be undone." is gone.
 
 ## E12. Review r2 R1: a log withholds a secret written after its name and a space (written before the code)
 

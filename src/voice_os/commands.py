@@ -738,7 +738,7 @@ def run_command(arguments: dict[str, str], ctx: Any) -> str:
     if keeps(ctx):
         # Made 600 when it is created (voice_os.paths), never readable by others for a moment before a chmod. A
         # read-only session keeps no log (voice_os.policy.persists): the output is said and held for the session.
-        # Scrubbed as the reply is, or not written at all, and the folder pruned (W5-I B4, E4).
+        # Written through _log_text (W5-I E7, E12), or not written at all, and the folder pruned (B4, E4).
         kept = write_log(log, f"$ {checked.shown()}  (in {folder})", output)
     ctx.cancel.check()
     run = CommandRun(name, checked.shown(), process.returncode, time.monotonic() - started, output, kept, timed_out)

@@ -46,3 +46,8 @@ Review round 2 (re-check of 702523bc; the coordinator's answer 2):
 - [x] R2 (E13): the reply, the lines shown and the model's copy of a command's output withhold a value on the lines
   after its name (it reached a cloud model with cloud_command_output yes) → tests/test_scrubbed_logs.py
   ReplyNextLineTests (3 tests: the four shapes, the same through the actor to a cloud request, the ordinary-line pin)
+- [x] R4: E9's local case pinned → tests/test_untrusted_steps.py RouteBindingTests::
+  test_a_request_screened_for_this_computer_sends_no_file_text_when_a_cloud_comes_back
+- [x] R5: the stale comment of commands.run_command corrected; E10 now stands before E11
+- [ ] R3 (not blocking): an unclosed bracket after a secret's name in a test's output withholds every later log line;
+  fails closed; deferred with its next step in the result's remaining

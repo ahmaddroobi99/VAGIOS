@@ -663,6 +663,49 @@ class RouteBindingTests(unittest.TestCase):
                 self.assertFalse(consent._files_bound(actor, route, on).cloud_files)
         self.assertTrue(consent._files_bound(actor, "beta-1 at Beta Cloud", on).cloud_files)
 
+    def test_a_request_screened_for_this_computer_sends_no_file_text_when_a_cloud_comes_back(self) -> None:
+        """Review r2 R4 (the re-checker's probe LocalThenCloudRace, its cloud_page_text yes case): every cloud is
+        paused, so a request is screened for this computer; the clouds come back just after, so the consent decides a
+        cloud route. E9's check sends nothing (with cloud_page_text no the consent alone would refuse the page-text
+        kind, so that case does not need E9)."""
+        from unittest import mock
+
+        from voice_os import consent
+        from voice_os.llm import LOCAL_ROUTE, CloudModel
+
+        down = {"all": True}
+        real_ready = CloudModel.ready
+
+        def ready(model: CloudModel) -> str:
+            return PAUSED if down["all"] else str(real_ready(model))
+
+        patcher = mock.patch.object(CloudModel, "ready", ready)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        rig, _spawned = _rig(self, on=("cloud_command_output", "cloud_files", "cloud_page_text"), pages={})
+        rig.local_answers["plan"] = plan_of(self.GOAL, {"run": "cat plans.txt"},
+                                            {"decide": "choose what to do next", "needs": ["s1"]})
+        rig.local_answers["decide"] = decision({"do": "what windows are open"})
+        rig.answers["decide"] = decision({"do": "what windows are open"})
+        real = consent._files_bound
+        screened: list[str] = []
+
+        def racing(actor: Any, route: str, settings: Any) -> Any:
+            result = real(actor, route, settings)
+            screened.append(route)
+            if route == LOCAL_ROUTE and _ran_a_command(rig):
+                down["all"] = False  # the clouds come back just after a request was screened for this computer
+            return result
+
+        with mock.patch.object(consent, "_files_bound", racing):
+            said = rig.say("autopilot " + self.GOAL)
+            if rig.actor.gateway.waiting() is not None:
+                said += " || " + rig.say("approve")
+        self.assertTrue(_ran_a_command(rig), said)
+        self.assertIn(LOCAL_ROUTE, screened)
+        self.assertFalse(down["all"], "the clouds came back during the run")
+        self.assertEqual(self._hosts_with_file_text(rig), set(), said)
+
 
 class AskFirstGuardTests(unittest.TestCase):
     """Review r1 C4: the two guards of stepcheck.ask_first, each failing closed."""

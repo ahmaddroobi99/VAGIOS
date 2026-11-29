@@ -158,3 +158,11 @@ Raw outputs: state/verification/mission-2026-11-25/scrubbed-logs/ (main checkout
   tests/test_injection.py tests/test_autonomy.py tests/test_autopilot_private_text.py tests/test_untrusted_steps.py
   tests/test_clispeak.py tests/test_secret_withholding.py tests/test_consent_fixes.py tests/test_listening_pins.py
   tests/test_fixes.py` → 316 passed, 1027 subtests passed (r2-e13-focused.txt). PASS.
+
+## Review r2, R4 and R5: E9's local case pinned; a stale comment
+
+- R4 is a pin of code that is right at 702523bc: the new RouteBindingTests case passes in r2-red.txt. The re-checker's
+  mutation of the same probe (E9's check removed in a clean export) failed with HOSTS WITH FILE TEXT {'alpha.invalid'}
+  (review-r2-recheck/localrace-mutation.txt), so the test holds E9.
+- Focused: `flock ... pytest -q tests/test_untrusted_steps.py tests/test_scrubbed_logs.py` → 60 passed, 41 subtests
+  passed (r2-r4-focused.txt). PASS.
