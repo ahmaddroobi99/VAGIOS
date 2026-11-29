@@ -2,6 +2,18 @@
 
 The one reference for what Voice OS (the assistant is called Layla) must do, what it does, and what is left. It describes commit `0f1412d3`. It is generated from evidence by `state/verification/mission-2026-11-25/spec.py` (that folder holds the evidence and is local state on the owner's computer, not part of the repository): the audit of 2026-11-27 (118 requirement rows, each read against the code), the fixes merged since, and the check of those fixes at this commit by 3 independent readers (install, reliability, security). How the system is built is in the [README](../README.md#system-design-and-architecture), section "System design and architecture".
 
+> **Added on 2026-11-28 at 20:20, after this document was generated.** Two more batches were merged into the same
+> branch, each after an independent review approved it in its first round: `fix/quit-cleanly` (as `1f0a38a7`: Quit
+> waits for the helpers it signalled and kills what is left; `./voice-os listen` is refused beside the window; the
+> start reads only the tail of the audit log; a refused start is logged; the window's first-run question and its
+> message about a missing recognizer are corrected) and `test/after-merge-pins` (as `868e4445`: tests only, and one
+> line that makes the task-history export fail closed). **The tables below still describe `0f1412d3`: the three
+> readers did not check the merged head.** What these merges are meant to change: defects C5, C6, FC-1, N-run-5,
+> N-run-6 and the rest of D1 (meant to be closed), C2, D2 and A4 (partly), and with them the requirement rows L01,
+> L02, L11, L13, GF4 and GF5, which are shown below as failed. The review of quit-cleanly left three new open
+> points (N-run-17 to N-run-19 in `docs/KNOWN_LIMITS.md`, section 2.5). The release status does not change: the
+> other failing rows and the two batches that are not built (true-words, check-by-area) remain.
+
 ## How to read the status
 
 | Status | Meaning |
@@ -13,7 +25,7 @@ The one reference for what Voice OS (the assistant is called Layla) must do, wha
 | Future | Not implemented. |
 | Deprecated | No longer wanted. |
 
-Counts: 30 Verified, 71 Implemented, 11 In progress, 6 Blocked, 0 Future, 0 Deprecated, of 118 requirements.
+Counts: 30 Verified, 71 Implemented, 16 In progress, 1 Blocked, 0 Future, 0 Deprecated, of 118 requirements.
 
 ## 1. Requirements inventory
 
@@ -152,7 +164,7 @@ Counts: 30 Verified, 71 Implemented, 11 In progress, 6 Blocked, 0 Future, 0 Depr
 | S13 | Execution verification | In progress | `src/voice_os/runtime.py`, `src/voice_os/authgate.py`, `src/voice_os/contracts.py` | 4 of 4 cited tests in the head's run | A3, N-tasks-2 | not accepted |
 | S14 | User feedback | In progress | `src/voice_os/ptt.py`, `src/voice_os/panel.py` | 3 of 3 cited tests in the head's run | A3 | not accepted |
 | R12 | Accurate execution reporting | In progress | `src/voice_os/contracts.py`, `src/voice_os/orchestrator.py`, `src/voice_os/runtime.py` | 4 of 4 cited tests in the head's run | A3, N-tasks-2 | not accepted |
-| L13 | Accurate failure reporting | Blocked | `src/voice_os/orchestrator.py`, `src/voice_os/panel.py`, `src/voice_os/audit.py` | 4 of 4 cited tests in the head's run | C6 | not accepted |
+| L13 | Accurate failure reporting | In progress | `src/voice_os/orchestrator.py`, `src/voice_os/panel.py`, `src/voice_os/audit.py` | 4 of 4 cited tests in the head's run | C6 | not accepted |
 | V01 | Reported success corresponds to an observed and verified result (directive section 3) | In progress | `src/voice_os/runtime.py`, `src/voice_os/contracts.py`, `src/voice_os/orchestrator.py` | 5 of 5 cited tests in the head's run | A3, N-tasks-2 | not accepted |
 
 #### Startup and shutdown
@@ -160,12 +172,12 @@ Counts: 30 Verified, 71 Implemented, 11 In progress, 6 Blocked, 0 Future, 0 Depr
 | ID | Requirement | Status | Implementation | Test evidence | Limitations | Acceptance |
 |---|---|---|---|---|---|---|
 | R02 | Application startup | Implemented | `voice-os`, `src/voice_os/__main__.py`, `src/voice_os/panel.py` | 3 of 3 cited tests in the head's run | - | live check pending |
-| L01 | Startup and shutdown | Blocked | `src/voice_os/panel.py`, `src/voice_os/cancel.py` | 3 of 3 cited tests in the head's run | C2 | not accepted |
-| L02 | Duplicate-instance protection | Blocked | `src/voice_os/lifecycle.py`, `src/voice_os/panel.py`, `src/voice_os/__main__.py` | 3 of 3 cited tests in the head's run | C5 | not accepted |
-| L11 | Resource cleanup | Blocked | `src/voice_os/cancel.py`, `src/voice_os/panel.py`, `src/voice_os/lifecycle.py` | 3 of 3 cited tests in the head's run | C2 | not accepted |
+| L01 | Startup and shutdown | In progress | `src/voice_os/panel.py`, `src/voice_os/cancel.py` | 3 of 3 cited tests in the head's run | C2 | not accepted |
+| L02 | Duplicate-instance protection | In progress | `src/voice_os/lifecycle.py`, `src/voice_os/panel.py`, `src/voice_os/__main__.py` | 3 of 3 cited tests in the head's run | C5 | not accepted |
+| L11 | Resource cleanup | In progress | `src/voice_os/cancel.py`, `src/voice_os/panel.py`, `src/voice_os/lifecycle.py` | 3 of 3 cited tests in the head's run | C2 | not accepted |
 | I07 | Startup scripts | Implemented | `src/voice_os/lifecycle.py`, `voice-os`, `scripts/install.sh` | 3 of 3 cited tests in the head's run | N-run-5 | live check pending |
 | GF2 | Startup commands are verified | Implemented | `voice-os`, `src/voice_os/__main__.py`, `src/voice_os/panel.py` | 2 of 2 cited tests in the head's run | - | live check pending |
-| GF4 | Stop and shutdown commands are verified | Blocked | `src/voice_os/panel.py`, `src/voice_os/cancel.py` | 2 of 2 cited tests in the head's run | C2 | not accepted |
+| GF4 | Stop and shutdown commands are verified | In progress | `src/voice_os/panel.py`, `src/voice_os/cancel.py` | 2 of 2 cited tests in the head's run | C2 | not accepted |
 
 ### 1.2 Non-functional requirements
 
@@ -295,25 +307,26 @@ What exists from the real microphone so far: on 2026-11-28 between 11:29 and 11:
 
 ## 3. Known limitations
 
-52 defects are open at this commit.
+55 defects are open at this commit.
 
 | ID | Severity | What is wrong | State | Where it is being fixed |
 |---|---|---|---|---|
 | B1 | release_blocking | Page text steers autopilot decisions and replans into commands and web searches nobody asked for; a project file's words leave the computer in a search address with no question, even with 'providers local' | partly: consent.py:47 FREE = {WORDS, TITLE} and :686: the front window of any kind not in PAGE_WINDOWS (browser, other), e.g. a terminal, is {TITLE} only, so a title a program in the terminal sets still counts as the person's own words and a step derived from it does not ask (= N-run-3). Not verified by me: the claim that the single-request planner still sends the front window's title with cloud_page_text no. | untrusted-steps, merged as abcbf30a |
 | A2 | high | The terminal and multi-step requests DIRECTIVE_4 Phases 5 and 6 name do not run as worded; opening a terminal in a folder and copying a file have no capability, and KNOWN_LIMITS does not say so | partly: Open a terminal in a project folder, copy a file, rename one file to a spoken name: no capability (documented as limits in KNOWN_LIMITS.md:51-60). | asked-skills, merged as 8432b5ec |
-| D1 | high | install and autostart on write menu and login entries that cannot start, and the failure is invisible | partly: The window's own first-run question and the 'Start Layla when I log in' switch write entries without the .venv check (N-run-5). (In practice the window runs from the .venv, so this matters only if the .venv is removed later.) | first-run, merged as 536f4a98 |
-| D2 | high | check exits 0 when the speech recognizer (vosk) cannot be imported; the window then blames the model and no runbook covers it | partly: The window blames the speech model when vosk cannot be imported (N-run-6); the runbook only documents that wording. Also: the check finds vosk by importlib.util.find_spec only (src/voice_os/__main__.py:443-448, :507), so a vosk that is installed but cannot be imported (its native libvosk.so fails to dlopen at import, the case the original finding describes) still prints 'available' and exits 0; tests/test_cli_check.py::RecognizerTests::test_the_check_imports_neither_package pins that it never imports. | first-run, merged as 536f4a98 |
+| D1 | high | install and autostart on write menu and login entries that cannot start, and the failure is invisible | partly: The window's own first-run question and the 'Start Layla when I log in' switch write entries without the .venv check (N-run-5). (In practice the window runs from the .venv, so this matters only if the .venv is removed later.) | first-run, merged as 536f4a98; quit-cleanly, merged as 1f0a38a7 |
+| D2 | high | check exits 0 when the speech recognizer (vosk) cannot be imported; the window then blames the model and no runbook covers it | partly: The window blames the speech model when vosk cannot be imported (N-run-6); the runbook only documents that wording. Also: the check finds vosk by importlib.util.find_spec only (src/voice_os/__main__.py:443-448, :507), so a vosk that is installed but cannot be imported (its native libvosk.so fails to dlopen at import, the case the original finding describes) still prints 'available' and exits 0; tests/test_cli_check.py::RecognizerTests::test_the_check_imports_neither_package pins that it never imports. | first-run, merged as 536f4a98; quit-cleanly, merged as 1f0a38a7 |
 | S1 | high | No safety property has been shown on the live desktop: Stop, approvals, rejection, changed targets, rollback, the Bridge | open: all of it | no batch |
 | A3 | medium | Key presses whose effect Voice OS cannot see are recorded as verified, succeeded and "proved" | open: All of it: the audit row is verified, the outcome SUCCEEDED, the lamp Done, and the effect log 'proved' for a key press whose effect is not seen. The reply was already only 'Pressed <keys> ...' before this batch. | honest-outcomes, merged as c581487b |
-| A4 | medium | scripts/acceptance_auto.py (test_all's voice_auto step) always exits 0: the dry-run plan is never compared with the expected capabilities, though test_all.sh says the step fails on a wrong plan | partly: W1's plan check cannot fail on an empty plan; voice_eval prints scores only. | first-run, merged as 536f4a98 |
+| A4 | medium | scripts/acceptance_auto.py (test_all's voice_auto step) always exits 0: the dry-run plan is never compared with the expected capabilities, though test_all.sh says the step fails on a wrong plan | partly: W1's plan check cannot fail on an empty plan; voice_eval prints scores only. | first-run, merged as 536f4a98; after-merge-pins, merged as 868e4445 |
 | A7 | medium | No test drives the window's composition root; the end-to-end scenarios say they compose the actor "as the window composes it" but leave out its screen reader, browser planner, browser capabilities and models | open: all | no batch |
-| C2 | medium | Quitting or a SIGTERM leaves a running helper that ignores SIGTERM orphaned: the SIGKILL escalation is a daemon timer that dies with the process | open: all | no batch |
+| C2 | medium | Quitting or a SIGTERM leaves a running helper that ignores SIGTERM orphaned: the SIGKILL escalation is a daemon timer that dies with the process | open: all | quit-cleanly, merged as 1f0a38a7 |
 | D3 | medium | check covers part of the DIRECTIVE_4 Phase 8 health list, gives no status per line, and passes things it never tested | open: all | no batch |
 | D4 | medium | There is no ordered install procedure; creating the .venv and getting the models need knowledge the user documents only hint at | partly: dictation-model address, an unchecked model address, no clean-machine run | no batch |
 | D5 | medium | USER_GUIDE's Status and Layla sections describe an old branch, with failing tests and a pending live build, as the current state | partly: README.md:19-21 names 250b2449 as the code described; USER_GUIDE names 820742e3. No test pins either. | no batch |
+| N-run-17 | medium | At Quit and at Stop only a helper's first process is waited for: a child in its group that ignores SIGTERM stays alive when the first process ends on the signal | open: quit-cleanly review r1 F1 (probe GroupMemberTests); F3 beside it is unconfirmed | no batch |
 | N-run-3 | medium | A page's title reaches the planner as a window title, which counts as the person's own words: a page can still make a command run unasked through its title | partly: consent.py:686 and :47: a terminal's (or editor's) window title is {TITLE} only, FREE, so a title a program sets in the terminal still counts as the person's words. The single-request planner path with cloud_page_text no was not re-read by me. | scrubbed-logs, merged as 62458e77 |
-| N-run-5 | medium | The window's own first-run question writes the menu and login entries without the .venv check that install has | open: all | quit-cleanly, not merged |
-| N-run-6 | medium | The window says the speech model did not load when the recognizer (vosk) cannot be imported | open: all | quit-cleanly, not merged |
+| N-run-5 | medium | The window's own first-run question writes the menu and login entries without the .venv check that install has | open: all | quit-cleanly, merged as 1f0a38a7 |
+| N-run-6 | medium | The window says the speech model did not load when the recognizer (vosk) cannot be imported | open: all | quit-cleanly, merged as 1f0a38a7 |
 | N-run-7 | medium | The window's introduction, README and USER_GUIDE say Pause turns the microphone off; in hands-free mode it stays on (the lamp says so) | open: all | true-words, not built |
 | N-tasks-2 | medium | 24 acting capabilities (tier 1-3) are reported successful on their own return, without an effect check, and the effect log calls it 'proved' | partly: Outcome class SUCCEEDED, lamp Done and success counts for self-reported acting steps; no effect check on the 24 tier 1-3 capabilities. | honest-outcomes, merged as c581487b |
 | S2 | medium | Stop-to-last-effect latency never measured live (target < 500 ms) | open: all | no batch |
@@ -322,8 +335,8 @@ What exists from the real microphone so far: on 2026-11-28 between 11:29 and 11:
 | BC-S2 | low | (unconfirmed browser behaviour) The add-on's challenge, poll and result fetches do not set credentials: 'omit' | open: all of it | no batch |
 | C3 | low | The soak's 'no stray children' check cannot see the failure it is cited for: it counts only live direct children, never orphans or zombies | open: all | no batch |
 | C4 | low | Twenty of 48 recorded window sessions ended with no logged stop, though the start/stop log is meant to make every exit explainable | open: all | no batch |
-| C5 | low | `./voice-os listen` (documented in README) takes no single-instance lock and runs beside the window | open: all | no batch |
-| C6 | low | The audit log is read whole at every start to keep one line, and a half-written last line loses even that | open: all | no batch |
+| C5 | low | `./voice-os listen` (documented in README) takes no single-instance lock and runs beside the window | open: all | quit-cleanly, merged as 1f0a38a7 |
+| C6 | low | The audit log is read whole at every start to keep one line, and a half-written last line loses even that | open: all | quit-cleanly, merged as 1f0a38a7 |
 | N-controllers-2 | low | 'save the file' cannot confirm a save whose window title carries no path outside VS Code, and never compares the saved content | open: all | no batch |
 | N-install-1 | low | The shipped configuration names folders of this laptop: an approved project root and the Piper voice | open: all | no batch |
 | N-install-2 | low | Only the two top-level packages are pinned; their transitive dependencies and the speech models are not, so a later install can differ from the tested environment | open: all | no batch |
@@ -332,6 +345,8 @@ What exists from the real microphone so far: on 2026-11-28 between 11:29 and 11:
 | N-run-14 | low | A secret's name joined to another word by _ . or camel case, with its value after a space (--db_password X), is kept in the local command log with its value; the reply and the model's copy withhold it | open: all of it | no batch |
 | N-run-15 | low | After a secret's name, an opening bracket that never closes withholds every later line of the log, the reply and the model's copy; a FAILED or traceback line where such a name stands alone is withheld whole, so fix-the-tests can miss a source file | open: all of it | no batch |
 | N-run-16 | low | When what was running cannot be read, Stop's record says nothing was running | open: all | no batch |
+| N-run-18 | low | The first audit record written after a torn or newline-less last line is glued onto it and no reader can read it | open: quit-cleanly review r1 F2; so before the batch too | no batch |
+| N-run-19 | low | While voice-os listen runs, voice-os stop says Voice OS is not running: it talks to the window only; voice-os run still acts beside a running window with no lock | open: quit-cleanly review r1, notes | no batch |
 | N-run-8 | low | The spoken help names a phrase (list every command) that needs the name in hands-free mode | open: all | true-words, not built |
 | N-run-9 | low | search ros documentation for … does not reach the ROS site: the alias list has ross documentation only | open: all | true-words, not built |
 | N-tasks-4 | low | The 'integration' and 'unit' counts are file groupings, not test kinds: 'integration' (496) includes 126 document/tooling cases and 'unit' includes CV-resume tests | open: all | no batch |
@@ -347,7 +362,7 @@ What exists from the real microphone so far: on 2026-11-28 between 11:29 and 11:
 | S9 | low | F1: a decision never asked leaves 'requested' without an end; F2: read-back clipboard operations outside the gateway | open: all of it | no batch |
 | docs-first-run-r1-C2 | low | README step 8 says 'what can I say' speaks the list of phrases; it speaks a short overview of topics | partly: README.md:225 still says 'what can I say' speaks the list (no test covers that line). | acceptance-procedures, merged as 84e593a5 |
 | BC-S4 | info | The S11 cap lets any local program, without the token, keep the add-on out by holding 32 idle connections | open: all of it | no batch |
-| FC-1 | not rated | A refused start is seen nowhere after a start from the menu or at login: the three refusals are printed before the log file is opened | open: all | no batch |
+| FC-1 | not rated | A refused start is seen nowhere after a start from the menu or at login: the three refusals are printed before the log file is opened | open: all | quit-cleanly, merged as 1f0a38a7 |
 | N-security-2 | process | The release's canonical security review at the tested commit is unfinished and dated before the candidate | open: all of it | no batch |
 | N-voice-3 | unrated in source | A waiting tier-2 action runs when the recognizer turns 'approved' (31 of 44 at 5 dB noise) or 'do not approve' (2 times) into exactly 'approve' | open | no batch |
 | S19 | info | The Console's /api/info says read_only: true while the Studio and Theater routes write their own stores | open: all of it | no batch |
@@ -372,7 +387,7 @@ Closed since the audit of 2026-11-27 (each checked at this commit by an independ
 - **N-run-13** A secret whose value is on the line after its name stays in the reply and in the copy of command output that a cloud model gets with cloud_command_output yes (scrubbed-logs, merged as 62458e77)
 - **N-run-2** On a full disk Stop does not stop a running agent job: the job is saved before its process group is signalled (stop-anywhere, merged as 4602c5d4)
 - **N-run-4** With cloud_files yes an autopilot document step's text goes to the cloud model's check with no approve (scrubbed-logs, merged as 62458e77)
-- **N-security-1** An autopilot step may name an irreversible tier-0 forget, so page or model text can delete remembered context with no question (confirm-forgets, merged as 12cb3a79 and untrusted-steps, merged as abcbf30a)
+- **N-security-1** An autopilot step may name an irreversible tier-0 forget, so page or model text can delete remembered context with no question (confirm-forgets, merged as 12cb3a79; after-merge-pins, merged as 868e4445)
 - **N-tasks-1** A Stop during a running step is logged without the step and counted cancelled, never 'may have acted'; the task is cancelled (not resumable) with the step marked failed (honest-outcomes, merged as c581487b)
 - **N-tasks-3** Stop exists only in the details window (button, Escape) and as a spoken word between commands: the orb lets clicks through while working, there is no 'voice-os stop', and a spoken stop is not heard while a step runs (stop-anywhere, merged as 4602c5d4)
 - **N-voice-1** MIC-07's procedure and pass criterion contradict the code: 'open firefox' and 'scroll down' said without the name act at 4c8b5aa6 (safe direct) (acceptance-procedures, merged as 84e593a5)
@@ -398,7 +413,7 @@ Two of these are about documents and are answered by the commit that adds this s
 
 ## 4. In progress and future
 
-In progress, not in this commit: quit-cleanly (branch `fix/quit-cleanly`, c3546d6a: the fixes for a clean shutdown, a second `listen`, the audit log's start and a refused start that is logged; built, seven commits each through the commit gate; **not reviewed**, so not merged); after-merge-pins (tests that pin a model-written forget on every path and the settings lines; being built, nothing committed); true-words (the sentences about Pause and the microphone, the spoken help, the ROS documentation alias; not started); check-by-area (a health check that gives a state per area; not started).
+In progress, not in this commit: true-words (the sentences about Pause and the microphone, the spoken help, the ROS documentation alias; not started); check-by-area (a health check that gives a state per area; not started).
 
 Parked or future, not part of this release: the daily brief and quick notes (branch `feat/new-skills`, the brief is built); a terminal in a project folder, copying a file and renaming a single file by voice; private fields (branch `authz/private-fields`); a test that drives the window's composition root; an outcome class of its own for a key press whose effect cannot be seen.
 

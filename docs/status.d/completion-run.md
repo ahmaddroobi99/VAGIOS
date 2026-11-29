@@ -35,6 +35,10 @@
     with four notes (decisions D30 of `2026-11-28-completion-run-4`).
   - [x] `feat/stop-anywhere` (86674a86, batch stop-anywhere) as 4602c5d4 on 2026-11-28. Approved in the third round
     with five notes (D31).
+  - [x] `fix/quit-cleanly` (c3546d6a, batch quit-cleanly) as 1f0a38a7 on 2026-11-28. Approved in the first round with
+    four notes (decisions D39, D40 of `2026-11-28-completion-run-6`).
+  - [x] `test/after-merge-pins` (866776ac, batch after-merge-pins) as 868e4445 on 2026-11-28. Approved in the first
+    round with two notes (D39).
 - Handed over by batches and done here:
   - [x] R8 of the architecture-reliability review (from review-fixes-reliability, whose base had no
     `CHANGELOG.md`): the "Upgrading" section no longer says `state/approvals.jsonl` is only appended to. It names
@@ -83,11 +87,10 @@
   coverage ratchet did not know the new capability `export_task_history`. Not a product defect; fixed here by
   making that batch's own suite one of the runtime's suites (decisions D20).
 - Seven batches were merged in the night of 2026-11-28, and that head (1f8a62e1) went into `main` in the morning on
-  the owner's word (pull request 70). Four more were merged in the afternoon and evening: honest-outcomes,
-  asked-skills (D28), scrubbed-logs (D30) and stop-anywhere (D31). The batch agents were stopped at 19:09 (D33).
-  Built and not reviewed: quit-cleanly (`fix/quit-cleanly`, c3546d6a). Being built, nothing committed:
-  after-merge-pins. Not built: check-by-area, true-words. Parked by the owner's directive (no new features in this
-  release): new-skills. Postponed: private-fields. Deferred: heard-right.
+  the owner's word (pull request 70). Six more were merged in the afternoon and evening: honest-outcomes,
+  asked-skills (D28), scrubbed-logs (D30), stop-anywhere (D31), quit-cleanly and after-merge-pins (D39). Not
+  built: check-by-area, true-words. Parked by the owner's directive (no new features in this release):
+  new-skills. Postponed: private-fields. Deferred: heard-right.
 - The whole suite of 8432b5ec had one failing test, which was the test's own check and not a defect (D29).
 - Open low defects the last reviews left: what the command log still keeps and what it withholds too much (D30),
   and Stop's record when what was running cannot be read (D31).
@@ -97,6 +100,7 @@
   `docs/VOICE_OS_RELEASE_CERTIFICATION.md` describes 4c8b5aa6 and is marked superseded (D37).
 - `main` on GitHub holds 0f1412d3 since pull request 71 of 2026-11-28 (D34); before it, 1f8a62e1 by pull request
   70. Each merge into `main` was made on the owner's word and after the whole suite of that head passed.
-- Next step: one review round for `fix/quit-cleanly`, then the health check by area; after them the owner's guided
-  microphone sitting (specification, section 2.3).
+- Next step: a check of the merged head by the three readers and a specification written from it (the present
+  one describes 0f1412d3 and says so, D41); the open point F1 of quit-cleanly's review; the health check by area;
+  then the owner's guided microphone sitting (specification, section 2.3).
 - MANUAL-PENDING: none of the integrator's own. Each merged batch lists its own in its test log.
