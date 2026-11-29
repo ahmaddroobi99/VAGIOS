@@ -11,8 +11,9 @@ Speech recognizer (vosk): MISSING. Run: .venv/bin/pip install -r requirements.tx
 ```
 
 The model folders can be in place at the same time (`Command model: …` and `Speech model: …` lines with a path).
-When Voice OS is started anyway, the window says "The speech model did not load. The microphone is off.": the
-model is there, but the library that reads it is not.
+When Voice OS is started anyway, the window says "The speech recognizer (vosk) is not installed. Run ./voice-os check.
+The microphone is off." (before 2026-11-28 it said "The speech model did not load."): the model is there, but the
+library that reads it is not.
 
 ## Cause
 

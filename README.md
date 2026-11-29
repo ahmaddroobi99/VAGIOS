@@ -26,10 +26,14 @@ More to read:
 - [docs/runbooks/](docs/runbooks/README.md): what to do when `./voice-os check` reports a failure.
 
 **Where this work stands (2026-11-28).** Version 1.0.0 ([CHANGELOG.md](CHANGELOG.md)). The code this README
-describes is commit `0f1412d3` of the branch `integrate/finish-2026-11-22`; it is in `main` on GitHub since pull request
-71 of 2026-11-28. Release status: **BLOCKED** (17 of 118 requirement rows fail and four release batches are not merged); the gates and their evidence are in
+describes is commit `0f1412d3` of the branch `integrate/finish-2026-11-22` (in `main` on GitHub since pull request 71 of
+2026-11-28), and two batches merged later the same evening after their reviews approved them: the fixes for a clean
+shutdown (`fix/quit-cleanly`) and a batch of tests (`test/after-merge-pins`). Release status: **BLOCKED**. At
+`0f1412d3`, 17 of 118 requirement rows failed; the rows the clean-shutdown fixes concern were not checked again
+after that merge, and two release batches are not built (the health check by area, and the corrected sentences
+about Pause and the spoken help). The gates and their evidence are in
 [docs/VOICE_OS_RELEASE_REPORT.md](docs/VOICE_OS_RELEASE_REPORT.md). Automated tests run on fakes: the whole suite of
-that commit has 4131 tests, all passed; the runs are in [docs/TESTLOG.md](docs/TESTLOG.md) and the entries not yet
+`0f1412d3` has 4131 tests, all passed; every run is in [docs/TESTLOG.md](docs/TESTLOG.md) and the entries not yet
 collected into it, `docs/log.d/*.testlog.md`. Typed commands were tried on the real desktop on 2026-11-28; a typed
 command is not a microphone test. Microphone and guided desktop acceptance remains MANUAL-PENDING
 ([docs/HARDWARE_ACCEPTANCE_CHECKLIST.md](docs/HARDWARE_ACCEPTANCE_CHECKLIST.md)); what is missing or limited is in

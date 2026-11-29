@@ -133,10 +133,14 @@ class LauncherTests(_Tree):
         # The message itself is unchanged.
         self.assertEqual(err.splitlines(), [_missing_line(self.tree)])
         log = self.tree / "state" / "logs" / "panel.log"
-        dated = r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} " + re.escape(_missing_line(self.tree)) + "$"
+        # The window's own form (panel.py, %Y-%m-%dT%H:%M:%S), the only one the console reads a time from (C1, W5-D).
+        dated = r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2} " + re.escape(_missing_line(self.tree)) + "$"
         lines = log.read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(lines), 1, lines)
         self.assertRegex(lines[0], dated)
+        from voice_os.console.live import panel_line
+
+        self.assertEqual(panel_line(lines[0])["ts"], lines[0].split(" ", 1)[0])
         self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(log.parent.stat().st_mode), 0o700)
         # Each start adds one line; the window's own lines stay.
@@ -232,8 +236,37 @@ class AcceptanceAutoTests(unittest.TestCase):
         return code, out.getvalue()
 
     def _right(self, request: str) -> dict[str, Any]:
+        from voice_os.sites import help_speech
+
         expected = next(exp for _name, req, exp in self.script.WORKFLOWS if req == request)
-        return {"said": "", "capabilities": self.script.planned(expected), "all_dry_run": True, "programs_started": 0}
+        said = help_speech()[:300] if "help" in expected else "Dry run; nothing ran."
+        return {"said": said, "capabilities": self.script.planned(expected), "all_dry_run": True,
+                "programs_started": 0, "refused": []}
+
+    def test_the_first_workflow_needs_the_help_answer_itself(self) -> None:
+        # C2 of the review of W5-A: "help" logs no capability, so a dry run that said anything at all passed W1.
+        for said in ("I did not understand that.", ""):
+            with self.subTest(said=said):
+                code, out = self._main(lambda request, said=said: {
+                    **self._right(request), **({"said": said} if request.startswith("AIOS, what can") else {})})
+                self.assertEqual(code, 1, out)
+                self.assertIn(f"PLAN WRONG W1 voice activation: said {said!r}, not the help answer", out)
+
+    def test_a_refused_step_fails_the_script(self) -> None:
+        # C2: the dry run of W3 said "The editor is not in focus." and passed, because start_writing was logged.
+        refused = ["start_writing: The editor is not in focus. (focus refused)"]
+        code, out = self._main(lambda request: {
+            **self._right(request), **({"refused": refused} if request.startswith("AIOS, start dict") else {})})
+        self.assertEqual(code, 1, out)
+        self.assertIn("PLAN WRONG W3 dictation (command): refused start_writing: The editor is not in focus. "
+                      "(focus refused)", out)
+
+    def test_the_real_dry_run_names_a_refused_step(self) -> None:
+        # A step whose dry run was refused is told apart from one that was planned (its evidence is not "dry run").
+        plan = self.script.dry_run("start dictation", editor=False)
+        self.assertEqual(plan["capabilities"], ["start_writing"])
+        self.assertEqual(plan["refused"], ["start_writing: The editor is not in focus. (focus refused)"])
+        self.assertIn("refused start_writing", " ".join(self.script.plan_problems(["start_dictation"], plan)))
 
     def test_a_wrong_plan_fails_the_script(self) -> None:
         code, out = self._main(self._right)

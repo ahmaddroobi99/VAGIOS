@@ -161,6 +161,21 @@ class SpecLessRowTests(_Export):
         self.assertTrue(task["withheld"])
         self.assertEqual(task["steps"][0]["words"], "")
 
+    def test_a_step_whose_capability_is_no_longer_registered_has_its_words_withheld(self) -> None:
+        # R1 of the re-check (review r2): a stored spec whose capability an upgrade renamed or removed cannot be told
+        # private or not either, so its words and its task's goal are withheld too (fail closed).
+        gone = "old_private_reader_gone"
+        TaskStore(self.path).create("renamed", PRIVATE_GOAL, [PRIVATE_GOAL], [0], "said",
+                                    specs=[_spec(gone, PRIVATE_GOAL, tier=0, task="renamed")])
+        said = self.actor().accept("export my task history")
+        made = self.made()
+        self.assertEqual(len(made), 1, said)
+        text = made[0].read_text(encoding="utf-8")
+        self.assertNotIn(SECRET, text)
+        task = json.loads(text)["tasks"][0]
+        self.assertTrue(task["withheld"])
+        self.assertEqual((task["goal"], task["steps"][0]["words"], task["steps"][0]["capability"]), ("", "", gone))
+
 
 class WriteFailureTests(_Export):
     def _fail(self, removed: bool) -> str:

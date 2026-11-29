@@ -115,17 +115,32 @@ class AuditLog:
         return f"Last action: {capability}. {outcome} Verified {verified}."
 
     def _load_last(self, path: Path) -> None:
+        """Keep the log's newest whole record, read from the end in pieces (C6, W5-D): never the whole log, which
+        grows for the life of the install, and a last line that was only half written (a crash, a full disk) leaves
+        the whole line before it. At most ``scan`` bytes are read; a log with no whole record in them keeps none."""
+        import os
+
+        piece, scan = 64 * 1024, 1024 * 1024
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            with path.open("rb") as file:
+                position = end = file.seek(0, os.SEEK_END)
+                head = b""  # the start of the oldest line read so far, not yet known to be whole
+                while position > 0 and end - position < scan:
+                    size = min(piece, position)
+                    position -= size
+                    file.seek(position)
+                    lines = (file.read(size) + head).split(b"\n")
+                    # Unless the file's start was reached, the first line read may be the end of a longer one.
+                    head = lines.pop(0) if position > 0 else b""
+                    for line in reversed(lines):
+                        try:
+                            record = json.loads(line.decode("utf-8")) if line.strip() else None
+                        except (UnicodeDecodeError, json.JSONDecodeError):
+                            continue  # torn, or not a record: the line before it
+                        if isinstance(record, dict):
+                            self.records.append(record)
+                            return
         except OSError:
-            return
-        for line in reversed(lines):
-            if not line.strip():
-                continue
-            try:
-                self.records.append(json.loads(line))
-            except json.JSONDecodeError:
-                return
             return
 
 

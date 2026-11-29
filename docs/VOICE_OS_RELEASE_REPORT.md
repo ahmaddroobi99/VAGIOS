@@ -2,12 +2,24 @@
 
 Written from evidence by `state/verification/mission-2026-11-25/spec.py` (local state on the owner's computer, not part of the repository) for commit `0f1412d3`. The full state of every requirement is in [VOICE_OS_SYSTEM_SPECIFICATION.md](VOICE_OS_SYSTEM_SPECIFICATION.md).
 
+> **Added on 2026-11-28 at 20:20, after this document was generated.** Two more batches were merged into the same
+> branch, each after an independent review approved it in its first round: `fix/quit-cleanly` (as `1f0a38a7`: Quit
+> waits for the helpers it signalled and kills what is left; `./voice-os listen` is refused beside the window; the
+> start reads only the tail of the audit log; a refused start is logged; the window's first-run question and its
+> message about a missing recognizer are corrected) and `test/after-merge-pins` (as `868e4445`: tests only, and one
+> line that makes the task-history export fail closed). **The tables below still describe `0f1412d3`: the three
+> readers did not check the merged head.** What these merges are meant to change: defects C5, C6, FC-1, N-run-5,
+> N-run-6 and the rest of D1 (meant to be closed), C2, D2 and A4 (partly), and with them the requirement rows L01,
+> L02, L11, L13, GF4 and GF5, which are shown below as failed. The review of quit-cleanly left three new open
+> points (N-run-17 to N-run-19 in `docs/KNOWN_LIMITS.md`, section 2.5). The release status does not change: the
+> other failing rows and the two batches that are not built (true-words, check-by-area) remain.
+
 ## Release classification: BLOCKED
 
 Why:
 
 - 17 requirement rows fail: S06, S13, S14, R12, L13, V01, X03, X05, X06, I04, I11, L01, L02, L11, GB4, GF4, GF5
-- release batches not merged: quit-cleanly, after-merge-pins, true-words, check-by-area
+- release batches not merged: true-words, check-by-area
 
 | Gate | Result | Evidence |
 |---|---|---|
@@ -22,7 +34,7 @@ Why:
 
 - Location: `/home/ahmad/Desktop/OS` (GitHub: ahmaddroobi99/voice-os)
 - Branch described: `integrate/finish-2026-11-22` at `0f1412d3`
-- `main` on GitHub: `eb96b54b` (the same content)
+- `main` on GitHub: `d84c8335` (older than the commit described: see below)
 
 ## Integrated work
 
@@ -41,6 +53,8 @@ Why:
 - asked-skills feat/asked-skills 92ab5031 merged as 8432b5ec 2026-11-28 17:39 MST
 - scrubbed-logs fix/scrubbed-logs d14032b7 merged as 62458e77 2026-11-28 18:50 MST
 - stop-anywhere feat/stop-anywhere 86674a86 merged as 4602c5d4 2026-11-28 18:55 MST
+- quit-cleanly fix/quit-cleanly c3546d6a merged as 1f0a38a7 2026-11-28 20:19 MST
+- after-merge-pins test/after-merge-pins 866776ac merged as 868e4445 2026-11-28 20:19 MST
 
 ## Tests
 
@@ -65,5 +79,5 @@ Pending: no guided item was spoken. The procedure is in the specification, secti
 
 ## Requirements
 
-Completed (Verified or Implemented): 101 of 118. Remaining: 11 In progress, 6 Blocked, 0 Future.
+Completed (Verified or Implemented): 101 of 118. Remaining: 16 In progress, 1 Blocked, 0 Future.
 

@@ -155,6 +155,18 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
   to a cloud planner, a Firefox tab's title included; the plan it makes is said to you whole before anything runs
   (W5-I review r1 S1).
 
+- Quitting waits up to 0.6 seconds for the helpers Voice OS started and then kills what is left, but it watches
+  only each helper's first process: a helper whose first process ends on the signal while a child of it ignores
+  the signal leaves that child running after Quit. Stop has the same limit (W5-D review r1 F1, open). A helper a
+  worker starts in the very moment of quitting may also be left to a timer that ends with Voice OS (F3, from
+  reading the code, not shown live).
+- After a crash that left the audit log's last line half-written, the next start still finds the last whole record,
+  but the first record written afterwards is glued onto the torn line and no reader can read it (W5-D review r1
+  F2; it was so before, too).
+- `./voice-os listen` now refuses to run beside the window (and the window beside it), but `./voice-os run <phrase>`
+  still acts on the desktop beside a running window. While `listen` runs, `./voice-os stop` answers "Voice OS is not
+  running, so nothing was stopped.": it talks to the window only (W5-D review r1, notes).
+
 ### 2.6 Models, cost and privacy
 
 - No daily spend cap per provider; spend is logged and said in "model status" (detailed-b LLM-004, NFR-012; the
