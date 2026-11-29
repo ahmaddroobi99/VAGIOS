@@ -996,6 +996,83 @@ class CancelTests(Fixture):
             self.assertRegex(line, r"^agentjobs: could not save job \S+: \[Errno 28\] No space left on device$")
         self.assertEqual(self.actor.accept("stop"), "Stopped.")
 
+    def test_stop_on_a_full_disk_with_the_error_log_on_it_ends_every_running_job(self):
+        """R2 of review r2 (the reviewer's probe FullDiskJobsProbe): in a menu start stderr is state/logs/panel.log, on
+        the same full disk, so the line that says a save failed cannot be written either. It is lost, never raised:
+        Stop still signals every running job, the watchers' threads do not die on it, and Stop says Stopped."""
+        import contextlib
+
+        codex, codex_child = self._running()
+        self.configure("claude", mode="sleep")
+        self.ask_and_approve("ask claude code to inspect my robotics repository and explain the failing tests")
+        self.assertTrue(_wait(lambda: (self.fakes / "claude-child").is_file()))
+        claude, claude_child = self.board.running("claude")[0], int((self.fakes / "claude-child").read_text())
+        uncaught: list[BaseException | None] = []
+        full = open("/dev/full", "w", buffering=1)
+
+        def close() -> None:
+            with contextlib.suppress(OSError):
+                full.close()
+
+        self.addCleanup(close)
+        raised = None
+        try:
+            with (mock.patch.object(Board, "save", side_effect=OSError(28, "No space left on device")),
+                  mock.patch.object(threading, "excepthook", lambda hook: uncaught.append(hook.exc_value)),
+                  contextlib.redirect_stderr(full)):
+                try:
+                    said = self.actor.accept("stop")
+                except Exception as exc:  # noqa: BLE001 - what escaped is the finding
+                    raised, said = exc, None
+                gone = _wait(lambda: all(_gone(pid) for pid in (codex.pid, codex_child, claude.pid, claude_child)), 5)
+                self.assertTrue(_wait(lambda: self.board.running() == [], 5))
+                time.sleep(0.3)  # the watchers' last save and its lost line
+        finally:
+            for pid in (codex.pid, codex_child, claude.pid, claude_child):
+                _kill(pid)
+        self.assertIsNone(raised, "a log line that could not be written raised out of Stop")
+        self.assertEqual(said, "Stopped.")
+        self.assertTrue(gone, "Stop on a full disk, with the error log on it, left a job's processes running")
+        self.assertEqual((codex.state, claude.state), ("cancelled", "cancelled"))
+        self.assertEqual(uncaught, [], "a watcher's thread died on a log line it could not write")
+
+    def test_one_job_stop_could_not_end_does_not_keep_stop_from_the_next(self):
+        """The coordinator's answer 2: one job's failure never skips the next job. The first job Stop tries fails (its
+        record of /proc cannot be read, say): the next job is still signalled, Stop says Stopped, and the failure is
+        said in one line."""
+        import contextlib
+        import io
+
+        codex, codex_child = self._running()
+        self.configure("claude", mode="sleep")
+        self.ask_and_approve("ask claude code to inspect my robotics repository and explain the failing tests")
+        self.assertTrue(_wait(lambda: (self.fakes / "claude-child").is_file()))
+        claude, claude_child = self.board.running("claude")[0], int((self.fakes / "claude-child").read_text())
+        real_cancel = Board._cancel
+        failed: list[str] = []
+
+        def cancel(board, job, **kwargs):
+            if not failed:
+                failed.append(job.id)
+                raise OSError(5, "Input/output error")
+            return real_cancel(board, job, **kwargs)
+
+        errors = io.StringIO()
+        try:
+            with mock.patch.object(Board, "_cancel", cancel), contextlib.redirect_stderr(errors):
+                said = self.actor.accept("stop")
+            other = claude if failed == [codex.id] else codex
+            other_child = claude_child if other is claude else codex_child
+            gone = _wait(lambda: _gone(other.pid) and _gone(other_child), 5)
+        finally:
+            for pid in (codex.pid, codex_child, claude.pid, claude_child):
+                _kill(pid)
+        self.assertEqual(said, "Stopped.")
+        self.assertTrue(gone, "one job's failed stop kept Stop from the next job")
+        self.assertEqual(other.state, "cancelled")
+        self.assertIn(f"agentjobs: could not stop job {failed[0]}: [Errno 5] Input/output error\n", errors.getvalue())
+        self.assertNotIn("Traceback", errors.getvalue())
+
 
 class ProcessIdentityTests(Fixture):
     """Voice OS never signals a process it did not start: an adopted job is ended only while its pid is still that

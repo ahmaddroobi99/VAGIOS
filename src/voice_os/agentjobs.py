@@ -1025,7 +1025,7 @@ class Board:
         try:
             self.save(job)
         except OSError as error:
-            print(f"agentjobs: could not save job {job.id}: {error}", file=sys.stderr, flush=True)
+            _said(f"agentjobs: could not save job {job.id}: {error}")
         if job.pid > 1 and not _gone(job.pid) and self._own_group(job):
             self._end_group(job.pid, None, job)
 
@@ -1100,7 +1100,7 @@ class Board:
         try:
             self.save(live)
         except OSError as error:
-            print(f"agentjobs: could not save job {live.id}: {error}", file=sys.stderr, flush=True)
+            _said(f"agentjobs: could not save job {live.id}: {error}")
         if not wait:
             return None
         self._end_group(live.pid, None, adopted)
@@ -1109,14 +1109,34 @@ class Board:
     def stop_all(self, *, wait: bool = False) -> int:
         """Stop: every running job is cancelled at once (SIGTERM now, SIGKILL after the grace time in a thread). With
         ``wait`` (Voice OS quitting: no thread of it outlives it) this returns when every process group is gone, or
-        after a last wait."""
+        after a last wait. One job's failure never skips the next job (R2 of review r2): a failure of the system (a
+        full disk, /proc unreadable) is said in one line; any other is raised once every job was tried, so no error of
+        the program is hidden."""
         running = self.running()
+        raised: list[Exception] = []
         for job in running:
-            self._cancel(job, wait=False)
+            try:
+                self._cancel(job, wait=False)
+            except OSError as error:
+                _said(f"agentjobs: could not stop job {job.id}: {error}")
+            except Exception as error:
+                raised.append(error)
         end = time.monotonic() + GRACE_SECONDS + 2.5
         while wait and time.monotonic() < end and not all(_gone(job.pid) for job in running):
             time.sleep(0.01)
+        if raised:
+            raise raised[0]
         return len(running)
+
+
+def _said(line: str) -> None:
+    """One line on stderr, which in a menu start is state/logs/panel.log. A line that cannot be written (that log on a
+    full disk) is lost, never raised: a log line never keeps Stop from the next job, nor ends a watcher's thread (R2
+    of review r2)."""
+    try:
+        print(line, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
 
 
 _BOARDS_LOCK = threading.Lock()

@@ -169,3 +169,11 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   of the fixed tree (r2-probes-after.txt) → 25 passed ("stop_now raised: None"; "accept('stop') -> 'Stopped.' raised
   None states cancelled cancelled"; "during a chunk: full Stops 0 agents stopped: 0 chunk cancelled: True"). PASS.
   Each commit's own state is checked by its gate.
+
+## S13. Review r2 R2: one job's failure never keeps Stop from the next
+
+- Red (r2-red.txt): `tests/test_agentjobs.py::CancelTests::
+  test_stop_on_a_full_disk_with_the_error_log_on_it_ends_every_running_job` → `Stop on a full disk, with the error log
+  on it, left a job's processes running`; `::test_one_job_stop_could_not_end_does_not_keep_stop_from_the_next` →
+  `OSError: [Errno 5] Input/output error` raised out of `accept("stop")`. FAIL as expected.
+- Green: r2-green.txt as in S12. PASS.

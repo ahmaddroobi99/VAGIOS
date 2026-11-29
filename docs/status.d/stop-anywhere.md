@@ -35,6 +35,9 @@
     test_the_orb_steps_aside_for_voice_os_s_own_pointer_actions`, `tests/test_stop_anywhere.py::OwnClickTests`
   - [x] Review r2 R1: Stop first, records last; a start-log line that cannot be written never raises (decision S12)
     → `tests/test_stop_anywhere.py::FullDiskStopTests` (two tests)
+  - [x] Review r2 R2: one job's failure never keeps Stop from the next; the job log cannot raise (decision S13) →
+    `tests/test_agentjobs.py::CancelTests::test_stop_on_a_full_disk_with_the_error_log_on_it_ends_every_running_job`,
+    `::test_one_job_stop_could_not_end_does_not_keep_stop_from_the_next`
   - DESK-06 (Planning state) deferred by the coordinator on 2026-11-28; `voice-os status` moved to W5-F.
 - Next step: none in this section; review and merge by the coordinator. Live checks HW-4.11, HW-4.12, HW-4.13 are
   MANUAL-PENDING for the owner.

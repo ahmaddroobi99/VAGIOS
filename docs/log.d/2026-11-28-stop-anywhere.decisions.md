@@ -293,3 +293,16 @@ Authorisation-visible: it changes when the microphone records.
 - **Regression tests:** `tests/test_stop_anywhere.py::FullDiskStopTests::
   test_stop_with_its_log_on_a_full_disk_still_cancels_the_step_and_ends_its_helper` (the reviewer's probe, stderr on
   `/dev/full`), `::test_voice_os_stop_on_a_full_disk_is_taken_and_the_timer_goes_on`.
+
+## S13. One job's failure never keeps Stop from the next job, and the job log cannot raise (finding R2 of review r2)
+
+- **Found:** `Board._cancel` caught a failed save and printed one line to stderr; with stderr on the full disk that
+  print raised out of `_cancel`, `Board.stop_all`'s loop ended after the first job, and the next job was never
+  signalled. The watcher's `_finish`, which `_cancel` also calls for an adopted job, died on the same print.
+- **Decision:** the job log's lines go through `agentjobs._said`, which loses a line it cannot write. `Board.stop_all`
+  tries every job: a job whose cancel fails with OSError (the system: a disk, /proc) is said in one line ("agentjobs:
+  could not stop job <id>: <error>") and Stop goes on and says Stopped; any other error is raised once every job was
+  tried, so an error of the program is never hidden.
+- **Regression tests:** `tests/test_agentjobs.py::CancelTests::
+  test_stop_on_a_full_disk_with_the_error_log_on_it_ends_every_running_job` (the reviewer's probe, and no watcher
+  thread dies), `::test_one_job_stop_could_not_end_does_not_keep_stop_from_the_next`.
