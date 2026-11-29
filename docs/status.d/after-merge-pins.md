@@ -6,10 +6,12 @@
   - [x] N-security-1 (gates/security, a model-written forget or discard runs unasked) -> already met at BASE (W2-A + W5-S);
     pinned by `tests/test_after_merge_pins.py::ForgetTests::test_a_model_written_forget_waits_on_every_path`
     (36 subtests: 6 phrases x first plan / decide / replan x with and without page text)
+  - [x] Settings lines (spend_cap vs effect_guard, W2-0a + W2-F) -> already met at BASE; pinned by
+    `tests/test_after_merge_pins.py::SettingsTests::test_a_bad_spend_cap_line_does_not_weaken_the_effect_guard` and
+    `::test_a_bad_effect_guard_line_does_not_lift_a_spend_cap` (70 subtests)
   - [ ] R1 of task-history review r2 (unregistered capability's words exported)
-  - [ ] Settings lines (spend_cap vs effect_guard)
   - [ ] The integrator's two changes of the coverage ratchet (review)
   - [ ] A4 rest (acceptance_auto: help answer, refused step)
 - Live checks: none; nothing here runs at the desktop.
 - Resources: no new process, thread or dependency.
-- Next: R1 of task-history.
+- Next: the review of the coverage ratchet's two changes, then A4 rest, then R1 of task-history.

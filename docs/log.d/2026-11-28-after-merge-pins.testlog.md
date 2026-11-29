@@ -10,3 +10,11 @@ Raw outputs: state/verification/mission-2026-11-25/after-merge-pins/ (main check
 - With the task in progress seeded: `1 passed, 36 subtests passed` (`forget-run2.txt`, `forget-run4.txt`). PASS.
 - Mutation `forget_last` tier 2 -> 0 (src/voice_os/remember.py:702, reverted): `6 failed` (the "forget that"
   subtests), so the pin detects a forget that runs unasked (`forget-mutant-tier0.txt`).
+
+## Settings lines
+
+- Mutation (scratch script, `read_guard` -> "off" whenever `settings_problem` says a line is refused), run with
+  `python -m unittest`-style loader under the lock: `FAILED (failures=60)` (`settings-mutant.txt`): the pin detects a
+  cap line that lowers the guard.
+- `flock -w 3600 state/pytest.lock .venv/bin/python -m pytest -q -p no:cacheprovider tests/test_after_merge_pins.py`:
+  `3 passed, 106 subtests passed` (`settings-run1.txt`). PASS.

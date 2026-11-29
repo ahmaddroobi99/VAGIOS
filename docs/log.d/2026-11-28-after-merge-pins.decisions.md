@@ -19,3 +19,19 @@
   replan test does (a real `cat` in a temporary folder; Firefox and every other spawn fail the test).
 - Alternatives: a unit test of stepcheck.check_step (would not show what the person meets); a probe per path in its
   own test method (36 methods for one property).
+
+## D2. Settings lines: met at BASE (W2-0a and W2-F read one file); pinned, not changed
+
+- Decision: no product change. `voice_os.report.read_guard` reads only effect_guard lines, so a spend_cap line it
+  refuses (which reads the whole file CLOSED) leaves a valid guard line's value; a refused effect_guard line reads
+  "off" and reads the file CLOSED, so a valid cap is never the only thing between the person and a spend (no cloud
+  model is listed under CLOSED, `voice_os.llm.listed`).
+- Pin: `tests/test_after_merge_pins.py::SettingsTests` (two tests): 3 valid guard spellings x 10 refused cap lines x
+  both orders (60 subtests: guard value, `authgate.limit`'s result, CLOSED, the line named), and 5 refused guard lines
+  x both orders beside a valid cap (10 subtests: CLOSED, a capped cloud model not listed, the line named, guard "off").
+  Cases include cap lines that carry the words "effect_guard off" and guard lines that carry "spend_cap".
+- Evidence that the pin can fail: with `read_guard` reading "off" whenever any line is refused (the behaviour before
+  SEC-3), the first test fails all 60 subtests (`settings-mutant.txt`).
+- Not in scope, noted: two effect_guard lines are read last-wins, so a refused guard line after a valid one reads
+  "off" (SEC-3's own design, pinned in tests/test_effect_guard.py; the line is named by `settings_problem`).
+- Alternatives: extending tests/test_spend_cap.py or tests/test_effect_guard.py (not this batch's files).

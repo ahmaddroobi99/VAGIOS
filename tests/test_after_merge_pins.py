@@ -6,6 +6,9 @@ discard_change waits for the person's answer on every path of the autopilot (its
 after page text and without it. W2-A made those capabilities ask (tier 2, I-8); W5-S made a step written after
 untrusted text ask; together no model-written step forgets anything unasked.
 
+Settings lines: an unreadable spend_cap line in config/agent.txt (W2-F) cannot lower or switch off a valid effect_guard
+line (W2-0a), and an unreadable effect_guard line cannot lift a valid cap (it closes sharing, so nothing is spent).
+
 Real path, as tests/test_untrusted_steps.py drives it: Actor.accept, the autopilot, the orchestrator and the runtime,
 the gateway; the stand-in local model, the tests' Firefox fake and a temporary project only (tests.test_autopilot_
 private_text.Rig). The replan path fails a ``cat`` of a missing file in that temporary project, as the module's own
@@ -14,13 +17,18 @@ replan tests do.
 
 from __future__ import annotations
 
+import tempfile
 import unittest
+from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from tests.test_autopilot_private_text import CHECKED, Rig, decision, page, plan_of
-from voice_os import patchfiles
+from voice_os import authgate, patchfiles
 from voice_os.contextstore import OPENED_PAGE
+from voice_os.llm import PROVIDERS, CloudModel, listed
 from voice_os.patches import Proposal
+from voice_os.report import CLOSED, load_settings, read_guard, settings_problem
 
 # The model-written step's words, and the capability they name (docs/CAPABILITIES.md: each tier 2 since W2-A).
 FORGETS = (
@@ -116,6 +124,61 @@ class ForgetTests(unittest.TestCase):
                         rig.say("reject")
                         self.assertEqual(self.kept(rig), [])
                         self.assertIsNone(rig.actor.gateway.waiting())
+
+
+# W2-0a (an effect_guard line the strict reader refuses reads "off" and closes sharing) and W2-F (a spend_cap line it
+# refuses closes sharing) read the same file, config/agent.txt, through the same strict reader (voice_os.report).
+GOOD_GUARDS = ("effect_guard enforce", "effect_guard observe", "effect-guard: enforce")
+BAD_CAPS = ("spend_cap openruter 1", "spend_cap openrouter ten", "spend_cap openrouter -1", "spend_cap openrouter",
+            "spend_cap openrouter nan", "spend_cap openrouter inf", "spend_cap local 1", "spend_cap",
+            "spend_cap openrouter 1 effect_guard off", "spend-cap: effect_guard off")
+GOOD_CAP = "spend_cap openrouter 0.5"
+BAD_GUARDS = ("effect_guard on", "effect_guard enforcee", "effect_guard", "effect_guard enforce spend_cap",
+              "effect_guard off spend_cap openrouter 9")
+
+
+def both_orders(first: str, second: str) -> tuple[str, str]:
+    """config/agent.txt with the two lines in either order, after a providers line that names a cloud provider."""
+    return f"providers openrouter\n{first}\n{second}\n", f"providers openrouter\n{second}\n{first}\n"
+
+
+class SettingsTests(unittest.TestCase):
+    def test_a_bad_spend_cap_line_does_not_weaken_the_effect_guard(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "agent.txt"
+            for guard in GOOD_GUARDS:
+                mode = guard.rsplit(" ", 1)[1]
+                for cap in BAD_CAPS:
+                    # Before the guard line and after it: neither order lowers or switches off the guard.
+                    for text in both_orders(cap, guard):
+                        with self.subTest(text=text):
+                            path.write_text(text, encoding="utf-8")
+                            self.assertEqual(read_guard(path), mode)
+                            with mock.patch.object(authgate, "LIMIT", "off"):
+                                authgate.limit(read_guard(path))  # what each composition root does at start
+                                self.assertEqual(authgate.LIMIT, mode)
+                            # The bad cap line is said and nothing is spent (it never reads as "no cap").
+                            self.assertEqual(load_settings(path), CLOSED)
+                            self.assertIn(repr(cap), settings_problem(path))
+
+    def test_a_bad_effect_guard_line_does_not_lift_a_spend_cap(self) -> None:
+        openrouter = next(provider for provider in PROVIDERS if provider.name == "openrouter")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "agent.txt"
+            path.write_text(f"providers openrouter\n{GOOD_CAP}\neffect_guard enforce\n", encoding="utf-8")
+            self.assertEqual((dict(load_settings(path).spend_caps), read_guard(path), settings_problem(path)),
+                             ({"openrouter": 0.5}, "enforce", ""))
+            for guard in BAD_GUARDS:
+                for text in both_orders(GOOD_CAP, guard):
+                    with self.subTest(text=text):
+                        path.write_text(text, encoding="utf-8")
+                        settings = load_settings(path)
+                        # The capped provider loses its cap only because nothing may reach any cloud model at all.
+                        self.assertEqual(settings, CLOSED)
+                        self.assertEqual(settings.providers, ("local",))
+                        self.assertFalse(listed(CloudModel(openrouter, environ={}, usage=None), "", settings))
+                        self.assertIn(repr(guard), settings_problem(path))
+                        self.assertEqual(read_guard(path), "off")  # never more than the person's own valid line
 
 
 if __name__ == "__main__":
