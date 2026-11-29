@@ -306,3 +306,20 @@ Authorisation-visible: it changes when the microphone records.
 - **Regression tests:** `tests/test_agentjobs.py::CancelTests::
   test_stop_on_a_full_disk_with_the_error_log_on_it_ends_every_running_job` (the reviewer's probe, and no watcher
   thread dies), `::test_one_job_stop_could_not_end_does_not_keep_stop_from_the_next`.
+
+## S14. "stop writing" and "stop dictation" said while a dictated chunk is typed end only the dictation (finding R3 of review r2, decided in the coordinator's answer 2)
+
+- **Old behaviour (since round 1, C2):** in hands-free mode, every stop word heard while a command ran called the
+  full Stop. A dictated chunk is a command, so "stop writing" said while it was typed ended coding-agent jobs, the
+  autopilot's plan and waiting questions too, against the guide ("end only the dictation").
+- **New behaviour:** while dictation is on, "stop writing" and "stop dictation" (alone or after her name) heard while
+  a chunk is typed cancel that chunk's token only; once the chunk is over the loop acts on the words as a command of
+  their own (the window's turn, `Panel._hands_free_act`), so the actor's own path ends the dictation ("Dictation
+  stopped."). The other stop words ("stop", "cancel", "stop listening", …) still run the full Stop. Nothing is
+  recorded that was not before, and the words can only stop.
+- **Alternatives:** leave those words out of the grammar while dictating (the person's documented words would then
+  be dropped while a chunk is typed); pass the phrase to `on_stop` (a change of the window's callback for one case).
+- **Regression tests:** `tests/test_stop_anywhere.py::StopWritingWhileDictatingTests::
+  test_stop_writing_said_while_a_chunk_is_typed_ends_only_the_dictation` (four phrasings),
+  `::test_a_plain_stop_said_while_a_chunk_is_typed_still_runs_the_full_stop` (four stop words). Guide: section 4,
+  "Two exceptions".

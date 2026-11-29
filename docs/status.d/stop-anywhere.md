@@ -38,6 +38,8 @@
   - [x] Review r2 R2: one job's failure never keeps Stop from the next; the job log cannot raise (decision S13) →
     `tests/test_agentjobs.py::CancelTests::test_stop_on_a_full_disk_with_the_error_log_on_it_ends_every_running_job`,
     `::test_one_job_stop_could_not_end_does_not_keep_stop_from_the_next`
+  - [x] Review r2 R3: "stop writing" and "stop dictation" during a typed chunk end only the dictation (decision S14)
+    → `tests/test_stop_anywhere.py::StopWritingWhileDictatingTests` (two tests)
   - DESK-06 (Planning state) deferred by the coordinator on 2026-11-28; `voice-os status` moved to W5-F.
 - Next step: none in this section; review and merge by the coordinator. Live checks HW-4.11, HW-4.12, HW-4.13 are
   MANUAL-PENDING for the owner.

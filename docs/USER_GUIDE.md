@@ -361,7 +361,9 @@ again, or use another Stop.
 Two exceptions:
 
 - While dictating, `stop dictation`, `stop writing`, `stop dictating` and `done writing` end only the dictation
-  ("Dictation stopped.").
+  ("Dictation stopped."). In hands-free mode `stop dictation` and `stop writing` are also heard while a dictated
+  sentence is still being typed: the rest of that sentence is not typed, and the dictation ends; coding-agent jobs, a
+  plan and a waiting question go on. `stop` and the other stop words still stop everything.
 - `stop listening` is a stop word, not a microphone switch: in hands-free mode the microphone stays on. To turn it
   off, say `pause listening` or left-click the orb.
 

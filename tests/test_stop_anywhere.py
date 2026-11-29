@@ -1100,5 +1100,98 @@ class FullDiskStopTests(unittest.TestCase):
         self.assertEqual(panel.stop_answer("c0ffee00", wait=0), "stopped")
 
 
+CHUNK = "the robot arm moved slowly"
+
+
+class StopWritingWhileDictatingTests(unittest.TestCase):
+    """R3 of review r2 and the coordinator's answer 2: while dictation is on, "stop writing" and "stop dictation" keep
+    their documented meaning also while a dictated chunk is being typed in hands-free mode: that chunk is cancelled and
+    the dictation ends ("Dictation stopped."), and nothing else (coding-agent jobs, the autopilot's plan, a waiting
+    question). The plain stop words still run the full Stop. The loop is the real HandsFree, wired as
+    Panel._start_hands_free wires it, with the window's real _hands_free_act, _hands_free_ready, _stop_ready,
+    _stop_heard and stop_now on a stand-in, and the real Actor in field dictation; the coding agents' stop is a mock,
+    so nothing real is signalled."""
+
+    def _say_during_a_chunk(self, words: str) -> SimpleNamespace:
+        from tests.test_approvals import Clock, Spoken
+        from tests.test_reliability import _form
+        from voice_os.handsfree import Gate, HandsFree
+
+        _desk, _name, _comment, actor = _form()
+        actor.use_cancel(CancelToken())
+        actor.accept("start dictation")
+        self.assertTrue(actor.field.drafting)
+        spoken = Spoken(actor, Clock())
+        fake = spoken._window()
+        fake.holding, fake._space_down = False, False
+        fake.hands_free_on, fake.collect_draft = True, False
+        fake.cancel = actor.cancel
+        fake.pause = SimpleNamespace(set_label=lambda _text: None)
+        fake._show = lambda _lamp, _line: None
+        fake._apply_board = lambda: None
+        fake._stop_watch, fake._stop_asked = None, []
+        fake.stops = 0
+
+        def stop_now() -> None:
+            fake.stops += 1
+            panel.Panel.stop_now(fake)
+
+        fake.stop_now = stop_now
+        chunks: list[str] = []
+        real_accept = actor.accept
+
+        def accept(text):
+            if text != CHUNK:
+                return real_accept(text)
+            token = fake.cancel  # the chunk's own token (Panel._hands_free_act gives every turn a fresh one)
+            end = time.monotonic() + 5
+            while time.monotonic() < end:  # a chunk being typed that outlasts the words said meanwhile
+                if token.cancelled:
+                    chunks.append("cancelled")
+                    return "Stopped."
+                time.sleep(0.01)
+            chunks.append("typed in full")
+            return real_accept(text)
+
+        heard = iter([words])
+        loop = HandsFree(
+            record=lambda keep: (time.sleep(0.05), SPEECH)[1] if keep() else b"",
+            decode=lambda _a: CHUNK, act=lambda text: panel.Panel._hands_free_act(fake, text),
+            ignored=lambda _h: None, ready=lambda: panel.Panel._hands_free_ready(fake), actor=actor, gate=Gate(),
+            sleep=lambda _s: None, stop_ready=lambda: panel.Panel._stop_ready(fake),
+            hear_stop=lambda _a: next(heard, ""), on_stop=lambda: panel.Panel._stop_heard(fake))
+        fake.hands_free = loop
+        began = time.monotonic()
+        with mock.patch.object(actor, "accept", accept), mock.patch.object(panel, "speak", spoken._play), \
+                mock.patch("voice_os.agentpipes.stop_all", return_value=0) as agents, \
+                mock.patch.object(actor.autopilot, "drop", wraps=actor.autopilot.drop) as plan_dropped, \
+                mock.patch("gi.repository.GLib.idle_add", side_effect=lambda call, *args: call(*args)), \
+                redirect_stdout(io.StringIO()):
+            self.assertEqual(loop.once(), "acted")
+        self.assertLess(time.monotonic() - began, 3, "the chunk was not cancelled")
+        return SimpleNamespace(actor=actor, window=fake, chunks=chunks, said=spoken.said, agents=agents.call_count,
+                               plan_dropped=plan_dropped.call_count)
+
+    def test_stop_writing_said_while_a_chunk_is_typed_ends_only_the_dictation(self):
+        for words in ("stop writing", "stop dictation", "layla stop writing", "layla stop dictation"):
+            with self.subTest(words=words):
+                run = self._say_during_a_chunk(words)
+                self.assertEqual(run.window.stops, 0, f"{words!r} while dictating ran the full Stop")
+                self.assertEqual(run.agents, 0, f"{words!r} while dictating stopped the coding agents")
+                self.assertEqual(run.plan_dropped, 0, f"{words!r} while dictating dropped the autopilot's plan")
+                self.assertEqual(run.chunks, ["cancelled"])
+                self.assertFalse(run.actor.field.drafting, "the dictation did not end")
+                self.assertEqual(run.said[-1:], ["Dictation stopped."])
+
+    def test_a_plain_stop_said_while_a_chunk_is_typed_still_runs_the_full_stop(self):
+        for words in ("stop", "cancel", "layla stop", "stop listening"):
+            with self.subTest(words=words):
+                run = self._say_during_a_chunk(words)
+                self.assertEqual(run.chunks, ["cancelled"])
+                self.assertEqual(run.window.stops, 1)
+                self.assertEqual(run.agents, 1, "the full Stop did not reach the coding agents")
+                self.assertFalse(run.actor.field.drafting)
+
+
 if __name__ == "__main__":
     unittest.main()

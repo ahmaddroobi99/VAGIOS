@@ -177,3 +177,17 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   on it, left a job's processes running`; `::test_one_job_stop_could_not_end_does_not_keep_stop_from_the_next` →
   `OSError: [Errno 5] Input/output error` raised out of `accept("stop")`. FAIL as expected.
 - Green: r2-green.txt as in S12. PASS.
+
+## S14. Review r2 R3: "stop writing" during a typed chunk ends only the dictation
+
+- Red (r2-red2.txt): `tests/test_stop_anywhere.py::StopWritingWhileDictatingTests::
+  test_stop_writing_said_while_a_chunk_is_typed_ends_only_the_dictation` → `1 != 0 : 'stop writing' while dictating
+  ran the full Stop` (and for "stop dictation", "layla stop writing", "layla stop dictation"). FAIL as expected.
+  `::test_a_plain_stop_said_while_a_chunk_is_typed_still_runs_the_full_stop` passed at cff6a20d and after (it pins
+  what must not change).
+- Green: r2-green.txt as in S12. PASS.
+- Live: MANUAL-PENDING, for the owner (HW-4.13 covers the spoken stop):
+  1. Hands-free on; "Layla, start dictation" in a text field, then a long sentence.
+  2. While it is still being typed, say "stop writing".
+  3. Expected: the typing stops, Layla says "Dictation stopped.", and a coding-agent job started before (if any)
+     still runs ("is codex done" says it is running).

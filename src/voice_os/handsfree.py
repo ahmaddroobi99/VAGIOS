@@ -71,6 +71,13 @@ LOST_MAX_PAUSE = 8.0
 LOST_SAY_AFTER = 3
 _STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing",
                    "stop layla", "cancel layla"})
+# Said while dictating, these end only the dictation (USER_GUIDE section 4; voice_os.ptt _STOP_WRITING), also while a
+# dictated chunk is being typed (R3 of review r2).
+_STOP_WRITING = frozenset({"stop writing", "stop dictation"})
+
+
+def _dictating(actor: Any) -> bool:
+    return bool(actor.field.drafting or actor.writer.drafting or actor.page.drafting)
 
 
 def stop_phrases() -> frozenset[str]:
@@ -506,10 +513,13 @@ class HandsFree:
                        on_stop: Callable[[], None]) -> None:
         """Run the command on a thread of its own and, until it is done, listen for the stop words alone while
         ``stop_ready()`` holds (decision S4 of 2026-11-28). A heard stop calls ``on_stop``; any other words are
-        dropped here: not acted on, not queued, not shown, not printed. A recording that delivers no sound ends the
-        listening until the command is over; the next turn deals with the loss. What the command raised is raised
-        here once it is over, as when it ran on this thread."""
+        dropped here: not acted on, not queued, not shown, not printed. While dictating, "stop writing" and "stop
+        dictation" keep their meaning (R3 of review r2): the chunk being typed is cancelled (its token), and once it
+        is over the words are acted on as a command of their own, so the actor ends only the dictation. A recording
+        that delivers no sound ends the listening until the command is over; the next turn deals with the loss. What
+        the command raised is raised here once it is over, as when it ran on this thread."""
         failure: list[BaseException] = []
+        dictation_ended = ""
 
         def command() -> None:
             try:
@@ -537,13 +547,21 @@ class HandsFree:
                 if len(audio) < MIN_AUDIO_BYTES or not worker.is_alive() or not stop_ready():
                     continue
                 words = " ".join(normalize(hear_stop(audio)).replace("[unk]", " ").split())
-                if words in _STOP or strip_wake(words)[0] in _STOP:
+                phrase = words if words in _STOP else strip_wake(words)[0]
+                if phrase in _STOP_WRITING and _dictating(self.actor):
+                    self.actor.cancel.cancel()  # only the chunk being typed
+                    dictation_ended = phrase
+                elif phrase in _STOP:
                     on_stop()
         finally:
             worker.join()
             self.acting = False
-        if failure:
-            raise failure[0]
+        try:
+            if dictation_ended and self.running:
+                self.act(dictation_ended)
+        finally:
+            if failure:
+                raise failure[0]
 
     def delivering(self) -> bool:
         """Whether the last recording delivered sound, or a device found again is being recorded from; otherwise the
