@@ -48,3 +48,21 @@ Raw outputs are in `state/verification/mission-2026-11-25/quit-cleanly/` of the 
   passed, 116 subtests passed (PASS, `fc1-green.txt`).
 - MANUAL-PENDING (needs the desktop): 1. with Voice OS running, start it again from the applications menu; 2.
   `tail -2 state/logs/panel.log` shows `… Voice OS did not start: Voice OS is already running. …`.
+
+## C5: `./voice-os listen` and the window refuse each other
+
+- Before the change (at 7b096dc9 with the new tests): `pytest -q tests/test_quit_cleanly.py -k Listen` -> 2 failed,
+  1 passed: listen started beside a held lock, and the window started while listen ran (FAIL, as expected,
+  `c5-red.txt`); the lock-freed test passes.
+- With the change: `pytest -q tests/test_quit_cleanly.py tests/test_app_start.py tests/test_cli_check.py` -> 31
+  passed, 15 subtests passed (PASS, `c5-green.txt`).
+- MANUAL-PENDING (needs the desktop and the microphone): 1. with the window running, run `./voice-os listen` in a
+  terminal; 2. it prints "Voice OS is already running. Quit it first, then run ./voice-os listen again." and
+  `echo $?` shows 1; 3. quit the window, run `./voice-os listen`, and while it listens start Voice OS from the
+  menu; 4. no second window appears and `tail -1 state/logs/panel.log` ends with "Voice OS did not start: Voice OS
+  is already running.".
+- Gate (first try, `gate6.txt`): targeted pytest 2324 passed, 1 error: the NFR-006.2 guard of `tests/conftest.py`
+  failed `tests/test_voice_os.py` because `test_listen_mode_keeps_read_only` now created the tree's
+  `state/panel.lock` (`gate6-voice-file.txt`). That test now uses a temporary state folder (decisions D5).
+- After that: `pytest -q tests/test_voice_os.py tests/test_quit_cleanly.py` -> 41 passed, 7 subtests passed, the
+  tree's `state/` unchanged (PASS, `c5-green2.txt`).

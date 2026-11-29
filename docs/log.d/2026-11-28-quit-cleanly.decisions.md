@@ -68,3 +68,27 @@
   launcher `voice-os` already does the same for a missing `.venv` (only without a terminal).
 - Evidence: `tests/test_quit_cleanly.py::RefusalTests` (testlog). `docs/VOICE_OS_KNOWN_LIMITATIONS.md` FC-1 still
   says "Fix: none started"; it is not this batch's file (a finding for the integrator).
+
+## D5. `./voice-os listen` refuses while Voice OS runs, and the window refuses while listen runs (C5)
+
+This adds a refusal the person meets, so it is written here before the code (the rule of 2026-11-16) and kept in a
+commit of its own.
+
+- Old: `./voice-os listen` (`__main__._listen`) took no lock and ran beside the window: two recorders on one
+  microphone, two actors on one desktop, both writing `state/effects.jsonl` and `state/approvals.jsonl`. Started
+  while listen ran, the window started too.
+- New: `_listen` takes the window's own lock (`lifecycle.SingleInstance(STATE / "panel.lock")`) before it loads the
+  model. When the lock is held it prints one sentence to stderr, "Voice OS is already running. Quit it first, then
+  run ./voice-os listen again.", starts nothing and exits 1. It releases the lock when listening ends (the system
+  frees it too if the process dies). The window started while listen runs meets its existing refusal ("Voice OS is
+  already running.", exit 0, and since FC-1 a line in `state/logs/panel.log`); nothing new on that side. Nothing
+  changes when only one of them runs.
+- Alternatives: a separate `listen.lock` both take (two files for one rule, and an old window would not know it);
+  ask the running window to show itself, as a second window start does (listen is a terminal tool: the terminal is
+  where its answer belongs).
+- Regression tests: `tests/test_quit_cleanly.py::ListenTests::test_listen_refuses_while_the_window_runs`,
+  `::test_the_window_refuses_while_listen_runs`, `::test_listen_frees_the_lock_when_it_ends`.
+- Existing test moved: `tests/test_voice_os.py::EngineTests::test_listen_mode_keeps_read_only` runs `main(["--read-only",
+  "listen"])`; listen now takes `state/panel.lock`, which made the test write the tree's `state/` (the suite's
+  NFR-006.2 guard failed the module). The test now points `voice_os.paths.STATE` at a temporary folder; what it
+  pins (the flag reaches the engine) is unchanged.

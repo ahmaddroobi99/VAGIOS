@@ -324,7 +324,9 @@ class EngineTests(unittest.TestCase):
         import voice_os.__main__ as cli
 
         built: list[dict[str, object]] = []
-        with mock.patch.object(cli, "ensure_model", lambda: None), \
+        # listen takes the window's lock in state/ (C5, W5-D): a folder of the test's own, not the tree's state/.
+        with tempfile.TemporaryDirectory() as state, mock.patch("voice_os.paths.STATE", Path(state)), \
+                mock.patch.object(cli, "ensure_model", lambda: None), \
                 mock.patch.object(cli, "run_voice", lambda *_args: None), \
                 mock.patch.object(cli, "Transcriber", lambda: None), \
                 mock.patch.object(cli, "Engine", lambda *_args, **flags: built.append(flags)):

@@ -11,7 +11,8 @@
     `tests/test_quit_cleanly.py::FirstRunEntryTests` (two tests)
   - [x] FC-1 (a refused start is seen nowhere after a start from the menu) ->
     `tests/test_quit_cleanly.py::RefusalTests` (three tests)
-  - [ ] C5 (`./voice-os listen` takes no single-instance lock)
+  - [x] C5 (`./voice-os listen` takes no single-instance lock) ->
+    `tests/test_quit_cleanly.py::ListenTests` (three tests)
   - [ ] C6 (the audit log is read whole at every start)
   - [ ] C1 of W5-A's review (the launcher's dated line has no `T`)
 - Live checks: none run here; see the testlog for MANUAL-PENDING steps.

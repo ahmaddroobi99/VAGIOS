@@ -229,14 +229,23 @@ def _panel(read_only: bool = False) -> int:
 def _listen(profile: str | None, read_only: bool = False) -> int:
     from voice_os.audit import redact
     from voice_os.authgate import EFFECTS_FILE, EffectLog
+    from voice_os.lifecycle import SingleInstance
     from voice_os.paths import STATE
 
-    ensure_model()
-    # Every effect of the listen path is recorded in state/effects.jsonl first (C2-2).
-    # Its questions wait in one broker whose trail is state/approvals.jsonl, as the window's (RFC-01 Q2, BC-5).
-    engine = Engine(_speak, profile=profile, read_only=read_only, effects=EffectLog(STATE / EFFECTS_FILE, redact=redact),
-                    approvals_log=STATE / "approvals.jsonl")
-    run_voice(engine, Transcriber(), _speak)
+    # The window's own lock (voice_os.panel.run_panel): one recorder on the microphone, one actor on the desktop (C5).
+    lock = SingleInstance(STATE / "panel.lock")
+    if not lock.acquire():
+        print("Voice OS is already running. Quit it first, then run ./voice-os listen again.", file=sys.stderr)
+        return 1
+    try:
+        ensure_model()
+        # Every effect of the listen path is recorded in state/effects.jsonl first (C2-2).
+        # Its questions wait in one broker whose trail is state/approvals.jsonl, as the window's (RFC-01 Q2, BC-5).
+        engine = Engine(_speak, profile=profile, read_only=read_only,
+                        effects=EffectLog(STATE / EFFECTS_FILE, redact=redact), approvals_log=STATE / "approvals.jsonl")
+        run_voice(engine, Transcriber(), _speak)
+    finally:
+        lock.release()
     return 0
 
 

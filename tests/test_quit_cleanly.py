@@ -327,5 +327,105 @@ class RefusalTests(unittest.TestCase):
         self.assertIn("Voice OS started, pid", stderr)
 
 
+class ListenTests(unittest.TestCase):
+    """C5: ./voice-os listen takes the window's single-instance lock (state/panel.lock), so the two never run at
+    once: two recorders on one microphone, two actors on one desktop. Real flock locks in a temporary folder; the
+    model, the engine and the recorder are stand-ins that record whether listening started."""
+
+    SENTENCE = "Voice OS is already running. Quit it first, then run ./voice-os listen again."
+
+    def _listen(self, state: Path, during: object = None) -> tuple[int, str, list[str]]:
+        """_listen's exit code, its stderr and what it started; ``during`` runs while it listens."""
+        import contextlib
+        import io
+        from unittest import mock
+
+        from voice_os import __main__ as cli, paths
+
+        started: list[str] = []
+
+        def run_voice(*_a: object, **_k: object) -> None:
+            started.append("listening")
+            if callable(during):
+                during()
+
+        errors = io.StringIO()
+        with mock.patch.object(paths, "STATE", state), \
+                mock.patch.object(cli, "ensure_model", lambda: started.append("model")), \
+                mock.patch.object(cli, "Engine", lambda *_a, **_k: object()), \
+                mock.patch.object(cli, "Transcriber", lambda: object()), \
+                mock.patch.object(cli, "run_voice", run_voice), \
+                mock.patch("voice_os.authgate.EffectLog", lambda *_a, **_k: object()), \
+                contextlib.redirect_stderr(errors):
+            code = cli._listen(profile=None)
+        return code, errors.getvalue(), started
+
+    def test_listen_refuses_while_the_window_runs(self):
+        import tempfile
+
+        from voice_os.lifecycle import SingleInstance
+
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / "state"
+            window = SingleInstance(state / "panel.lock")  # the running window's lock, as run_panel takes it
+            self.assertTrue(window.acquire())
+            try:
+                code, stderr, started = self._listen(state)
+            finally:
+                window.release()
+        self.assertEqual(code, 1)
+        self.assertEqual(stderr.strip(), self.SENTENCE)
+        self.assertEqual(started, [])  # no model loaded, no recorder, no actor
+
+    def test_the_window_refuses_while_listen_runs(self):
+        import contextlib
+        import io
+        import tempfile
+        from unittest import mock
+
+        from voice_os import panel
+
+        seen: list[tuple[int, str]] = []
+        windows: list[str] = []
+
+        def start_the_window() -> None:
+            errors = io.StringIO()
+            gi = SimpleNamespace(require_version=lambda *_a: None)
+            with mock.patch.dict(os.environ, {"DISPLAY": ":0"}), \
+                    mock.patch.dict(sys.modules, {"gi": gi, "gi.repository": SimpleNamespace(Gtk=object())}), \
+                    mock.patch.object(panel, "STATE", state), \
+                    mock.patch.object(panel, "ask_running_window", lambda _path: False), \
+                    mock.patch.object(panel, "raise_window", lambda: False), \
+                    mock.patch.object(panel, "quiet_output", lambda _log: windows.append("quiet")), \
+                    mock.patch.object(panel, "Panel", lambda read_only=False: windows.append("window")), \
+                    contextlib.redirect_stderr(errors):
+                seen.append((panel.run_panel(), errors.getvalue()))
+
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / "state"
+            code, stderr, started = self._listen(state, during=start_the_window)
+        self.assertEqual((code, stderr), (0, ""))
+        self.assertEqual(started, ["model", "listening"])
+        self.assertEqual(len(seen), 1)
+        self.assertEqual(seen[0][0], 0)
+        self.assertIn("Voice OS is already running.", seen[0][1])
+        self.assertEqual(windows, [])  # no window was built and no log taken over
+
+    def test_listen_frees_the_lock_when_it_ends(self):
+        import tempfile
+
+        from voice_os.lifecycle import SingleInstance
+
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / "state"
+            code, _, started = self._listen(state)
+            after = SingleInstance(state / "panel.lock")
+            try:
+                self.assertTrue(after.acquire())  # the window can start once listening ended
+            finally:
+                after.release()
+        self.assertEqual((code, started), (0, ["model", "listening"]))
+
+
 if __name__ == "__main__":
     unittest.main()
