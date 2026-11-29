@@ -9,6 +9,9 @@ untrusted text ask; together no model-written step forgets anything unasked.
 Settings lines: an unreadable spend_cap line in config/agent.txt (W2-F) cannot lower or switch off a valid effect_guard
 line (W2-0a), and an unreadable effect_guard line cannot lift a valid cap (it closes sharing, so nothing is spent).
 
+The coverage ratchet (tests/test_capability_coverage.py, tests/conftest.py): its two lists, NEVER_RUN and UNSTABLE,
+only shrink, and the task-history suite stays one of the runtime's suites (the integrator's 3211106d).
+
 Real path, as tests/test_untrusted_steps.py drives it: Actor.accept, the autopilot, the orchestrator and the runtime,
 the gateway; the stand-in local model, the tests' Firefox fake and a temporary project only (tests.test_autopilot_
 private_text.Rig). The replan path fails a ``cat`` of a missing file in that temporary project, as the module's own
@@ -17,6 +20,7 @@ replan tests do.
 
 from __future__ import annotations
 
+import ast
 import tempfile
 import unittest
 from pathlib import Path
@@ -179,6 +183,54 @@ class SettingsTests(unittest.TestCase):
                         self.assertFalse(listed(CloudModel(openrouter, environ={}, usage=None), "", settings))
                         self.assertIn(repr(guard), settings_problem(path))
                         self.assertEqual(read_guard(path), "off")  # never more than the person's own valid line
+
+
+# The coverage ratchet's two lists as they stood at this batch's BASE (1f8a62e1): tests/test_capability_coverage.py
+# says both "may only shrink", and nothing held them to it. A name added to NEVER_RUN hides a capability whose test was
+# lost (or a new capability that never had one); a name added to UNSTABLE takes a capability out of what the ratchet
+# judges as run. Taking a name off either list is what the ratchet asks for, and passes here.
+NEVER_RUN_AT_BASE = frozenset("""
+agent_answer agent_board app_status cancel_agent_job cancel_agent_pipeline choose_option clear_task_context
+cli_answer compare_agent_answers copy_selection correct_remembered_place correct_wrong_memory
+describe_editor_extension discard_change editor_extension_commands editor_extension_settings
+explain_architecture explain_failures explain_file explain_project explain_with_claude file_changes
+find_folder find_home_file find_in_files find_on_page find_repository forget_context forget_project_context
+hide_details hide_hints install_option latest_file list_controls list_desktop list_editor_extensions
+list_files list_first_results list_here list_key_actions list_os_settings list_subfolders locate_control
+main_file menu_key move_back move_download move_files move_pointer nudge_pointer open_again open_best
+open_coding_agent open_console open_desktop_folder open_editor_settings open_extension_page open_file
+open_file_here open_folder open_folder_for open_here open_installed_app open_library open_option
+open_own_repositories open_own_repository open_project open_readme open_repository open_section open_web_place
+organize_files pipeline_answer plan_change project_changes project_summary project_tech propose_change
+propose_tests read_document read_editor_setting read_explorer read_options read_os_setting read_page
+read_report read_selection read_status_bar read_window_tabs recall_activity recent_downloads rename_files
+save_report scroll_pointer search_approved_files search_docs search_github search_here search_maps
+search_research search_web_site send_message set_editor_setting set_os_setting show_change show_details
+start_agent_pipeline summarize_it switch_tab test_results theme_status undo_editor_setting undo_files
+undo_os_setting use_option
+""".split())
+UNSTABLE_AT_BASE = frozenset("file_changes latest_file open_again open_option organize_files undo_files".split())
+
+
+class RatchetListTests(unittest.TestCase):
+    def test_the_coverage_lists_only_shrink(self) -> None:
+        from tests.test_capability_coverage import NEVER_RUN, UNSTABLE
+
+        self.assertEqual(len(NEVER_RUN_AT_BASE), 116)  # the docstring's count of 2026-11-26
+        self.assertEqual(sorted(NEVER_RUN - NEVER_RUN_AT_BASE), [], "NEVER_RUN may only shrink")
+        self.assertEqual(sorted(UNSTABLE - UNSTABLE_AT_BASE), [], "UNSTABLE may only shrink")
+        self.assertEqual(sorted(UNSTABLE - NEVER_RUN), [])  # an unstable one is never counted as having a test
+
+    def test_the_task_history_suite_stays_a_runtime_suite(self) -> None:
+        # D20 of docs/log.d/2026-11-28-completion-run-1.decisions.md: export_task_history counts as run only because
+        # its suite is watched by the gateway sentinel, which also refuses a run there without a grant for it.
+        # Read, not imported: importing tests/conftest.py again would add its hooks a second time.
+        tree = ast.parse((Path(__file__).parent / "conftest.py").read_text(encoding="utf-8"))
+        suites = [ast.literal_eval(node.value.args[0]) for node in tree.body if isinstance(node, ast.Assign)
+                  and [getattr(target, "id", "") for target in node.targets] == ["T6_SUITES"]]
+        self.assertEqual(len(suites), 1)
+        self.assertIn("test_task_history", suites[0])
+        self.assertNotIn("export_task_history", NEVER_RUN_AT_BASE)
 
 
 if __name__ == "__main__":

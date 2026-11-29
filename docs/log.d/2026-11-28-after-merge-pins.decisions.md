@@ -35,3 +35,31 @@
 - Not in scope, noted: two effect_guard lines are read last-wins, so a refused guard line after a valid one reads
   "off" (SEC-3's own design, pinned in tests/test_effect_guard.py; the line is named by `settings_problem`).
 - Alternatives: extending tests/test_spend_cap.py or tests/test_effect_guard.py (not this batch's files).
+
+
+## D3. The integrator's two changes of the coverage ratchet, reviewed; the lists are held to "only shrink"
+
+- 35652896 (`UNSTABLE` in tests/test_capability_coverage.py; conftest judges `RAN - UNSTABLE`): the six names are all
+  on `NEVER_RUN` (pinned there by `UNSTABLE - NEVER_RUN == []`), so none of them is counted as having a test, and
+  leaving them out of `RAN` can only hide a "take it off NEVER_RUN" message, never a lost test. The gateway sentinel's
+  grant check (`Sentinel.wrap`) is untouched: a run of one of the six in a runtime suite without a grant for it still
+  fails the test. Neither lets a capability lose its test unnoticed nor run without a grant.
+- 3211106d (`test_task_history` in `T6_SUITES`, D20 of 2026-11-28-completion-run-1): the suite drives
+  `export_task_history` through the actor and the gateway (no direct `.run(` or `granted(` in the file), so counting
+  it as run is earned; adding a suite adds the sentinel's grant check to it and takes nothing away. The ratchet is
+  judged only when every T6 suite ran whole in one process: true for `scripts/test_all.sh` full mode; in `--quick`
+  mode it was never judged (test_m2, test_controls, test_autonomy, test_autofix are outside the quick categories
+  already), so the new suite changes nothing there.
+- Hole found (older than both changes): `NEVER_RUN` ("may only shrink") and `UNSTABLE` ("may only shrink too") were
+  held to it by nobody. A capability whose test was lost, or a new capability with none (the export_task_history case
+  of D20, done the other way), could be added to `NEVER_RUN` and the ratchet would pass.
+- Decision: `tests/test_after_merge_pins.py::RatchetListTests` holds both lists to their names at this batch's BASE
+  (116 and 6): taking a name off passes, adding one fails with "may only shrink". It also pins `test_task_history` in
+  `T6_SUITES`, read with `ast` (importing tests/conftest.py again would add its audit hook twice). The two files are
+  not edited (the section's rule).
+- For the integrator: when a later batch legitimately takes names off `NEVER_RUN`, nothing here needs to change; when
+  a capability is added with no test, the answer is a test in a T6 suite, not a name on the list.
+- Deferred (the run's budget): finding why the six run only when the whole suite runs (an earlier test file leaves
+  state in the process).
+- Alternatives: a count only (a swap of one name for another would pass); a check in tests/test_capability_coverage.py
+  itself (not this batch's file).

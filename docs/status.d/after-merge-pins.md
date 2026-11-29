@@ -9,9 +9,11 @@
   - [x] Settings lines (spend_cap vs effect_guard, W2-0a + W2-F) -> already met at BASE; pinned by
     `tests/test_after_merge_pins.py::SettingsTests::test_a_bad_spend_cap_line_does_not_weaken_the_effect_guard` and
     `::test_a_bad_effect_guard_line_does_not_lift_a_spend_cap` (70 subtests)
+  - [x] The integrator's two changes of the coverage ratchet (35652896 UNSTABLE, 3211106d T6_SUITES) -> reviewed
+    (D3: neither lets a capability lose its test or run without a grant); the older hole that the lists could grow is
+    pinned by `tests/test_after_merge_pins.py::RatchetListTests` (2 tests); root cause of the six deferred
   - [ ] R1 of task-history review r2 (unregistered capability's words exported)
-  - [ ] The integrator's two changes of the coverage ratchet (review)
   - [ ] A4 rest (acceptance_auto: help answer, refused step)
 - Live checks: none; nothing here runs at the desktop.
 - Resources: no new process, thread or dependency.
-- Next: the review of the coverage ratchet's two changes, then A4 rest, then R1 of task-history.
+- Next: A4 rest, then R1 of task-history.
