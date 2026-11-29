@@ -506,7 +506,8 @@ class StepTests(unittest.TestCase):
 
         desk.click_word = click_then_stop
         said = actor.accept("navigate to git hub and find the classroom os repository and open its read me")
-        self.assertEqual(said, "Stopped after 1 of 3 steps.")
+        # The click was made before Stop was seen: the step may have acted (honest-outcomes, N-tasks-1).
+        self.assertEqual(said, "Stopped during step 2 of 3. It may have taken effect.")
         self.assertEqual(desk.pasted, [SEARCH_URL])
 
     def test_result_then_pause_on_youtube(self):

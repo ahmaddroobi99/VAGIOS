@@ -14,7 +14,7 @@ import os
 import re
 import tomllib
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -103,9 +103,12 @@ _PRIVATE_KEY_BLOCK = (
     r"(?s:-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----|\Z))"
 )
 _PREFIXED_KEYS = (
-    # Keys and tokens by their prefixes: OpenAI and Anthropic (not inside a word such as vosk-model), Groq, Google,
-    # GitHub, AWS, Slack, GitLab, Stripe, Hugging Face, npm, PyPI, SendGrid, DigitalOcean, Shopify.
-    r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|\bya29\.[A-Za-z0-9_-]{20,}"
+    # Keys and tokens by their prefixes: OpenAI and Anthropic (not inside a word such as vosk-model), Cerebras (csk-,
+    # which the sk- rule's look-behind lets through; W5-I B5, E5), Groq, Google, GitHub, AWS, Slack, GitLab, Stripe,
+    # Hugging Face, npm, PyPI, SendGrid, DigitalOcean, Shopify. tests/test_scrubbed_logs.py walks every configured
+    # provider's key shape.
+    r"(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{8,}|(?<![A-Za-z0-9])csk-[A-Za-z0-9]{20,}"
+    r"|gsk_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z_-]{30,}|\bya29\.[A-Za-z0-9_-]{20,}"
     r"|gh[oprsu]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|\bASIA[0-9A-Z]{16}\b"
     r"|xox[abeprs][.-][A-Za-z0-9.-]{10,}|\bxapp-[A-Za-z0-9-]{10,}|\bgl(?:pat|ptt|dt|rt)-[A-Za-z0-9_-]{16,}"
     r"|\b[rs]k_(?:live|test)_[A-Za-z0-9]{16,}|\bhf_[A-Za-z0-9]{30,}|\bnpm_[A-Za-z0-9]{30,}"
@@ -147,7 +150,9 @@ SECRET_SHAPE = re.compile(
 # a triple quote whose string goes on past the line. A plural name opens one only after ":" with a list, a map or a
 # YAML block ('"passwords": [', 'tokens:'), or as an upper-case variable ('SECRETS = {').
 _OPEN_LABEL = re.compile(
-    rf"^(?:.*[{{\[(,][ \t]*)?[ \t]*(?:(?:[\"']?[\w.$-]*?(?:{_LABEL}){_LABEL_END}[\"']?"
+    # A shell variable may follow export, readonly, local, declare or typeset (W5-I E7: 'export DB_PASSWORD=\\').
+    rf"^(?:.*[{{\[(,][ \t]*)?[ \t]*(?:(?:export|readonly|local|declare|typeset)(?:[ \t]+-[A-Za-z]+)*[ \t]+)?"
+    rf"(?:(?:[\"']?[\w.$-]*?(?:{_LABEL}){_LABEL_END}[\"']?"
     r"|[\w.]*?(?-i:\b(?:[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?)S?(?:_[A-Z0-9_]*)?\b))"
     r"[ \t]*(?:=>|:=|[:=])[ \t]*(?:(?P<open>[(\[{]|\\|[|>][-+0-9]*|[\"'])"
     r"|(?P<triple>\"\"\"|''')(?:(?!\"\"\"|''')[^\r\n])*)?"
@@ -161,6 +166,10 @@ _NAME_VALUE = re.compile(r"^(?P<name>[^:=<>]*?)[\"']?[ \t]*(?:=>|:=|[:=])[ \t]*(
 _KEY_BEGIN = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 _KEY_END = re.compile(r"-----END [A-Z0-9 ]*PRIVATE KEY(?: BLOCK)?-----")
 _NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,40}")
+# A line "<project>: <spoken name>, <spoken name>" (load_library); no project line can have the colon.
+_SPOKEN_LINE = re.compile(r"(?P<root>[A-Za-z0-9][A-Za-z0-9_-]{0,40}):[ \t]*(?P<names>.*)")
+_SPOKEN_NAME = re.compile(r"[a-z0-9]+(?: [a-z0-9]+){0,3}")
+_SPOKEN_LIMIT = 8
 _SCAN_LIMIT = 4000
 _TEXT_LIMIT = 64 * 1024
 _QUOTE_LIMIT = 160
@@ -170,6 +179,8 @@ _QUOTE_LIMIT = 160
 class ApprovedRoot:
     name: str
     path: Path
+    # Other names the owner says for it ("voice-os: my voice project" in config/approved-roots.txt; load_library).
+    spoken_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -184,6 +195,17 @@ class FileLibrary:
             if _key(root.name) == key:
                 return root
         return None
+
+    def spoken(self, name: str) -> tuple[ApprovedRoot, ...]:
+        """Every root a spoken name means, compared whole (case, spaces and hyphens aside): the roots it is the listed
+        name of, else those whose folder has that name. Never by a part of a name; more than one is a question, not a
+        guess (projects.resolve)."""
+        key = _key(name)
+        if not key:
+            return ()
+        listed = tuple(root for root in self.roots
+                       if _key(root.name) == key or any(_key(spoken) == key for spoken in root.spoken_names))
+        return listed or tuple(root for root in self.roots if _key(root.path.name) == key)
 
     def by_folder(self, folder: str) -> ApprovedRoot | None:
         """The root whose folder has this name, as VS Code titles and GitHub show it."""
@@ -215,9 +237,19 @@ def load_library(path: Path | None = None, base: Path | None = None) -> FileLibr
         return FileLibrary(())
     found: list[ApprovedRoot] = []
     seen: set[str] = set()
+    spoken: dict[str, list[str]] = {}
     for line in source.read_text(encoding="utf-8").splitlines():
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
+            continue
+        names = _SPOKEN_LINE.fullmatch(stripped)
+        if names is not None:
+            # "voice-os: my voice project, lab two": other spoken names of a listed project (DIRECTIVE_10 Phase D).
+            given = spoken.setdefault(_key(names.group("root")), [])
+            for raw in names.group("names").split(","):
+                name = " ".join(raw.lower().replace("-", " ").split())
+                if _SPOKEN_NAME.fullmatch(name) and name not in given and len(given) < _SPOKEN_LIMIT:
+                    given.append(name)
             continue
         parts = stripped.split(None, 1)
         if len(parts) != 2 or not _NAME.fullmatch(parts[0]):
@@ -229,7 +261,7 @@ def load_library(path: Path | None = None, base: Path | None = None) -> FileLibr
             continue
         seen.add(_key(parts[0]))
         found.append(ApprovedRoot(parts[0], resolved))
-    return FileLibrary(tuple(found))
+    return FileLibrary(tuple(replace(root, spoken_names=tuple(spoken.get(_key(root.name), ()))) for root in found))
 
 
 def file_command(text: str) -> tuple[str, str]:

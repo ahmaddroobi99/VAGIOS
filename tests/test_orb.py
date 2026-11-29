@@ -422,8 +422,9 @@ FAKE_GDK = SimpleNamespace(
 )
 
 
-def _press(button: int, device: str = "SynPS/2 Synaptics TouchPad", kind: str = "press"):
-    return SimpleNamespace(button=button, type=kind,
+def _press(button: int, device: str = "SynPS/2 Synaptics TouchPad", kind: str = "press", x: float = 0.0,
+           y: float = 0.0):
+    return SimpleNamespace(button=button, type=kind, x=x, y=y,
                            get_source_device=lambda: SimpleNamespace(get_name=lambda: device))
 
 
@@ -434,7 +435,8 @@ class WindowTests(unittest.TestCase):
         model, _clock = _model()
         pressed: list[str] = []
         window = orb.OrbWindow(FAKE_GTK, FAKE_GDK, model, on_left=lambda: pressed.append("left"),
-                               on_right=lambda: pressed.append("right"))
+                               on_right=lambda: pressed.append("right"), on_stop=lambda: pressed.append("stop"),
+                               on_reject=lambda: pressed.append("reject"))
         return window, model, pressed
 
     def test_the_orb_never_takes_focus_and_every_window_search_skips_it(self):
@@ -473,7 +475,13 @@ class WindowTests(unittest.TestCase):
         with patch("gi.repository.GLib.timeout_add", return_value=1) as timer:
             model.show("Working", "Heard: click two")
             window.refresh()
-        self.assertTrue(fake.called("input_shape_combine_region")[-1][0].is_empty())
+        # Only the Stop control takes clicks (UI-004, decision S3 of stop-anywhere); the circle and the text let them
+        # through to the window under the orb.
+        working = fake.called("input_shape_combine_region")[-1][0]
+        self.assertFalse(working.contains_point(orb.CIRCLE_X, orb.CIRCLE_Y))
+        self.assertFalse(working.contains_point(orb.TEXT_X + 10, 20))
+        extents = working.get_extents()
+        self.assertEqual((extents.x, extents.y, extents.width, extents.height), orb.control_rect(model.view()))
         # The pulse runs only while Voice OS listens, speaks or works.
         self.assertEqual(timer.call_count, 1)
         model.reply("Clicked number 2, save, in Mousepad.")
@@ -487,6 +495,73 @@ class WindowTests(unittest.TestCase):
         window.follow(Front(9, (48, 48, 540, 820), WORK_AREA, True), WORK_AREA)
         self.assertEqual(len(fake.called("move")), moves)
 
+    def test_the_orb_steps_aside_for_voice_os_s_own_pointer_actions(self):
+        """S2 of review r1 of stop-anywhere, decided in the coordinator's answer 1: while a pointer action of Voice OS's
+        own is in flight the orb takes no click anywhere (an empty input shape, also when it is redrawn meanwhile), so
+        a click Voice OS sends on a point under the Stop box reaches the window there; then the box takes real clicks
+        again. From a worker the GTK thread empties the shape before the action runs; when it cannot in time the
+        action is refused (OrbInTheWay), never run under the box, and the late GTK call changes nothing."""
+        window, model, _pressed = self._orb()
+        fake = window.window
+        with patch("gi.repository.GLib.timeout_add", return_value=1):
+            model.show("Working", "Heard: click two")
+            window.refresh()
+        x, y, width, height = orb.control_rect(model.view())
+        middle = (x + width // 2, y + height // 2)
+
+        def shape():
+            return fake.called("input_shape_combine_region")[-1][0]
+
+        self.assertTrue(shape().contains_point(*middle))
+        seen: list[bool] = []
+        with window.aside():
+            seen.append(shape().is_empty())
+            with window.aside():  # two at once: the box comes back after both
+                seen.append(shape().is_empty())
+            seen.append(shape().is_empty())
+            model.show("Done", "Clicked number 2, save, in Mousepad.")  # redrawn meanwhile
+            window.refresh()
+            seen.append(shape().is_empty())
+            model.show("Working", "Heard: click two")
+            window.refresh()
+        self.assertEqual(seen, [True, True, True, True])
+        self.assertTrue(shape().contains_point(*middle))
+        # From a worker thread, through the GTK thread.
+        ran: list[bool] = []
+
+        def worker() -> None:
+            with window.aside():
+                ran.append(shape().is_empty())
+
+        with patch("gi.repository.GLib.idle_add", side_effect=lambda call, *args: call(*args)):
+            thread = threading.Thread(target=worker)
+            thread.start()
+            thread.join(5)
+        self.assertEqual(ran, [True])
+        self.assertTrue(shape().contains_point(*middle))
+        # The GTK thread does not answer in time: refused, and its late call leaves the box as it is.
+        queued: list = []
+        failed: list[BaseException] = []
+
+        def late() -> None:
+            try:
+                with window.aside(wait=0.05):
+                    ran.append(False)
+            except orb.OrbInTheWay as exc:
+                failed.append(exc)
+
+        with patch("gi.repository.GLib.idle_add", side_effect=lambda call, *args: queued.append((call, args))):
+            thread = threading.Thread(target=late)
+            thread.start()
+            thread.join(5)
+        self.assertEqual((ran, len(failed)), ([True], 1))
+        for call, args in queued:
+            call(*args)
+        self.assertTrue(shape().contains_point(*middle))
+        with window.aside():
+            self.assertTrue(shape().is_empty())
+        self.assertTrue(shape().contains_point(*middle))
+
     def test_only_a_real_left_or_right_click_does_anything(self):
         window, _model_, pressed = self._orb()
         window._press(None, _press(1, "Virtual core XTEST pointer"))
@@ -496,6 +571,73 @@ class WindowTests(unittest.TestCase):
         window._press(None, _press(3))
         window._press(None, _press(2))
         self.assertEqual(pressed, ["left", "right"])
+
+    def test_a_real_click_on_stop_reaches_it_while_voice_os_works(self):
+        """UI-004: while Voice OS works only the Stop control takes clicks (the rest of the orb still lets them
+        through, so a click Voice OS makes under it lands); a real click on it is the Stop button, Voice OS's own
+        click there does nothing, and once the work is over the Stop control is gone."""
+        window, model, pressed = self._orb()
+        fake = window.window
+        with patch("gi.repository.GLib.timeout_add", return_value=1):
+            model.show("Working", "Heard: open firefox go to my repositories")
+            window.refresh()
+        view = model.view()
+        self.assertEqual(view.control, "Stop")
+        x, y, width, height = orb.control_rect(view)
+        middle = (x + width // 2, y + height // 2)
+        region = fake.called("input_shape_combine_region")[-1][0]
+        self.assertTrue(region.contains_point(*middle))
+        self.assertFalse(region.contains_point(orb.CIRCLE_X, orb.CIRCLE_Y))
+        self.assertFalse(region.contains_point(x - 2, middle[1]))
+        window._press(None, _press(1, "Virtual core XTEST pointer", x=middle[0], y=middle[1]))
+        window._press(None, _press(1, kind="double", x=middle[0], y=middle[1]))
+        self.assertEqual(pressed, [])
+        window._press(None, _press(1, x=middle[0], y=middle[1]))
+        self.assertEqual(pressed, ["stop"])
+        model.show("Done", "Firefox is open.")
+        window.refresh()
+        self.assertEqual(model.view().control, "")
+        self.assertTrue(fake.called("input_shape_combine_region")[-1][0].contains_point(orb.CIRCLE_X, orb.CIRCLE_Y))
+        window._press(None, _press(1, x=middle[0], y=middle[1]))
+        self.assertEqual(pressed, ["stop", "left"])
+
+    def test_reject_shows_only_while_a_question_waits(self):
+        """UI-004: a Reject control while an approval or a question waits, and never an Approve control: approving
+        stays spoken or typed."""
+        window, model, pressed = self._orb()
+        model.show("Hands-free", "Listening. The microphone is on.")
+        window.refresh()
+        self.assertEqual(model.view().control, "")
+        middle = (0, 0)
+        for waiting in ("I am about to close the window titled Untitled 1. Say approve or reject.",
+                        "I asked: which folder, Documents or Downloads?"):
+            with self.subTest(waiting=waiting):
+                model.approval(waiting)
+                model.show("Approval", f"Waiting for you: {waiting} The microphone is on.")
+                window.refresh()
+                view = model.view()
+                self.assertEqual(view.control, "Reject")
+                x, y, width, height = orb.control_rect(view)
+                middle = (x + width // 2, y + height // 2)
+                self.assertTrue(window.window.called("input_shape_combine_region")[-1][0].contains_point(*middle))
+                pressed.clear()
+                window._press(None, _press(1, "Virtual core XTEST pointer", x=middle[0], y=middle[1]))
+                window._press(None, _press(1, x=middle[0], y=middle[1]))
+                window._press(None, _press(1, x=orb.CIRCLE_X, y=orb.CIRCLE_Y))
+                self.assertEqual(pressed, ["reject", "left"])
+        model.approval("none")
+        model.show("Hands-free", "Listening. The microphone is on.")
+        window.refresh()
+        self.assertEqual(model.view().control, "")
+        pressed.clear()
+        window._press(None, _press(1, x=middle[0], y=middle[1]))
+        self.assertEqual(pressed, ["left"])
+        for state in STATES:
+            for waiting in ("", "I am about to click number 2, send. Say approve or reject."):
+                model.approval(waiting)
+                model.show(state, "")
+                with self.subTest(state=state, waiting=bool(waiting)):
+                    self.assertIn(model.view().control, {"", "Stop", "Reject"})
 
     def test_the_numbers_overlay_is_unmanaged_click_through_and_goes_with_its_window(self):
         from voice_os.dictation import PANEL_TITLE
@@ -529,7 +671,8 @@ class FollowTimerTests(unittest.TestCase):
         fake = SimpleNamespace(
             _closed=False, orb=orb_window, overlay=SimpleNamespace(xid=lambda: None, follow=lambda _front: None),
             window=SimpleNamespace(get_window=lambda: None), _gdk=FakeGdk(FakeWindow(7, FIREFOX)),
-            _follow_problem="", show_details=lambda: shown.append("details"))
+            _follow_problem="", show_details=lambda: shown.append("details"),
+            _stop_watch=None, _stop_asked=[])  # no Stop to follow or answer (Panel._watch_stop)
         return fake, shown
 
     def test_a_second_launch_shows_the_details_and_the_orb_goes_under_the_window_in_front(self):
@@ -778,6 +921,26 @@ class PaintTests(unittest.TestCase):
         moving = model.view()
         self.assertNotEqual(bytes(self._render(moving, 0.0).get_data()),
                             bytes(self._render(moving, math.pi / 2).get_data()))
+
+    def test_the_control_is_drawn_where_it_takes_clicks(self):
+        """UI-004: the Stop and Reject boxes are painted in their own colour where orb.control_rect puts them. While
+        Voice OS works the box is Stop even when the approval line still shows a question (S1 of review r1: an
+        approved action runs before the line is refreshed, and a Reject then would do nothing)."""
+        model, _clock = _model()
+        question = "I am about to close the window. Say approve or reject."
+        for name, state, waiting in (("Stop", "Working", ""), ("Stop", "Working", question),
+                                     ("Reject", "Approval", question)):
+            with self.subTest(control=name, state=state, waiting=bool(waiting)):
+                model.show(state, "Heard: run the tests" if state == "Working" else f"Waiting for you: {question}")
+                model.approval(waiting)
+                view = model.view()
+                self.assertEqual(view.control, name)
+                x, y, _width, height = orb.control_rect(view)
+                red, green, blue, alpha = self._pixel(self._render(view), x + 4, y + height // 2)
+                self.assertEqual(alpha, 255)
+                want = orb._rgb(orb.CONTROL_COLORS[name])
+                for got, wanted in zip((red, green, blue), want, strict=True):
+                    self.assertLessEqual(abs(got - round(wanted * 255)), 2)
 
     def test_a_red_dot_on_a_lamp_of_another_colour_says_the_microphone_is_on(self):
         from dataclasses import replace

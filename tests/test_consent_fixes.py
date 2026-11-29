@@ -69,7 +69,6 @@ REVEALS_NOTHING = {
     "search_web_site": "webcatalog.py:417-439 run_search_web_site: site.label from CATALOG, the query said",
     "set_volume": "media.py:317-353 run_set_volume: fixed text, the percent parsed from wpctl (media.py:169-173)",
     "show_details": "orb.py:843-849 run_show_details: fixed text",
-    "switch_tab": "browse.py:245-270 run_switch_tab: tab titles (page_name), the SITES label or the name said",
     "volume_status": "media.py:381-389 run_volume_status: fixed text, the percent from wpctl",
 }
 
@@ -82,7 +81,8 @@ class RevealsNothingTests(unittest.TestCase):
         for name, kind in (("show_hints", consent.SCREEN), ("click_hint", consent.SCREEN),
                            ("click_control", consent.PAGE), ("system_status", consent.OUTPUT),
                            ("open_project", consent.CHOICES), ("undo_change", consent.FILES),
-                           ("open_web_place", consent.RESULTS), ("window_control", consent.SCREEN)):
+                           ("open_web_place", consent.RESULTS), ("window_control", consent.SCREEN),
+                           ("switch_tab", consent.PAGE)):  # W5-I E8: it says a tab's title back
             with self.subTest(capability=name):
                 self.assertIn(kind, consent.REPLY_KINDS[name])
         self.assertEqual(consent.REPLY_KINDS["forget_last"], consent.ALL_KINDS)

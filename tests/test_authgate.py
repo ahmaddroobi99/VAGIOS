@@ -1112,7 +1112,7 @@ class ChildProcessTests(unittest.TestCase):
         self._wait_for(lambda: bool(children))
         runtime.cancel.cancel()
         worker.join(15)
-        self.assertEqual(said, ["Stopped."])
+        self.assertEqual(said, ["Stopped. It may have taken effect."])  # its run had begun (honest-outcomes H7)
         self._ended(runtime, children, {"cancelled"})
 
     def test_the_time_limit_kills_the_child_and_the_run_ends_cancelled(self):
@@ -1266,7 +1266,7 @@ class RuntimeTests(unittest.TestCase):
             raise Cancelled()
 
         runtime, _now = self._runtime(_capability("note_it", 1, run))
-        self.assertEqual(runtime.execute(_task("note_it", 1)), "Stopped.")
+        self.assertEqual(runtime.execute(_task("note_it", 1)), "Stopped. It may have taken effect.")
         self.assertEqual(partial, ["half"])
         self.assertEqual(self._names(runtime)[-2:], ["attempted", "cancelled"])
 

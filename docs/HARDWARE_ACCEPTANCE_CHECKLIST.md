@@ -727,7 +727,7 @@ be paired for any check here.
   absent); no YouTube tab if it stopped before that step.
 - **Pass:** the reply names the completed steps; no step after the stop ran; Mousepad and your terminal are still
   open. **Fail:** a later step ran; the reply claims all steps were done; a window from the before-list is gone.
-- **Note:** if you also say "stop" aloud while it runs, say in your result that it was not heard (speech-01, known).
+- **Note:** a "stop" said aloud while it runs is heard in hands-free mode now (HW-4.13); this item checks the button.
 - **Undo:** close Firefox tabs by hand.
 
 | Status | Run on | Result | In TESTLOG |
@@ -923,6 +923,78 @@ be paired for any check here.
 |---|---|---|---|
 | pending (not run); Part A has records at 87cc695, Part B has none | | | |
 
+### HW-4.11 Stop from outside the window (`voice-os stop`)
+
+- **From:** detailed-b SEC-007 (batch stop-anywhere, 2026-11-28).
+- **Prerequisites:** `wmctrl -l` saved; scratch Mousepad and your terminal open; the details window closed (only the
+  orb shows). Optional: a keyboard shortcut you bound yourself to `/home/ahmad/Desktop/OS/voice-os stop`.
+- **Steps:**
+  1. "AIOS, open firefox go to my repositories open you tube". While it works, click into your terminal and run
+     `/home/ahmad/Desktop/OS/voice-os stop; echo $?` (or press your shortcut).
+  2. Run the same command again once the orb shows Stopped.
+  3. Quit with Settings → **Quit Layla** and run `/home/ahmad/Desktop/OS/voice-os stop; echo $?` once more.
+- **Should happen:** 1: "Stopped." and `0` within about 2 seconds (up to 7 if the step was still finishing); the
+  orb shows Stopped; later steps do not run; the log has "stop requested; running: a command" and then "stopped: a
+  command, ... s after the stop request". 2: "Stopped." and `0` again; nothing else changes; the log has "stop
+  requested; nothing was running". 3: "Voice OS is not running, so nothing was stopped." and `1`; nothing starts.
+- **Evidence:** the terminal lines; `wmctrl -l` before and after; audit tail (the cancelled step, no later step);
+  `ls state/stop.request` after each run (no such file); `grep -E "stop requested|stopped" state/logs/panel.log`.
+- **Pass:** each step as above; Mousepad and your terminal still open. **Fail:** a later step ran; the command said
+  "Stopped." with no Voice OS running, or before the step had ended; a window from the before-list is gone;
+  `state/stop.request` is left behind; the log names a stop with no "stopped" line for the command.
+- **Undo:** start Voice OS again from the menu; close Firefox tabs by hand.
+
+| Status | Run on | Result | In TESTLOG |
+|---|---|---|---|
+| pending (not run) | | | |
+
+### HW-4.12 The orb's Stop and Reject boxes
+
+- **From:** detailed-b UI-004 (batch stop-anywhere, 2026-11-28).
+- **Prerequisites:** `wmctrl -l` saved; scratch Mousepad (`Untitled 1`) and your terminal open; only the orb showing.
+- **Steps:**
+  1. "AIOS, open firefox go to my repositories open you tube". While the orb is orange and pulsing, click the red
+     **Stop** box at its top right with the mouse.
+  2. While it works again (repeat step 1), click on the orb's text, away from the box.
+  3. With Mousepad in front: "AIOS, what windows are open and close this window". When the orb shows "Waiting for
+     your approval", click the grey **Reject** box. Then say "approve".
+- **Should happen:** 1: "Stopped."; later steps do not run. 2: the click lands on the window under the orb (Firefox
+  or the desktop), the work goes on. 3: the approval is refused as with a spoken "reject"; the later "approve" closes
+  nothing. At no time does the orb show an Approve box.
+- **Evidence:** the replies; `wmctrl -l` before and after; audit tail.
+- **Pass:** each step as above; Mousepad and your terminal still open. **Fail:** the Stop box does not stop; a click
+  on the text stops the work or is swallowed; Reject lets the window close; an Approve box appears.
+- **Undo:** close Firefox tabs by hand.
+
+| Status | Run on | Result | In TESTLOG |
+|---|---|---|---|
+| pending (not run) | | | |
+
+### HW-4.13 A spoken stop while a command runs (hands-free)
+
+- **From:** S3 of the coordinator (2026-11-28), the owner's row "Stop and cancellation by voice" (batch
+  stop-anywhere, decision S4).
+- **Prerequisites:** hands-free on (the orb is red when idle); `wmctrl -l` saved; scratch Mousepad and your terminal
+  open; Firefox closed by hand.
+- **Steps:**
+  1. "AIOS, open firefox go to my repositories open you tube". While the orb is orange and its line ends "The
+     microphone is on.", and while Layla is silent, say "stop".
+  2. Repeat step 1, and while it works say "open the calculator" and then "approve" instead.
+  3. Ask for something with a long spoken reply ("Layla, what can I say") and say "stop" while she speaks.
+- **Should happen:** 1: within about two seconds of the word the work ends ("Stopped. Still listening."); later
+  steps do not run. 2: neither word acts or shows in the Heard line; the plan runs to its end. 3: her reply is not
+  cut short by her own voice; a "stop" said over it may not be heard (the Stop button is).
+- **Evidence:** the replies; `wmctrl -l` before and after; audit tail (the cancelled step, no later step; no record
+  of the words of step 2); `grep -c calculator state/audit.jsonl state/logs/panel.log` (0 each); no "heard: open the
+  calculator" line in the terminal that started Voice OS.
+- **Pass:** each step as above; Mousepad and your terminal still open. **Fail:** step 1 runs on; a word of step 2
+  acts, shows or is written down; the microphone line says "on" while the lamp shows no red.
+- **Undo:** close Firefox tabs by hand.
+
+| Status | Run on | Result | In TESTLOG |
+|---|---|---|---|
+| pending (not run) | | | |
+
 ---
 
 ## Sitting 5. M8.1 part 2 target checks (only after that branch is merged)
@@ -1115,6 +1187,9 @@ All pending (not run). No live, hardware, microphone, Bridge-pairing, agent-job 
 | HW-4.8 | Two terminals | 4 | pending (not run) |
 | HW-4.9 | Task timeout | 4 | pending (not run) |
 | HW-4.10 | Crash recovery | 4 | pending (not run) |
+| HW-4.11 | Stop from outside the window (`voice-os stop`) | 4 | pending (not run) |
+| HW-4.12 | The orb's Stop and Reject boxes | 4 | pending (not run) |
+| HW-4.13 | A spoken stop while a command runs (hands-free) | 4 | pending (not run) |
 | HW-5.1 | Save: approval binds the window | 5 | pending (not run); blocked until `feat/p8-contract` is merged |
 | HW-5.2 | Same-title tabs | 5 | pending (not run); blocked until merged |
 | HW-5.3 | Form field edited before approval | 5 | pending (not run); blocked until merged |

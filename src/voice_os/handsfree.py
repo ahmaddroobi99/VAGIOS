@@ -35,12 +35,17 @@ Paused ("Layla, pause listening") still listens, with the lamp and orb saying
 so, but only for "Layla, resume" (or "resume, Layla") and the stop words; the
 window decodes with a grammar of just those, and every other word is dropped:
 not acted on, not shown, not kept.
+
+While a command it heard runs, the loop listens for the stop words alone (decision S4 of 2026-11-28), with the
+window's say on when (``stop_ready``: never while Voice OS speaks): a stop word stops the command, and every other
+word is dropped where it was decoded, unkept and unlogged.
 """
 
 from __future__ import annotations
 
 import functools
 import re
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -66,6 +71,21 @@ LOST_MAX_PAUSE = 8.0
 LOST_SAY_AFTER = 3
 _STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing",
                    "stop layla", "cancel layla"})
+# Said while dictating, these end only the dictation (USER_GUIDE section 4; voice_os.ptt _STOP_WRITING), also while a
+# dictated chunk is being typed (R3 of review r2).
+_STOP_WRITING = frozenset({"stop writing", "stop dictation"})
+
+
+def _dictating(actor: Any) -> bool:
+    return bool(actor.field.drafting or actor.writer.drafting or actor.page.drafting)
+
+
+def stop_phrases() -> frozenset[str]:
+    """The stop words Gate.admit takes without her name, alone or after it, as whole phrases: the grammar the loop
+    listens with while a command runs (decision S4 of 2026-11-28; every one of them, C2 of its review r1)."""
+    return _STOP | {f"layla {word}" for word in _STOP if "layla" not in word}
+
+
 # Heard for "AIOS" and never the first word of an ordinary sentence, so one of them is enough.
 _DISTINCT = frozenset({"ios", "aios"})
 # A question for the local model: "Layla, what is a kalman filter".
@@ -398,6 +418,10 @@ class HandsFree:
     ``lost(count)``, when given, is told of each recording in a row that delivered no sound, and ``back()`` of the
     first one that delivers sound again. While none delivers, ``record`` chooses a device again and calls ``found()``
     before it records from one, so the lamp says the microphone is on while it records (review r1 F1).
+    With ``stop_ready``, ``hear_stop`` and ``on_stop`` given, a command runs on a thread of its own and, until it is
+    done, the loop records only while ``stop_ready()`` holds; ``hear_stop(audio)`` gives the words (the stop grammar),
+    and a stop word calls ``on_stop()``; anything else is dropped (decision S4 of 2026-11-28). Without them a command
+    runs on the loop's thread and nothing is recorded meanwhile.
     """
 
     def __init__(
@@ -413,6 +437,9 @@ class HandsFree:
         say: Callable[[str], None] | None = None,
         lost: Callable[[int], None] | None = None,
         back: Callable[[], None] | None = None,
+        stop_ready: Callable[[], bool] | None = None,
+        hear_stop: Callable[[bytes], str] | None = None,
+        on_stop: Callable[[], None] | None = None,
     ) -> None:
         self.record = record
         self.decode = decode
@@ -425,6 +452,9 @@ class HandsFree:
         self.say = say
         self.lost = lost
         self.back = back
+        self.stop_ready = stop_ready
+        self.hear_stop = hear_stop
+        self.on_stop = on_stop
         self.running = True
         # True only while this loop holds the microphone.
         self.recording = False
@@ -434,6 +464,8 @@ class HandsFree:
         self.trying = False
         # Whether this loss was said (the window says it once per loss).
         self.told = False
+        # True while a command this loop heard runs and the loop listens for a stop meanwhile (_act_listening).
+        self.acting = False
 
     def once(self) -> str:
         """One turn: "waiting", "lost", "silence", "ignored" or "acted"."""
@@ -470,9 +502,66 @@ class HandsFree:
                 self.say(self.gate.hint)
                 self.gate.hint_said()
             return "ignored"
-        self.act(text)
+        if self.stop_ready is None or self.hear_stop is None or self.on_stop is None:
+            self.act(text)
+        else:
+            self._act_listening(text, self.stop_ready, self.hear_stop, self.on_stop)
         self.gate.acted()
         return "acted"
+
+    def _act_listening(self, text: str, stop_ready: Callable[[], bool], hear_stop: Callable[[bytes], str],
+                       on_stop: Callable[[], None]) -> None:
+        """Run the command on a thread of its own and, until it is done, listen for the stop words alone while
+        ``stop_ready()`` holds (decision S4 of 2026-11-28). A heard stop calls ``on_stop``; any other words are
+        dropped here: not acted on, not queued, not shown, not printed. While dictating, "stop writing" and "stop
+        dictation" keep their meaning (R3 of review r2): the chunk being typed is cancelled (its token), and once it
+        is over the words are acted on as a command of their own, so the actor ends only the dictation. A recording
+        that delivers no sound ends the listening until the command is over; the next turn deals with the loss. What
+        the command raised is raised here once it is over, as when it ran on this thread."""
+        failure: list[BaseException] = []
+        dictation_ended = ""
+
+        def command() -> None:
+            try:
+                self.act(text)
+            except BaseException as exc:  # re-raised on the loop's thread below
+                failure.append(exc)
+
+        worker = threading.Thread(target=command, daemon=True)
+        self.acting = True
+        try:
+            worker.start()
+            listening = True
+            while worker.is_alive():
+                if not (listening and self.running and stop_ready()):
+                    worker.join(0.05)
+                    continue
+                self.recording = True
+                try:
+                    audio = self.record(lambda: self.running and worker.is_alive() and stop_ready())
+                finally:
+                    self.recording = False
+                if audio is None:
+                    self.missed, self.trying, listening = self.missed + 1, False, False
+                    continue
+                if len(audio) < MIN_AUDIO_BYTES or not worker.is_alive() or not stop_ready():
+                    continue
+                words = " ".join(normalize(hear_stop(audio)).replace("[unk]", " ").split())
+                phrase = words if words in _STOP else strip_wake(words)[0]
+                if phrase in _STOP_WRITING and _dictating(self.actor):
+                    self.actor.cancel.cancel()  # only the chunk being typed
+                    dictation_ended = phrase
+                elif phrase in _STOP:
+                    on_stop()
+        finally:
+            worker.join()
+            self.acting = False
+        try:
+            if dictation_ended and self.running:
+                self.act(dictation_ended)
+        finally:
+            if failure:
+                raise failure[0]
 
     def delivering(self) -> bool:
         """Whether the last recording delivered sound, or a device found again is being recorded from; otherwise the

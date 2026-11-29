@@ -142,12 +142,14 @@ class ActorTests(unittest.TestCase):
         self.actor.runtime.home = self.home
 
     def test_newest_downloads_are_spoken_and_the_log_keeps_no_names(self):
-        _touch(self.home / "Downloads" / "report.pdf", 120)
+        # A name no field of an audit record can hold by itself: since the batch honest-outcomes the record's proof
+        # word for a result the capability reports about itself is "reported", which a file called report.pdf hid in.
+        _touch(self.home / "Downloads" / "zebraquartz.pdf", 120)
         said = self.actor.accept("what did i download")
-        self.assertEqual(said, "Your newest download is report.pdf, 2 minutes ago.")
+        self.assertEqual(said, "Your newest download is zebraquartz.pdf, 2 minutes ago.")
         record = self.actor.runtime.audit.records[-1]
         self.assertTrue(record["verified"])
-        self.assertNotIn("report", str(record))
+        self.assertNotIn("zebraquartz", str(record))
         self.assertEqual(self.spawned, [])
 
     def test_no_downloads_folder(self):

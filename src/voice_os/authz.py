@@ -286,7 +286,8 @@ AUTHORIZATION: frozenset[str] = frozenset({"", "granted", "refused"})
 # saying it did nothing), so it did not run. ``returned`` on a ``cancelled``: the effect ran to its end before Stop was
 # seen, and its proof follows (fix round 5, the C2 re-check 4's N9).
 EXECUTION: frozenset[str] = frozenset({"", "started", "returned", "raised", "cancelled", "unknown", "not_started"})
-VERIFICATION: frozenset[str] = frozenset({"", "proved", "not_proved"})
+# ``reported``: the run's own reply is all its check saw (verify_level self_reported): an ok that is not proved.
+VERIFICATION: frozenset[str] = frozenset({"", "proved", "not_proved", "reported"})
 VIA: frozenset[str] = frozenset({"auto", "spoken", "lease", "consent", "undo"})
 # The owner actions' categories that no registered capability has (C1 §3.3), as OWNER_CONTRACTS declares them.
 OWNER_CATEGORIES: frozenset[str] = frozenset({"text-entry-dictation", "task-scheduling"})

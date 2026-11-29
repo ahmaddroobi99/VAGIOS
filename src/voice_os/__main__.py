@@ -26,6 +26,17 @@ WINDOW_PLAN = ("The unfinished plan belongs to the Voice OS window. Say continue
                "does not run or change it.")
 # install or "autostart on" in a tree whose launcher cannot start (no .venv/bin/python).
 NOT_INSTALLED = "Nothing was added to the menu or to start at login. Run this again after that."
+# `voice-os stop` waits this long for the running window to take its request (it looks every 0.7 s).
+STOP_WAIT = 2.0
+NOT_RUNNING = "Voice OS is not running, so nothing was stopped."
+# What `voice-os stop` says when the window took its request (C3 of review r1, the coordinator's answer 1): "Stopped."
+# only once the window answered that its Stop was done (voice_os.panel.answer_stop); else what it answered, exit 1.
+STOP_WAITING = "A stop request is already waiting (state/stop.request), so this one was not written."
+STOP_FAILED = "Voice OS took the stop request, but its Stop failed: {error}"
+STOP_NOT_DONE = "Voice OS took the stop request, but {what} had not ended {seconds:g} seconds later."
+STOP_UNANSWERED = "Voice OS took the stop request but did not say whether it stopped."
+# How much longer than the window's own wait for a command to end (panel.STOP_LATE_SECONDS) the answer is waited for.
+STOP_ANSWER_MARGIN = 2.0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -66,6 +77,8 @@ def main(argv: list[str] | None = None) -> int:
                      help="Allow reads of the window and approved files.")
     run.add_argument("--profile", default=argparse.SUPPRESS, help="Throwaway Firefox profile: a folder named state/firefox-<name> in this project. Any other folder is refused.")
     run.add_argument("phrase", nargs="+")
+    sub.add_parser("stop", help="Stop what Voice OS is doing, as its Stop button does. It starts nothing. "
+                                "Exit code 1 when no Voice OS is running.")
 
     args = parser.parse_args(argv)
     command = args.command or "panel"
@@ -88,6 +101,8 @@ def main(argv: list[str] | None = None) -> int:
             return theater_cli.run(args)
         if command == "console":
             return console_cli.run(args)
+        if command == "stop":
+            return _stop()
         if command == "run":
             return _run(
                 " ".join(args.phrase),
@@ -218,6 +233,60 @@ def _bridge(choice: str) -> int:
     print("Paste this line into the Voice OS Bridge add-on's options page. Keep it private:")
     print(f"{PORT} {ensure_token()}")
     return 0
+
+
+def _stop() -> int:
+    """Stop from outside the window (detailed-b SEC-007), for a desktop keyboard shortcut: a private request file the
+    running window takes within 0.7 s and answers with its own Stop (voice_os.panel.Panel.stop_now). It can only stop:
+    it takes no phrase, starts nothing and needs no focus. The request is a new file of this command's own, made 600
+    without following a link (O_EXCL, O_NOFOLLOW): a file already there is left as it is. With no state folder no
+    Voice OS runs from this tree (its lock is there), and none is made. "Stopped." and exit 0 only when the window
+    answered that the Stop was done; its failure, a command that had not ended, or no answer: said, exit 1."""
+    import secrets
+    import time
+
+    from voice_os import panel
+
+    request = panel.STOP_REQUEST
+    if not request.parent.is_dir():
+        print(NOT_RUNNING, file=sys.stderr)
+        return 1
+    token = secrets.token_hex(8)
+    try:
+        fd = os.open(request, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except FileExistsError:
+        print(STOP_WAITING, file=sys.stderr)
+        return 1
+    except OSError as exc:
+        print(f"The stop request could not be written: {exc}", file=sys.stderr)
+        return 1
+    try:
+        os.write(fd, f"{token}\n".encode("ascii"))
+    finally:
+        os.close(fd)
+    end = time.monotonic() + STOP_WAIT
+    while request.exists() and time.monotonic() < end:
+        time.sleep(0.05)
+    if request.exists():
+        try:
+            request.unlink()  # this command's own request, which no window took
+        except FileNotFoundError:
+            pass  # taken just now
+        else:
+            print(NOT_RUNNING, file=sys.stderr)
+            return 1
+    answer = panel.stop_answer(token, wait=panel.STOP_LATE_SECONDS + STOP_ANSWER_MARGIN)
+    if answer == "stopped":
+        print("Stopped.")
+        return 0
+    kind, _, detail = (answer or "").partition(" ")
+    if kind == "failed":
+        print(STOP_FAILED.format(error=detail), file=sys.stderr)
+    elif kind == "not-stopped":
+        print(STOP_NOT_DONE.format(what=detail, seconds=panel.STOP_LATE_SECONDS), file=sys.stderr)
+    else:
+        print(STOP_UNANSWERED, file=sys.stderr)
+    return 1
 
 
 def _panel(read_only: bool = False) -> int:

@@ -13,9 +13,12 @@ The orb never takes the keyboard: it is a notification-type window that refuses 
 it, which dictation and every "window in use" check rely on. Its title is exactly "Layla"
 (voice_os.dictation.PANEL_TITLE; "Voice OS" before 2026-11-10), which every window search skips. Left click turns listening on or off, right
 click shows or hides the details window (the big window, now hidden at start unless state/settings.json says
-"ui": "window"). While Voice OS works, the orb lets clicks through (an empty input shape), so a click that Voice OS
-itself makes on the window under the orb lands on that window; a click from xdotool's virtual pointer never toggles
-the orb either.
+"ui": "window"). While Voice OS works, the orb lets clicks through except on its Stop control (its input shape is
+only that box), and for each pointer action of Voice OS's own it steps aside (OrbWindow.aside: no input shape at all
+until the action is over), so a click that Voice OS itself makes on the window under the orb lands on that window,
+under the box too (review r1 S2 of batch stop-anywhere). A click from xdotool's virtual pointer never toggles the orb
+or presses its control. Its one control (detailed-b UI-004) is Stop while Voice OS works and Reject while an approval
+or a question waits and nothing works; there is no Approve control.
 
 The same module draws the numbers of "show numbers" (voice_os.hints) as small badges in a click-through window over
 the window in use, and holds the spoken commands for the details window ("show the details", "hide the details").
@@ -32,7 +35,8 @@ import textwrap
 import threading
 import time
 import warnings
-from collections.abc import Callable, Collection, Iterable, Mapping
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, TypeVar
 
@@ -108,6 +112,12 @@ MIC_Y = CIRCLE_Y - 12
 MIC_RADIUS = 5
 TEXT_X = 80
 TEXT_RIGHT = 18
+# The orb's one control (detailed-b UI-004), at its top right: Stop while Voice OS works, Reject while an approval or
+# a question waits. There is no Approve control: approving stays spoken or typed.
+CONTROL_WIDTH = 64
+CONTROL_HEIGHT = 26
+CONTROL_TOP = 13
+CONTROL_COLORS = {"Stop": "#b3261e", "Reject": "#5f6368"}
 BACKGROUND = (0.063, 0.067, 0.078)
 # The follow timer of the panel, and one animation frame (about 30 a second).
 FOLLOW_MS = 700
@@ -174,6 +184,8 @@ class OrbView:
     size: tuple[int, int]
     # The microphone is on (a red lamp, or a red dot on a lamp of another colour).
     microphone: bool = False
+    # The control a real click reaches (control_rect): "Stop", "Reject" or "" (none).
+    control: str = ""
 
 
 @dataclass
@@ -265,6 +277,9 @@ class OrbModel:
             animated=self.animated(),
             size=EXPANDED if expanded else COMPACT,
             microphone=self.microphone,
+            # Working wins: an approved action runs before the approval line is refreshed, and a Reject then would do
+            # nothing (the window's worker is busy); Stop also drops what waits (S1 of review r1).
+            control="Stop" if self.state == "Working" else ("Reject" if self.approval_text else ""),
         )
 
 
@@ -273,6 +288,18 @@ def step_line(position: int, phrases: list[str]) -> str:
     if not 0 <= position < len(phrases):
         return ""
     return f"Step {position + 1} of {len(phrases)}: {phrases[position].strip().rstrip('.')}."
+
+
+def control_rect(view: OrbView) -> Rect | None:
+    """Where the orb's control is drawn and takes clicks, inside the pill at its top right; None when it has none."""
+    if not view.control:
+        return None
+    return view.size[0] - TEXT_RIGHT - CONTROL_WIDTH, CONTROL_TOP, CONTROL_WIDTH, CONTROL_HEIGHT
+
+
+def _inside(rect: Rect, x: float, y: float) -> bool:
+    left, top, width, height = rect
+    return left <= x < left + width and top <= y < top + height
 
 
 def orb_rect(area: Rect, window: Rect | None, size: tuple[int, int], margin: int = MARGIN) -> Rect:
@@ -365,13 +392,16 @@ def _pango() -> tuple[Any, Any]:
     return Pango, PangoCairo
 
 
-def _write(cr: Any, text: str, font: str, x: float, y: float, width: int, color: tuple[float, float, float]) -> None:
-    """One line of text, ellipsized at ``width`` pixels."""
+def _write(cr: Any, text: str, font: str, x: float, y: float, width: int, color: tuple[float, float, float],
+           centred: bool = False) -> None:
+    """One line of text, ellipsized at ``width`` pixels (centred in them when ``centred``)."""
     pango, pango_cairo = _pango()
     layout = pango_cairo.create_layout(cr)
     layout.set_font_description(pango.FontDescription.from_string(font))
     layout.set_width(max(1, width) * pango.SCALE)
     layout.set_ellipsize(pango.EllipsizeMode.END)
+    if centred:
+        layout.set_alignment(pango.Alignment.CENTER)
     layout.set_text(text, -1)
     cr.set_source_rgb(*color)
     cr.move_to(x, y)
@@ -415,7 +445,17 @@ def paint_orb(cr: Any, view: OrbView, phase: float = 0.0) -> None:
         cr.arc(MIC_X, MIC_Y, MIC_RADIUS, 0, 2 * math.pi)
         cr.fill()
     text_width = width - TEXT_X - TEXT_RIGHT
-    _write(cr, view.title, "Sans Bold 11", TEXT_X, 18, text_width, (0.96, 0.95, 0.94))
+    title_width = text_width
+    box = control_rect(view)
+    if box is not None:
+        # Stop or Reject (UI-004): a filled box with its word; the title gives way to it.
+        left, top, box_width, box_height = box
+        _rounded(cr, left, top, box_width, box_height, 8)
+        cr.set_source_rgb(*_rgb(CONTROL_COLORS[view.control]))
+        cr.fill()
+        _write(cr, view.control, "Sans Bold 10", left, top + 5, box_width, (1.0, 1.0, 1.0), centred=True)
+        title_width = left - TEXT_X - 8
+    _write(cr, view.title, "Sans Bold 11", TEXT_X, 18, title_width, (0.96, 0.95, 0.94))
     for number, line in enumerate(view.body):
         _write(cr, line, "Sans 10", TEXT_X, 45 + 20 * number, text_width, (0.77, 0.76, 0.79))
     cr.restore()
@@ -573,6 +613,25 @@ def on_main(call: Callable[[], T], wait: float = 2.0) -> T | None:
     return box.get("value")
 
 
+# How long a pointer action of Voice OS's own waits for the orb to step aside (OrbWindow.aside) before it is refused.
+ASIDE_WAIT = 1.0
+
+
+class OrbInTheWay(RuntimeError):
+    """The orb could not step aside in time for a pointer action of Voice OS's own: the action is not made, so no click
+    the orb's Stop box could have taken is reported as made (review r1 S2 of batch stop-anywhere)."""
+
+
+class _Aside:
+    """One OrbWindow.aside: whether the GTK thread stepped aside for it, or the waiting worker gave up first."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.ready = threading.Event()
+        self.done = False
+        self.given_up = False
+
+
 def _region(rects: Iterable[Rect]) -> Any:
     import cairo
 
@@ -593,12 +652,15 @@ class OrbWindow:
     """The orb on the screen: paints OrbModel's view, moves under the window in front, never takes focus."""
 
     def __init__(self, gtk: Any, gdk: Any, model: OrbModel, on_left: Callable[[], None],
-                 on_right: Callable[[], None]) -> None:
+                 on_right: Callable[[], None], on_stop: Callable[[], None] | None = None,
+                 on_reject: Callable[[], None] | None = None) -> None:
         self._gtk = gtk
         self._gdk = gdk
         self.model = model
         self._on_left = on_left
         self._on_right = on_right
+        # The control's own (UI-004): the Stop button's path, and the spoken "reject"'s.
+        self._on_control = {"Stop": on_stop, "Reject": on_reject}
         window = gtk.Window(type=gtk.WindowType.TOPLEVEL, title=PANEL_TITLE)
         window.set_decorated(False)
         window.set_resizable(False)
@@ -623,6 +685,8 @@ class OrbWindow:
         self._phase = 0.0
         self._timer = 0
         self._passing = False
+        # Pointer actions of Voice OS's own in flight (aside): while any is, the orb takes no click at all.
+        self._aside = 0
         self._area: Rect | None = None
         self._frame: Rect | None = None
         self._rect: Rect | None = None
@@ -636,14 +700,18 @@ class OrbWindow:
         return window_xid(self.window)
 
     def refresh(self) -> None:
-        """Draw the model again when its view changed; start or stop the pulse; let clicks through while working."""
+        """Draw the model again when its view changed; start or stop the pulse; let clicks through while working,
+        except on the Stop control."""
         view = self.model.view()
         if view != self._view:
             resized = view.size != self._view.size
+            control = view.control != self._view.control
             self._view = view
             if resized:
                 self._size(view.size)
+            if resized or control:
                 self._shape()
+            if resized:
                 self._place()
             self.window.queue_draw()
         self._let_through(self.model.state == "Working")
@@ -651,6 +719,63 @@ class OrbWindow:
             from gi.repository import GLib
 
             self._timer = GLib.timeout_add(FRAME_MS, self._tick)
+
+    @contextmanager
+    def aside(self, wait: float | None = None) -> Iterator[None]:
+        """For one pointer action of Voice OS's own (a click, a hover, a wheel turn): until it is over the orb takes no
+        click anywhere (an empty input shape, in force at the X server before the action runs), so a click Voice OS
+        sends on a point under the Stop box reaches the window there (review r1 S2). From a worker the GTK thread
+        steps aside first; if it has not within ``wait`` (ASIDE_WAIT) seconds, OrbInTheWay is raised and the action does
+        not run, and the late GTK call then changes nothing."""
+        main = threading.current_thread() is threading.main_thread()
+        ticket = _Aside()
+        if main:
+            self._step_aside(ticket)
+        else:
+            from gi.repository import GLib
+
+            GLib.idle_add(self._step_aside, ticket)
+            ticket.ready.wait(ASIDE_WAIT if wait is None else wait)
+            with ticket.lock:
+                if not ticket.done:
+                    ticket.given_up = True
+                    raise OrbInTheWay("The orb could not step aside in time, so Voice OS did not click under it.")
+        try:
+            yield
+        finally:
+            if main:
+                self._step_back()
+            else:
+                from gi.repository import GLib
+
+                GLib.idle_add(self._step_back)
+
+    def _step_aside(self, ticket: _Aside) -> bool:
+        with ticket.lock:
+            if ticket.given_up:
+                return False
+            self._aside += 1
+            if self._aside == 1:
+                self.window.input_shape_combine_region(_region([]))
+                self._sync()
+            ticket.done = True
+        ticket.ready.set()
+        return False
+
+    def _step_back(self) -> bool:
+        self._aside = max(0, self._aside - 1)
+        if not self._aside:
+            self._shape()
+        return False
+
+    def _sync(self) -> None:
+        """A round trip to the X server, so the new input shape is in force before Voice OS's click is sent."""
+        try:
+            display = self._gdk.Display.get_default()
+            if display is not None:
+                display.sync()
+        except Exception:
+            pass
 
     def follow(self, front: Front | None, area: Rect) -> None:
         """Go under the window in front; stay put while a Voice OS window is in front."""
@@ -680,7 +805,11 @@ class OrbWindow:
         # The shape keeps a compositor from drawing a shadow around the transparent corners, and without a
         # compositor it is what makes the pill round at all.
         self.window.shape_combine_region(_region(pill))
-        self.window.input_shape_combine_region(_region([] if self._passing else pill))
+        # While Voice OS works only its control takes clicks (UI-004); the rest of the orb lets them through. While a
+        # pointer action of Voice OS's own is in flight nothing does (aside).
+        box = control_rect(self._view)
+        taking = ([box] if box is not None else []) if self._passing else pill
+        self.window.input_shape_combine_region(_region([] if self._aside else taking))
 
     def _let_through(self, passing: bool) -> None:
         if passing != self._passing:
@@ -702,6 +831,15 @@ class OrbWindow:
     def _press(self, _widget: Any, event: Any) -> bool:
         if _xtest(event) or event.type != self._gdk.EventType.BUTTON_PRESS:
             # Voice OS's own clicks, and the extra events of a double click, do nothing.
+            return True
+        box = control_rect(self._view)
+        if event.button == 1 and box is not None and _inside(box, event.x, event.y):
+            pressed = self._on_control.get(self._view.control)
+            if pressed is not None:
+                pressed()
+            return True
+        if self._passing:
+            # While Voice OS works only the control takes clicks.
             return True
         if event.button == 1:
             self._on_left()

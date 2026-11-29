@@ -105,10 +105,15 @@ removes both. The entries start the checkout that wrote them.
 **The orb.** Voice OS shows a small dark pill, the orb, about 380 by 84 pixels. It sits 16 pixels above the bottom
 edge of the window in front, centred under it, and moves with that window (it looks every 0.7 seconds). It grows
 upward to about 380 by 190 while a reply, a question or an approval is showing. The orb never takes the keyboard:
-the window you were using keeps it. While Voice OS works, your clicks pass through the orb.
+the window you were using keeps it. While Voice OS works, your clicks pass through the orb, except on its **Stop**
+box.
 
 - Left click: listening on or off.
 - Right click: show or hide the details window.
+- **Stop** (a red box at the top right, only while Voice OS works): the same as the Stop button (see
+  [Stop](#4-stop)).
+- **Reject** (a grey box in the same place, only while an approval or a question waits): the same as saying
+  `reject`. There is no Approve box: approving stays spoken or typed.
 
 When Voice OS is not working, the orb does catch your own clicks on the strip of the window it covers, and it
 shows over full-screen windows too.
@@ -199,8 +204,9 @@ flowchart LR
   acts, while "so I go to Paris", "now go to the office" and "and I open the calculator" are talk.
 - `that's all` (or `that is all`, `we are done`) ends the conversation at once.
 
-Voice OS does not listen while it speaks (and for 0.6 seconds after), while a command runs, while you hold Space,
-or while listening is paused.
+Voice OS does not listen while it speaks (and for 0.6 seconds after), while you hold Space, or while listening is
+paused (then only for "Layla, resume" and the stop words). While a command runs it listens for the stop words alone
+(section 4); every other word said then is dropped.
 
 ### Hold to talk
 
@@ -314,7 +320,8 @@ stop writing
 stop dictation
 ```
 
-Each of them, the **Stop** button in the details window, and Escape in that window do the same:
+Each of them, the **Stop** button in the details window, Escape in that window, and the orb's **Stop** box do the
+same:
 
 - dictation ends;
 - whatever waits for an approval or an answer is dropped, and can no longer be granted;
@@ -326,21 +333,51 @@ Each of them, the **Stop** button in the details window, and Escape in that wind
 
 Reminders and timers are kept. The reply is "Stopped." ("Cancelled." for `cancel everything`).
 
+**Stop from anywhere.** `./voice-os stop` in a terminal does the same as the Stop button, with no window in front: it
+leaves a private request file (`state/stop.request`), the running Voice OS takes it within 0.7 seconds and presses
+its own Stop, and answers when that Stop is done: the command prints "Stopped." (exit code 0) once everything the
+Stop found has ended. If the Stop failed, or a command had not ended 5 seconds later, it says so (exit code 1). The
+request is a new file of its own: if one is already there, nothing is written and it says so (exit code 1). With no Voice OS running it says "Voice OS is not
+running, so nothing was stopped." (exit code 1) and changes nothing. It can only stop: it takes no words and starts,
+approves or confirms nothing. Your other programs stay open, as with the button. To stop with one key, bind a
+desktop keyboard shortcut to `/home/ahmad/Desktop/OS/voice-os stop` (in Xfce: Settings → Keyboard → Application
+Shortcuts). Voice OS does not set that shortcut for you; it is your desktop setting.
+
+**What a Stop did.** Every Stop, however it was given, writes to Voice OS's log (`state/logs/panel.log` when it was
+started from the menu, else the terminal that started it) a "stop requested" line with what was running (a
+command, dictation, a waiting question, coding-agent jobs: kinds only, never your words), then "stopped" with what
+ended at once and "not stopped yet" with what had not. A command finishing its step is named again when it has
+ended ("stopped: a command, 0.4 s after the stop request"), or once if it has not ended 5 seconds after the Stop
+("not stopped 5 s after the stop request: a command"). With nothing running the line is "stop requested; nothing
+was running", and nothing changes.
+
+**The orb's Stop box.** While Voice OS works only that box (at the orb's top right) takes clicks; the rest of the orb
+lets them through to the window under it. For each click, hover or wheel turn of Voice OS's own the orb steps aside:
+it takes no click at all until that action is over, so Voice OS's click reaches the window under the box and can
+never press Stop. If the orb cannot step aside within a second, Voice OS does not make that click, and the step says
+it failed. A click of yours on the box in that moment (a fraction of a second) goes to the window under it: click
+again, or use another Stop.
+
 Two exceptions:
 
 - While dictating, `stop dictation`, `stop writing`, `stop dictating` and `done writing` end only the dictation
-  ("Dictation stopped.").
+  ("Dictation stopped."). In hands-free mode `stop dictation` and `stop writing` are also heard while a dictated
+  sentence is still being typed: the rest of that sentence is not typed, and the dictation ends; coding-agent jobs, a
+  plan and a waiting question go on. `stop` and the other stop words still stop everything.
 - `stop listening` is a stop word, not a microphone switch: in hands-free mode the microphone stays on. To turn it
   off, say `pause listening` or left-click the orb.
 
-**How fast.** A spoken stop is heard only while Voice OS listens, that is, between commands. While a command runs
-or while Voice OS speaks, hands-free listening does not record, and holding Space does not start a recording. So
-during a long step (an autopilot plan, a test run, a web search and its click) use the **Stop** button in the
-details window, or Escape there. It cancels at once and also cuts a spoken reply short. Measured so far, without
+**How fast.** In hands-free mode a stop word is heard while a command runs, as long as Voice OS is not speaking:
+the microphone stays on for the stop words alone (the line says "The microphone is on."), and every other word said
+meanwhile is dropped, not acted on, kept or written down. While Voice OS speaks, and for a moment after, nothing is
+recorded, so her own voice cannot stop her; holding Space does not start a recording while a command runs, and in
+push-to-talk mode nothing records without the key. So while she speaks, or in push-to-talk mode, use the **Stop**
+button in the details window, Escape there, the orb's **Stop** box, or `./voice-os stop` (your keyboard shortcut).
+It cancels at once and also cuts a spoken reply short. Measured so far, without
 the microphone: the worker's process group was gone 3.4 ms after a stop (docs/TESTLOG.md, 2026-10-28, S3 cancel),
 and with a fake desktop a stop returned in 201 ms and no later step ran (docs/TESTLOG.md, 2026-10-31, synthetic
 cancellation timing). The Stop button during several steps with the real desktop is MIC-06, still MANUAL-PENDING;
-a spoken stop while a command runs is not heard, so it is not timed.
+a spoken stop while a command runs is not timed yet (HW-4.13, MANUAL-PENDING).
 A command or test run that ignores the polite stop signal (a build or server that traps SIGTERM) is ended with
 SIGKILL 0.3 s later; measured without the microphone, its last write came 280-300 ms after Stop (docs/TESTLOG.md,
 2026-11-11, sec-s2-step-timeouts-and-stop). If a step runs past its time limit you hear "That timed out.". If its
@@ -458,6 +495,11 @@ when it stopped and may have happened; check it first." Look at the screen, then
 `task history` gives the last three tasks and how far each got. `cancel the task` drops the unfinished task.
 `forget my task history` deletes stored data, so it waits for `approve submit`, and deletes only the tasks it
 counted when it asked; the audit log is kept.
+
+`export my task history` writes the stored tasks to a new file, `task-history-<UTC time>.json`, in your Documents
+folder (your home folder when there is none), readable only by you, and says where it is and how many tasks it
+holds. It changes no existing file. The file holds each task's goal, status and times and each step's words, state
+and outcome; a private step's words and its task's goal are withheld, and no step's arguments or evidence are in it.
 
 ### Long tasks, their budget and how far along they are (Phase 11)
 
@@ -613,7 +655,8 @@ Known limits:
 
 - In hands-free mode only a simple command needs no name; anything else starts with "Layla". Words that were
   neither a simple command nor addressed show in the details window's Heard line as not for Voice OS.
-- Voice OS does not listen while it speaks, while a command runs, or while paused. Wait for the reply, then speak.
+- Voice OS does not listen while it speaks or while paused, and while a command runs it hears only the stop words.
+  Wait for the reply, then speak.
 - "Say approve or reject." means something waits. Answer it, or say `stop`.
 - "I did not catch that." means the words named no command. Try `what can I say`, `help with sites` (also video,
   writing, windows, code, files, everyday) or `list every command`. The spoken help and the details window's list
@@ -670,8 +713,8 @@ Known limits:
   `git show`, `git diff`, `git blame`, `git log -p`, a project script) or a plain question such as "show the first
   lines of plans dot txt". It asks "Step N, …: it prints project files, and the plan's next requests send that text
   to … Say approve to run it, or reject.", and names every cloud route the text will reach. A project script then
-  asks its own approve to run, as before. One path does not ask yet: the text an autopilot step read from a document
-  goes to the cloud model that checks the step with no question (an open defect; its fix is being built).
+  asks its own approve to run, as before. The approve covers the cloud models the question named and no other: a
+  model that becomes reachable only afterwards gets none of that text.
 - A step the model wrote after it read a page, the screen, a file, command output or search results, and that you
   did not ask for in your own words, waits for you before it runs a command, searches, opens an address or starts
   a program: "Step N, …: the model wrote it after reading …, and you did not ask for it in your own words. Say
@@ -924,6 +967,38 @@ key is read out. Older meanings stay: `what is running` lists the open windows, 
 manager, `how much disk space do i have` and `what is using my memory` give the older system answers, and
 `show the git status` is the older project read. In a project in view, `which python am i using` uses that
 project's own `.venv` Python.
+
+The wordings of your directive work as said (since 2026-11-28, tried on fakes only): `check the git status`,
+`show the git status of my current repository` and `git status of classroom os` give that read-only git summary;
+`summarize the failures` and `summarize the result` say the last test results; `run the existing test suite` runs
+the project's tests and waits for `approve`. `open my project in vs code, check the git status, run the tests, and
+summarize the failures` is planned as those four steps. `open the voice os repository` still opens the GitHub page.
+
+Ask about an approved project by its name (since 2026-11-28, tried on fakes only): `what changed in voice os`,
+`show the git status of voice os`, `is my voice os repository clean`, `what branch is voice os on`, and the same
+with `classroom os`. With the project in view, `what changed in the project` and `what changed since the last
+commit`. The name is looked up on this computer in `config/approved-roots.txt` by the whole name (capitals, spaces
+and hyphens do not matter: `voice os` is `voice-os`); no model is asked and nothing is sent anywhere. Words that
+say they mean a project but name no approved one (`what changed in the robotics project`, `the git status of
+robotics`) are answered with "… is not an approved project. Approved projects are voice-os, classroomos." Other
+words are not taken for a project's name and go where they went before: `what changed in my files` is still what
+Voice OS did to your files, and `what changed in python` is a question like any other. A part of a name is no
+name: `what changed in the classroom project` or `… in the os project` matches nothing. The name never takes the
+next command with it: `what changed in voice os and run the tests` is two steps. When a name fits two approved
+projects (two folders of that name, neither listed by it), Layla asks: "… could be spare or extra. Say which
+project." Say the one you mean next.
+
+When no approved project is in view, `what changed in the project` asks "Say which project. Approved projects are
+voice-os, classroomos."; say the project's name next (`voice os`) and the question runs for it, with its own
+approval if it needs one. The name counts for one minute; another command that runs a step, or `stop`, drops the
+question (a quick answer such as `what time is it` does not). In hands-free, say `hey Layla, voice os`, or `Layla`
+and then the name, unless you asked with her name a moment before.
+
+To give a project another spoken name, add a line `<project>: <name>, <name>` to `config/approved-roots.txt`, for
+example `voice-os: my voice project`. Each name is plain words, letters and digits, at most four words, at most
+eight per project; a line for a project that is not listed is ignored, and a name you give two projects is asked
+about, never guessed. Voice OS ships no such name. Add the same name to `config/spoken-names.txt` too, so the small
+speech model can hear it (`what changed in my voice project`).
 
 ### Results lists
 

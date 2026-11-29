@@ -179,7 +179,7 @@ class ActorTests(unittest.TestCase):
 
         actor = Actor(desk, token, spawn=spawn, effects=memory_log())
         try:
-            self.assertEqual(actor.accept("open mousepad"), "Stopped.")
+            self.assertEqual(actor.accept("open mousepad"), "Stopped. It may have taken effect.")
             self.assertEqual(desk.activated, [])
             # The editor that started is not ended: Stop never terminates an app it opened (REQ-P7-001.3).
             with self.assertRaises(subprocess.TimeoutExpired):

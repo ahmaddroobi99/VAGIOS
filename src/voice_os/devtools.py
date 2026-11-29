@@ -30,7 +30,7 @@ from voice_os.cancel import CancelToken, end_group
 from voice_os.files import SKIP_DIRS, ApprovedRoot, confined_file, safe_text, safe_text_from_file
 # What a project declares is read in voice_os.files; these two are asked of this module too (voice_os.patches).
 from voice_os.files import TestCommand as TestCommand, declared_tests as declared_tests
-from voice_os.paths import STATE, open_private, private_dir
+from voice_os.paths import STATE, private_dir
 from voice_os.projects import resolve
 from voice_os.authgate import require
 
@@ -280,12 +280,14 @@ def execute_tests(root: ApprovedRoot, command: TestCommand, ctx: Any) -> TestRun
     ctx.cancel.untrack(process)
     output = output_bytes.decode("utf-8", errors="replace")
     log = RUNS / f"{root.name}-{time.strftime('%Y%m%d-%H%M%S')}.log"
-    with os.fdopen(open_private(log, os.O_WRONLY | os.O_TRUNC), "w", encoding="utf-8") as handle:
-        handle.write(f"$ {command.shown()}  (in {root.path})\n{output}")
+    # Scrubbed as a command's log is, or not written at all, and the folder pruned (W5-I B4, E4).
+    from voice_os.commands import write_log
+
+    kept = write_log(log, f"$ {command.shown()}  (in {root.path})", output)
     ctx.cancel.check()
     counts, failed = summarize(command.kind, output)
     run = TestRun(root.name, command.shown(), process.returncode, time.monotonic() - started, counts, failed,
-                  str(log), timed_out)
+                  kept, timed_out)
     ctx.notes["tests"] = run
     return run
 
@@ -304,7 +306,9 @@ def run_test_results(_arguments: dict[str, str], ctx: Any) -> str:
         return "No tests have run in this session. Say run the tests."
     explained = run.summary()
     if run.failed and run.exit_code != 0:
-        explained += f" The full output is in {run.log}."
+        # A log that was not written says why (commands.NOT_SCRUBBED, W5-I E7), never "is in not kept".
+        explained += f" Its full output was {run.log}." if run.log.startswith("not kept:") else (
+            f" The full output is in {run.log}.")
     elif run.exit_code == 0:
         explained += " Nothing failed."
     return explained

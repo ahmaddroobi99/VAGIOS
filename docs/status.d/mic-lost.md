@@ -25,10 +25,10 @@
     `HandsFreeTests::test_a_recorder_that_gives_a_few_bytes_then_ends_is_retried_with_a_pause`
   - [x] F5 the sentence is said once even after a Stop or a busy moment →
     `HandsFreeTests::test_the_lost_sentence_is_said_once_even_after_a_stop_or_a_busy_moment`
-  - [ ] F4 deferred to W2-D (it owns the Stop controls of `src/voice_os/panel.py`): `Panel.stop_now` shows "Stopped.
-    Still listening. The microphone is on." and `Panel.toggle_pause` shows `PAUSED_LINE` (ends "The microphone is
-    on.") whenever hands-free runs, without asking `HandsFree.delivering()`; the next miss redraws the grey line within
-    `LOST_MAX_PAUSE` (8 s). The fix: both use `_resting()` (or its grey line) when `not hands_free.delivering()`.
+  - [x] F4 done by W2-D (batch stop-anywhere, 446fa0b7, its decision S5): `Panel.stop_now` and `Panel.toggle_pause`
+    use `_resting()`'s grey line when `not hands_free.delivering()`, never "The microphone is on." →
+    `tests/test_stop_anywhere.py::LostMicrophoneLampTests` (one test per control). Ticked there at the coordinator's
+    answer 1 (2026-11-28) to that batch's review r1 (C4).
   - [x] F6 the test log's times are the raw outputs' modification times
 - Review r2 of 0dc15555 (2026-11-28; decisions D7):
   - [x] R1 a device a hold chose is measured before hands-free records from it (the threshold goes with its device) →

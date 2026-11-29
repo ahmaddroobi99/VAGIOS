@@ -66,6 +66,11 @@ _SEVERITY = (Outcome.UNKNOWN, Outcome.FAILED, Outcome.CANCELLED, Outcome.BLOCKED
 STALE_SPEC = "spec no longer matches the registry"
 # A step at tier 2 or 3 refused because the desktop it was asked about changed before it ran (voice_os.snapshot).
 STALE_CONTEXT = "context stale"
+# Stop came after a step's run had begun (voice_os.runtime.Runtime._stopped): it may have acted before it saw Stop.
+STOPPED_PART_WAY = "stopped while it ran"
+# Joined by the runtime to a step's own check when its run returned after its time limit (Runtime._once). It says
+# when, not what: the check before it decides the class (round 1 of honest-outcomes, C1).
+OVERDUE = "; finished after its time limit"
 _NOT_RUN = frozenset(
     {"dry run", "read only", "blocked", "unknown capability", "arguments do not match", "privileged argument",
      STALE_SPEC, "target changed", "target unavailable", STALE_CONTEXT,
@@ -86,12 +91,18 @@ _UNCONFIRMED = frozenset({
     "form still there after submit", "form gone, no new title after submit", "form not read after submit",
     # RFC-01's effect guard refused a later effect of a step that had started (enforce mode, A9; voice_os.authgate).
     "permission ended part way",
+    # A step's worker past its time limit (voice_os.runtime.Runtime._once and _late): refused its notes write after
+    # its work, it finished unchecked, or it stopped at its own check after acting for its whole limit. Each may
+    # have acted; tests/test_honest_outcomes.py collects every evidence the runtime writes so none is forgotten.
+    "outcome unknown after its time limit", "finished after its time limit; not verified", "ended after its time limit",
+    # Stop came after the step's run had begun (N-tasks-1): it may have acted before it saw Stop.
+    STOPPED_PART_WAY,
 })
 
 
 def private_evidence(evidence: str) -> str:
     """Keep only fixed outcome codes or a length, preserving uncertainty without recording screen words."""
-    if evidence in _NOT_RUN | _UNCONFIRMED | {
+    if evidence.removesuffix(OVERDUE) in _NOT_RUN | _UNCONFIRMED | {
         "cancelled", "read-back differed", "VS Code's title changed while it was read",
     }:
         return evidence
@@ -565,9 +576,13 @@ def request_for(capability: str, arguments: Mapping[str, str], capabilities: Map
 def classify(record: Mapping[str, Any]) -> Outcome:
     """One audit record's outcome."""
     approval = str(record.get("approval") or "")
-    evidence = str(record.get("evidence") or "")
+    # A step whose run returned after its time limit is classed by its own check, the words before OVERDUE.
+    evidence = str(record.get("evidence") or "").removesuffix(OVERDUE)
     if approval == "pending":
         return Outcome.WAITING
+    if evidence == STOPPED_PART_WAY:
+        # A Stop row for a step whose run had begun: it may have acted, so it is not a plain cancel (N-tasks-1).
+        return Outcome.UNKNOWN
     if approval == "cancelled" or evidence == "cancelled":
         return Outcome.CANCELLED
     if approval in {"rejected", "expired"} or evidence in _NOT_RUN:

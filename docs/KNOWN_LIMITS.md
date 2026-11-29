@@ -110,8 +110,10 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
 
 ### 2.3 Hearing and speaking
 
-- A spoken "stop" is not heard while a step runs or while she speaks; the Stop button and Escape in the details
-  window are (base SPEC-4.2.2, spec-milestones M1.5, T14.3). A reply is not held while you are speaking (SPEC-4.3.3).
+- A spoken "stop" is not heard while she speaks (her own voice must not stop her), nor while a command runs in
+  push-to-talk mode or one started by holding Space; the Stop button, Escape in the details window, the orb's Stop
+  box and `./voice-os stop` are (base SPEC-4.2.2, spec-milestones M1.5, T14.3). In hands-free mode a stop said while
+  a command runs, when she is not speaking, is heard (decision S4 of 2026-11-28; live check MANUAL-PENDING). A reply is not held while you are speaking (SPEC-4.3.3).
 - A low-confidence transcript of a risky command is not asked about again; tiers and approvals still apply
   (detailed-a VOI-006, detailed-b AT-I).
 - No speech-rate setting; English only; the voice choice is not kept across a restart (base SPEC-4.3.4).
@@ -129,20 +131,53 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
 
 - 24 acting capabilities are reported as successful without an effect check (p7-p8 REQ-P8-006.4; pinned by
   `tests/test_c0_ratchets.py::RatchetTests::test_capabilities_that_act_without_an_effect_check_are_only_the_known_ones`).
-- A Stop during a running step is logged without the step and counted as cancelled, not as "may have acted" (p7-p8
-  REQ-P8-006.10).
+- A key press whose effect Voice OS cannot see (a named key action with no title, window, workspace or save check,
+  and every "press <keys>") still counts as done: Layla says only what she pressed ("Pressed Ctrl+Shift+E in VS
+  Code: explorer."), but the lamp says Done, the audit row is verified with the evidence "<window> is still in
+  front; the effect of the keys is not visible to Voice OS", and the effect log writes "proved" with level
+  "delivered": only the delivery of the keys was checked (A3 of the 2026-11-27 certification).
+- A Stop that comes after a step's run began is recorded on that step as "may have acted" (unconfirmed, not
+  cancelled). A single command says "Stopped. It may have taken effect." (a file batch says what it left done
+  instead); a task says "Stopped during step N of M. It may have taken effect.", or, for a step that ran on your
+  approve, "Stopped. It may have taken effect. That was step N of M, <step>." and the steps it did not run. The step
+  is left as started and the task cancelled, which "resume the task" does not offer, so check the step and ask
+  again (p7-p8 REQ-P8-006.10; `tests/test_honest_outcomes.py::StopTests`).
 - After a restart a resumed plan does not reopen the page an earlier step produced (p7-p8 REQ-P8-004.4); a Firefox
   that closed mid-plan is started again only by a step that starts it, with no crash class, headroom check or page
   reopen (REQ-P8-004.5). Nothing re-runs on its own: interrupted tasks wait for you.
 - Audit records lack the plan id, the failure class and a before/after summary of the window, title and address (p7-p8
   REQ-P8-006.9).
+- To the autopilot's step check a terminal's window title is your own words, as VS Code's and an editor's are: a
+  program running in the terminal can set that title, and a command a model then writes from it runs without the
+  page-text question a Firefox tab's title gets (W5-I E3; review r1 S1). A tab's title said back by "switch to the
+  ... tab" is page text (E8).
+- With `cloud_page_text no`, the planner of a single request (not the autopilot) still sends the front window's title
+  to a cloud planner, a Firefox tab's title included; the plan it makes is said to you whole before anything runs
+  (W5-I review r1 S1).
 
 ### 2.6 Models, cost and privacy
 
 - No daily spend cap per provider; spend is logged and said in "model status" (detailed-b LLM-004, NFR-012; the
   amounts are yours).
-- Task history keeps the newest 200 tasks; there is no retention setting or export, and the audit log is not rotated
-  (detailed-b MEM-006, next-steps F-5).
+- Task history keeps the newest 200 tasks and has no retention setting; "export my task history" writes them to a
+  file (USER_GUIDE "Resume"). The audit log is not rotated and has no export (detailed-b MEM-006, next-steps F-5).
+- The logs of commands and test runs (`state/commands`, `state/test-runs`) keep the newest 200 in each folder (a log
+  changed in the last 16 minutes is never removed). A line that holds a key or a password with its value (after
+  ":" or "=", or after its name and a space, as in `--password X`), a value on the lines after its name, and a
+  private key block are `[withheld]` in them; such a word inside a path or a test id (a test file called
+  `test_tokens.py`) is kept, because the fix loop reads the failing files from it, though the reply withholds it.
+  The same rule keeps a line in the log when the secret's name is joined to another word by `_`, by `.` or in
+  camel case and its value follows after a space with no ":" or "=": `--db_password X`, `--access_token X`,
+  `DB_PASSWORD X`, `--accessToken X` stay in the log with X (`--db_password=X` and `--client-secret X` are
+  withheld). The reply and the copy a model gets withhold all of these; the log is a local file only you can read.
+  The other way round, any log line where such a name stands alone is withheld whole, a pytest `FAILED` line and a
+  traceback line `path:N: in token` included, so "fix the tests" can miss a source file named only there. Lines
+  nested under a secret's name (`tokens:` then `  max_input: 6144`), and every line after an opening bracket that
+  never closes, are withheld in the log, the reply and the model's copy alike.
+  There is no retention setting (W5-I B4, E7, E12, E13; review r3 R6 to R8, open).
+- Logs written before that change hold their raw output, secrets included: up to 200 in each of those two folders stay
+  until 200 newer logs push them out (about two months of use). To be rid of them now, remove
+  `state/commands/*.log` and `state/test-runs/*.log` once (W5-I review r1 S5).
 - Files and folders in `state/` that existed before Voice OS made its own private keep their old modes until you
   `chmod` them (README "Private state"; detailed-b MEM-001).
 
@@ -151,19 +186,13 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
 - "What changed" does not say how many commits are not pushed or whether the branch is merged (detailed-a DEV-012,
   detailed-b AT-N); "explain this project" does not name the test command (base SPEC-10.4); there is no dependency
   diagram (SPEC-10.5); the apply reply does not list remaining risks (SPEC-10.9).
-- Your directive's own developer examples do not run as worded, though the capabilities exist under other words
-  (checked at `820742e3` by dry runs on fakes, review panel lens A finding A2; never tried live):
-  - "Show the Git status of my current repository" is taken as opening a GitHub repository page by that name in
-    Firefox (`open_repository`, which answers "Search GitHub first." when no GitHub page is in view), not as a git
-    read. Say "show the git status" or "what changed in the project" (`project_changes`, read-only), or
-    "run command git status".
-  - "Check the Git status", "summarize the failures" and "run the existing test suite and summarize the result" are
-    not caught. Say "show the git status", "run the tests" (waits for approve) and "which tests failed" or "explain
-    the test results".
-  - "Open my project in VS Code, check the Git status, run the tests, and summarize the failures" is refused as a
-    whole with "I cannot open that.", and that reply never goes on to the model planner, which is tried only after
-    "I did not catch that." (`ptt.py` `Actor`). The same task in the documented words runs as four steps: "open
-    classroom os in vs code, show the git status, run the tests and explain the test results".
+- Your directive's own developer examples run as worded since the batch asked-skills (2026-11-28; dry runs on fakes,
+  `tests/test_asked_skills.py::WordingTests`; never tried live): "check the git status", "show the git status of my
+  current repository" and "git status of classroom os" are the read-only git summary (`project_changes`; "show the
+  git status of …" no longer opens a GitHub page, while "open the voice os repository" still does); "summarize the
+  failures" and "summarize the result" say the last test results (`test_results`); "run the existing test suite"
+  runs the tests after approve (`run_tests`, tier 2); and "open my project in vs code, check the git status, run the
+  tests, and summarize the failures" is planned as those four steps.
 
 ### 2.8 Measurements
 
