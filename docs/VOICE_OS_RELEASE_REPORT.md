@@ -1,40 +1,28 @@
 # Voice OS: release report
 
-Written from evidence by `state/verification/mission-2026-11-25/spec.py` (local state on the owner's computer, not part of the repository) for commit `0f1412d3`. The full state of every requirement is in [VOICE_OS_SYSTEM_SPECIFICATION.md](VOICE_OS_SYSTEM_SPECIFICATION.md).
-
-> **Added on 2026-11-28 at 20:20, after this document was generated.** Two more batches were merged into the same
-> branch, each after an independent review approved it in its first round: `fix/quit-cleanly` (as `1f0a38a7`: Quit
-> waits for the helpers it signalled and kills what is left; `./voice-os listen` is refused beside the window; the
-> start reads only the tail of the audit log; a refused start is logged; the window's first-run question and its
-> message about a missing recognizer are corrected) and `test/after-merge-pins` (as `868e4445`: tests only, and one
-> line that makes the task-history export fail closed). **The tables below still describe `0f1412d3`: the three
-> readers did not check the merged head.** What these merges are meant to change: defects C5, C6, FC-1, N-run-5,
-> N-run-6 and the rest of D1 (meant to be closed), C2, D2 and A4 (partly), and with them the requirement rows L01,
-> L02, L11, L13, GF4 and GF5, which are shown below as failed. The review of quit-cleanly left three new open
-> points (N-run-17 to N-run-19 in `docs/KNOWN_LIMITS.md`, section 2.5). The release status does not change: the
-> other failing rows and the two batches that are not built (true-words, check-by-area) remain.
+Written from evidence by `state/verification/mission-2026-11-25/spec.py` (local state on the owner's computer, not part of the repository) for commit `c10aa255`. The full state of every requirement is in [VOICE_OS_SYSTEM_SPECIFICATION.md](VOICE_OS_SYSTEM_SPECIFICATION.md).
 
 ## Release classification: BLOCKED
 
 Why:
 
-- 17 requirement rows fail: S06, S13, S14, R12, L13, V01, X03, X05, X06, I04, I11, L01, L02, L11, GB4, GF4, GF5
+- 14 requirement rows fail: S06, S13, S14, R12, V01, X03, X05, X06, I04, I11, L01, L11, GB4, GF4
 - release batches not merged: true-words, check-by-area
 
 | Gate | Result | Evidence |
 |---|---|---|
-| GATE-1 Code integrity and automated tests | FAIL | whole suite: PASS 4131 passed, 3 warnings, 10799 subtests passed in 1056.55s (0:17:36); lint, types, catalogue: pass; security and test rows not passing: X03, X05, X06 |
-| GATE-2 Real desktop functionality | NOT VERIFIED | typed live runs on the desktop at this head: 5 worked (W01, W06, W06b, TIME, STOP-CLI); dictation, save and stop of a running task were not run |
+| GATE-1 Code integrity and automated tests | FAIL | whole suite: PASS 4159 passed, 3 warnings, 10919 subtests passed in 1282.36s (0:21:22); lint, types, catalogue: pass; security and test rows not passing: X03, X05, X06 |
+| GATE-2 Real desktop functionality | NOT VERIFIED | typed live runs on the desktop at this head: 5 worked (W01, W06, TIME, STOP-CLI, LISTEN-2); dictation, save and stop of a running task were not run |
 | GATE-3 Real microphone acceptance | NOT VERIFIED | no guided microphone item was spoken; the audit log holds three of the owner's own voice commands on 2026-11-28 (build 699b943f), each recognised and executed |
 | GATE-4 Authorisation and safe cancellation | FAIL | rows not passing: X05; a spoken approve and a stop of a running task by voice were not exercised |
-| GATE-5 Reliability and recovery | FAIL | rows not passing: L13, L01, L02, L11; stability run: 119.9 minutes on build 699b943f, 24 of 24 commands correct |
-| GATE-6 Clean installation and reproducibility | FAIL | clean checkout of this head: RESULT check_before_pip_exit=1 pip_install_exit=0 check_exit=0 finished 19:30:14; rows not passing: I04, I11, GB4, GF4, GF5 |
+| GATE-5 Reliability and recovery | FAIL | rows not passing: L01, L11; stability run: 119.9 minutes on build 699b943f, 24 of 24 commands correct |
+| GATE-6 Clean installation and reproducibility | FAIL | clean checkout of this head: RESULT check_before_pip_exit=1 pip_install_exit=0 check_exit=0 finished 20:46:20; rows not passing: I04, I11, GB4, GF4 |
 
 ## Repository
 
 - Location: `/home/ahmad/Desktop/OS` (GitHub: ahmaddroobi99/voice-os)
-- Branch described: `integrate/finish-2026-11-22` at `0f1412d3`
-- `main` on GitHub: `d84c8335` (older than the commit described: see below)
+- Branch described: `integrate/finish-2026-11-22` at `c10aa255`
+- `main` on GitHub: `2b38cbe8` (the same content)
 
 ## Integrated work
 
@@ -58,8 +46,8 @@ Why:
 
 ## Tests
 
-- Whole suite on `0f1412d3`: PASS 4131 passed, 3 warnings, 10799 subtests passed in 1056.55s (0:17:36)
-- Simulated steps: env PASS, health PASS, e2e PASS, benchmark PASS, phrases PASS, voice_auto PASS, voice_eval PASS, soak PASS, perf PASS, instance PASS
+- Whole suite on `c10aa255`: PASS 4159 passed, 3 warnings, 10919 subtests passed in 1282.36s (0:21:22)
+- Simulated steps: env PASS, health PASS, e2e PASS, benchmark PASS, phrases PASS, voice_auto PASS, soak PASS, perf PASS, instance PASS
 
 ## Security
 
@@ -71,7 +59,7 @@ Measured on the running build 699b943f, 119.9 minutes, the same process througho
 
 ## Clean installation
 
-RESULT check_before_pip_exit=1 pip_install_exit=0 check_exit=0 finished 19:30:14
+RESULT check_before_pip_exit=1 pip_install_exit=0 check_exit=0 finished 20:46:20
 
 ## Microphone acceptance
 
@@ -79,5 +67,5 @@ Pending: no guided item was spoken. The procedure is in the specification, secti
 
 ## Requirements
 
-Completed (Verified or Implemented): 101 of 118. Remaining: 16 In progress, 1 Blocked, 0 Future.
+Completed (Verified or Implemented): 104 of 118. Remaining: 13 In progress, 1 Blocked, 0 Future.
 
