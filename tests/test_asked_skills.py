@@ -6,6 +6,7 @@ its tiers, its audit records), with the fakes the neighbouring tests use (tests.
 
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 import tempfile
@@ -15,6 +16,7 @@ from unittest import mock
 
 from tests.test_controls import _actor
 from tests.test_dictation import Desk
+from voice_os.cancel import CancelToken
 from voice_os.files import load_library
 from voice_os.parse import parse
 from voice_os.ptt import Actor
@@ -134,14 +136,25 @@ class WordingTests(unittest.TestCase):
 
 
 
+# The test's own git calls read neither the person's nor the system's git configuration (a commit.gpgsign, a hook or
+# an init template there would break or change the setup), as tests.test_dev_answers sets up its repositories.
+_GIT_ALONE = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def _git(root: Path, *arguments: str) -> str:
+    """The test's own git command in a scratch repository (never the code under test's)."""
+    return subprocess.run(["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                           "-c", "commit.gpgsign=false", *arguments], check=True, capture_output=True, text=True,
+                          env=_GIT_ALONE).stdout
+
+
 def _repository(root: Path) -> Path:
     """A scratch git repository with one committed file, clean; never the person's own repository."""
     root.mkdir(parents=True)
-    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True, env=_GIT_ALONE)
     (root / "app.py").write_text("x = 1\n", encoding="utf-8")
-    git = ["git", "-C", str(root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-    subprocess.run([*git, "add", "app.py"], check=True)
-    subprocess.run([*git, "commit", "-q", "-m", "first"], check=True)
+    _git(root, "add", "app.py")
+    _git(root, "commit", "-q", "-m", "first")
     return root
 
 
@@ -393,17 +406,66 @@ class WhichProjectTests(_Projects):
 
         actor = _actor(self.desk, files=load_library(self.roots))
         self.assertEqual(self.say("what changed in the project", actor=actor)[0], [QUESTION])
-        later = projectask.time.monotonic() + projectask.WAIT_SECONDS + 1
-        with mock.patch.object(projectask.time, "monotonic", return_value=later):
+        later = projectask._now() + projectask.WAIT_SECONDS + 1
+        with mock.patch.object(projectask, "_now", return_value=later):
             said, ran, _models = self.say("voice os", actor=actor)
         self.assertNotEqual(said, [CLEAN_VOICE])
         self.assertEqual([capability for capability, _ in ran].count("project_changes"), 1)
         actor = _actor(self.desk, files=load_library(self.roots))
         self.assertEqual(self.say("what changed in the project", actor=actor)[0], [QUESTION])
         actor.halt()
+        # The panel gives each utterance a new token (ptt.Actor.use_cancel); without one the actor answers every
+        # phrase "Stopped." and the Stop check would not be tested (the review of round 1, F3).
+        actor.use_cancel(CancelToken())
         said, ran, _models = self.say("voice os", actor=actor)
         self.assertNotEqual(said, [CLEAN_VOICE])
+        self.assertNotIn("Stopped", " ".join(said))
         self.assertEqual([capability for capability, _ in ran].count("project_changes"), 1)
+        # The same, without the Stop: the fresh token alone leaves the question to be answered.
+        actor = _actor(self.desk, files=load_library(self.roots))
+        self.assertEqual(self.say("what changed in the project", actor=actor)[0], [QUESTION])
+        actor.use_cancel(CancelToken())
+        self.assertEqual(self.say("voice os", actor=actor)[0], [CLEAN_VOICE])
+
+    def test_a_sentence_of_several_steps_between_drops_the_question(self) -> None:
+        # The review of round 1, F4: a sentence of several commands leaves more than the asking step's audit row.
+        actor = _actor(self.desk, files=load_library(self.roots))
+        said, ran, _models = self.say("what changed in the project", "summarize the failures and explain the test results",
+                                      "voice os", actor=actor)
+        self.assertEqual(said[0], QUESTION)
+        self.assertNotEqual(said[2], CLEAN_VOICE)
+        self.assertEqual([capability for capability, _ in ran].count("project_changes"), 1)
+
+    def test_a_name_that_only_sounds_like_a_project_is_not_an_answer(self) -> None:
+        # The review of round 1, F4: never a sound-alike, though "what changed in classroom or was" would find one
+        # (projects.sounds_like_root). "voice o s" is no sound-alike: it is the name, spaces aside (files._key).
+        for alike in ("classroom or was", "close resume o s"):
+            with self.subTest(alike=alike):
+                said, ran, _models = self.say("what changed in the project", alike)
+                self.assertEqual(said[0], QUESTION)
+                self.assertNotIn("On branch", said[1])
+                self.assertEqual([capability for capability, _ in ran].count("project_changes"), 1)
+
+    def test_the_question_is_answered_only_after_the_step_that_asked_it(self) -> None:
+        # The review of round 1, F4: the asking step's audit row must be the one written since the note, with the
+        # note's arguments, and unverified.
+        from voice_os.projectask import ASKED
+
+        for change in ("arguments", "verified", "two rows"):
+            with self.subTest(change=change):
+                actor = _actor(self.desk, files=load_library(self.roots))
+                self.assertEqual(self.say("what changed in the project", actor=actor)[0], [QUESTION])
+                waiting = actor.runtime.notes[ASKED]
+                records = actor.runtime.audit.records
+                if change == "arguments":
+                    records[-1]["arguments"] = {"project": "classroomos"}
+                elif change == "verified":
+                    records[-1]["verified"] = True
+                else:
+                    waiting["audit"] = int(waiting["audit"]) - 1
+                said, ran, _models = self.say("voice os", actor=actor)
+                self.assertNotEqual(said, [CLEAN_VOICE])
+                self.assertEqual([capability for capability, _ in ran].count("project_changes"), 1)
 
     def test_the_note_of_the_question_is_in_memory_only_and_holds_no_words(self) -> None:
         from voice_os.contextstore import NOTE_KEYS
@@ -446,8 +508,7 @@ class CleanDirtyTests(_Projects):
     """The directive: clean and dirty git states in controlled repositories, never the person's own repository."""
 
     def _git_status(self, root: Path) -> str:
-        return subprocess.run(["git", "-C", str(root), "status", "--porcelain=v1"], capture_output=True, text=True,
-                              check=True).stdout
+        return _git(root, "status", "--porcelain=v1")
 
     def test_a_clean_and_a_changed_repository_are_told_apart(self) -> None:
         # The scratch repository is the approved project voice-os of this test only (a temporary folder).
@@ -461,7 +522,7 @@ class CleanDirtyTests(_Projects):
             if state == "one changed file":
                 (self.voice / "app.py").write_text("x = 2\n", encoding="utf-8")
             elif state == "one new file":
-                subprocess.run(["git", "-C", str(self.voice), "checkout", "-q", "--", "app.py"], check=True)
+                _git(self.voice, "checkout", "-q", "--", "app.py")
                 (self.voice / "notes.txt").write_text("a new file\n", encoding="utf-8")
             self.assertEqual(self._git_status(self.voice), porcelain)
             for phrase in ("what changed in voice os", "is my voice os repository clean"):

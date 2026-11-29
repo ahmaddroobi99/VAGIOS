@@ -245,3 +245,7 @@ person will meet.
   `::test_a_project_question_and_another_command_run_both`,
   `::AliasTests::test_a_phrase_that_planned_another_capability_keeps_it_whatever_the_names`,
   `::AliasTests::test_the_name_said_next_answers_which_of_two_projects`.
+- **Findings F3, F4, F5, F7 (tests and one clock):** no behaviour changes. F7 gives `projectask` a module-level
+  clock (`_now = time.monotonic`) so the 60-second test moves that clock only, not `time.monotonic` for every
+  deadline in the actor. Alternative for F3, clearing the notes on Stop in `ptt.Actor.halt`: `ptt.py` is not this
+  batch's, and the product is right (the Stop count is checked); only the test was blind.

@@ -32,6 +32,8 @@ from voice_os.packs import Pack
 
 ASKED = "which_project"
 WAIT_SECONDS = 60.0
+# The clock of the minute the note waits (a name of its own, so a test moves this clock and no other).
+_now = time.monotonic
 
 
 def note(ctx: Any, arguments: dict[str, str]) -> None:
@@ -39,7 +41,7 @@ def note(ctx: Any, arguments: dict[str, str]) -> None:
     from voice_os.authgate import stops
 
     try:
-        ctx.notes[ASKED] = {"arguments": dict(arguments), "at": time.monotonic(), "stops": stops(),
+        ctx.notes[ASKED] = {"arguments": dict(arguments), "at": _now(), "stops": stops(),
                             "audit": int(ctx.audit.count)}
     except Exception:
         pass  # a step past its time limit may not write notes; the question is then answered as before
@@ -76,7 +78,7 @@ def _answer(phrase: str, ctx: Any, waiting: Any) -> tuple[str, dict[str, str]] |
 
     if not isinstance(waiting, dict) or waiting.get("stops") != stops():
         return None
-    if time.monotonic() - float(waiting.get("at", 0.0)) > WAIT_SECONDS:
+    if _now() - float(waiting.get("at", 0.0)) > WAIT_SECONDS:
         return None
     audit = ctx.audit
     # The step that asked is the one row written since the note (its outcome is not read: a private capability's

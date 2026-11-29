@@ -117,8 +117,26 @@ or shown on the desktop.
 - Parse differential over the review's 1020 phrases (`asked-skills/fix-r1-parse-diff.txt`): against the base
   1f8a62e1 no phrase that planned a capability plans another; "what changed in my files" is `file_changes` again;
   "what changed in python", "… in the last commit", "is it clean" and 14 more are dictation again, as at the base.
-- Focused and mutation results: see `asked-skills/fix-r1-focused-2.txt` and `asked-skills/fix-r1-mutations.txt`
-  (recorded with the commit of the test findings, below).
+- Focused (`asked-skills/fix-r1-focused-2.txt`: test_asked_skills, test_controls, test_voice_regression,
+  test_parse_golden, test_handsfree, test_projects, test_codehelp, test_fileops, test_file_window_targeting,
+  test_packs, test_c1_contracts, test_c0_ratchets, test_capability_contract, test_size_budget, test_browse,
+  test_planning, test_project_binding, test_planned_steps): 356 passed, 2408 subtests passed. PASS. Gate:
+  `gate11.txt`, exit 0.
+
+## Review round 1: F3, F4, F5, F7 (the tests of the claim's guards; the scratch repositories' git configuration)
+
+- F3 red: the reviewer's mutation (the Stop check removed) left the Stop test green, because the test actor kept
+  its cancelled token and answered "Stopped." (`review-r1-full/probe-stop.txt`). The test now calls
+  `actor.use_cancel(CancelToken())` after `halt()`, as the panel does.
+- Mutations of the whole fix (`asked-skills/fix-r1-mutate.sh`, an export in the scratchpad, under the lock;
+  `asked-skills/fix-r1-mutations.txt`): unmutated 32 passed; each of these fails its tests: M1 Stop check removed,
+  M2 audit-row count, M10 argument equality, M11 verified flag, M13 the claim takes a sound-alike, M6 the minute,
+  F1 the "and/then" guard, F2 every name known to the grammar, the library claim removed, the library claim over a
+  planned capability, the "says it means a project" forms removed, F6 no note on "could be A or B". PASS (every
+  mutation caught).
+- F5: `_repository` and the CleanDirtyTests git calls run with `GIT_CONFIG_GLOBAL=/dev/null`,
+  `GIT_CONFIG_NOSYSTEM=1` and `-c commit.gpgsign=false` (`tests/test_dev_answers.py` does the same).
+- F7: `projectask._now` is the module's clock; the 60-second test patches it.
 
 ## MANUAL-PENDING: the phrases of this batch, said at the desktop by the owner
 
