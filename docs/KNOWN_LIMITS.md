@@ -110,8 +110,10 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
 
 ### 2.3 Hearing and speaking
 
-- A spoken "stop" is not heard while a step runs or while she speaks; the Stop button and Escape in the details
-  window are (base SPEC-4.2.2, spec-milestones M1.5, T14.3). A reply is not held while you are speaking (SPEC-4.3.3).
+- A spoken "stop" is not heard while she speaks (her own voice must not stop her), nor while a command runs in
+  push-to-talk mode or one started by holding Space; the Stop button, Escape in the details window, the orb's Stop
+  box and `./voice-os stop` are (base SPEC-4.2.2, spec-milestones M1.5, T14.3). In hands-free mode a stop said while
+  a command runs, when she is not speaking, is heard (decision S4 of 2026-11-28; live check MANUAL-PENDING). A reply is not held while you are speaking (SPEC-4.3.3).
 - A low-confidence transcript of a risky command is not asked about again; tiers and approvals still apply
   (detailed-a VOI-006, detailed-b AT-I).
 - No speech-rate setting; English only; the voice choice is not kept across a restart (base SPEC-4.3.4).

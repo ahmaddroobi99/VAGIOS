@@ -9,12 +9,16 @@ step and waiting approval goes to both.
 
 from __future__ import annotations
 
+import contextlib
+import functools
+import json
 import os
 import signal
 import sys
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from voice_os.llm import agent_chain, files_model, last_use_line
@@ -41,7 +45,7 @@ from voice_os.lifecycle import (
 )
 from voice_os.context import desktop_line
 from voice_os.dictation import PANEL_TITLE
-from voice_os.handsfree import LOST_SAY_AFTER, HandsFree
+from voice_os.handsfree import LOST_SAY_AFTER, HandsFree, stop_phrases
 from voice_os.layla import NAME, OFF_SAID, ON_SAID
 from voice_os.listen import NO_SOUND, calibrate, pick_device, record_held, record_utterance
 from voice_os.media import Media, Volume
@@ -81,6 +85,10 @@ from voice_os.sysinfo import SystemInfo
 _COLORS = COLORS
 # A second launch asks the running window to show itself with this file (lifecycle.ask_running_window).
 DETAILS_REQUEST = STATE / "show-details.request"
+# `voice-os stop` (detailed-b SEC-007) asks the running window to press its own Stop with this file, the same way.
+STOP_REQUEST = STATE / "stop.request"
+# A command a Stop found still ending is named in the start log once more if it has not ended this long after it.
+STOP_LATE_SECONDS = 5.0
 # Words heard without her name go to the details window only; the orb shows what Voice OS acts on.
 NOT_FOR_ME = " (not for me: no command, and no “Layla”)"
 _OUTCOME_LAMPS = {
@@ -192,6 +200,126 @@ def next_hint(hands_free: bool) -> str:
     return "Next: say “what can I say”." if hands_free else "Next: click Start listening, or hold Space and speak."
 
 
+def working_line(loop: HandsFree | None, line: str) -> str:
+    """The Working line; while the hands-free loop listens for a stop over the command it heard (decision S4 of
+    2026-11-28), it says the microphone is on (the lamp's and the orb's red dot), as long as sound is delivered."""
+    if loop is not None and loop.acting and loop.delivering():
+        return f"{line} The microphone is on."
+    return line
+
+
+def stop_targets(actor: Any, working: bool) -> dict[str, str]:
+    """What a Stop finds running, by kind, for the start log (the owner's Stop cases, 2026-11-28): the window's
+    command (``working``), dictation, a waiting question, coding-agent jobs. Kinds only: never a heard word or a name."""
+    from voice_os.agentjobs import Board
+
+    found: dict[str, str] = {"command": "a command"} if working else {}
+    if actor.field.drafting or actor.writer.drafting or actor.page.drafting:
+        found["dictation"] = "dictation"
+    if (actor.runtime.pending is not None or actor.forms.pending is not None or actor.field.awaiting_confirmation
+            or actor.approvals.waiting() is not None):
+        found["question"] = "a waiting question"
+    board = getattr(actor.runtime, "agent_jobs", None)
+    jobs = len(board.running()) if isinstance(board, Board) else 0
+    if jobs:
+        found["jobs"] = f"{jobs} coding-agent job{'s' if jobs != 1 else ''}"
+    return found
+
+
+def keep_clicks_off_the_orb(desktop: Any, orb: Any) -> None:
+    """Wrap ``desktop``'s pointer actions that press a button or rest the pointer on a point (voice_os.desktop: click,
+    and through it click_word; point, press_button, wheel, scroll) so the orb steps aside while each runs
+    (OrbWindow.aside): a click Voice OS sends on a point under the orb's Stop box reaches the window there and cannot
+    stop the task, and one the orb could not step aside for in time raises OrbInTheWay without being made, so it is
+    never reported as made (review r1 S2)."""
+    desktop.click = _stepping_aside(orb, desktop.click)
+    desktop.point = _stepping_aside(orb, desktop.point)
+    desktop.press_button = _stepping_aside(orb, desktop.press_button)
+    desktop.wheel = _stepping_aside(orb, desktop.wheel)
+    desktop.scroll = _stepping_aside(orb, desktop.scroll)
+
+
+def _stepping_aside(orb: Any, action: Callable[..., Any]) -> Callable[..., Any]:
+    @functools.wraps(action)
+    def stepped(*args: Any, **kwargs: Any) -> Any:
+        with orb.aside():
+            return action(*args, **kwargs)
+
+    return stepped
+
+
+def stop_answer_path(token: str) -> Path:
+    """Where the window answers the `voice-os stop` request ``token`` (C3 of review r1): beside the request, in the
+    private state folder, one file per request, so two commands waiting at once each read their own (R4 of review
+    r2). The token is hex (take_stop_request)."""
+    return STOP_REQUEST.with_name(f"stop.done.{token}")
+
+
+def take_stop_request() -> str | None:
+    """The token of a waiting `voice-os stop` request, once (the request is removed); "" for one whose token could not
+    be read (a link is not followed: it is removed and still asks for a Stop, which can only stop); None for none."""
+    try:
+        fd = os.open(STOP_REQUEST, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        token = ""
+    else:
+        try:
+            token = os.read(fd, 64).decode("ascii", "replace").strip()
+        finally:
+            os.close(fd)
+    if not take_request(STOP_REQUEST):
+        return None
+    return token if 0 < len(token) <= 32 and all(char in "0123456789abcdef" for char in token) else ""
+
+
+def answer_stop(token: str, outcome: str) -> None:
+    """The window's answer to the `voice-os stop` request ``token``: "stopped", "not-stopped <what>" or "failed
+    <error>", one line in a new private file put in place by a rename (a link there is replaced, never followed). A
+    failed write is logged: the command then says it had no answer."""
+    if not token:
+        return
+    path = stop_answer_path(token)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}")
+    try:
+        temporary.unlink(missing_ok=True)
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+        try:
+            os.write(fd, f"{token} {' '.join(outcome.split())}\n".encode("utf-8", "replace"))
+        finally:
+            os.close(fd)
+        os.replace(temporary, path)
+    except OSError as exc:
+        _logged(f"stop: the answer to voice-os stop was not written: {exc}")
+        with contextlib.suppress(OSError):
+            temporary.unlink(missing_ok=True)
+
+
+def stop_answer(token: str, wait: float) -> str | None:
+    """`voice-os stop`'s side: the window's answer to its request ``token`` within ``wait`` seconds (answer_stop), read
+    without following a link; the answer is removed once read. None when none came."""
+    path = stop_answer_path(token)
+    end = time.monotonic() + wait
+    while True:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+        except OSError:
+            line = ""
+        else:
+            try:
+                line = os.read(fd, 1024).decode("utf-8", "replace").strip()
+            finally:
+                os.close(fd)
+        mine, _, answer = line.partition(" ")
+        if mine == token and answer:
+            path.unlink(missing_ok=True)
+            return answer
+        if time.monotonic() >= end:
+            return None
+        time.sleep(0.05)
+
+
 def _readings(transcriber: Any, audio: bytes, grammar: str) -> list[tuple[str, float]]:
     """N-best readings and scores when the recognizer offers them, else its one answer."""
     choose = getattr(transcriber, "choices", None)
@@ -224,9 +352,15 @@ def decode_hold(transcriber: Any, audio: bytes, mode: str, log: Callable[[str], 
     2026-10-30 synthetic baseline heard "pause" as "has" and "mute" as "this" without it.
     ``free``: free speech only, for drafts, typing into a page, and add-on names; among equally likely
     readings the one with spoken punctuation wins (stt.pick_dictation).
+    ``stops``: while a hands-free command runs, the stop words alone (handsfree.stop_phrases), one pass with
+    nothing logged; anything else is "" (decision S4 of 2026-11-28, C2 of its review r1).
     """
     if not audio:
         return ""
+    if mode == "stops":
+        phrases = stop_phrases()
+        grammar = json.dumps([*sorted(phrases), "[unk]"])
+        return _whole(_readings(transcriber, audio, grammar), phrases.__contains__) or ""
     if mode == "paused":
         # Paused: one pass with the tiny grammar and nothing logged; only a whole phrase of it counts.
         return _whole(_readings(transcriber, audio, paused_grammar()), PAUSED_PHRASES.__contains__) or ""
@@ -311,7 +445,16 @@ def screen_context(desktop: Any) -> str:
 
 
 def _life(event: str) -> None:
-    print(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} Voice OS {event}", file=sys.stderr, flush=True)
+    _logged(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} Voice OS {event}")
+
+
+def _logged(line: str) -> None:
+    """One line on stderr, the start log (state/logs/panel.log in a menu start). A line that cannot be written (that
+    log on a full disk) is lost, never raised: no record can stop a Stop (R1 of review r2)."""
+    try:
+        print(line, file=sys.stderr, flush=True)
+    except (OSError, ValueError):
+        pass
 
 
 class Panel:
@@ -335,6 +478,8 @@ class Panel:
         from voice_os.report import guard_setting
 
         authgate.limit(guard_setting())
+        # The mode in force, in the words of `voice-os check` (SEC-3): it reports and changes nothing.
+        _life(f"Effect guard (config/agent.txt): {authgate.LIMIT}")
         # The lookup runs only after the actor below exists.
         planner = browser_planner(here=lambda: self.actor.runtime.project_here())
         desktop = Desktop()
@@ -391,6 +536,11 @@ class Panel:
         self.holding = False
         self._space_down = False
         self._worker_alive = False
+        # A command a Stop found running: its cancelled token, when, and whether "not stopped" was logged (_watch_stop).
+        self._stop_watch: tuple[CancelToken, float, bool] | None = None
+        # What the last Stop left running besides a command, and the `voice-os stop` requests waiting for its answer.
+        self._stop_left: list[str] = []
+        self._stop_asked: list[str] = []
         # Held while _worker_alive is tested and set: the button, hands-free, the draft and the schedule thread each
         # take the window for one command, and never two at once.
         self._worker_lock = threading.Lock()
@@ -428,7 +578,10 @@ class Panel:
         self.context_line = context_line
         # The orb and the numbers of "show numbers" (voice_os.orb): built here, shown from run().
         self.orb_model = OrbModel()
-        self.orb = OrbWindow(Gtk, Gdk, self.orb_model, on_left=self._flip_listening, on_right=self.toggle_details)
+        self.orb = OrbWindow(Gtk, Gdk, self.orb_model, on_left=self._flip_listening, on_right=self.toggle_details,
+                             on_stop=self.stop_now, on_reject=self.reject_now)
+        # Voice OS's own clicks step the orb aside, so none lands on its Stop box (review r1 S2).
+        keep_clicks_off_the_orb(desktop, self.orb)
         self.overlay = HintOverlay(Gtk, Gdk)
         # The last error of the follow timer, logged once rather than every 0.7 seconds.
         self._follow_problem = ""
@@ -832,6 +985,7 @@ class Panel:
             self.window.show()
         # A request left before this start is stale: this start shows what the setting says.
         take_request(DETAILS_REQUEST)
+        take_request(STOP_REQUEST)  # a stop asked before this start has nothing to stop
         # Placed under the window in front before it is shown, so it never appears anywhere else first.
         self._follow()
         self.orb.show()
@@ -853,11 +1007,22 @@ class Panel:
             print(f"agent jobs: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
 
     def _follow(self) -> bool:
-        """Every 0.7 s: a second launch's request, the window in front for the orb and the numbers, and the orb's
+        """Every 0.7 s: a stop request and a second launch's request, the window in front for the orb and the numbers, and the orb's
         own view (a reply folds away after a few seconds). The orb moves only when that window moved."""
         if self._closed:
             return False
         try:
+            asked = take_stop_request()
+            if asked is not None:
+                try:
+                    self.stop_now()  # `voice-os stop`: the Stop button's own path, and nothing else
+                except Exception as exc:
+                    # Logged and answered; the rest of this tick still runs (C3 of review r1).
+                    _logged(f"stop: {type(exc).__name__}: {exc}")
+                    answer_stop(asked, f"failed {type(exc).__name__}: {exc}")
+                else:
+                    self._stop_asked.append(asked)
+            Panel._watch_stop(self)
             if take_request(DETAILS_REQUEST):
                 self.show_details()
             own = {xid for xid in (self.orb.xid(), self.overlay.xid(), window_xid(self.window)) if xid is not None}
@@ -870,7 +1035,7 @@ class Panel:
             # GLib drops a timer whose callback raises: one bad reading must not stop the orb following for good.
             problem = f"orb: {type(exc).__name__}: {exc}"
             if problem != self._follow_problem:
-                print(problem, file=sys.stderr, flush=True)
+                _logged(problem)  # a line that cannot be written must not end the timer either (R1 of review r2)
                 self._follow_problem = problem
         return True
 
@@ -899,17 +1064,79 @@ class Panel:
         return True
 
     def stop_now(self) -> None:
+        """The Stop button, Escape, the orb's Stop box, a stop said while a hands-free command runs, and `voice-os
+        stop`. The start log tells a requested Stop apart from what it stopped (the owner's Stop cases, 2026-11-28):
+        "stop requested" with what was running, then "stopped" with what ended and "not stopped yet" with what did
+        not; a command still ending is followed by the 0.7 s timer (_watch_stop). Those lines are written after the
+        cancelling, and a line that cannot be written is lost, never raised (R1 of review r2)."""
+        try:
+            found = stop_targets(self.actor, self._worker_alive)  # memory only, read before anything ends
+        except Exception:
+            found = {}
+        token = self.cancel
         self.holding = False
         self._space_down = False
         self.cancel.cancel()
-        # The same reset as a spoken stop; this button once left field dictation on.
-        self.actor.halt()
+        try:
+            # The same reset as a spoken stop; this button once left field dictation on.
+            self.actor.halt()
+        except Exception as exc:
+            _life("stop requested; " + (f"running: {', '.join(found.values())}" if found else "nothing was running"))
+            _life(f"stop failed part way: {type(exc).__name__}: {exc}")
+            raise
+        # Stop first, records last (R1 of review r2): the lines below are written once everything is cancelled, and
+        # one that cannot be written (_life) never raises.
+        _life("stop requested; " + (f"running: {', '.join(found.values())}" if found else "nothing was running"))
+        left = stop_targets(self.actor, self._worker_alive)
+        ended = [name for kind, name in found.items() if kind not in left]
+        still = [name for kind, name in found.items() if kind in left]
+        if ended:
+            _life(f"stopped: {', '.join(ended)}")
+        if still:
+            _life(f"not stopped yet: {', '.join(still)}")
+        self._stop_left = [name for kind, name in found.items() if kind in left and kind != "command"]
+        if "command" in found and "command" in left:
+            watch = self._stop_watch
+            if watch is None or watch[0] is not token:
+                self._stop_watch = (token, time.monotonic(), False)
         self.pause.set_label("Pause")
-        if self.hands_free is not None and self.hands_free.running:
+        if self.hands_free is not None and self.hands_free.running and not self.hands_free.delivering():
+            # No sound comes from the microphone: the lamp must not say it is on (F4 of the mic-lost review).
+            state, detail = self._resting()
+            self._show(state, f"Stopped. {detail}")
+        elif self.hands_free is not None and self.hands_free.running:
             self._show("Hands-free", "Stopped. Still listening. The microphone is on.")
         else:
             self._show("Idle", "Stopped. The microphone is off.")
         self._apply_board()
+
+    def _watch_stop(self) -> None:
+        """Every 0.7 s (_follow): once a command a Stop found running has ended, "stopped: a command" in the start log;
+        if it has not STOP_LATE_SECONDS after the Stop, "not stopped" once. It ended when the window's worker is no
+        longer alive or a later command holds the window's token. Then each `voice-os stop` waiting is answered
+        (answer_stop): "stopped" once nothing the Stop found is left, else "not-stopped <what>" once that is late."""
+        watch = self._stop_watch
+        if watch is not None:
+            token, began, late = watch
+            took = time.monotonic() - began
+            if not self._worker_alive or self.cancel is not token:
+                self._stop_watch = watch = None
+                _life(f"stopped: a command, {took:.1f} s after the stop request")
+            elif not late and took >= STOP_LATE_SECONDS:
+                self._stop_watch = watch = (token, began, True)
+                _life(f"not stopped {STOP_LATE_SECONDS:g} s after the stop request: a command")
+        if not self._stop_asked or (watch is not None and not watch[2]):
+            return  # nobody asks, or the command is still ending and not late yet
+        left = [*self._stop_left, *(["a command"] if watch is not None else [])]
+        outcome = f"not-stopped {', '.join(left)}" if left else "stopped"
+        for asked in self._stop_asked:
+            answer_stop(asked, outcome)
+        self._stop_asked = []
+
+    def reject_now(self) -> None:
+        """The orb's Reject control (detailed-b UI-004): the word "reject" through the turn words heard hands-free take
+        (_hands_free_act), on a worker of its own as theirs, so it refuses exactly what the spoken word refuses."""
+        threading.Thread(target=self._hands_free_act, args=("reject",), daemon=True).start()
 
     def toggle_pause(self) -> None:
         if self.actor.paused:
@@ -924,7 +1151,11 @@ class Panel:
         self.actor.phase = "paused"
         self.pause.set_label("Resume")
         listening = self.hands_free is not None and self.hands_free.running
-        self._show("Paused", PAUSED_LINE if listening else "Paused. The microphone is off.")
+        if listening and self.hands_free is not None and not self.hands_free.delivering():
+            # As after a Stop: the lost microphone's line, never "The microphone is on." (F4 of the mic-lost review).
+            self._show(*self._resting())
+        else:
+            self._show("Paused", PAUSED_LINE if listening else "Paused. The microphone is off.")
         self._apply_board()
 
     def _begin(self) -> None:
@@ -1202,6 +1433,12 @@ class Panel:
             say=self._hands_free_hint,
             lost=self._hands_free_lost,
             back=self._hands_free_back,
+            # While a command it heard runs, the stop words alone, decoded with their own grammar, which logs nothing
+            # (decision S4 of 2026-11-28; every stop word, C2 of its review r1). Called on the class: the window's
+            # stand-ins carry only the state they read.
+            stop_ready=lambda: Panel._stop_ready(self),
+            hear_stop=lambda audio: decode_hold(transcriber, audio, "stops"),
+            on_stop=lambda: Panel._stop_heard(self),
         )
         if self.device is None:
             self.hands_free.missed = 1
@@ -1275,6 +1512,31 @@ class Panel:
             and time.monotonic() >= self._quiet_until
         )
 
+    def _stop_ready(self) -> bool:
+        """Whether the hands-free loop may listen for a stop while the command it heard runs (decision S4 of
+        2026-11-28): hands-free on, the command running, Space not held, no draft, Voice OS not speaking and past the
+        echo guard after she spoke (her own voice must not stop her), and the microphone delivering sound."""
+        loop = self.hands_free
+        return (
+            self.hands_free_on
+            and not self._closed
+            and self._worker_alive
+            and not self.holding
+            and not self.speaking
+            and not self.collect_draft
+            and time.monotonic() >= self._quiet_until
+            and loop is not None
+            and loop.delivering()
+        )
+
+    def _stop_heard(self) -> None:
+        """A stop word heard while a hands-free command runs: its token is cancelled at once (the loop's thread), and
+        the Stop button's own stop_now runs on the window's thread. It can only stop."""
+        from gi.repository import GLib
+
+        self.cancel.cancel()
+        GLib.idle_add(self.stop_now)
+
     def _decode_mode(self) -> str:
         busy = (
             self.collect_draft
@@ -1311,7 +1573,7 @@ class Panel:
         try:
             print(f"heard: {text}", flush=True)
             self._set_heard(text)
-            self._idle_show("Working", f"Heard: {text}")
+            self._idle_show("Working", working_line(self.hands_free, f"Heard: {text}"))
             said = self.actor.accept(text)
             print(f"reply: {said}", flush=True)
             self._idle_board()
@@ -1365,7 +1627,7 @@ class Panel:
         return False
 
     def _idle_plan(self, text: str) -> None:
-        self._idle_show("Working", text)
+        self._idle_show("Working", working_line(self.hands_free, text))
         self._idle_board()
 
     def _idle_board(self) -> None:
