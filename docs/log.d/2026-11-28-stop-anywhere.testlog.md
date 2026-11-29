@@ -191,3 +191,10 @@ Raw outputs are in `state/verification/mission-2026-11-25/stop-anywhere/` of the
   2. While it is still being typed, say "stop writing".
   3. Expected: the typing stops, Layla says "Dictation stopped.", and a coding-agent job started before (if any)
      still runs ("is codex done" says it is running).
+
+## S15. Review r2 R4: one answer file per `voice-os stop` request
+
+- Red (r2-red.txt): `tests/test_stop_anywhere.py::StopAnswerTests::
+  test_two_waiting_stop_commands_each_read_their_own_answer` → `1 != 2 : {'stop.done': 384}` (one file for two
+  answers). FAIL as expected.
+- Green: r2-green.txt as in S12. PASS.

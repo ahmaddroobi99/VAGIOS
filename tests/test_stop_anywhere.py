@@ -1100,6 +1100,32 @@ class FullDiskStopTests(unittest.TestCase):
         self.assertEqual(panel.stop_answer("c0ffee00", wait=0), "stopped")
 
 
+class StopAnswerTests(unittest.TestCase):
+    """R4 of review r2: two `voice-os stop` commands that wait at once each read the window's answer to their own
+    request; one answer never takes the other's place."""
+
+    def setUp(self) -> None:
+        self.state = Path(tempfile.mkdtemp())
+        patcher = mock.patch.object(panel, "STOP_REQUEST", self.state / "stop.request")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_two_waiting_stop_commands_each_read_their_own_answer(self):
+        window = _window(_actor(Desk()))
+        window._stop_asked, window._stop_left = ["aaaa1111", "bbbb2222"], []
+        panel.Panel._watch_stop(window)
+        modes = {path.name: stat.S_IMODE(path.stat().st_mode) for path in self.state.iterdir()}
+        self.assertEqual(len(modes), 2, modes)
+        self.assertEqual(set(modes.values()), {0o600})
+        self.assertEqual(panel.stop_answer("aaaa1111", wait=0), "stopped")
+        self.assertEqual(panel.stop_answer("bbbb2222", wait=0), "stopped")
+        panel.answer_stop("cccc3333", "not-stopped a command")
+        panel.answer_stop("dddd4444", "failed OSError: disk")
+        self.assertEqual(panel.stop_answer("dddd4444", wait=0), "failed OSError: disk")
+        self.assertEqual(panel.stop_answer("cccc3333", wait=0), "not-stopped a command")
+        self.assertEqual(list(self.state.iterdir()), [], "an answer was left once read")
+
+
 CHUNK = "the robot arm moved slowly"
 
 

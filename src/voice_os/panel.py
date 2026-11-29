@@ -248,9 +248,11 @@ def _stepping_aside(orb: Any, action: Callable[..., Any]) -> Callable[..., Any]:
     return stepped
 
 
-def stop_answer_path() -> Path:
-    """Where the window answers `voice-os stop` (C3 of review r1): beside its request, in the private state folder."""
-    return STOP_REQUEST.with_name("stop.done")
+def stop_answer_path(token: str) -> Path:
+    """Where the window answers the `voice-os stop` request ``token`` (C3 of review r1): beside the request, in the
+    private state folder, one file per request, so two commands waiting at once each read their own (R4 of review
+    r2). The token is hex (take_stop_request)."""
+    return STOP_REQUEST.with_name(f"stop.done.{token}")
 
 
 def take_stop_request() -> str | None:
@@ -278,8 +280,8 @@ def answer_stop(token: str, outcome: str) -> None:
     failed write is logged: the command then says it had no answer."""
     if not token:
         return
-    path = stop_answer_path()
-    temporary = path.with_name(f".stop.done.{os.getpid()}")
+    path = stop_answer_path(token)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}")
     try:
         temporary.unlink(missing_ok=True)
         fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
@@ -297,7 +299,7 @@ def answer_stop(token: str, outcome: str) -> None:
 def stop_answer(token: str, wait: float) -> str | None:
     """`voice-os stop`'s side: the window's answer to its request ``token`` within ``wait`` seconds (answer_stop), read
     without following a link; the answer is removed once read. None when none came."""
-    path = stop_answer_path()
+    path = stop_answer_path(token)
     end = time.monotonic() + wait
     while True:
         try:

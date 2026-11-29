@@ -323,3 +323,13 @@ Authorisation-visible: it changes when the microphone records.
   test_stop_writing_said_while_a_chunk_is_typed_ends_only_the_dictation` (four phrasings),
   `::test_a_plain_stop_said_while_a_chunk_is_typed_still_runs_the_full_stop` (four stop words). Guide: section 4,
   "Two exceptions".
+
+## S15. One answer file per `voice-os stop` request (finding R4 of review r2)
+
+- **Found:** the window answered every waiting request in the one file `state/stop.done` (decision S9), so a second
+  answer could replace a first that its command had not read yet; that command then said it had no answer (exit 1).
+- **Decision:** the answer to request `<token>` is `state/stop.done.<token>` (the token is hex, checked when the
+  request is taken), written as before (a new private file put in place by a rename) and removed once read.
+- **Regression test:** `tests/test_stop_anywhere.py::StopAnswerTests::test_two_waiting_stop_commands_each_read_their_own_answer`.
+- **R5 of review r2** (the person's click on the Stop box during Voice OS's own pointer action goes to the window
+  under it) is the documented limit of decision S11; the guide's sentence is kept.

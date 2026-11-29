@@ -40,6 +40,8 @@
     `::test_one_job_stop_could_not_end_does_not_keep_stop_from_the_next`
   - [x] Review r2 R3: "stop writing" and "stop dictation" during a typed chunk end only the dictation (decision S14)
     → `tests/test_stop_anywhere.py::StopWritingWhileDictatingTests` (two tests)
+  - [x] Review r2 R4: one answer file per `voice-os stop` request (decision S15) →
+    `tests/test_stop_anywhere.py::StopAnswerTests::test_two_waiting_stop_commands_each_read_their_own_answer`
   - DESK-06 (Planning state) deferred by the coordinator on 2026-11-28; `voice-os status` moved to W5-F.
 - Next step: none in this section; review and merge by the coordinator. Live checks HW-4.11, HW-4.12, HW-4.13 are
   MANUAL-PENDING for the owner.
