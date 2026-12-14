@@ -1,0 +1,11 @@
+Metadata-Version: 2.4
+Name: voice-os
+Version: 1.0.0
+Summary: Local voice control and reviewed dictation for the Linux desktop
+Requires-Python: >=3.14
+Requires-Dist: vosk==0.3.45
+Requires-Dist: anthropic==1.15.0
+Provides-Extra: dev
+Requires-Dist: pytest==9.0.3; extra == "dev"
+Requires-Dist: mypy==1.19.1; extra == "dev"
+Requires-Dist: ruff==0.16.10; extra == "dev"

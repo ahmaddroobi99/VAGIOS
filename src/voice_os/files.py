@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -926,8 +927,14 @@ def declared_tests(root: Path) -> TestCommand | None:
     if (root / "pyproject.toml").is_file() or (root / "pytest.ini").is_file() or (root / "setup.cfg").is_file() \
             or (root / "setup.py").is_file() or (root / "tox.ini").is_file():
         if (root / "tests").is_dir() or (root / "test").is_dir() or (root / "pytest.ini").is_file():
-            python = next((str(path) for path in (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python")
-                           if path.is_file()), "python3")
+            python = "python3"
+            for candidate in (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python"):
+                if candidate.is_file():
+                    if candidate.is_symlink() and not (candidate.parent.parent / "pyvenv.cfg").is_file():
+                        python = sys.executable
+                    else:
+                        python = str(candidate)
+                    break
             return TestCommand([python, "-m", "pytest", "-q"], "pytest")
     package = root / "package.json"
     if package.is_file():

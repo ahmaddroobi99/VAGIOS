@@ -52,6 +52,7 @@ import os
 import re
 import shlex
 import subprocess
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -560,7 +561,14 @@ def _argv(command: CommandLine, root: Path | None) -> list[str]:
     argv = list(command.argv)
     if argv[0] in {"python", "python3", "pytest"}:
         places = (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python") if root is not None else ()
-        python = next((str(path) for path in places if path.is_file()), "python3")
+        python = "python3"
+        for candidate in places:
+            if candidate.is_file():
+                if candidate.is_symlink() and not (candidate.parent.parent / "pyvenv.cfg").is_file():
+                    python = sys.executable
+                else:
+                    python = str(candidate)
+                break
         argv = [python, "-m", "pytest", *argv[1:]] if argv[0] == "pytest" else [python, *argv[1:]]
     return argv
 
