@@ -2,6 +2,32 @@
 
 Speech is the input. The system types, or it carries out an action.
 
+## Quick start
+
+Start Layla: `/home/ahmad/Desktop/OS/voice-os` (or **Voice OS** in the applications menu). She loads her voice and
+the speech models, finds the microphone, greets you for the time of day and listens hands-free. Quit her with
+`/home/ahmad/Desktop/OS/voice-os quit` or **Quit Layla** in her window.
+
+Say her name first, then what you want, in one breath:
+
+| Say | What happens |
+|---|---|
+| "Hey Layla, open Firefox" · "Layla, search the web for Kalman filters" · "Layla, open the first result" | apps, the web, results |
+| "Layla, what time is it" · "Layla, read this page" · "Layla, summarize this page" | answers, read aloud |
+| "scroll down" · "volume up" · "next tab" | simple commands work without her name |
+| "stop" · "cancel" · "stop everything" | ends what she is doing, also while she is speaking |
+| "approve" · "approve submit" · "reject" | changes that matter wait for approve; sending, submitting and buying for approve submit |
+| "Layla, go to sleep" · "goodbye Layla" · "good night Layla" | she sleeps: she listens only for "Hey Layla" |
+| "Hey Layla" · "Layla, wake up" | she wakes and says she is listening |
+| "Layla, shut down the computer" · "restart the computer" · "log out of this computer" | she says what will close and waits for approve |
+| "Layla, what can I say" | the commands, spoken |
+
+Install on a fresh copy (Xubuntu or Ubuntu with Xfce on X11): `python3 -m venv --system-site-packages .venv &&
+.venv/bin/pip install -r requirements.txt`, put the two speech models in `models/` (see [Prerequisites](#prerequisites)),
+put one API key in `~/.config/voice-os/.env` (mode 600) for open-ended requests, then `./voice-os check`.
+What each part is built on, and the alternatives: [docs/TECHNOLOGY_CHOICES.md](docs/TECHNOLOGY_CHOICES.md). What was
+tested and what was not: [docs/RELEASE_2026-12-19.md](docs/RELEASE_2026-12-19.md).
+
 Start here:
 
 - [docs/VOICE_OS_SYSTEM_SPECIFICATION.md](docs/VOICE_OS_SYSTEM_SPECIFICATION.md): one document with every requirement and
@@ -25,17 +51,14 @@ More to read:
 - [CHANGELOG.md](CHANGELOG.md): version 1.0.0, what each merge brought, and what an upgrade changes in `state/`.
 - [docs/runbooks/](docs/runbooks/README.md): what to do when `./voice-os check` reports a failure.
 
-**Where this work stands (2026-11-28).** Version 1.0.0 ([CHANGELOG.md](CHANGELOG.md)). The code this README
-describes is commit `c10aa255` of the branch `integrate/finish-2026-11-22`; it is in `main` on GitHub since pull request
-73 of 2026-11-28. Release status: **BLOCKED**: 14 of 118 requirement rows fail, 48 defects are open, two release
-batches are not built (the health check by area, and the corrected sentences about Pause and the spoken help), and no
-guided microphone item was spoken yet. The gates and their evidence are in
-[docs/VOICE_OS_RELEASE_REPORT.md](docs/VOICE_OS_RELEASE_REPORT.md). Automated tests run on fakes: the whole suite of
-that commit has 4159 tests, all passed; every run is in [docs/TESTLOG.md](docs/TESTLOG.md) and the entries not yet
-collected into it, `docs/log.d/*.testlog.md`. Typed commands were tried on the real desktop on 2026-11-28; a typed
-command is not a microphone test. Microphone and guided desktop acceptance remains MANUAL-PENDING
-([docs/HARDWARE_ACCEPTANCE_CHECKLIST.md](docs/HARDWARE_ACCEPTANCE_CHECKLIST.md)); what is missing or limited is in
-[docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md).
+**Where this work stands (2026-12-19).** The branch `release/aios-v1` adds the greeting, sleep and wake, goodbye, a
+confirmed shutdown, interrupting her while she speaks, `voice-os quit`, and spoken answers to questions with the
+autopilot on. What was tried on this laptop and what was not: [docs/RELEASE_2026-12-19.md](docs/RELEASE_2026-12-19.md).
+Automated tests run on fakes; every run is in [docs/TESTLOG.md](docs/TESTLOG.md) and the entries not yet collected into
+it, `docs/log.d/*.testlog.md`. A typed command is not a microphone test: acceptance with your own voice remains
+MANUAL-PENDING ([docs/HARDWARE_ACCEPTANCE_CHECKLIST.md](docs/HARDWARE_ACCEPTANCE_CHECKLIST.md)); what is missing or
+limited is in [docs/KNOWN_LIMITS.md](docs/KNOWN_LIMITS.md). The status of 2026-11-28 (BLOCKED: 14 of 118 requirement
+rows failing) and its gates are in [docs/VOICE_OS_RELEASE_REPORT.md](docs/VOICE_OS_RELEASE_REPORT.md).
 
 An approval now covers the prepared command, its target and its preview. If the window, tab, process, file,
 repository or proposed summary content changes, ask for the command again to review a fresh approval.
