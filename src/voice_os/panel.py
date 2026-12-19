@@ -87,6 +87,8 @@ from voice_os.sysinfo import SystemInfo
 _COLORS = COLORS
 # A second launch asks the running window to show itself with this file (lifecycle.ask_running_window).
 DETAILS_REQUEST = STATE / "show-details.request"
+# `voice-os quit` (2026-12-19): the window quits as its Quit Layla button does.
+QUIT_REQUEST = STATE / "quit.request"
 # `voice-os stop` (detailed-b SEC-007) asks the running window to press its own Stop with this file, the same way.
 STOP_REQUEST = STATE / "stop.request"
 # A command a Stop found still ending is named in the start log once more if it has not ended this long after it.
@@ -1028,6 +1030,7 @@ class Panel:
         # A request left before this start is stale: this start shows what the setting says.
         take_request(DETAILS_REQUEST)
         take_request(STOP_REQUEST)  # a stop asked before this start has nothing to stop
+        take_request(QUIT_REQUEST)
         # Placed under the window in front before it is shown, so it never appears anywhere else first.
         self._follow()
         self.orb.show()
@@ -1067,6 +1070,10 @@ class Panel:
             Panel._watch_stop(self)
             if take_request(DETAILS_REQUEST):
                 self.show_details()
+            if take_request(QUIT_REQUEST):
+                self.exit_reason = "voice-os quit"
+                self.window.destroy()  # the Quit Layla button's own path
+                return False
             own = {xid for xid in (self.orb.xid(), self.overlay.xid(), window_xid(self.window)) if xid is not None}
             front = front_window(self._gdk, own)
             area = front.area if front is not None else work_area(self._gdk)

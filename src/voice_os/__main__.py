@@ -29,6 +29,11 @@ NOT_INSTALLED = "Nothing was added to the menu or to start at login. Run this ag
 # `voice-os stop` waits this long for the running window to take its request (it looks every 0.7 s).
 STOP_WAIT = 2.0
 NOT_RUNNING = "Voice OS is not running, so nothing was stopped."
+# `voice-os quit` (2026-12-19).
+QUIT_WAIT = 20.0
+NOT_RUNNING_QUIT = "Voice OS is not running, so nothing was quit."
+QUIT_UNTAKEN = "Voice OS did not take the quit request; quit it with Quit Layla in its window."
+QUIT_SLOW = "Voice OS took the quit request but was still closing {seconds:g} seconds later."
 # What `voice-os stop` says when the window took its request (C3 of review r1, the coordinator's answer 1): "Stopped."
 # only once the window answered that its Stop was done (voice_os.panel.answer_stop); else what it answered, exit 1.
 STOP_WAITING = "A stop request is already waiting (state/stop.request), so this one was not written."
@@ -79,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     run.add_argument("phrase", nargs="+")
     sub.add_parser("stop", help="Stop what Voice OS is doing, as its Stop button does. It starts nothing. "
                                 "Exit code 1 when no Voice OS is running.")
+    sub.add_parser("quit", help="Quit the running Voice OS, as its Quit Layla button does. Exit code 1 when none "
+                                "is running or it did not close.")
 
     args = parser.parse_args(argv)
     command = args.command or "panel"
@@ -103,6 +110,8 @@ def main(argv: list[str] | None = None) -> int:
             return console_cli.run(args)
         if command == "stop":
             return _stop()
+        if command == "quit":
+            return _quit()
         if command == "run":
             return _run(
                 " ".join(args.phrase),
@@ -233,6 +242,35 @@ def _bridge(choice: str) -> int:
     print("Paste this line into the Voice OS Bridge add-on's options page. Keep it private:")
     print(f"{PORT} {ensure_token()}")
     return 0
+
+
+def _quit(wait: float = QUIT_WAIT) -> int:
+    """Quit the running window from outside it (2026-12-19), as its Quit Layla button does: a request file it takes
+    within 0.7 s (as `voice-os stop`), then the single-instance lock it holds is free once it has closed. Only that
+    window is asked; no process is signalled. With no state folder no Voice OS runs from this tree, and none is made."""
+    import time
+
+    from voice_os import panel
+    from voice_os.lifecycle import SingleInstance, ask_running_window
+
+    request = panel.QUIT_REQUEST
+    lock = SingleInstance(request.with_name("panel.lock"))  # in state/, as the window's own (panel.main)
+    if not request.parent.is_dir() or lock.acquire():
+        lock.release()
+        print(NOT_RUNNING_QUIT, file=sys.stderr)
+        return 1
+    if not ask_running_window(request, wait=STOP_WAIT):
+        print(QUIT_UNTAKEN, file=sys.stderr)
+        return 1
+    end = time.monotonic() + wait
+    while time.monotonic() < end:
+        if lock.acquire():
+            lock.release()
+            print("Voice OS has quit.")
+            return 0
+        time.sleep(0.2)
+    print(QUIT_SLOW.format(seconds=wait), file=sys.stderr)
+    return 1
 
 
 def _stop() -> int:

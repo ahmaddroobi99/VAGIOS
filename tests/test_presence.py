@@ -6,8 +6,14 @@ greeting; each is driven here with the fakes the other tests use, so nothing is 
 
 from __future__ import annotations
 
+import io
 import json
+import os
+import shutil
+import threading
+import time
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -276,6 +282,82 @@ class BargeInTests(unittest.TestCase):
         self.assertFalse(panel._stop_ready(window))
         window.speaking = False
         self.assertTrue(panel._stop_ready(window))
+
+
+class QuitTests(unittest.TestCase):
+    """`voice-os quit` (2026-12-19): the running window takes a request file and quits as Quit Layla does; with no
+    window holding the lock nothing is asked and the exit code is 1. No process is signalled."""
+
+    def setUp(self):
+        import tempfile
+
+        from voice_os import panel
+
+        self.state = Path(tempfile.mkdtemp(dir=os.environ.get("TMPDIR")))
+        self.addCleanup(shutil.rmtree, self.state, True)
+        for name, value in (("STATE", self.state), ("QUIT_REQUEST", self.state / "quit.request")):
+            patcher = mock.patch.object(panel, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_with_no_window_running_nothing_is_asked(self):
+        from voice_os.__main__ import NOT_RUNNING_QUIT, _quit
+
+        with mock.patch("sys.stderr", new_callable=io.StringIO) as err:
+            self.assertEqual(_quit(wait=1.0), 1)
+        self.assertIn(NOT_RUNNING_QUIT, err.getvalue())
+        self.assertFalse((self.state / "quit.request").exists())
+
+    def test_the_running_window_takes_the_request_and_its_lock_is_free_once_it_closed(self):
+        from voice_os.__main__ import _quit
+        from voice_os.lifecycle import SingleInstance, take_request
+
+        window = SingleInstance(self.state / "panel.lock")
+        self.assertTrue(window.acquire())
+        closed = threading.Event()
+
+        def run_window() -> None:
+            while not closed.is_set():
+                if take_request(self.state / "quit.request"):
+                    window.release()  # the window closes
+                    closed.set()
+                    return
+                time.sleep(0.05)
+
+        threading.Thread(target=run_window, daemon=True).start()
+        self.addCleanup(closed.set)
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(_quit(wait=5.0), 0)
+        self.assertIn("Voice OS has quit.", out.getvalue())
+
+
+class KnowledgeQuestionTests(unittest.TestCase):
+    """A question about the world is answered in words also with the autopilot on (2026-12-19 live run: "what is a
+    kalman filter" was planned as steps and refused); one about this computer or the news of the day is the
+    autopilot's, which can look."""
+
+    def test_questions_about_the_world_and_about_the_computer(self):
+        from voice_os.planning import knowledge_question
+
+        for words in ("what is a kalman filter", "who wrote hamlet", "why is the sky blue", "explain quantum tunneling",
+                      "how does a transformer work", "what's the capital of france"):
+            self.assertTrue(knowledge_question(words), words)
+        for words in ("what is on my screen", "what is this page about", "what is the weather today",
+                      "what is the latest news", "what is it", "how many tabs are open", "open firefox"):
+            self.assertFalse(knowledge_question(words), words)
+
+    def test_the_autopilot_leaves_a_question_about_the_world_to_the_answer(self):
+        desk, _firefox, _page = _desk()
+        actor = _actor(desk)
+        auto = SimpleNamespace(autonomy="auto")
+        with mock.patch("voice_os.ptt.agent_settings", return_value=auto), \
+                mock.patch.object(actor.autopilot, "ready", return_value=""), \
+                mock.patch.object(actor, "_answer", return_value="A Kalman filter estimates a state.") as answer, \
+                mock.patch.object(actor, "_autopilot", return_value="planned") as autopilot:
+            self.assertEqual(actor._model_plan("what is a kalman filter"), "A Kalman filter estimates a state.")
+            self.assertEqual(actor._model_plan("what is on my screen"), "planned")
+        answer.assert_called_once_with("what is a kalman filter")
+        autopilot.assert_called_once_with("what is on my screen")
 
 
 class GreetingTests(unittest.TestCase):

@@ -16,6 +16,9 @@
   - [x] Barge-in: a stop word said while she speaks a reply ends it (`Panel._stop_ready`, `_hear_stop`); words of
         her own reply heard back are dropped; `"barge_in": false` restores the older rule.
   - [x] New stop words: "stop everything", "stop what you're doing", "stop what you are doing".
+  - [x] `voice-os quit`: the running window takes a request file and quits as Quit Layla does (no process signalled).
+  - [x] A question about the world ("what is a Kalman filter") is answered in words also with the autopilot on
+        (`planning.knowledge_question`); it was planned as steps and refused ("no registered capability").
 - Changed files: `src/voice_os/presence.py` (new), `src/voice_os/power.py` (new), `panel.py`, `ptt.py` (net -1 line),
   `handsfree.py`, `parse.py`, `orb.py`, `lifecycle.py`, `runtime.py`, `packs.py`, `controls.py`, `fuzzy.py`, tests.
 - Verification: after fixing the full-suite findings, 4162 passed, 30 skipped, 11012 subtests, 0 failures/errors;

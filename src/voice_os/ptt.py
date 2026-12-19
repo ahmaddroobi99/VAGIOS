@@ -25,7 +25,7 @@ from voice_os.everyday import Reminders
 from voice_os.copying import paste_text
 from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
-from voice_os.planning import looks_like_task, plan_request
+from voice_os.planning import knowledge_question, looks_like_task, plan_request
 from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, offer, rewrite_model, rewriter, unavailable
 from voice_os.taskstore import TaskStore
 from voice_os.policy import persists
@@ -977,7 +977,7 @@ class Actor:
 
     def _model_plan(self, goal: str) -> str:
         """A request the fixed commands do not cover: autopilot when it is ready and allowed, else the local model's plan."""
-        if agent_settings().autonomy == "auto" and not self.autopilot.ready():
+        if agent_settings().autonomy == "auto" and not self.autopilot.ready() and not knowledge_question(goal):
             return self._autopilot(goal)
         from voice_os.runtime import plan as fixed_plan
 
