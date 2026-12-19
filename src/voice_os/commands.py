@@ -483,24 +483,47 @@ def _log_text(header: str, output: str) -> str:
     """What a log may hold (W5-I E7): the header, the command and the approved folder as the reply names them, with a
     key's shape cut (files.scrub_text), since code reads it back (clispeak.verify_cli_answer, agentjobs); and the
     output through files._withhold: every line with a secret, a named secret's value on the lines after its name, a
-    private key block whole; and a line where a secret's name stands alone (_names_a_secret, E12: "--password X",
-    "token X"). A word such as token inside a path or a test id stays (fixes.failing_files reads its path)."""
+    private key block whole; and a line that names a secret (_names_a_secret, E12 and N-run-14: "--password X",
+    "token X", "--db_password X"). A word such as token inside a path or a test id stays (fixes.failing_files reads its
+    path), and a line the fix loop reads a path from keeps the path when a secret's name is after it (_PATH_HEAD,
+    N-run-15): "FAILED tests/test_auth.py::test_login [withheld]"."""
     from voice_os.files import _withhold, scrub_text
 
     body, _count = _withhold(output, "[withheld]")
-    body = "\n".join("[withheld]" if _names_a_secret(line) else line for line in body.split("\n"))
+    lines = []
+    for line in body.split("\n"):
+        head = _PATH_HEAD.match(line)
+        if _names_a_secret(line[head.end():] if head else line):
+            line = f"{head.group()} [withheld]" if head else "[withheld]"
+        lines.append(line)
+    body = "\n".join(lines)
     return "\n".join([scrub_text(header), *([body] if body else [])]) + "\n"
 
 
+# The start of a line the fix loop reads a file from (fixes._NODE and fixes._TRACE): a pytest "FAILED path.py::test",
+# a frame "path.py:N:" and a traceback's 'File "path.py", line N,'. A path or a test id is never a secret's name
+# (_names_a_secret), so what is after it is what _log_text judges and withholds.
+_PATH_HEAD = re.compile(r'(?:FAILED|ERROR) [\w./-]+\.py(?:::\S*)?|\s*[\w./-]+\.py:\d+:|\s*File "[^"\n]+\.py", line \d+,?')
+# What may follow a secret's word in a name (_names_a_secret, N-run-14): a short ending (SECRET_KEY, password_hash,
+# tokenValue, token_v2), then nothing that joins the name to a longer word (tokenizer, test_token_refresh, secret.txt).
+_NAME_END = re.compile(r"(?:[_.-]?(?:key|hash|value|b64|base64|id|v?\d+))?(?![A-Za-z0-9]|[_.][A-Za-z0-9])",
+                       re.IGNORECASE)
+
+
 def _names_a_secret(line: str) -> bool:
-    """True when a _SECRET_LINE name stands alone in ``line`` (W5-I E12): no letter, digit, "." or "_" touches it, and
-    the run of characters between spaces it is in holds no "/" or "::", so it is not part of a path or a test id."""
+    """True when ``line`` names a secret (W5-I E12, N-run-14): a _SECRET_LINE word that stands alone ("--password X",
+    "token X") or that ends a name it is joined into by "_", "." or "-" or in camel case ("--db_password X",
+    "MY_API_KEY X", "--accessToken X", "spring.datasource.password X"), with at most a short ending after it
+    (_NAME_END: "SECRET_KEY X"); not inside a longer word ("tokenizer", "max_tokens", "test_token_refresh"), and not
+    in a run of characters between spaces that holds "/" or "::", so not in a path or a test id."""
     for chunk in line.split():
         if "/" in chunk or "::" in chunk:
             continue
         for found in _SECRET_LINE.finditer(chunk):
-            near = chunk[found.start() - 1:found.start()] + chunk[found.end():found.end() + 1]
-            if not any(mark.isalnum() or mark in "._" for mark in near):
+            start = found.start()
+            before = chunk[start - 1] if start else ""
+            camel = (before.islower() or before.isdigit()) and chunk[start].isupper()
+            if (not before.isalnum() or camel) and _NAME_END.match(chunk, found.end()):
                 return True
     return False
 
