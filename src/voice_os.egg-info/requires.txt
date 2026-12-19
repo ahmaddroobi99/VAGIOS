@@ -1,7 +1,0 @@
-vosk==0.3.45
-anthropic==1.15.0
-
-[dev]
-pytest==9.0.3
-mypy==1.19.1
-ruff==0.16.10

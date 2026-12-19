@@ -13,3 +13,6 @@ state/
 *.wav
 .pytest_cache/
 .claude/worktrees/
+
+# Build metadata written by an editable pip install
+*.egg-info/
