@@ -23,10 +23,13 @@
   `handsfree.py`, `parse.py`, `orb.py`, `lifecycle.py`, `runtime.py`, `packs.py`, `controls.py`, `fuzzy.py`, tests.
 - Verification: after fixing the full-suite findings, 4162 passed, 30 skipped, 11012 subtests, 0 failures/errors;
   targeted suites 145 passed and 528 subtests. Ruff and `git diff --check` passed. CPU and peak RSS were not measured;
-  see docs/log.d/2026-12-19-aios-v1.testlog.md.
+  see docs/log.d/2026-12-19-aios-v1.testlog.md and docs/log.d/2026-12-19-main.testlog.md.
 - Live checks: the greeting, sleep and wake with the real microphone and the person's own voice are MANUAL-PENDING;
   the real shutdown is never run by a test (it would end the session).
 - Publication: another agent in this checkout found GitHub push authentication unavailable, so nothing was pushed to
   `ahmaddroobi99a/VAGIOS` (empty) or `ahmaddroobi99/voice-os`; `61d4d88` (on `fix/n-run-17`, already pushed) lacks the
   commit trailer, so the gate is judged with `--base 4fa4874b`.
-- Next step: `voice-os quit`, questions answered with the autopilot on, the quick start, then launch from this branch.
+- Merged into the local `main` as `9b784df5` (Ahmad, 2026-12-19: "push to remote, make all open PRs merged, then
+  repull all in one branch"); whole suite 4176 passed, 30 skipped; launched from `main` and left running.
+- Next step: push `main` once this computer has a GitHub login (no `gh`, SSH key or credential store here);
+  `ahmaddroobi99a/VAGIOS` has no open PRs, and the private `ahmaddroobi99/voice-os` cannot be read without a login.

@@ -51,7 +51,8 @@ More to read:
 - [CHANGELOG.md](CHANGELOG.md): version 1.0.0, what each merge brought, and what an upgrade changes in `state/`.
 - [docs/runbooks/](docs/runbooks/README.md): what to do when `./voice-os check` reports a failure.
 
-**Where this work stands (2026-12-19).** The branch `release/aios-v1` adds the greeting, sleep and wake, goodbye, a
+**Where this work stands (2026-12-19).** The branch `release/aios-v1`, merged into the local `main` (not pushed yet),
+adds the greeting, sleep and wake, goodbye, a
 confirmed shutdown, interrupting her while she speaks, `voice-os quit`, and spoken answers to questions with the
 autopilot on. What was tried on this laptop and what was not: [docs/RELEASE_2026-12-19.md](docs/RELEASE_2026-12-19.md).
 Automated tests run on fakes; every run is in [docs/TESTLOG.md](docs/TESTLOG.md) and the entries not yet collected into
