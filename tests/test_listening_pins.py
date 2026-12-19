@@ -24,6 +24,7 @@ import math
 import os
 import socket
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -31,6 +32,7 @@ import types
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 from unittest import mock
 
 from tests.test_dictation import Desk, _actor
@@ -460,6 +462,38 @@ class TaskIdTests(unittest.TestCase):
         self.assertTrue(third)
         self.assertNotIn(third, {first, second})
         self.assertTrue(all(record["task_id"] for record in actor.runtime.audit.records))
+
+
+class CaptureStopTests(unittest.TestCase):
+    """A recorder that ignores SIGTERM must not survive and occupy the microphone (2026-12-19)."""
+
+    def test_a_child_that_ignores_terminate_is_killed_without_raising(self) -> None:
+        class Stubborn:
+            def __init__(self) -> None:
+                self.alive = True
+                self.killed = False
+                self.waits: list[float] = []
+
+            def poll(self) -> int | None:
+                return None if self.alive else 0
+
+            def terminate(self) -> None:
+                pass  # arecord in ALSA does this here: SIGTERM is ignored.
+
+            def kill(self) -> None:
+                self.killed = True
+                self.alive = False
+
+            def wait(self, timeout: float) -> int:
+                self.waits.append(timeout)
+                if self.alive:
+                    raise subprocess.TimeoutExpired("arecord", timeout)
+                return 0
+
+        child = Stubborn()
+        listen._stop(cast(subprocess.Popen[bytes], child))
+        self.assertTrue(child.killed)
+        self.assertEqual(child.waits, [0.5, 1.5])
 
 
 if __name__ == "__main__":
