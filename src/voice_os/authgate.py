@@ -744,7 +744,7 @@ PRIMITIVES: Mapping[str, tuple[str, ...]] = MappingProxyType({
     # processes: the programs opened for the person (untracked by design), the helpers that run long
     "sites._spawn": ("spawn",), "apps._default_spawn": ("spawn",), "folders._spawn": ("spawn",),
     "projects._spawn_code": ("spawn",), "projectreport._spawn": ("spawn",), "console.cli.open_in_browser": ("spawn",),
-    "agents._spawn": ("spawn",),
+    "agents._spawn": ("spawn",), "lifecycle.start_power": ("spawn",),
     "extension.ExtensionInstaller._open": ("spawn",), "media.run_tool": ("spawn",), "devtools.execute_tests": ("spawn",),
     "commands._start": ("spawn",),
     # a coding agent: a process that sends the repository to its provider

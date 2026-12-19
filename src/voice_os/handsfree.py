@@ -37,8 +37,8 @@ window decodes with a grammar of just those, and every other word is dropped:
 not acted on, not shown, not kept.
 
 While a command it heard runs, the loop listens for the stop words alone (decision S4 of 2026-11-28), with the
-window's say on when (``stop_ready``: never while Voice OS speaks): a stop word stops the command, and every other
-word is dropped where it was decoded, unkept and unlogged.
+window's say on when (``stop_ready``: while she speaks only with barge-in on, voice_os.panel): a stop word stops
+the command, and every other word is dropped where it was decoded, unkept and unlogged.
 """
 
 from __future__ import annotations
@@ -50,6 +50,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
+from voice_os import presence
 from voice_os.parse import (AIOS_SOUNDS, LAYLA_WAKES, WAKES, heard_words, is_command_phrase, strip_aios,
                             strip_layla, strip_wake)
 from voice_os.text import normalize
@@ -70,7 +71,8 @@ LOST_FIRST_PAUSE = 1.0
 LOST_MAX_PAUSE = 8.0
 LOST_SAY_AFTER = 3
 _STOP = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop dictation", "stop writing",
-                   "stop layla", "cancel layla"})
+                   "stop layla", "cancel layla", "stop everything", "stop what you're doing",
+                   "stop what you are doing"})
 # Said while dictating, these end only the dictation (USER_GUIDE section 4; voice_os.ptt _STOP_WRITING), also while a
 # dictated chunk is being typed (R3 of review r2).
 _STOP_WRITING = frozenset({"stop writing", "stop dictation"})
@@ -99,6 +101,9 @@ _RESUME = frozenset({"resume", "resume listening"})
 _WRITING_RESUME = frozenset({"resume", "resume writing", "resume dictation", "resume dictating", "continue writing",
                              "continue dictation"})
 _RESUME_AFTER = frozenset({"resume layla", "resume listening layla"})
+# Asleep or paused, these alone wake her (voice_os.presence): a greeting with her name, as "Hey Siri" would. Her bare
+# name does not: a sentence nearby about someone called Layla must not wake her.
+_GREETED = frozenset({"hey layla", "hi layla", "hello layla", "ok layla", "okay layla", "i layla"})
 # Grants tier 3, so it counts only with her name (or the button): Gate.admit.
 _TIER_3 = "approve submit"
 # Said when those words are heard without her name while a tier-3 approval waits (HandsFree.once).
@@ -318,10 +323,18 @@ class Gate:
         self.hint = ""
         named_just_now, self.named_until = self.clock() < self.named_until, 0.0
         rest, woke = addressed(heard)
+        if not woke and presence.named_after(rest):
+            # Her name after a sleep, goodbye or wake phrase ("goodbye Layla", "wake up Layla") names her too.
+            rest, woke = presence.named_after(rest), True
         if actor.paused:
-            # Paused: only a stop, or her name with resume ("Layla, resume"), is taken; nothing else is.
+            # Paused: only a stop, or her name with resume ("Layla, resume"), is taken; nothing else is. Asleep or
+            # paused, her name with a wake word ("Layla, wake up"), or "Hey Layla" alone, wakes her (presence.WAKE).
             if rest in _STOP or (woke and rest in _RESUME):
                 return rest
+            if woke and rest in presence.WAKE:
+                return rest
+            if woke and not rest and heard_words(heard) in _GREETED:
+                return "wake up"
             return "resume" if rest in _RESUME_AFTER else None
         if strip_aios(heard_words(rest)) == _TIER_3:
             # What the actor will read grants tier 3, so speech that did not address her never may (SPEC Appendix A

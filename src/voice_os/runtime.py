@@ -211,6 +211,8 @@ class Runtime:
         self.capabilities = capabilities if capabilities is not None else CAPABILITIES
         self.clock = clock
         self.on_plan = on_plan
+        # The computer's shutdown, restart and log out (voice_os.power): only the window sets it (lifecycle.start_power).
+        self.power_start: Callable[[str], str] | None = None
         # Given libraries (tests, field checks) stay fixed; the configured one follows its file.
         self._given_files = files
         self._config_files: FileLibrary | None = None

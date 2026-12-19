@@ -69,7 +69,7 @@ class EveryKindTests(unittest.TestCase):
 
     def test_1_default_deny_before_the_effect_itself(self):
         # One real primitive of each kind, called outside a grant: it raises before what it would have done.
-        from voice_os import a11y, filejournal, llm, procctl, sites, webresults
+        from voice_os import a11y, filejournal, lifecycle, llm, procctl, sites, webresults
         from voice_os.assistant import _create
 
         desk = _desktop()
@@ -80,6 +80,7 @@ class EveryKindTests(unittest.TestCase):
             "type": lambda: desk.type_text("words"),
             "clipboard": lambda: desk.set_clipboard_text("words"),
             "spawn": lambda: sites._spawn(("firefox", "https://example.org")),
+            "spawn (power)": lambda: lifecycle.start_power("shutdown"),
             "signal": lambda: procctl.send_signal(4242, 15, 1),
             "file_write": lambda: filejournal.move_noreplace(3, "a", 3, "b"),
             "network": lambda: webresults.fetch_text("https://example.org"),

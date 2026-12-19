@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 import json
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 from tests.gateways import memory_gateway, memory_log  # noqa: F401
 from pathlib import Path
 
@@ -324,7 +326,8 @@ class FocusTests(unittest.TestCase):
         self.assertEqual(actor.accept("hello"), "The editor is gone.")
         self.assertEqual(desk.pastes, [])
         self.assertFalse(actor.writer.drafting)
-        self.assertEqual(actor.accept("hello"), "I did not catch that.")
+        with mock.patch("voice_os.presence.time.localtime", return_value=SimpleNamespace(tm_hour=8)):
+            self.assertEqual(actor.accept("hello"), "Good morning. What can I do for you?")
 
     def test_focus_lost_before_the_key_does_not_type(self):
         desk = Pad()

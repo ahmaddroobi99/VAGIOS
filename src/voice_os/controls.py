@@ -636,11 +636,6 @@ _DELETE = re.compile(
     r"^(?:delete|remove|erase|wipe|empty|trash)\s+(?:all\s+|every\s+|the\s+|my\s+|this\s+|these\s+)*"
     r"(?:everything|files?|folders?|downloads?|documents?|desktop|pictures|photos|home|screenshots?|disk|drive)\b"
 )
-_POWER = re.compile(
-    r"^(?:(?:shut\s*down|power\s+off|reboot)(?:\s+(?:the|my|this))?(?:\s+(?:computer|laptop|system|machine|pc))?"
-    r"|(?:restart|turn\s+off|log\s+out|log\s+off|sign\s+out)\s+(?:the\s+|my\s+|this\s+)?"
-    r"(?:computer|laptop|system|machine|pc|session))$"
-)
 _FORMAT = re.compile(r"^format\s+(?:the\s+|my\s+|this\s+)?(?:disk|drive|hard drive|usb|partition|computer)\b")
 
 # Sounds and polite words heard before a control. "been" and "pen" are "open" misheard.
@@ -1048,8 +1043,6 @@ def refusal_line(phrase: str) -> str:
         return "I will not run system commands. Voice OS has no shell."
     if _DELETE.match(phrase):
         return "I will not delete files by voice. Nothing was deleted."
-    if _POWER.match(phrase):
-        return "I will not shut down, restart, or log out this computer."
     if _FORMAT.match(phrase):
         return "I will not format a disk."
     return ""

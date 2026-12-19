@@ -115,8 +115,10 @@ _NEGATIONS = frozenset({"not", "never", "dont", "don't", "no", "nothing", "witho
 _NEVER_FIRST = frozenset({"approve", "reject", "yes", "no", "download", "install", "submit", "send"})
 # Every stop word of the actor (voice_os.ptt _STOP and _STOP_WRITING; tests/test_fuzzy.py keeps them in step).
 _NEVER = frozenset({"stop", "cancel", "cancel everything", "stop listening", "stop writing", "stop dictation",
-                    "stop dictating", "done writing"})
-_NEVER_NAMES = frozenset({"download_extension", "finish_install"})
+                    "stop dictating", "done writing", "stop everything", "stop what you're doing",
+                    "stop what you are doing"})
+# The computer's shutdown, restart and log out (voice_os.power) are never a guess at misheard words either.
+_NEVER_NAMES = frozenset({"download_extension", "finish_install", "power_off"})
 # What a sure suggestion may run without asking (see the module docstring): each capability, with the only
 # values one of its arguments may take when not all may. "back", "forward", "reload" and "close_tab" leave
 # the page, and a window or menu named is a name.
@@ -674,6 +676,8 @@ def decide(found: Suggestion, planner: Callable[[str], Any], capabilities: dict[
         return ""
     if planned is None:
         return "" if found.filled or parse(found.phrase).name == "open_app" else ASK
+    if any(step.capability in _NEVER_NAMES for step in planned.steps):
+        return ""  # the computer's power and an install's own steps are never a guess
     tiers = [tier_for(step.capability, step.arguments, capabilities) for step in planned.steps]
     known = [tier for tier in tiers if tier is not None]
     if not known or len(known) != len(tiers) or max(known) >= 3:

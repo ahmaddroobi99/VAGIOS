@@ -76,6 +76,8 @@ IRREVERSIBLE = frozenset({
     "close_window", "copy_selection", "correct_wrong_memory", "discard_change", "explain_with_claude",
     "force_stop_app", "forget_context", "forget_last", "forget_project_context", "press_keys", "run_tests",
     "send_message", "submit_form",
+    # 2026-12-19: the computer's shutdown, restart and log out (voice_os.power); nothing brings the session back.
+    "power_off",
 })
 # What Voice OS keeps about the person: exactly the six that were Capability.stores before C1.1.
 MEMORY = frozenset({"clear_task_context", "correct_remembered_place", "correct_wrong_memory", "forget_context",
@@ -115,6 +117,8 @@ DECISIONS = {
     "open_extension_page": "abpp", "open_editor_settings": "abpp", "set_editor_setting": "cbpp",
     "undo_editor_setting": "cbpp", "list_os_settings": "aapp", "read_os_setting": "aapp", "set_os_setting": "cbpp",
     "undo_os_setting": "cbpp",
+    # 2026-12-19 (Ahmad: "AIOS, shut down" asks first): the computer's power, tier 2 with the spawn effect.
+    "power_off": "cbpp",
     "agent_answer": "aapp", "agent_board": "aapp", "app_status": "aapp", "apply_change": "cbpp",
     "cancel_agent_job": "abpp", "cancel_agent_pipeline": "abpp", "choose_option": "aapp",
     "clear_task_context": "cbpp", "cli_answer": "aapp", "click_control": "abpp", "click_hint": "abpp",

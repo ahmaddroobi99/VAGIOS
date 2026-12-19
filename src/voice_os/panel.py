@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from voice_os import presence
 from voice_os.llm import agent_chain, files_model, last_use_line
 from voice_os.a11y import focused_in
 from voice_os.agent import is_step, split_steps
@@ -41,6 +42,7 @@ from voice_os.lifecycle import (
     set_autostart,
     set_launcher,
     should_ask_autostart,
+    start_power,
     take_request,
 )
 from voice_os.context import desktop_line
@@ -541,6 +543,8 @@ class Panel:
         self.actor.runtime.addon_stash = planner.stash
         self.actor.runtime.speaker = lambda text: print(text, flush=True) if text else None
         self.actor.runtime.on_plan = lambda text: self._idle_plan(text)
+        # "Layla, shut down the computer", after its question: only this window starts the session tool.
+        self.actor.runtime.power_start = start_power
         from voice_os.webresults import fetch_text
 
         # Search results by rank from the searched site itself (voice_os.webresults); off with page_fetch no.
@@ -574,6 +578,10 @@ class Panel:
         self.hands_free: HandsFree | None = None
         self.speaking = False
         self._quiet_until = 0.0
+        # Barge-in (2026-12-19): "stop" said while she speaks a reply ends it. Her own words heard back cannot: a stop
+        # word that is in what she is saying is dropped (_hear_stop). "barge_in": false in settings.json turns it off.
+        self.barge_in = load_settings(STATE / "settings.json").get("barge_in") is not False
+        self._spoken_now = ""
         self._threshold = 0.0
         from voice_os.draft import DictationDraft
 
@@ -1006,7 +1014,7 @@ class Panel:
         from gi.repository import GLib
 
         self._adopt_agent_jobs()
-        threading.Thread(target=self._load_model, daemon=True).start()
+        threading.Thread(target=self._start_up, daemon=True).start()
         threading.Thread(target=self._watch_screen, daemon=True).start()
         # Schedules are checked inside this process only, while it runs: no cron job, timer unit or service.
         threading.Thread(target=keep_ticking, args=(self._schedule_turn, self._schedule_stop), daemon=True,
@@ -1174,7 +1182,7 @@ class Panel:
 
     def toggle_pause(self) -> None:
         if self.actor.paused:
-            self.actor.paused = False
+            self.actor.paused = self.actor.asleep = False
             self.actor.phase = "idle"
             self.pause.set_label("Pause")
             self._show(*self._resting())
@@ -1349,8 +1357,10 @@ class Panel:
         print(text, flush=True)
         if token.cancelled or not text:
             return
-        # Nothing is heard while this plays, so a question it asks is timed from its end (approvals.Broker.heard).
+        # Nothing but a stop is heard while this plays (barge-in, _stop_ready), so a question it asks is timed from
+        # its end (approvals.Broker.heard).
         asked = self.actor.approvals.waiting()
+        self._spoken_now = text
         self.speaking = True
         try:
             speak(text, token)
@@ -1367,12 +1377,47 @@ class Panel:
         if text:
             # A due reminder or a confirmed stop is said too: the orb shows it as a reply.
             GLib.idle_add(self._orb_reply, text)
+            self._spoken_now = text
             self.speaking = True
             try:
                 speak(text)
             finally:
                 self.speaking = False
                 self._quiet_until = time.monotonic() + ECHO_SECONDS
+
+    def _start_up(self) -> None:
+        """The opening: the speech model, the microphone and hands-free listening, then one short greeting."""
+        try:
+            self._load_model()
+        finally:
+            self._greet()
+
+    def _greet(self) -> None:
+        """Say the opening (voice_os.presence.opening): a greeting for the hour, how to talk, then only what is wrong
+        (the speech recognizer, the microphone, every cloud model) and what a restart left unfinished. Said once per
+        start; "greeting": false in state/settings.json keeps the start silent. A failure is only logged."""
+        try:
+            if self._closed or load_settings(self.settings_path).get("greeting") is False:
+                return
+            problems: list[str] = []
+            if self.model_error:
+                problems.append(f"{self.model_error} I cannot hear you yet.")
+            elif self.hands_free_on and self.device is None:
+                problems.append("I cannot find a working microphone yet. I will keep trying.")
+            try:
+                ready = self.actor.runtime.agent_model.ready() == ""
+            except Exception:
+                ready = False
+            if not ready:
+                problems.append("No cloud model is ready, so only fixed commands work.")
+            listening = self.hands_free is not None and self.hands_free.running and not self.model_error
+            text = presence.opening(time.localtime().tm_hour, listening=listening, problems=problems,
+                                    waiting=self.actor.resume_hint())
+            print(f"greeting: {text}", flush=True)
+            self._speak(text, CancelToken())
+            self._idle_show(*self._resting())
+        except Exception as exc:
+            print(f"greeting: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
 
     def _load_model(self) -> None:
         path = COMMAND_MODEL
@@ -1410,7 +1455,7 @@ class Panel:
                 # Nothing is being recorded while no sound comes: the lamp must not say the microphone is on.
                 return "Idle", MIC_LOST_LINE + " The microphone is off."
             if self.actor.paused:
-                return "Paused", PAUSED_LINE
+                return ("Sleeping", presence.SLEEP_LINE) if self.actor.asleep is True else ("Paused", PAUSED_LINE)
             if self.actor.runtime.pending is not None or self.actor.forms.pending is not None:
                 return "Approval", f"Waiting for you: {self.actor.about_line()} Say approve or reject. The microphone is on."
             hint = self.actor.resume_hint()
@@ -1478,7 +1523,7 @@ class Panel:
             # (decision S4 of 2026-11-28; every stop word, C2 of its review r1). Called on the class: the window's
             # stand-ins carry only the state they read.
             stop_ready=lambda: Panel._stop_ready(self),
-            hear_stop=lambda audio: decode_hold(transcriber, audio, "stops"),
+            hear_stop=lambda audio: Panel._hear_stop(self, transcriber, audio),
             on_stop=lambda: Panel._stop_heard(self),
         )
         if self.device is None:
@@ -1558,17 +1603,31 @@ class Panel:
         2026-11-28): hands-free on, the command running, Space not held, no draft, Voice OS not speaking and past the
         echo guard after she spoke (her own voice must not stop her), and the microphone delivering sound."""
         loop = self.hands_free
+        talking = self.speaking and getattr(self, "barge_in", False) is True
         return (
             self.hands_free_on
             and not self._closed
             and self._worker_alive
             and not self.holding
-            and not self.speaking
+            and (talking or not self.speaking)
             and not self.collect_draft
-            and time.monotonic() >= self._quiet_until
+            and (talking or time.monotonic() >= self._quiet_until)
             and loop is not None
             and loop.delivering()
         )
+
+    def _hear_stop(self, transcriber: Any, audio: bytes) -> str:
+        """The stop words in ``audio`` (decode_hold's "stops" pass), or "". Heard while she speaks or just after
+        (barge-in, _stop_ready), words that are all in what she is saying (a word of it starts with each: "stop" in
+        "stopped") are her own voice back from the speakers, never a stop."""
+        said = decode_hold(transcriber, audio, "stops")
+        if not said or not (self.speaking or time.monotonic() < self._quiet_until):
+            return said
+        spoken = "".join(c if c.isalpha() or c == "'" else " " for c in str(getattr(self, "_spoken_now", "")).lower())
+        heard = [word for word in said.split() if word != "layla"]
+        if heard and all(any(token.startswith(word) for token in spoken.split()) for word in heard):
+            return ""
+        return said
 
     def _stop_heard(self) -> None:
         """A stop word heard while a hands-free command runs: its token is cancelled at once (the loop's thread), and
@@ -1678,7 +1737,7 @@ class Panel:
 
     def _apply_board(self) -> bool:
         # A spoken pause or resume changes the button too.
-        self.pause.set_label("Resume" if self.actor.paused else "Pause")
+        self.pause.set_label(("Wake" if self.actor.asleep is True else "Resume") if self.actor.paused else "Pause")
         plan, approval, last = self.actor.board_lines()
         shown = plan if plan.lower().startswith("plan:") else f"Plan: {plan}"
         self.plan_line.set_text(_clip(shown))

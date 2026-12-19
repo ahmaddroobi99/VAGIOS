@@ -127,7 +127,7 @@ T6_SUITES = frozenset({
     "test_readonly_confirm_gap", "test_actor_gateway",
     # A capability added after the coverage ratchet was built is run here by its own suite, through the actor and the
     # gateway (the whole-suite run of d7031079 on 2026-11-28 failed the ratchet for export_task_history).
-    "test_task_history",
+    "test_task_history", "test_presence",
 })
 
 

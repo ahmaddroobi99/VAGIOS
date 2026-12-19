@@ -4807,8 +4807,12 @@
   "text": "show the vs code settings"
  },
  "shut down the computer": {
-  "kind": "refuse",
-  "text": "I will not shut down, restart, or log out this computer."
+  "extra": {
+   "action": "shutdown"
+  },
+  "kind": "action",
+  "name": "power_off",
+  "text": "shut down the computer"
  },
  "skip ahead": {
   "extra": {
