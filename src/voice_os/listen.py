@@ -352,10 +352,24 @@ def _sample(device: str, chunks: int) -> list[float]:
 
 
 def _stop(process: subprocess.Popen[bytes]) -> None:
-    if process.poll() is None:
-        process.terminate()
-    try:
-        process.wait(timeout=1.5)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait(timeout=1.5)
+    """End a capture child even when ALSA makes it ignore SIGTERM (2026-12-19).
+
+    A recorder that survives terminate keeps the device open, so the next capture has no sound. Escalate to SIGKILL
+    and swallow a final wait timeout: a stop path must never raise and leave another child behind.
+    """
+    for step in (0, 1):
+        if process.poll() is not None:
+            return
+        try:
+            if step == 0:
+                process.terminate()
+                wait_seconds = 0.5
+            else:
+                process.kill()
+                wait_seconds = 1.5
+        except ProcessLookupError:
+            return
+        try:
+            process.wait(timeout=wait_seconds)
+        except subprocess.TimeoutExpired:
+            continue
