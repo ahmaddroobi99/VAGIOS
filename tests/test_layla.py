@@ -328,7 +328,9 @@ class PausedListeningTests(unittest.TestCase):
         grammar = json.loads(paused_grammar())
         self.assertIn("layla resume", grammar)
         self.assertIn("stop", grammar)
-        self.assertLessEqual(len(grammar), 16)
+        # Still tiny with the wake phrases of 2026-12-19 (voice_os.presence.WAKE_GRAMMAR: "Hey Layla", "Layla, wake up").
+        self.assertLessEqual(len(grammar), 20)
+        self.assertIn("hey layla", grammar)
 
         class Ears:
             def __init__(self, reading: str) -> None:

@@ -176,17 +176,18 @@ Real iframe support needs `all_frames` and frame offsets, and a live Firefox to 
 - The logs of commands and test runs (`state/commands`, `state/test-runs`) keep the newest 200 in each folder (a log
   changed in the last 16 minutes is never removed). A line that holds a key or a password with its value (after
   ":" or "=", or after its name and a space, as in `--password X`), a value on the lines after its name, and a
-  private key block are `[withheld]` in them; such a word inside a path or a test id (a test file called
-  `test_tokens.py`) is kept, because the fix loop reads the failing files from it, though the reply withholds it.
-  The same rule keeps a line in the log when the secret's name is joined to another word by `_`, by `.` or in
-  camel case and its value follows after a space with no ":" or "=": `--db_password X`, `--access_token X`,
-  `DB_PASSWORD X`, `--accessToken X` stay in the log with X (`--db_password=X` and `--client-secret X` are
-  withheld). The reply and the copy a model gets withhold all of these; the log is a local file only you can read.
-  The other way round, any log line where such a name stands alone is withheld whole, a pytest `FAILED` line and a
-  traceback line `path:N: in token` included, so "fix the tests" can miss a source file named only there. Lines
-  nested under a secret's name (`tokens:` then `  max_input: 6144`), and every line after an opening bracket that
-  never closes, are withheld in the log, the reply and the model's copy alike.
-  There is no retention setting (W5-I B4, E7, E12, E13; review r3 R6 to R8, open).
+  private key block are `[withheld]` in them. The name may be joined to another word by `_`, `.` or `-` or in camel
+  case, or have a short ending: `--db_password X`, `MY_API_KEY X`, `--accessToken X`, `SECRET_KEY X` are withheld
+  too. Such a word inside a longer word (`tokenizer`, `test_token_refresh`), a file name (`secret.txt`), a path or a
+  test id (a test file called `test_tokens.py`) is kept, because the fix loop reads the failing files from it, though
+  the reply withholds it. A pytest `FAILED` line or a traceback line with such a name after its path keeps the path
+  and has the rest withheld (`FAILED <test id> [withheld]`, `<path>:<line>: [withheld]`), so "fix the tests" finds the
+  file; one whose message holds a name with ":" or "=" (`token: X`) is still withheld whole. Lines nested under a
+  secret's name (`tokens:` then `  max_input: 6144`) are withheld in the log, the reply and the model's copy alike.
+  After an opening bracket that never closes, the lines indented under the name are withheld, as for an empty value,
+  and the lines after them are kept; a line of such a value that is not indented is kept too, since where the value
+  ends cannot be told. A quote that never closes still withholds every later line.
+  There is no retention setting (W5-I B4, E7, E12, E13; review r3 R6 to R8; N-run-14 and N-run-15, 2026-12-19).
 - Logs written before that change hold their raw output, secrets included: up to 200 in each of those two folders stay
   until 200 newer logs push them out (about two months of use). To be rid of them now, remove
   `state/commands/*.log` and `state/test-runs/*.log` once (W5-I review r1 S5).

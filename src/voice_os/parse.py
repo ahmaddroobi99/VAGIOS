@@ -29,6 +29,7 @@ from voice_os.sites import (
     wiki_match,
     youtube_match,
 )
+from voice_os.presence import GOODBYE as _GOODBYE, HELLO as _HELLO, SLEEP as _SLEEP, WAKE as _WAKE, WAKE_GRAMMAR
 from voice_os.schedules import PHRASES as SCHEDULE_PHRASES
 from voice_os.text import normalize, number_word
 from voice_os.webcatalog import BY_KEY as WEB_SITES
@@ -652,6 +653,10 @@ def command_phrases() -> list[str]:
           for phrase in ("start dictation", "stop dictation", "what can i say")),
         "hey i can you open mozilla firefox",
         "oh been mozilla firefox",
+        # Sleep, goodbye and hello (voice_os.presence), also with her name after them ("goodbye layla"). "hi" and
+        # "hey" alone are left out: short sounds the grammar pass would read into other speech.
+        *sorted(_SLEEP | _GOODBYE | ((_HELLO | _WAKE) - {"hi", "hey"})),
+        *(f"{phrase} layla" for phrase in sorted(_SLEEP | _GOODBYE)),
     )
     phrases: list[str] = []
     seen: set[str] = set()
@@ -744,7 +749,9 @@ def page_grammar() -> str:
 
 # Paused in hands-free, the microphone listens only for these (voice_os.handsfree, voice_os.panel).
 PAUSED_PHRASES = ("layla resume", "layla resume listening", "hey layla resume", "hey layla resume listening",
-                  "resume layla", "stop", "stop layla", "layla stop", "cancel")
+                  "resume layla", "stop", "stop layla", "layla stop", "cancel",
+                  # Asleep (voice_os.presence): "Hey Layla" or her name with a wake word wakes her.
+                  *WAKE_GRAMMAR)
 
 
 def paused_grammar() -> str:

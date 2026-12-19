@@ -177,6 +177,25 @@ def plan_request(
     return build_plan(goal, phrases, planner, source=f"model: {getattr(answer, 'model', '') or label}", context=context)
 
 
+# A question about the world, not about this computer (2026-12-19): the model answers it in words (Actor._answer),
+# also when the autopilot is on, which planned "what is a kalman filter" as steps and found no capability to say the
+# answer with. Words that point at this computer or at the news of the day leave it to the autopilot, which can look
+# at the screen or search the web.
+_KNOWLEDGE = re.compile(r"^(?:what|what's|who|who's|whose|which|why|when|where|how|explain|define|describe|tell me about)\b")
+_HERE = re.compile(
+    r"\b(?:this|these|that|those|it|here|my|me|screen|page|tab|window|file|files|folder|desktop|computer|laptop|app|apps|"
+    r"open|opened|running|clipboard|downloads?|today|tonight|tomorrow|now|latest|current|weather|news|prices?|"
+    r"scores?|stock|stocks)\b"
+)
+
+
+def knowledge_question(text: str) -> bool:
+    """True for a question about the world ("what is a kalman filter", "who wrote hamlet", "why is the sky blue"):
+    three words or more, and none that points at this computer or at today's news (_HERE)."""
+    words = " ".join(text.lower().split())
+    return len(words.split()) >= 3 and bool(_KNOWLEDGE.match(words)) and not _HERE.search(words)
+
+
 def looks_like_task(text: str) -> bool:
     """Worth a model call: several words, not a lone name or a stray phrase."""
     return len(text.split()) >= MIN_WORDS

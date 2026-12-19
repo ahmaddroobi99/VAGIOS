@@ -12,11 +12,13 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
+from voice_os.authgate import require
 from voice_os.paths import open_private, private_dir, write_private
 
 FILE_NAME = "voice-os.desktop"
@@ -234,6 +236,41 @@ def raise_window(title: str = "") -> bool:
     except (OSError, subprocess.SubprocessError):
         return False
     return False
+
+
+_XFCE_FLAGS = {"shutdown": "--halt", "restart": "--reboot", "logout": "--logout"}
+
+
+def power_argv(action: str, which: Callable[[str], str | None] = shutil.which,
+               env: Mapping[str, str] = os.environ) -> tuple[str, ...]:
+    """The program that shuts down, restarts or logs out of this session ("shutdown", "restart", "logout"), with no
+    shell and no root: Xfce's own session tool, which asks open apps to close first, then logind's (systemctl,
+    loginctl), which needs no password for the person at the computer; () when none is installed."""
+    if which("xfce4-session-logout"):
+        return ("xfce4-session-logout", _XFCE_FLAGS[action])
+    if action == "logout":
+        session = env.get("XDG_SESSION_ID", "")
+        return ("loginctl", "terminate-session", session) if session and which("loginctl") else ()
+    if which("systemctl"):
+        return ("systemctl", "poweroff" if action == "shutdown" else "reboot")
+    return ()
+
+
+def start_power(action: str) -> str:
+    """Run the session tool power_argv chooses for ``action``, under the approval that asked for it (the capability
+    power_off, voice_os.power): "" when it took the request (it exited 0), else what to say."""
+    require("spawn", "lifecycle.start_power")
+    argv = power_argv(action)
+    if not argv:
+        return "I cannot find this desktop's session tool, so nothing was changed."
+    try:
+        done = subprocess.run(list(argv), start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, timeout=20, check=False)
+    except OSError:
+        return "The session tool did not start, so nothing was changed."
+    except subprocess.TimeoutExpired:
+        return "The session tool did not answer within 20 seconds, so I ended it."
+    return "" if done.returncode == 0 else "The session tool refused, so nothing was changed."
 
 
 def quiet_output(log: Path, limit: int = 1_000_000) -> None:

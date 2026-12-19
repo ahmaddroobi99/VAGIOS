@@ -61,6 +61,113 @@ def _running(process: subprocess.Popen[bytes]) -> bool:
 
 
 class ClosingTests(unittest.TestCase):
+    def test_stop_kills_a_stubborn_child_when_its_obedient_leader_ends_first(self):
+        """Stop uses the same process-group kill path as Quit."""
+        child_code = (
+            "import signal,time;"
+            "signal.signal(signal.SIGTERM,signal.SIG_IGN);"
+            "print('ready',flush=True);"
+            "time.sleep(60)"
+        )
+        leader_code = (
+            "import subprocess,sys,time;"
+            f"child=subprocess.Popen([sys.executable,'-c',{child_code!r}]);"
+            "print(child.pid,flush=True);"
+            "time.sleep(60)"
+        )
+        leader = subprocess.Popen(
+            [sys.executable, "-c", leader_code],
+            stdout=subprocess.PIPE,
+            start_new_session=True,
+        )
+        assert leader.stdout is not None
+        lines = [leader.stdout.readline().strip(), leader.stdout.readline().strip()]
+        child_pid = int(next(line for line in lines if line != b"ready"))
+        try:
+            token = CancelToken()
+            token.track(leader)
+            token.cancel()
+
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                leader.poll()
+                try:
+                    os.killpg(leader.pid, 0)
+                except OSError:
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("Stop left the stubborn child in the leader's process group")
+        finally:
+            try:
+                os.killpg(leader.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                os.kill(child_pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                leader.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            leader.stdout.close()
+
+    def test_a_stubborn_child_survives_when_its_obedient_leader_ends_first(self):
+        """N-run-17: Quit and Stop must kill every member of a tracked process group."""
+        from voice_os import panel
+
+        child_code = (
+            "import signal,time;"
+            "signal.signal(signal.SIGTERM,signal.SIG_IGN);"
+            "print('ready',flush=True);"
+            "time.sleep(60)"
+        )
+        leader_code = (
+            "import subprocess,sys,time;"
+            f"child=subprocess.Popen([sys.executable,'-c',{child_code!r}]);"
+            "print(child.pid,flush=True);"
+            "time.sleep(60)"
+        )
+        leader = subprocess.Popen(
+            [sys.executable, "-c", leader_code],
+            stdout=subprocess.PIPE,
+            start_new_session=True,
+        )
+        assert leader.stdout is not None
+        lines = [leader.stdout.readline().strip(), leader.stdout.readline().strip()]
+        ready = [line for line in lines if line == b"ready"]
+        assert ready
+        child_pid = int(next(line for line in lines if line != b"ready"))
+        try:
+            token = CancelToken()
+            token.track(leader)
+            panel.Panel._on_destroy(_window(token))
+
+            deadline = time.monotonic() + 2
+            while time.monotonic() < deadline:
+                try:
+                    os.killpg(leader.pid, 0)
+                except OSError:
+                    break
+                time.sleep(0.05)
+            else:
+                self.fail("the stubborn child is still in the leader's process group")
+        finally:
+            try:
+                os.killpg(leader.pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                os.kill(child_pid, signal.SIGKILL)
+            except OSError:
+                pass
+            try:
+                leader.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            leader.stdout.close()
+
     def test_a_helper_that_ignores_sigterm_is_gone_when_quit_returns(self):
         from voice_os import panel
 

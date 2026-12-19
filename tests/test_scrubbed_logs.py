@@ -28,7 +28,7 @@ from tests.grants import with_grant
 from tests.test_autopilot_private_text import Rig, plan_of
 from tests.test_commands import _Project
 from tests.test_controls import _actor
-from voice_os import agentjobs, commands, devtools, files
+from voice_os import agentjobs, commands, devtools, files, fixes
 from voice_os.cancel import CancelToken
 from voice_os.files import KEY_SHAPE, ApprovedRoot, FileLibrary, scrub_text
 from voice_os.llm import PROVIDERS, scrub
@@ -51,6 +51,34 @@ SPACED_SECRETS = {
     "token_word": f"token {SECRET}",
     "tab": f"password\t{SECRET}",
 }
+HEADER = "$ cat notes.txt  (in /tmp/demo)"
+# A secret's name joined to another word by "_", "." or "-" or in camel case, its value after a space or "=" (N-run-14;
+# review r3 R6, its probe JoinedNames): the reply and the model's copy withheld every one; the log kept most of them.
+JOINED_SECRETS = {
+    "flag_db_password": f"mysqldump --db_password {SECRET} shop",
+    "flag_client_secret": f"myapp --client_secret {SECRET} --verbose",
+    "flag_access_token": f"myapp --access_token {SECRET}",
+    "variable_and_a_space": f"MY_API_KEY {SECRET}",
+    "upper_case_name": f"DB_PASSWORD {SECRET}",
+    "camel_case_flag": f"node app.js --accessToken {SECRET}",
+    "camel_case_equals": f"dbPassword={SECRET}",
+    "dotted_name": f"spring.datasource.password {SECRET}",
+    "dashed_name": f"app --db-password {SECRET}",
+    "short_ending": f"SECRET_KEY {SECRET}",
+    "sentence": f"Your access_token is {SECRET}",
+    "process_list": f"ahmad  4242  0.0  0.1 /usr/bin/app --auth_token {SECRET}",
+}
+# Lines where such a word is only inside a longer word, a file name, a path or a test id: the log keeps them whole (the
+# fix loop reads the failing files from them; review r3 R9), though the reply withholds them.
+WORDS_KEPT = (
+    "test_tokens.py F",
+    "test_tokens.py:10: AssertionError",
+    '  File "/p/test_auth.py", line 5, in test_token_refresh',
+    "FAILED tests/test_tokens.py::test_add - assert -1 == 3",
+    "loading the tokenizer with max_tokens 1024",
+    "cat secret.txt",
+    "see password-manager/README",
+)
 
 
 class CommandLogTests(_Project):
@@ -194,6 +222,31 @@ class CommandLogTests(_Project):
                 self.assertEqual(commands._log_text("$ pytest  (in /tmp/password-manager)", output),
                                  "$ pytest  (in /tmp/password-manager)\n" + output)
 
+    @with_grant("spawn")
+    def test_a_secret_name_joined_to_another_word_withholds_its_value_in_the_log(self) -> None:
+        """N-run-14 (review r3 R6): a secret's name that ends a name it is joined into by "_", "." or "-" or in camel
+        case ("--db_password X", "MY_API_KEY X", "--accessToken X"), or that has a short ending (SECRET_KEY), withholds
+        its line in the log, as the reply and the model's copy do; the lines round it stay."""
+        (self.root / "joined.txt").write_text("first line\n" + "\n".join(JOINED_SECRETS.values()) + "\nlast line\n",
+                                              encoding="utf-8")
+        said = self.run_line("cat joined.txt")
+        self.assertNotIn(SECRET, said)
+        logged = self.log_text()
+        self.assertNotIn(SECRET, logged)
+        self.assertIn("first line", logged)
+        self.assertIn("last line", logged)
+        for shape, line in JOINED_SECRETS.items():
+            with self.subTest(shape=shape):
+                self.assertNotIn(SECRET, commands._log_text(HEADER, line + "\n"))
+                self.assertFalse([shown for shown in commands._shown_lines([line]) if SECRET in shown])
+
+    def test_a_secret_word_inside_a_longer_word_a_file_name_or_a_test_id_stays_in_the_log(self) -> None:
+        """The pin of what the joined-name rule leaves (review r3 R9): a test file at the project's top, a traceback
+        frame of a function named test_token_refresh, a word that goes on (tokenizer, max_tokens), a file name."""
+        for line in WORDS_KEPT:
+            with self.subTest(line=line):
+                self.assertEqual(commands._log_text(HEADER, line + "\n"), f"{HEADER}\n{line}\n")
+
 
 class ReplyNextLineTests(_Project):
     """Review r2 R2 (E13; the coordinator's answer 2, item 2): the reply, the lines shown and the model's copy of a
@@ -243,6 +296,119 @@ class ReplyNextLineTests(_Project):
                 self.assertIn(f"Ran cat s{number}.txt", said)
                 self.assertTrue(rig.cloud(), said)
                 self.assertFalse([sent.kind for sent in rig.cloud() if SECRET in sent.text], said)
+
+
+# After a secret's name, an opening bracket that never closes (N-run-15; review r2 R3, r3 R8, the probes PathsSurvive
+# and ReplyChanges): every later line was withheld, in the log, the reply and the model's copy.
+UNCLOSED = "API_KEY = {\nline after 1\nline after 2\n4 passed in 0.01s\n"
+UNCLOSED_IN_A_TEST_RUN = ("----- Captured stdout call -----\nAPI_KEY = {\ntests/test_calc.py:10: AssertionError\n"
+                          "=========================== short test summary info ============================\n"
+                          "FAILED tests/test_calc.py::test_add - assert -1 == 3\n")
+# A value under a bracket that never closes, indented under its name (the first lines of a file, or output cut short),
+# and the line after it, which stays.
+INDENTED_UNDER_AN_UNCLOSED_BRACKET = {
+    "python_paren": f'SECRET_KEY = (\n    "{SECRET}"\nNAME = "inventory"\n',
+    "json_list": f'{{"passwords": [\n  "{SECRET}",\nNAME = "inventory"\n',
+    "dict": f'API_KEY = {{\n  "a": "{SECRET}",\n\n  "b": "{SECRET}",\nNAME = "inventory"\n',
+}
+
+
+class UnclosedBracketTests(_Project):
+    """N-run-15: a bracket that never closes after a secret's name withholds the lines indented under the name, as an
+    empty value does (files._value_lines), not every later line; a bracket that closes withholds to its close."""
+
+    def _everywhere(self, text: str) -> dict[str, str]:
+        """What the log, files._withhold (project files, pages), scrub_text (every cloud prompt), and the reply's and
+        the model's copy (CommandRun.lines, .observed) give for ``text``."""
+        run = commands.CommandRun("demo", "cat x", 0, 0.1, text, "", False)
+        return {"log": commands._log_text(HEADER, text), "withhold": files._withhold(text)[0],
+                "scrub": scrub_text(text), "reply": "\n".join(run.lines()), "observed": run.observed()}
+
+    @with_grant("spawn")
+    def test_the_lines_after_a_bracket_that_never_closes_are_kept(self) -> None:
+        (self.root / "open.txt").write_text(UNCLOSED, encoding="utf-8")
+        said = self.run_line("cat open.txt")
+        self.assertIn("Last lines: [withheld] / line after 1 / line after 2 / 4 passed in 0.01s", said)
+        for where, text in self._everywhere(UNCLOSED).items():
+            with self.subTest(where=where):
+                self.assertNotIn("API_KEY", text)
+                for line in ("line after 1", "line after 2", "4 passed in 0.01s"):
+                    self.assertIn(line, text)
+
+    def test_a_test_runs_summary_after_a_bracket_that_never_closes_stays_in_the_log(self) -> None:
+        logged = commands._log_text(HEADER, UNCLOSED_IN_A_TEST_RUN)
+        self.assertIn("tests/test_calc.py:10: AssertionError", logged)
+        self.assertIn("FAILED tests/test_calc.py::test_add - assert -1 == 3", logged)
+
+    def test_a_value_indented_under_a_bracket_that_never_closes_is_still_withheld(self) -> None:
+        for shape, text in INDENTED_UNDER_AN_UNCLOSED_BRACKET.items():
+            for where, shown in self._everywhere(text).items():
+                with self.subTest(shape=shape, where=where):
+                    self.assertNotIn(SECRET, shown)
+                    self.assertIn('NAME = "inventory"', shown)
+
+    def test_a_bracket_that_closes_still_withholds_every_line_to_its_close(self) -> None:
+        """The control: a closed bracket's lines are withheld whatever their indent, and the line after stays."""
+        text = f'API_KEY = (\n"{SECRET}"\n"{SECRET}"\n)\nNAME = "inventory"\n'
+        for where, shown in self._everywhere(text).items():
+            with self.subTest(where=where):
+                self.assertNotIn(SECRET, shown)
+                self.assertIn('NAME = "inventory"', shown)
+
+    def test_many_brackets_that_never_close_are_read_in_one_pass(self) -> None:
+        """Each unclosed bracket no longer ends the scan, so the scan must not walk to the end of the text again for
+        each one: 20000 of them (a hostile page or file) are withheld in well under the time a walk each would take."""
+        text = "token = {\n" * 20000
+        started = time.monotonic()
+        shown, count = files._withhold(text)
+        scrub_text(text)
+        self.assertEqual(count, 20000)
+        self.assertLess(time.monotonic() - started, 10.0)
+
+
+class FixLoopPathTests(unittest.TestCase):
+    """N-run-15 (review r3 R7, the probe TradeScope): a pytest FAILED line or a traceback line where a secret's name
+    stands after the path keeps the path the fix loop reads (fixes._NODE, fixes._TRACE) in the log, and the rest of
+    the line is withheld; before, the whole line was."""
+
+    LINES = {
+        "FAILED tests/test_auth.py::test_login - ValueError: bad token": "FAILED tests/test_auth.py::test_login",
+        f"FAILED tests/test_auth.py::test_login - AssertionError: --db_password {SECRET}":
+            "FAILED tests/test_auth.py::test_login",
+        "app/auth.py:5: in token": "app/auth.py:5:",
+        '  File "/p/app/auth.py", line 5, in token': '  File "/p/app/auth.py", line 5,',
+        f"app/check.py:2: password {SECRET}": "app/check.py:2:",
+    }
+
+    def test_the_path_stays_and_the_rest_is_withheld(self) -> None:
+        for line, head in self.LINES.items():
+            with self.subTest(line=line):
+                self.assertEqual(commands._log_text(HEADER, line + "\n"), f"{HEADER}\n{head} [withheld]\n")
+
+    def test_a_source_file_named_only_in_a_frame_of_a_function_named_token_is_still_found(self) -> None:
+        """The probe TradeScope's short traceback: app/auth.py is named only in the frame "app/auth.py:5: in token";
+        the fix loop finds the same files in the log as in the raw output."""
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        root = Path(held.name)
+        (root / "app").mkdir()
+        (root / "tests").mkdir()
+        (root / "app" / "__init__.py").write_text("", encoding="utf-8")
+        (root / "app" / "service.py").write_text(
+            "from app.auth import token\n\n\ndef login(user):\n    return token(user)\n", encoding="utf-8")
+        (root / "app" / "auth.py").write_text(
+            "from app.check import check\n\n\ndef token(user):\n    return check(user)\n", encoding="utf-8")
+        (root / "app" / "check.py").write_text("def check(user):\n    raise ValueError('expired')\n", encoding="utf-8")
+        (root / "tests" / "test_login.py").write_text(
+            "from app.service import login\n\n\ndef test_login():\n    assert login('ahmad') == 'ok'\n", encoding="utf-8")
+        output = ("tests/test_login.py F\n=================================== FAILURES ===================================\n"
+                  "    def test_login():\n>       assert login('ahmad') == 'ok'\n\ntests/test_login.py:5: \n"
+                  "app/service.py:5: in login\n    return token(user)\napp/auth.py:5: in token\n    return check(user)\n"
+                  "\n    def check(user):\n>       raise ValueError('expired')\nE       ValueError: expired\n\n"
+                  "app/check.py:2: ValueError\nFAILED tests/test_login.py::test_login - ValueError: expired\n")
+        raw = fixes.failing_files(root, output)
+        self.assertEqual(raw, (["app/service.py", "app/auth.py", "app/check.py"], ["tests/test_login.py"]))
+        self.assertEqual(fixes.failing_files(root, commands._log_text(f"$ pytest  (in {root})", output)), raw)
 
 
 class PruneFolderTests(unittest.TestCase):
@@ -346,6 +512,17 @@ class TestRunLogTests(unittest.TestCase):
         self.assertNotIn(SECRET, text)
         self.assertIn("1 passed", text)
         self.assertTrue(text.startswith(f"$ {self.command.shown()}  (in {self.root})\n"), text)
+
+    @with_grant("spawn")
+    def test_a_joined_secret_name_a_test_prints_is_not_written_to_the_test_run_log(self) -> None:
+        """N-run-14: the test-run log takes the joined-name rule too ("--db_password X" printed by a test)."""
+        (self.root / "run.py").write_text(f"print('connecting with --db_password {SECRET}')\nprint('1 passed')\n",
+                                          encoding="utf-8")
+        run = devtools.execute_tests(ApprovedRoot("demo", self.root), self.command, self.ctx)
+        assert isinstance(run, devtools.TestRun)
+        text = Path(run.log).read_text(encoding="utf-8")
+        self.assertNotIn(SECRET, text)
+        self.assertIn("1 passed", text)
 
     @with_grant("spawn")
     def test_when_the_scrubber_fails_no_test_run_log_is_written(self) -> None:

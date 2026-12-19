@@ -9,7 +9,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
-from voice_os import consent, fuzzy, llm, questions
+from voice_os import consent, fuzzy, llm, presence, questions
 from voice_os.agent import split_steps
 from voice_os.approvals import PHRASES, Broker, Request
 from voice_os.audit import AuditLog
@@ -25,7 +25,7 @@ from voice_os.everyday import Reminders
 from voice_os.copying import paste_text
 from voice_os.forms import FormSession
 from voice_os.orchestrator import Hooks, Orchestrator
-from voice_os.planning import looks_like_task, plan_request
+from voice_os.planning import knowledge_question, looks_like_task, plan_request
 from voice_os.rewrite import GRAMMAR_ONLY, INSTRUCTIONS as REWRITES, offer, rewrite_model, rewriter, unavailable
 from voice_os.taskstore import TaskStore
 from voice_os.policy import persists
@@ -50,13 +50,9 @@ from voice_os.actorschedules import ActorSchedules
 from voice_os.schedules import Clock as ScheduleClock
 
 _STOP = {
-    "stop",
-    "cancel",
-    "cancel everything",
-    "stop listening",
-    "stop writing",
-    "stop dictation",
-    "stop dictating",
+    "stop", "cancel", "cancel everything", "stop listening", "stop writing", "stop dictation", "stop dictating",
+    # 2026-12-19, also heard while she speaks (barge-in, voice_os.panel._stop_ready); voice_os.handsfree._STOP too.
+    "stop everything", "stop what you're doing", "stop what you are doing",
 }
 _STOP_WRITING = {
     "stop writing",
@@ -184,7 +180,7 @@ _DURING_PAUSE = (
     | _UNDO
     | _HELP
     | _PAUSE_WRITING
-    | _RESUME_WRITING
+    | _RESUME_WRITING | presence.WAKE
 )
 
 
@@ -232,6 +228,7 @@ class Actor:
         # The window sets its own (voice_os.panel). Read-only and dry-run mode save no setting.
         self.hands_free_switch: Switch = saved_switch(STATE / "settings.json", persist=self.persist)
         self.paused = False
+        self.asleep, self.slept_at = False, 0.0  # "go to sleep" and goodbyes, since when (voice_os.presence.turn)
         self.site_mode = ""
         self.site_query = ""
         self.site_kind = ""
@@ -421,6 +418,8 @@ class Actor:
             if self.runtime.pending:
                 return self._say("Say approve or reject.")
             return self._say("I did not catch that.")
+        if (greeted := presence.turn(self, text, _RESUME, _DURING_PAUSE)) is not None:
+            return greeted
         if self.paused and text not in _DURING_PAUSE:
             return self._say("Layla is paused. Say resume listening.")
         if self.field.awaiting_confirmation:
@@ -978,7 +977,7 @@ class Actor:
 
     def _model_plan(self, goal: str) -> str:
         """A request the fixed commands do not cover: autopilot when it is ready and allowed, else the local model's plan."""
-        if agent_settings().autonomy == "auto" and not self.autopilot.ready():
+        if agent_settings().autonomy == "auto" and not self.autopilot.ready() and not knowledge_question(goal):
             return self._autopilot(goal)
         from voice_os.runtime import plan as fixed_plan
 
@@ -1050,7 +1049,7 @@ class Actor:
         self.confirm_wait = self.confirm_ticket = self.suggested = None
         self.orchestrator.stop_waiting()
         self.gateway.write_stopped()
-        self.paused = False
+        self.paused = self.asleep = False
         self.site_mode = ""
         self.site_query = ""
         self.site_kind = ""

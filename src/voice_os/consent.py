@@ -77,7 +77,7 @@ show_hints submit_form use_option window_control"""),
                              "open_web_place switch_tab"),
                       (OUTPUT, """cli_answer run_command run_tests test_results app_status force_stop_app restart_app
 stop_app system_status open_console install_extension forget_context set_editor_setting set_os_setting start_agent_job
-start_agent_pipeline undo_editor_setting undo_os_setting"""),
+start_agent_pipeline undo_editor_setting undo_os_setting power_off"""),
                       (RESULTS, """choose_option find_repository list_first_results list_results open_best open_option
 pick_result search_here install_extension launch_application open_again open_own_repository open_repository
 open_web_place"""),

@@ -676,8 +676,10 @@ class SpokenStopTests(unittest.TestCase):
         self.assertEqual(panel.working_line(None, "Step 2 of 5"), "Step 2 of 5")
         built = inspect.getsource(panel.Panel._hands_free_act) + inspect.getsource(panel.Panel._idle_plan)
         self.assertEqual(built.count("working_line(self.hands_free, "), 2)
+        # The stop words are decoded in _hear_stop since barge-in (2026-12-19), which _start_hands_free hands the loop.
         built = inspect.getsource(panel.Panel._start_hands_free)
-        self.assertIn('decode_hold(transcriber, audio, "stops")', built)
+        self.assertIn("Panel._hear_stop(self, transcriber, audio)", built)
+        self.assertIn('decode_hold(transcriber, audio, "stops")', inspect.getsource(panel.Panel._hear_stop))
 
     def test_every_stop_word_is_heard_while_a_command_runs(self):
         """C2 of review r1: every stop word the gate takes without her name (handsfree._STOP), alone or after her name,

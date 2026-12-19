@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from typing import Any, TypeVar
 
 from voice_os.dictation import PANEL_TITLE
+from voice_os.presence import SLEEP_TITLE
 from voice_os.packs import Match, Pack, PackCapability
 
 Rect = tuple[int, int, int, int]
@@ -55,6 +56,8 @@ COLORS = {
     "Working": "#e37400",
     "Speaking": "#1a73e8",
     "Paused": "#e37400",
+    # Asleep (voice_os.presence): a calm slate; only "Hey Layla" is listened for.
+    "Sleeping": "#5c6bc0",
     # After an action, for a few seconds: what its audit records say happened.
     "Done": "#188038",
     "Failed": "#b3261e",
@@ -71,6 +74,7 @@ TITLES = {
     "Working": "Working…",
     "Speaking": "Speaking",
     "Paused": "Paused · microphone off",
+    "Sleeping": "Sleeping · microphone off",
     "Done": "Done",
     "Failed": "That did not work",
     "Refused": "Refused",
@@ -256,7 +260,9 @@ class OrbModel:
         question = replied.endswith("?") and now - self.reply_at <= QUESTION_SECONDS
         said = f"“{heard}”" if heard else ""
         # Paused in hands-free still listens for "Layla, resume", and the orb says so.
-        resting = PAUSED_LISTENING if self.state == "Paused" and self.microphone else TITLES.get(self.state, self.state)
+        resting = (PAUSED_LISTENING if self.state == "Paused" and self.microphone
+                   else SLEEP_TITLE if self.state == "Sleeping" and self.microphone
+                   else TITLES.get(self.state, self.state))
         if self.approval_text:
             asked = self.approval_text.startswith("I asked:")
             title, body, expanded = QUESTION_TITLE if asked else TITLES["Approval"], self.approval_text, True

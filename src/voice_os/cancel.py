@@ -187,6 +187,11 @@ def end_signalled() -> list[int]:
         pending = list(_SIGNALLED.values())
         _SIGNALLED.clear()
     left = [helper for helper, at in pending if not _waited(helper.process, at + GRACE_SECONDS)]
+    # A leader may end on SIGTERM while a child in the same group ignores it.  Waiting for the leader alone
+    # therefore cannot prove that the process group is gone; SIGKILL the tracked group after the grace deadline
+    # even if the leader already ended.
+    for helper in {helper.process.pid: helper for helper, _ in pending}.values():
+        _kill(helper)
     for helper in left:
         _kill(helper)
     deadline = time.monotonic() + GRACE_SECONDS
@@ -205,12 +210,17 @@ def _waited(process: subprocess.Popen[bytes], deadline: float) -> bool:
 
 
 def _kill(helper: Helper) -> None:
-    """SIGKILL to a signalled helper's group, only while it is its own group and its leader was never waited for."""
+    """SIGKILL to a signalled helper's group while it is still its own group.
+
+    The leader may have ended on SIGTERM while a child in the group is stubborn; its ``returncode`` is therefore
+    not a reason to leave the group alive.  The process id remains the process-group id as long as a group member
+    remains, and no leader wait can prove the child was gone.
+    """
     with _SIGNALLED_LOCK:
         if _SIGNALLED.get(helper.process.pid, (None, 0.0))[0] is helper:
             del _SIGNALLED[helper.process.pid]
     process = helper.process
-    if helper.pgid != process.pid or process.returncode is not None:
+    if helper.pgid != process.pid:
         return
     try:
         os.killpg(helper.pgid, signal.SIGKILL)

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 import tomllib
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -514,12 +515,47 @@ def _deeper(line: str, indent: int) -> bool:
     return _indent(line) > indent or (_indent(line) == indent and line.lstrip().startswith("- "))
 
 
+def _nested(lines: list[str], after: int, indent: int, found: set[int]) -> int:
+    """Add to ``found`` the lines from ``after`` on that are indented deeper than ``indent`` (or are YAML list items at
+    it), blank lines included when the value goes on after them; the index of the first line after them."""
+    while after < len(lines):
+        ahead = after
+        while ahead < len(lines) and not lines[ahead].strip():
+            ahead += 1
+        if ahead == len(lines) or not _deeper(lines[ahead], indent):
+            break
+        found.update(range(after, ahead + 1))
+        after = ahead + 1
+    return after
+
+
+def _bracket_ends(lines: list[str]) -> list[int]:
+    """For each line index i, the end of a value whose opening bracket is the last thing on line i - 1: one past the
+    first line from i on after which more brackets have closed than opened since line i, or -1 when there is none (the
+    bracket never closes). Found for every line in one pass from the end (the next smaller running total), so a text
+    with many brackets that never close is not walked to its end once for each."""
+    totals = [0]
+    for line in lines:
+        totals.append(totals[-1] + sum(line.count(mark) for mark in "([{") - sum(line.count(mark) for mark in ")]}"))
+    ends = [-1] * len(totals)
+    smaller: list[int] = []
+    for index in range(len(totals) - 1, -1, -1):
+        while smaller and totals[smaller[-1]] >= totals[index]:
+            smaller.pop()
+        ends[index] = smaller[-1] if smaller else -1
+        smaller.append(index)
+    return ends
+
+
 def _value_lines(lines: list[str]) -> set[int]:
     """The indexes of the lines that hold the value of a name _OPEN_LABEL finds with no value on its own line: to the
     bracket that closes the opening one, the end of a backslash continuation (comment lines in it included), the
     closing quote, or, for a YAML block or an empty value, while the lines are indented deeper than the name's (or are
-    YAML list items at its indent), blank lines included when the value goes on after them."""
+    YAML list items at its indent), blank lines included when the value goes on after them. A bracket that never
+    closes (the first lines of a file, output cut short) is taken as an empty value is, while the lines are indented
+    deeper: where its value ends cannot be told, and taking every later line hid the rest of a test run (N-run-15)."""
     found: set[int] = set()
+    ends: list[int] | None = None
     index = 0
     while index < len(lines):
         named = _OPEN_LABEL.match(lines[index]) if _may_hold(lines[index]) else None
@@ -529,12 +565,12 @@ def _value_lines(lines: list[str]) -> set[int]:
         opener = named["open"] or named["triple"] or named["plural"] or ""
         indent, after = _indent(lines[index]), index + 1
         if opener and opener in "([{":
-            depth = 1
-            while after < len(lines) and depth > 0:
-                line = lines[after]
-                depth += sum(line.count(mark) for mark in "([{") - sum(line.count(mark) for mark in ")]}")
-                found.add(after)
-                after += 1
+            ends = _bracket_ends(lines) if ends is None else ends
+            if ends[after] < 0:
+                after = _nested(lines, after, indent, found)
+            else:
+                found.update(range(after, ends[after]))
+                after = ends[after]
         elif opener == "\\":
             while after < len(lines):
                 found.add(after)
@@ -549,14 +585,7 @@ def _value_lines(lines: list[str]) -> set[int]:
                 if opener in lines[after - 1]:
                     break
         else:
-            while after < len(lines):
-                ahead = after
-                while ahead < len(lines) and not lines[ahead].strip():
-                    ahead += 1
-                if ahead == len(lines) or not _deeper(lines[ahead], indent):
-                    break
-                found.update(range(after, ahead + 1))
-                after = ahead + 1
+            after = _nested(lines, after, indent, found)
         index = after
     return found
 
@@ -926,8 +955,14 @@ def declared_tests(root: Path) -> TestCommand | None:
     if (root / "pyproject.toml").is_file() or (root / "pytest.ini").is_file() or (root / "setup.cfg").is_file() \
             or (root / "setup.py").is_file() or (root / "tox.ini").is_file():
         if (root / "tests").is_dir() or (root / "test").is_dir() or (root / "pytest.ini").is_file():
-            python = next((str(path) for path in (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python")
-                           if path.is_file()), "python3")
+            python = "python3"
+            for candidate in (root / ".venv" / "bin" / "python", root / "venv" / "bin" / "python"):
+                if candidate.is_file():
+                    if candidate.is_symlink() and not (candidate.parent.parent / "pyvenv.cfg").is_file():
+                        python = sys.executable
+                    else:
+                        python = str(candidate)
+                    break
             return TestCommand([python, "-m", "pytest", "-q"], "pytest")
     package = root / "package.json"
     if package.is_file():

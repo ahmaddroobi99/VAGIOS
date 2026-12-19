@@ -401,7 +401,8 @@ class ActorTests(unittest.TestCase):
         self.assertEqual(self.actor.accept("play the turd video"), "I did not catch that.")
         self.assertEqual(self.actor.accept("make me a sandwich"), "I did not catch that.")
         self.assertEqual(self.actor.accept("open the door for me please"), "I cannot open that.")
-        self.assertEqual(self.actor.accept("hello"), "I did not catch that.")
+        # A greeting is greeted back (voice_os.presence, 2026-12-19), never guessed at.
+        self.assertTrue(self.actor.accept("hello").endswith("What can I do for you?"))
         # A question as common as any: never "Did you mean what is the date?".
         self.assertEqual(self.actor.accept("what is that"), "I did not catch that.")
         self.assertIsNone(self.actor.suggested)

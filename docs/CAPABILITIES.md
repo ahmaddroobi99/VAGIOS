@@ -20,7 +20,7 @@ its category; its effects (what it does to the world: keys, pointer, type, clipb
 cloud_send, memory, network; "none" when it only reads or computes on this computer); whether it can be undone
 (yes, partial, no); and the capability that undoes it. Each audit record of its steps carries them (`Runtime._log`).
 
-160 capabilities, 85 of them from capability packs.
+161 capabilities, 86 of them from capability packs.
 
 | Capability | Base tier | Category | Effects | Reversible | Rollback | Repeat-safe | Timeout | Target | Method | Verification | Arguments | Pack | Example phrases (tier) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
@@ -166,6 +166,7 @@ cloud_send, memory, network; "none" when it only reads or computes on this compu
 | `move_download` | 2 | filesystem | file_write | yes | `move_back` | no | 10 s | file | file | effect | file, to |  | move my newest download to my documents folder (2) |
 | `move_files` | 2 | filesystem | file_write | yes | `undo_files` | no | 120 s | folder | file | effect | digest, folder, kind, plan, where | file changes | move these documents into a folder called reports (2) |
 | `organize_files` | 2 | filesystem | file_write | yes | `undo_files` | no | 120 s | folder | file | effect | digest, kind, plan, words | file changes | organize my robotics notes (2) |
+| `power_off` | 2 | system-configuration | spawn | no |  | no | 30 s | none | subprocess | effect | action | computer power | shut down the computer (2) |
 | `rename_files` | 2 | filesystem | file_write | yes | `undo_files` | no | 120 s | folder | file | effect | digest, kind, plan, where | file changes | rename these files consistently (2) |
 | `restart_app` | 2 | desktop-app-control | pointer, signal, spawn | partial |  | no | 50 s | app | subprocess | effect | app | process control | restart firefox (2); restart mousepad (2) |
 | `run_tests` | 2 | filesystem | file_write, spawn | no |  | no | 620 s | project | subprocess | effect | project |  | run its tests (2); run the tests (2) |
